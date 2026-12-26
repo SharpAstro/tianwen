@@ -100,6 +100,61 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     protected static readonly ReadOnlyMemory<byte> QnCommand = "Qn"u8.ToArray();
     protected static readonly ReadOnlyMemory<byte> QsCommand = "Qs"u8.ToArray();
 
+    // What sets the mount going comes last of several exchanges, and a stop or a park can be given between any two of them. It found nothing to stop then, and the mount set off behind
+    // it. So orders are numbered as they are given, and what sets the mount going looks with the port in its hand whether a newer one has the mount, or the axis, by then.
+    private readonly Lock _orders = new();
+    private int _ordersGiven;
+    private int _newestAbort;
+    private int _newestSlew; // a goto, a park, going home, or an abort
+    private int _newestRaMove; // or the end of one
+    private int _newestDecMove;
+
+    private readonly SemaphoreSlim _turn = new SemaphoreSlim(1, 1);
+
+    /// <summary>
+    /// A goto, a sync, the way home and tracking on or off are several exchanges each, and go out one after the other, in the order in which they were given. :Sr and :Sd set the one
+    /// target of the mount, for a goto and a sync alike, so one went by the other's. A goto that was still being sent did not slew yet for whoever looked, and tracking was switched
+    /// off, and on again by what had been asked for before. Whatever ends a slew or a move waits for nobody.
+    /// </summary>
+    protected ValueTask<ResourceLock> TakeTurnAsync(CancellationToken cancellationToken) => _turn.AcquireLockAsync(cancellationToken);
+
+    /// <summary>The number of an order, higher than that of each before it. Taken before its first exchange.</summary>
+    protected int NextOrder() => Interlocked.Increment(ref _ordersGiven);
+
+    /// <summary>
+    /// The mount is this slew's, whose command goes out now, or a park's or an abort's, which go out in any case and so take it before they ask for the port. False where something
+    /// newer has it.
+    /// </summary>
+    protected bool TryTakeMount(int order)
+    {
+        lock (_orders)
+        {
+            _newestSlew = Math.Max(_newestSlew, order);
+            return _newestSlew == order;
+        }
+    }
+
+    /// <summary>Whether the mount was told to abort since.</summary>
+    protected bool WasAborted(int order) => Volatile.Read(ref _newestAbort) > order;
+
+    /// <summary>What whoever waits for a slew is told once that is over.</summary>
+    protected InvalidOperationException Aborted(string what) => new($"{_device.DisplayName}: {what} was aborted");
+
+    /// <summary>The axis is this move's, or that of its end, which goes out in any case. False where something newer has it, or the mount.</summary>
+    private bool TryTakeAxis(TelescopeAxis axis, int order)
+    {
+        lock (_orders)
+        {
+            ref var newest = ref axis is TelescopeAxis.Primary ? ref _newestRaMove : ref _newestDecMove;
+            if (Math.Max(newest, _newestSlew) > order)
+            {
+                return false;
+            }
+            newest = order;
+            return true;
+        }
+    }
+
     /// <summary>
     /// Moves the axis by the LX200 sky-direction commands, or stops it at 0. The sign is <see cref="MountJog"/>'s: on
     /// the primary axis positive runs along the hemisphere's tracking, which is West (<c>:Mw#</c>), on the secondary
@@ -107,6 +162,8 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     /// change it in between. A stop sends both of the axis's stops, whichever way it was moving. A start sends NO stop
     /// first, as the ASCOM OnStep driver does not: on the TeeSeek's OnStep 4.24 a <c>:Qw#</c> just before <c>:Me#</c>
     /// left the axis standing, the move apparently dropped while the stop decelerated.
+    /// A move is not sent any more once something newer has the axis: its end, the next move, a slew or an abort. A stop is sent in any case, also where its caller has given up on
+    /// it.
     /// </summary>
     public virtual async ValueTask MoveAxisAsync(TelescopeAxis axis, double rate, CancellationToken cancellationToken)
     {
@@ -115,20 +172,32 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
             throw new InvalidOperationException($"{_device.DisplayName} cannot move its {axis} axis");
         }
 
+        var order = NextOrder();
         if (rate == 0)
         {
+            TryTakeAxis(axis, order);
             var (stopA, stopB) = axis is TelescopeAxis.Primary ? (QeCommand, QwCommand) : (QnCommand, QsCommand);
-            await SendWithoutResponseAsync(stopA, cancellationToken);
-            await SendWithoutResponseAsync(stopB, cancellationToken);
+            await SendTogetherAsync(stopA, stopB, isWanted: static () => true, CancellationToken.None);
             return;
         }
 
-        var move = axis is TelescopeAxis.Primary
+        var start = axis is TelescopeAxis.Primary
             ? (rate > 0) != await IsSouthernHemisphereAsync(cancellationToken) ? MwCommand : MeCommand
             : rate > 0 ? MnCommand : MsCommand;
 
-        await SendWithoutResponseAsync(MoveRateCommandFor(axis, Math.Abs(rate)), cancellationToken);
-        await SendWithoutResponseAsync(move, cancellationToken);
+        await SendTogetherAsync(MoveRateCommandFor(axis, Math.Abs(rate)), start, isWanted: () => TryTakeAxis(axis, order), cancellationToken);
+    }
+
+    /// <summary>Sends two commands with nothing between them, where they are still wanted by the time it has the port.</summary>
+    private async ValueTask SendTogetherAsync(ReadOnlyMemory<byte> first, ReadOnlyMemory<byte> second, Func<bool> isWanted, CancellationToken cancellationToken)
+    {
+        var port = OpenPort;
+        using var @lock = await port.WaitAsync(cancellationToken);
+        if (isWanted())
+        {
+            await SendAsync(port, first, cancellationToken);
+            await SendAsync(port, second, cancellationToken);
+        }
     }
 
     private static readonly ReadOnlyMemory<byte> GTCommand = "GT"u8.ToArray();
@@ -176,8 +245,9 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
 
     private readonly ReadOnlyMemory<byte> APCommand = "AP"u8.ToArray();
     private readonly ReadOnlyMemory<byte> ALCommand = "AL"u8.ToArray();
-    public virtual async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
+    public async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
+        using var turn = await TakeTurnAsync(cancellationToken);
         if (await IsPulseGuidingAsync(cancellationToken))
         {
             throw new InvalidOperationException($"Cannot set tracking={tracking} while pulse guiding");
@@ -188,8 +258,11 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
             throw new InvalidOperationException($"Cannot set tracking={tracking} while slewing");
         }
 
-        await SendWithoutResponseAsync(tracking ? APCommand : ALCommand, cancellationToken);
+        await SendTrackingAsync(tracking, cancellationToken);
     }
+
+    /// <summary>Has the mount track or stand, once nothing is against it.</summary>
+    protected virtual ValueTask SendTrackingAsync(bool tracking, CancellationToken cancellationToken) => SendWithoutResponseAsync(tracking ? APCommand : ALCommand, cancellationToken);
 
     public async ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
     {
@@ -822,6 +895,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     private readonly ReadOnlyMemory<byte> ParkCommand = "hP"u8.ToArray();
     public virtual async ValueTask ParkAsync(CancellationToken cancellationToken = default)
     {
+        TryTakeMount(NextOrder()); // a goto that is still being sent does not go out behind it
         await SendWithoutResponseAsync(ParkCommand, cancellationToken);
     }
 
@@ -879,6 +953,8 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     /// <exception cref="InvalidOperationException"></exception>
     public async ValueTask BeginSlewRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
+        var order = NextOrder();
+        using var turn = await TakeTurnAsync(cancellationToken);
         if (await IsPulseGuidingAsync(cancellationToken))
         {
             throw new InvalidOperationException("Cannot slew while pulse-guiding");
@@ -901,6 +977,10 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
         if (_deviceInfo.SerialDevice is { IsOpen: true } port)
         {
             using var @lock = await port.WaitAsync(cancellationToken);
+            if (!TryTakeMount(order))
+            {
+                throw Aborted("the goto");
+            }
             await SendAsync(port, SlewCommand, cancellationToken);
 
             // Bounded as every reply is: this read holds the port's lock, so a reply that never comes used to leave every
@@ -956,23 +1036,18 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
 
     private readonly ReadOnlyMemory<byte> QCommand = "Q"u8.ToArray();
     /// <summary>
-    /// Returns true if mount is not slewing or an ongoing slew was aborted successfully.
-    /// Does not disable pulse guiding
-    /// TODO: Verify :Q# stops pulse guiding as well
+    /// Halts the mount: a goto, a move of an axis, and on an OnStep also a pulse, but not the tracking. It does not ask first whether the mount slews. A goto that is still being
+    /// sent does not yet, nor does a move ever, and an answer that is lost or garbled would have the halt not sent. It is sent though its caller has given up on it.
     /// </summary>
-    /// <returns></returns>
     public async ValueTask AbortSlewAsync(CancellationToken cancellationToken)
     {
-        if (await IsPulseGuidingAsync(cancellationToken))
+        var order = NextOrder();
+        TryTakeMount(order);
+        lock (_orders)
         {
-            throw new InvalidOperationException("Cannot abort slewing while pulse guiding");
+            _newestAbort = Math.Max(_newestAbort, order);
         }
-
-        if (await IsSlewingAsync(cancellationToken))
-        {
-            await SendWithoutResponseAsync(QCommand, cancellationToken);
-            // StartSlewTimer(MOVING_STATE_NORMAL);
-        }
+        await SendWithoutResponseAsync(QCommand, CancellationToken.None);
     }
 
     private static readonly ReadOnlyMemory<byte> CMCommand = "CM"u8.ToArray();
@@ -984,6 +1059,7 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     /// <returns></returns>
     public async ValueTask SyncRaDecAsync(double ra, double dec, CancellationToken cancellationToken)
     {
+        using var turn = await TakeTurnAsync(cancellationToken);
         var pointingState = await GetSideOfPierAsync(cancellationToken);
         if (pointingState is PointingState.Unknown)
         {
@@ -1218,14 +1294,33 @@ internal abstract class MeadeLX200ProtocolMountDriverBase<TDevice>(TDevice devic
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     protected async ValueTask SendWithoutResponseAsync(ReadOnlyMemory<byte> command, CancellationToken cancellationToken)
     {
-        if (_deviceInfo.SerialDevice is { IsOpen: true } port)
-        {
-            using var @lock = await port.WaitAsync(cancellationToken);
+        var port = OpenPort;
+        using var @lock = await port.WaitAsync(cancellationToken);
 
-            await SendAsync(port, command, cancellationToken);
-        }
-        else
+        await SendAsync(port, command, cancellationToken);
+    }
+
+    /// <summary>Sends what sets the mount going and answers nothing, unless something newer has the mount.</summary>
+    protected async ValueTask SendSlewAsync(ReadOnlyMemory<byte> command, int order, string what, CancellationToken cancellationToken)
+    {
+        var port = OpenPort;
+        using var @lock = await port.WaitAsync(cancellationToken);
+        if (!TryTakeMount(order))
         {
+            throw Aborted(what);
+        }
+        await SendAsync(port, command, cancellationToken);
+    }
+
+    /// <summary>The port a command goes out on. Throws where there is none: a mount that is not connected takes no command.</summary>
+    private ISerialConnection OpenPort
+    {
+        get
+        {
+            if (_deviceInfo.SerialDevice is { IsOpen: true } port)
+            {
+                return port;
+            }
             ThrowIfConnectionLost();
             throw new InvalidOperationException("Mount is not connected");
         }

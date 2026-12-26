@@ -226,7 +226,7 @@ internal static class NinaEquipmentEndpoints
                 return NinaFail(refused, 409);
             }
 
-            await session.Setup.Mount.Driver.AbortSlewAsync(ct);
+            await session.Setup.Mount.Driver.AbortSlewAsync(CancellationToken.None); // though the client is gone by then
             return NinaOk("Slew stopped");
         });
 
@@ -377,14 +377,14 @@ internal static class NinaEquipmentEndpoints
                 return NinaFail("Mount not connected");
             }
 
-            // Stop both axes
+            // Stop both axes, though the client is gone by then
             if (mount.CanMoveAxis(TelescopeAxis.Primary))
             {
-                await mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+                await mount.MoveAxisAsync(TelescopeAxis.Primary, 0, CancellationToken.None);
             }
             if (mount.CanMoveAxis(TelescopeAxis.Seconary))
             {
-                await mount.MoveAxisAsync(TelescopeAxis.Seconary, 0, ct);
+                await mount.MoveAxisAsync(TelescopeAxis.Seconary, 0, CancellationToken.None);
             }
 
             return NinaOk("Axis motion stopped");

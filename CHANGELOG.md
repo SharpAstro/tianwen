@@ -382,6 +382,17 @@ out again once a limit has stopped it, whatever it was waiting for just then.
 left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
 correction lost the target, and an OnStep tracked on after a run that ended in one. The stop now waits for the correction to end, two or three seconds at most.
 
+**The last word counts for an LX200 and an OnStep.** A goto, a move and the way home take several commands, and a stop or a park that came while they were going out was overtaken by
+the rest of them: the mount set off behind it. An abort came too early for a goto that was just being sent, and then it was not even passed on, nor was it for a move whose button
+was held. Now nothing sets out behind what ended it, and an abort is always sent. With it:
+- a sync that came in the middle of a goto no longer sends the mount to where the sync said that it was;
+- a second goto that comes while the first is being sent is refused. The mount got both, and an OnStep halts then and goes nowhere;
+- tracking that is turned off again at once stays off;
+- a park, or the way home, that is aborted says so at once. An OnStep's was waited for, for four minutes.
+
+**A stop is carried out though the app that asked for it is gone by then**, with every mount. Over Alpaca and N.I.N.A.'s API it was given up on with its request: an app that hung up too
+early had one axis stopped and the other slew on, or nothing stopped at all.
+
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
 the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
