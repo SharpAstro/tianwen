@@ -177,7 +177,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     public async ValueTask<double> GetTrackingErrorRaArcsecAsync(CancellationToken cancellationToken = default)
     {
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         return DisturbancePointingDeltaArcsec().RaArcsec;
     }
 
@@ -188,7 +188,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     public async ValueTask<double> GetTrackingErrorDecArcsecAsync(CancellationToken cancellationToken = default)
     {
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         return DisturbancePointingDeltaArcsec().DecArcsec;
     }
 
@@ -250,7 +250,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
         }
 
         bool moving;
-        using (await _sem.AcquireLockAsync(cancellationToken))
+        using (await _sem.AcquireLockAsync(Heeded(cancellationToken)))
         {
             // Motion done since the last tick was done at the OLD rates: apply it now, before the rate changes, so the new
             // rate is never counted over time that passed at the old one.
@@ -361,6 +361,12 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// <summary>Test seam: how many more gotos never come to an end: the mount says that it slews and moves nowhere, as with an axis that is stuck.</summary>
     internal int EndlessGotos { get; set; }
 
+    /// <summary>Test seam: what the mount is asked, a goto too, it does whatever the token says, as an ASCOM one does.</summary>
+    internal bool IgnoresTheToken { get; set; }
+
+    private CancellationToken Heeded(CancellationToken cancellationToken)
+        => IgnoresTheToken ? CancellationToken.None : cancellationToken;
+
     public ValueTask<AlignmentMode> GetAlignmentAsync(CancellationToken cancellationToken)
         => ValueTask.FromResult(Alignment);
 
@@ -371,7 +377,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     {
         ThrowIfUnplugged();
         if (tracking) _atHome = false;
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         if (tracking && RefusesTracking)
         {
             return;
@@ -466,7 +472,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public async ValueTask<double> GetRightAscensionAsync(CancellationToken cancellationToken)
     {
         ThrowIfUnanswered();
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         var (raArcsec, _) = DisturbancePointingDeltaArcsec();
         return ConditionRA(_ra + raArcsec / ARCSEC_PER_RA_HOUR);
     }
@@ -474,7 +480,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public async ValueTask<double> GetDeclinationAsync(CancellationToken cancellationToken)
     {
         ThrowIfUnanswered();
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         var (_, decArcsec) = DisturbancePointingDeltaArcsec();
         return Math.Clamp(_dec + decArcsec / ARCSEC_PER_DEGREE, -90, 90);
     }
@@ -494,7 +500,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     public async ValueTask<long?> GetAxisPositionAsync(TelescopeAxis axis, CancellationToken cancellationToken)
     {
         ThrowIfUnanswered();
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         var (raArcsec, decArcsec) = DisturbancePointingDeltaArcsec();
         var reportedRa = ConditionRA(_ra + raArcsec / ARCSEC_PER_RA_HOUR);
         var reportedDec = _dec + decArcsec / ARCSEC_PER_DEGREE;
@@ -513,13 +519,13 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
     public async ValueTask<double> GetTargetRightAscensionAsync(CancellationToken cancellationToken)
     {
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         return _targetRa;
     }
 
     public async ValueTask<double> GetTargetDeclinationAsync(CancellationToken cancellationToken)
     {
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         return _targetDec;
     }
 
@@ -600,7 +606,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
 
         var durationSec = duration.TotalSeconds;
 
-        using (await _sem.AcquireLockAsync(cancellationToken))
+        using (await _sem.AcquireLockAsync(Heeded(cancellationToken)))
         {
             // The pulse adjusts the believed/commanded position (_ra/_dec) directly. Disturbances
             // are added on read off a stable epoch (NOT folded here), so the pulse correction and
@@ -722,7 +728,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
             throw new InvalidOperationException("Mount does not track");
         }
 
-        using (await _sem.AcquireLockAsync(cancellationToken))
+        using (await _sem.AcquireLockAsync(Heeded(cancellationToken)))
         {
             _targetRa = ra;
             _targetDec = dec;
@@ -813,7 +819,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     {
         ThrowIfUnplugged();
         _atHome = false;
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         _ra = ra;
         _dec = dec;
         _forcedPointingState = null;
@@ -972,7 +978,7 @@ internal sealed class FakeMountDriver(FakeDevice fakeDevice, IServiceProvider se
     /// </summary>
     public async ValueTask SetPositionAsync(double ra, double dec, CancellationToken cancellationToken = default)
     {
-        using var @lock = await _sem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _sem.AcquireLockAsync(Heeded(cancellationToken));
         _ra = ConditionRA(ra);
         _dec = Math.Clamp(dec, -90, 90);
         _targetRa = _ra;
