@@ -186,7 +186,7 @@ public partial class Image
     /// <summary>
     /// This image's metadata for a grid whose pixels are <paramref name="factorX"/> by <paramref name="factorY"/> times the
     /// size of its own: the ONE routine <see cref="Resize"/> and <see cref="Downsample"/> and <see cref="Bin"/> share. The pixel
-    /// size and a declared scale, the lit and the shielded section, and the drift follow the grid; the canvas origin and a
+    /// size and a declared scale, the lit, the shielded and the stack's section, and the drift follow the grid; the canvas origin and a
     /// limb's edge are in pixels this image no longer has, so they are dropped. What is not in pixels stays (ALIGNMNT, the
     /// target body, the rate source, REFFRAME).
     /// </summary>
@@ -201,6 +201,7 @@ public partial class Image
             DataSection = Resized(imageMeta.DataSection),
             BiasSection = Resized(imageMeta.BiasSection),
             Alignment = imageMeta.Alignment?.ForScale(factorX, factorY),
+            StackSection = Resized(imageMeta.StackSection),
             LimbEdge = null,
         };
 

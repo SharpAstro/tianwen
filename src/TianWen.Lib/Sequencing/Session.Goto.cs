@@ -78,12 +78,15 @@ internal partial record Session
         bool IsNotToBeSent() => leavesTheLimits ? PositionLostEndsRun : MountEndsTheRun is not null;
     }
 
-    /// <summary>Waits until the mount has stopped slewing, with the rig polled meanwhile. False when it did not in its time, or is not connected.</summary>
+    /// <summary>
+    /// Waits until the mount has stopped slewing, with the rig polled meanwhile. False when it did not in its time, or is not connected. A cancel is thrown
+    /// and the mount is sent nothing: the run's end stops a goto, and lets be a park that a safety limit has sent from within this wait.
+    /// </summary>
     private ValueTask<bool> WaitForSlewAsync(CancellationToken cancellationToken)
     {
         var mount = Setup.Mount.Driver;
         return ResilientInvokeAsync(
-            mount, ct => mount.WaitForSlewCompleteAsync(PollDeviceStatesAsync, ct), ResilientCallOptions.IdempotentRead, cancellationToken);
+            mount, ct => mount.WaitWhileSlewingAsync(PollDeviceStatesAsync, ct), ResilientCallOptions.IdempotentRead, cancellationToken);
     }
 
     /// <summary>To <paramref name="target"/>, where it stands no lower than the run observes.</summary>

@@ -37,7 +37,9 @@ namespace TianWen.AI.Imaging;
 ///
 /// <para><b>NaN safety.</b> Warped subs carry NaN outside their source footprint; cells are sampled
 /// only inside the session's all-frames intersection (<see cref="SessionRegistrar.RegisteredSession.StatsRect"/>),
-/// so every exported tile is fully covered by every sub and the master; no NaN reaches a tile.
+/// so where the subs are only shifted every exported tile is covered by every sub and the master. That rectangle is the box
+/// around what the subs share, so where one is turned it holds corners not every sub reaches, and a NaN there is written
+/// as 0.
 /// The MTF pre-stretch is itself NaN-robust, so the whole-frame stretch balance is unpoisoned.</para>
 ///
 /// <para><b>Determinism.</b> Cell selection (structure-biased) and per-cell sub choice are seeded
@@ -388,8 +390,8 @@ public static class DatasetTileExporter
         Directory.CreateDirectory(tilesDir);
 
         // Candidate cell origins tile the all-frames intersection at half-tile stride (structure
-        // bias then thins them to cellsPerSession). Half-tile stride keeps tiles fully inside the
-        // NaN-free StatsRect while giving the sampler more candidates than it needs.
+        // bias then thins them to cellsPerSession). Half-tile stride keeps tiles fully inside
+        // StatsRect while giving the sampler more candidates than it needs.
         var rect = session.StatsRect;
         var stride = Math.Max(1, tileSize / 2);
         var candidates = new List<PixelPoint>();
@@ -736,9 +738,10 @@ public static class DatasetTileExporter
     /// bytes. Parity must be able to read back a bad tile in order to report on it; only the WRITE
     /// path gets to refuse.</para>
     ///
-    /// <para>An all-zero tile cannot occur legitimately. Cells are constrained to the all-frames
-    /// intersection (<c>StatsRect</c>), which is NaN-free and carries real sky, and the stretch puts
-    /// background well above zero. When it does happen it means the master was poisoned upstream, so
+    /// <para>An all-zero tile is never usable. Cells are constrained to <c>StatsRect</c>, the box around
+    /// what all frames share, and the stretch puts background well above zero. Where a sub is turned the
+    /// box holds corners that sub does not reach, stored as 0, so a sub tile lying wholly in one is all
+    /// zero; otherwise it means the frame was poisoned upstream. Either way
     /// this fires per tile and the session fails rather than emitting a plausible-looking set of empty
     /// files. The master-level check in <see cref="ExportAsync"/> should catch that case first and
     /// with a better message; this covers whatever it does not anticipate.</para>
@@ -765,17 +768,16 @@ public static class DatasetTileExporter
         {
             throw new InvalidOperationException(
                 $"[{sessionId}] tile at ({cell.X},{cell.Y}) is entirely zero; refusing to write " +
-                $"{Path.GetFileName(path)}. The cell lies inside the NaN-free intersection and the " +
-                $"stretch lifts background above zero, so this means the master is poisoned, not that " +
-                $"the sky was blank.");
+                $"{Path.GetFileName(path)}. The stretch lifts background above zero, so the sky was not " +
+                $"blank: either a turned sub does not reach this cell, or the frame is poisoned.");
         }
     }
 
     /// <summary>Extracts the CHW fp16 samples of one tile at <paramref name="cell"/> (and the
     /// channel-0 floats via <paramref name="ch0"/>). The single source of the stored tile bytes; 
     /// the parity check re-derives through this exact path so "stored == re-stretched" is pinned.
-    /// NaN samples (which should not occur inside StatsRect) are clamped to 0 so a stray edge pixel
-    /// can never poison training.</summary>
+    /// NaN samples (inside StatsRect, a corner that a turned sub does not reach) are clamped to 0 so
+    /// they can never poison training.</summary>
     internal static Half[] ExtractTileHalfs(Image stretched, PixelPoint cell, int tileSize, out float[] ch0)
     {
         var channels = stretched.ChannelCount;
