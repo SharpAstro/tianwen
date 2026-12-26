@@ -22,6 +22,9 @@ public sealed class GalaxySourceTableTests : IDisposable
     private static readonly (double RaDegrees, double DecDegrees) Knot = (204.223053, -29.886379);
     private static readonly (double RaDegrees, double DecDegrees) Star = (204.311341, -29.937960);
 
+    // Another star of ours there, of magnitude 14.8, with a false companion 0.75 arc seconds beside it that Gaia lists without a motion.
+    private static readonly (double RaDegrees, double DecDegrees) StarWithACompanion = (204.265372, -29.955675);
+
     private readonly TempFolders _temp = new();
 
     public void Dispose() => _temp.Dispose();
@@ -53,10 +56,10 @@ public sealed class GalaxySourceTableTests : IDisposable
         {
             var across = 1 / Math.Cos(double.DegreesToRadians(dec));
             table.Holds(ra / 15, dec).ShouldBeTrue($"{ra} {dec}");
-            table.Holds(((ra + (across * 0.6 / 3600) + 360) % 360) / 15, dec - (0.6 / 3600)).ShouldBeTrue($"{ra} {dec}, 0.85 arc seconds off");
-            table.Holds(((ra - (across * 0.6 / 3600) + 360) % 360) / 15, dec + (0.6 / 3600)).ShouldBeTrue($"{ra} {dec}, 0.85 arc seconds off to the other side");
-            table.Holds(ra / 15, dec + (1.5 / 3600)).ShouldBeFalse($"{ra} {dec}, 1.5 arc seconds north");
-            table.Holds((ra + (across * 1.5 / 3600)) / 15, dec).ShouldBeFalse($"{ra} {dec}, 1.5 arc seconds east");
+            table.Holds(((ra + (across * 0.3 / 3600) + 360) % 360) / 15, dec - (0.3 / 3600)).ShouldBeTrue($"{ra} {dec}, 0.42 arc seconds off");
+            table.Holds(((ra - (across * 0.3 / 3600) + 360) % 360) / 15, dec + (0.3 / 3600)).ShouldBeTrue($"{ra} {dec}, 0.42 arc seconds off to the other side");
+            table.Holds(ra / 15, dec + (0.8 / 3600)).ShouldBeFalse($"{ra} {dec}, 0.8 arc seconds north");
+            table.Holds((ra + (across * 0.8 / 3600)) / 15, dec).ShouldBeFalse($"{ra} {dec}, 0.8 arc seconds east");
         }
         table.Holds(12, 0).ShouldBeFalse();
     }
@@ -70,6 +73,8 @@ public sealed class GalaxySourceTableTests : IDisposable
         table.Holds(Cluster.RaDegrees / 15, Cluster.DecDegrees).ShouldBeTrue();
         table.Holds(Knot.RaDegrees / 15, Knot.DecDegrees).ShouldBeTrue();
         table.Holds(Star.RaDegrees / 15, Star.DecDegrees).ShouldBeFalse();
+        table.Holds(StarWithACompanion.RaDegrees / 15, StarWithACompanion.DecDegrees).ShouldBeFalse();
+        table.Holds((StarWithACompanion.RaDegrees + (0.75 / 3600 / 0.8665)) / 15, StarWithACompanion.DecDegrees).ShouldBeFalse();
     }
 
     [Fact]

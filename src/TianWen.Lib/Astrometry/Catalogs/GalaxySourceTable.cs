@@ -26,8 +26,9 @@ public sealed class GalaxySourceTable
     /// <summary>The table's data file, as a data file source is asked for it.</summary>
     public const string FileName = "galaxy_sources.gz";
 
-    /// <summary>How near an entry a listed star is to be it, in arc seconds. The two are the same entry of Gaia, and the star databases round its place by a few tenths.</summary>
-    public const double MatchArcsec = 1.0;
+    /// <summary>How near an entry a listed star is to be it, in arc seconds. The two are the same entry of Gaia, whose place the star databases round by less than a
+    /// tenth; a second away is another star.</summary>
+    public const double MatchArcsec = 0.5;
 
     private const int SchemaVersion = 1;
     private const double MasPerDegree = 3_600_000.0;

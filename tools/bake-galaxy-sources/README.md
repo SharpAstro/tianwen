@@ -26,6 +26,9 @@ about those alone, `--list` prints the galaxies it would ask about. The table is
 3. **Of the bright ones** (G under 17) Gaia's own class must say it is no single star too: by the first two alone one in five
    of them was a star of ours.
 
+4. **It is not beside a star of ours.** Next to a bright star Gaia lists false companions: faint, without a motion, and with
+   the star's light in their spectra. Nothing within 1.5 arc seconds of a star that is about as bright or brighter is taken.
+
 How many of those are faint stars all the same is counted in the sky beside each galaxy, from 1.25 half lengths outwards. A
 galaxy where more than a quarter would be stars is tried again with Gaia's class asked of every source; where that leaves
 too many as well, nothing of it is in the table and its star list stays as it was. The Magellanic Clouds stay out: their
@@ -33,13 +36,13 @@ stars show one by one.
 
 ## The last run (2026-12-26)
 
-19,113 places.
+18,622 places.
 
 | Rule | Galaxies | Sources | By chance |
 |---|---|---|---|
-| still and no point | 1330 | 18923 | 1189 |
-| the same, and no single star by Gaia's own class | 140 | 290 | 22 |
-| left out, too many by chance | 94 | 722 | 502 |
+| still and no point | 1362 | 18511 | 1051 |
+| the same, and no single star by Gaia's own class | 110 | 213 | 18 |
+| left out, too many by chance | 92 | 692 | 489 |
 
-The largest counts, own sources and how many of them would be stars of ours: Andromeda 5543 (686), M33 4585 (57), NGC 6822 601
-(76), M83 439 (4), NGC 55 393 (4), Centaurus A 327 (43), NGC 253 297 (2). In 324 more galaxies nothing at all was found.
+The largest counts, own sources and how many of them would be stars of ours: Andromeda 5344 (583), M33 4444 (49), NGC 6822 548
+(62), M83 432 (4), NGC 55 375 (3), Centaurus A 312 (32), NGC 253 291 (2). In 324 more galaxies nothing at all was found.

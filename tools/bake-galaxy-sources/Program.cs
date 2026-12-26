@@ -44,6 +44,11 @@ internal static class Program
     private const double BrightG = 17.0;
     private const double SingleStar = 0.5;
 
+    // Beside a bright star Gaia lists false companions, faint, without a motion and with the star's own light in their spectra: so near a star of ours that is
+    // no fainter by more than half a magnitude nothing is taken for the galaxy's, or the star itself would come off the list with it.
+    private const double BesideAStarArcsec = 1.5;
+    private const double BesideAStarMagnitudes = 0.5;
+
     // A galaxy is taken by the first rule by which at most this share of what it finds is there by chance.
     private const double MostByChance = 0.25;
 
@@ -162,6 +167,23 @@ internal static class Program
 
     private static (int Rule, List<Source> Own, double Chance) Read(Galaxy galaxy, IReadOnlyList<Source> sources)
     {
+        var stars = sources.Where(static s => !s.IsStill).OrderBy(static s => s.Dec).ToArray();
+        var declinations = Array.ConvertAll(stars, static s => s.Dec);
+        bool IsBesideAStar(Source source)
+        {
+            const double reach = BesideAStarArcsec / 3600;
+            var first = Array.BinarySearch(declinations, source.Dec - reach);
+            for (var i = first < 0 ? ~first : first; i < stars.Length && stars[i].Dec <= source.Dec + reach; i++)
+            {
+                var across = Math.IEEERemainder(stars[i].Ra - source.Ra, 360) * Math.Cos(double.DegreesToRadians(source.Dec));
+                var up = stars[i].Dec - source.Dec;
+                if (stars[i].G < source.G + BesideAStarMagnitudes && (across * across) + (up * up) < reach * reach)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         var (sin, cos) = Math.SinCos(double.DegreesToRadians(galaxy.Angle));
         var inside = new List<Source>();
         var beside = new List<Source>();
@@ -185,8 +207,9 @@ internal static class Program
         var share = area / ((ReachOf(galaxy) * ReachOf(galaxy)) - (area * SkyFrom * SkyFrom));
         for (var rule = 0; rule < Rules.Length; rule++)
         {
-            var own = inside.Where(Rules[rule].Takes).ToList();
-            var chance = beside.Count(Rules[rule].Takes) * share;
+            bool Takes(Source source) => Rules[rule].Takes(source) && !IsBesideAStar(source);
+            var own = inside.Where(Takes).ToList();
+            var chance = beside.Count(Takes) * share;
             if (own.Count > 0 && chance <= MostByChance * own.Count)
             {
                 return (rule, own, chance);
