@@ -411,7 +411,7 @@ caches still on disk, times the shipped model's:
 | R25 with its giants replaced | 1.11 | 0.78 | 1.30 | nearly clean, one seed | passes | passes |
 | seven later sets with their giants replaced | 0.86 to 0.99 | 0.13 to 0.36 | 1.10 to 1.26 | | passes | passes |
 | R27b | 0.77 | 0.05 | 1.02 | leaves 32.7 % of the faint stars on bright nebula, the shipped one 48.4 % | fails | passes |
-| R28 | 0.76 | 0.05 | 1.01 | not trained yet | fails | passes |
+| R28 | 0.76 | 0.05 | 1.01 | leaves 38.0 % of them, no candidate (#2959) | fails | passes |
 
 The stars without the giants have an upper bound of their own, 1.4 times: the bound over all tiles would let them ask 1.6 times the shipped model's
 where the giants are left out (1.2 x 0.0203 / 0.0152). The highest reading of a set that trained well is 1.30 (R25 with its giants replaced); no set is
@@ -17714,6 +17714,29 @@ the catalogue planes.
 - **What it is not.** It still leaves more of the planted stars than StarXTerminator (42.4), a gap out of this round's
   scope. RC-Astro stays preferred under Auto where it serves. Seeds 2 and 3 of the same recipe are registered on #2770 to
   read whether seed 0's pass is typical; their read changes the shipped seed only at the owner's word.
+
+#### R28: r27b's recipe on the truth plates themselves, no candidate (2026-12-26, #2959)
+
+One round of four seeds, registered before it trained. In r27b's drawn tiles only the coarse light under the drawn stars is a photo's; everything finer is made up. R28 put the truth plate itself there,
+from plates that keep small galaxies and knots of nebula, and filled the places where a star had stood (`--background repaired`). It was to learn that such objects stay.
+
+| what is left or kept, mean of four seeds | r27b | R28 | shipped |
+| --- | --- | --- | --- |
+| real faint stars left on bright nebula, ten nights (1,293 stars) | 32.7 % | 38.0 % | 50.8 % |
+| planted faint stars left on bright nebula | 30.3 % | 35.7 % | |
+| faint stars left in 30 Doradus | 15 % | 25 % | 21 % |
+| eight held-out nights, planted on dark sky (960 stars) | 4.9 % | 5.1 % | |
+| Andromeda, dark places left flat (more is better) | 64.0 % | 64.0 % | |
+| 29 known small nebulae, galaxies and clusters, light kept (middle one) | 61 % | 64 % | 31 % |
+
+**What it was made for did not come.** Knots drawn into a photo vanish as before or worse: at the two brightnesses tried r27b keeps 87 and 56 percent of their light and R28 62 and 22. Two small bright
+nebulae go in all four runs, NGC 6302 and NGC 248, which r27b kept in part.
+
+**Why, as far as it was measured.** 38 percent of a typical drawn tile was the exporter's own fill, smoother than the photo round it, so the ground itself told where a star had stood (#2960). And
+its knots were drawn on that fill, so the model learned that a bump on smooth ground stays, not that a galaxy does (#2969). Both are repaired in the exporter and not trained on yet.
+
+**What its counts did not see.** They took the mean of the colours, or green alone, and passed three purple spots that the owner found in the ring nebula beside 30 Doradus. That is what the check above is
+for (#2245). And the truth plates it trained on were read by shares and middles over a set, which hide the bad tiles; before the next round every tile is accounted for (#2975).
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 
