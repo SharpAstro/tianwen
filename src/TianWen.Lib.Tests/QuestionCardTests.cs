@@ -65,7 +65,7 @@ public class QuestionCardTests
                 var request = new PendingControlRequestDto { Id = "1", Label = "SEB-SURFACE in the living room", Address = "192.168.100.179" };
                 state = new LiveSessionState { ControlRequest = request };
                 (sentences, answers) = ([ControlRequestQuestion.Title, ControlRequestQuestion.Message(request), .. ControlRequestQuestion.KeyHint.Split("   ")],
-                    ["ControlRequestAllow", "ControlRequestDecline"]);
+                    ["ControlRequestLater", "ControlRequestDecline"]);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(question), question, "no such question");

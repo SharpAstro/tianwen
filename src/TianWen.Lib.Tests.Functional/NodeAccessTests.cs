@@ -31,7 +31,7 @@ namespace TianWen.Lib.Tests.Functional;
 /// <summary>
 /// Control over the LAN by grant (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021), against a real node
 /// over loopback TCP, which the node treats as the LAN. The harness's own client holds a grant (it is the rig's owner
-/// here); each test makes the clients it needs without one.
+/// here); each test makes the clients it needs without one. The pairing itself is <see cref="PairingTests"/>'.
 /// </summary>
 [Collection("Hosting")]
 #pragma warning disable CS8774 // MemberNotNull on InitializeAsync; xUnit guarantees init before tests
@@ -86,94 +86,68 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
 
         using var abort = await stranger.PostAsync("api/v1/session/abort", content: null, ct);
         abort.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, "a command over TCP without a grant is refused");
-        abort.Headers.WwwAuthenticate.ToString().ShouldStartWith("Bearer");
+        abort.Headers.WwwAuthenticate.ToString().ShouldStartWith("TianWen-Pairing", Case.Sensitive, "no bearer token is taken");
 
         (await Owner.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeTrue("the owner's client holds a grant");
         (await Owner.AbortSessionAsync(ct)).StatusCode.ShouldNotBe(401, "a granted client's command is let through to its route");
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task AClientAsksTheRigsOwnerAllowsAndOnlyTheAskerGetsTheToken()
+    public async Task AWindowAsksAndOnlyTheRightCodeGrantsItsKey()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var laptopHttp = Stranger();
-        var laptop = NodeTestClients.ClientOf(laptopHttp);
-
-        var asked = await laptop.RequestControlAsync("Laptop, TianWen", ct);
-        asked.IsSuccess.ShouldBeTrue(asked.Error);
-        var ticket = asked.Value.ShouldNotBeNull();
+        using var laptop = await AskingWindow.AskAsync(_harness.Transport.BaseAddress, "laptop", ct);
 
         using var tabletHttp = Stranger();
-        (await NodeTestClients.ClientOf(tabletHttp).RequestControlAsync("Tablet", ct)).StatusCode
-            .ShouldBe(409, "a person answers one request at a time");
-
-        (await laptop.PollControlRequestAsync(ticket, ct)).Value.ShouldNotBeNull().State.ShouldBe(ControlRequestState.Pending);
-        (await laptop.PollControlRequestAsync(new ControlRequestTicketDto { Id = ticket.Id, Secret = "not-the-secret" }, ct))
-            .Value.ShouldNotBeNull().State.ShouldBe(ControlRequestState.Unknown, "the request's id alone collects nothing");
+        (await NodeTestClients.ClientOf(tabletHttp).AnswerControlRequestAsync(laptop.Ticket.Id, laptop.Code, ct)).StatusCode
+            .ShouldBe(401, "a request is answered on the rig, never by somebody it has not granted");
+        using var second = NodeTransport.OverTcp(_harness.Transport.BaseAddress).CreatePairingClient(SystemTimeProvider.Instance);
+        (await second.RequestControlAsync("tablet", ct)).Status.ShouldBe(409, "a person answers one request at a time");
+        (await laptop.PollAsync(ct)).ShouldBe(ControlRequestState.Pending);
+        Access.Poll(laptop.Ticket.Id, "not-the-secret").State.ShouldBe(ControlRequestState.Unknown, "the request's id alone says nothing");
 
         var pending = (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Pending.ShouldNotBeNull();
-        pending.Id.ShouldBe(ticket.Id);
-        pending.Label.ShouldBe("Laptop, TianWen");
-        (await laptop.AnswerControlRequestAsync(ticket.Id, allow: true, ct)).StatusCode.ShouldBe(401, "an asker cannot answer itself");
-        (await Owner.AnswerControlRequestAsync(ticket.Id, allow: true, ct)).IsSuccess.ShouldBeTrue();
+        pending.Id.ShouldBe(laptop.Ticket.Id);
+        pending.Label.ShouldBe("laptop");
 
-        var granted = (await laptop.PollControlRequestAsync(ticket, ct)).Value.ShouldNotBeNull();
-        granted.State.ShouldBe(ControlRequestState.Granted);
-        var token = granted.Token.ShouldNotBeNull();
-        (await laptop.PollControlRequestAsync(ticket, ct)).Value.ShouldNotBeNull().Token.ShouldBeNull("the token is handed over once");
+        var reply = (await Owner.AnswerControlRequestAsync(laptop.Ticket.Id, laptop.Code, ct)).Value.ShouldNotBeNull();
+        reply.SecondCode.ShouldBe(laptop.SecondCode);
+        (await laptop.PollAsync(ct)).ShouldBe(ControlRequestState.Granted);
 
-        var grant = new NodeGrant(token);
-        using var grantedHttp = NodeTransport.OverTcp(_harness.Transport.BaseAddress, grant).CreateHttpClient();
-        (await NodeTestClients.ClientOf(grantedHttp).GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeTrue();
-        (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Grants.ShouldContain(held => held.Label == "Laptop, TianWen");
+        var transport = NodeTransport.OverTcp(_harness.Transport.BaseAddress, laptop.Key, laptop.Rig.ShouldNotBeNull());
+        using var granted = transport.CreateHttpClient();
+        (await NodeTestClients.ClientOf(granted).GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeTrue();
+        (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Grants.ShouldContain(held => held.Id == reply.GrantId && held.Label == "laptop");
     }
 
     [Fact(Timeout = 60_000)]
     public async Task ADeclinedRequestGrantsNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        using var laptopHttp = Stranger();
-        var laptop = NodeTestClients.ClientOf(laptopHttp);
-        var ticket = (await laptop.RequestControlAsync("Laptop", ct)).Value.ShouldNotBeNull();
+        using var laptop = await AskingWindow.AskAsync(_harness.Transport.BaseAddress, "laptop", ct);
 
-        (await Owner.AnswerControlRequestAsync(ticket.Id, allow: false, ct)).IsSuccess.ShouldBeTrue();
+        (await Owner.AnswerControlRequestAsync(laptop.Ticket.Id, code: null, ct)).Value.ShouldNotBeNull().SecondCode.ShouldBeNull();
 
-        var outcome = (await laptop.PollControlRequestAsync(ticket, ct)).Value.ShouldNotBeNull();
-        outcome.State.ShouldBe(ControlRequestState.Declined);
-        outcome.Token.ShouldBeNull();
-        (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Grants.ShouldNotContain(held => held.Label == "Laptop");
+        (await laptop.PollAsync(ct)).ShouldBe(ControlRequestState.Declined);
+        (await Owner.GetAccessAsync(ct)).Value.ShouldNotBeNull().Grants.ShouldNotContain(held => held.Label == "laptop");
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ARevokedGrantIsRefusedFromItsNextCommandOn()
+    public async Task AGrantIsRememberedAcrossARestartAndACopyOfItsFileGrantsNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        var issued = await Access.GrantAsync("Laptop", ct);
-        using var laptopHttp = NodeTransport.OverTcp(_harness.Transport.BaseAddress, new NodeGrant(issued.Token)).CreateHttpClient();
-        var laptop = NodeTestClients.ClientOf(laptopHttp);
-        (await laptop.AbortSessionAsync(ct)).StatusCode.ShouldNotBe(401);
-
-        (await Owner.RevokeGrantAsync(issued.Grant.Id, ct)).IsSuccess.ShouldBeTrue();
-
-        (await laptop.AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
-        (await laptop.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeFalse();
-    }
-
-    [Fact(Timeout = 60_000)]
-    public async Task AGrantIsRememberedAcrossARestartAndItsTokenIsNotKeptAtRest()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var issued = await Access.GrantAsync("Laptop", ct);
+        using var laptopKey = LanDeviceKey.Create();
+        await Access.GrantAsync("laptop", laptopKey.Public, ct);
+        var keys = _harness.App.Services.GetRequiredService<LanDeviceKeys>();
 
         var restarted = new NodeAccess(_harness.External, _harness.App.Services.GetRequiredService<NodeSettingsStore>(),
-            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), NullLogger<NodeAccess>.Instance);
-        var context = new DefaultHttpContext();
-        context.Request.Headers.Authorization = "Bearer " + issued.Token;
-        context.Connection.RemoteIpAddress = IPAddress.Loopback;
-        (await restarted.MayCommandAsync(context, ct)).ShouldBeTrue("a grant is remembered until revoked");
+            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), keys, NullLogger<NodeAccess>.Instance);
+        await restarted.LoadAsync(ct);
+        (await restarted.DescribeAsync(_harness.App.Services.GetRequiredService<NodeListening>(), ct)).Grants
+            .ShouldContain(held => held.Label == "laptop", "a grant is remembered until revoked");
 
         var file = await System.IO.File.ReadAllTextAsync(System.IO.Path.Combine(_harness.External.AppDataFolder.FullName, NodeAccess.GrantsFileName), ct);
-        file.ShouldNotContain(issued.Token, Case.Sensitive, "a copy of the file must grant nothing");
+        file.ShouldContain(laptopKey.Public.ToString(), Case.Sensitive, "a grant is to a public key, which alone opens nothing");
     }
 
     [Fact(Timeout = 60_000)]
@@ -213,7 +187,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var address = IPAddress.Loopback;
         var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
         NodeAccess Restarted() => new NodeAccess(_harness.External, settings, _harness.App.Services.GetRequiredService<EventHub>(),
-            SystemTimeProvider.Instance, new LoopbackNamed(), NullLogger<NodeAccess>.Instance);
+            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), NullLogger<NodeAccess>.Instance);
 
         (await Access.AppMayCommandAsync(address, ct)).ShouldBeTrue("the harness allowed loopback");
         (await Restarted().AppMayCommandAsync(address, ct)).ShouldBeFalse("an Allow lasts until the node restarts");
@@ -340,37 +314,6 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task AGrantRevokedWhileItsSocketIsOpenStopsCountingAtOnce()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var hub = _harness.App.Services.GetRequiredService<EventHub>();
-        var issued = await Access.GrantAsync("Laptop", ct);
-        await using var laptop = NodeTransport.OverTcp(_harness.Transport.BaseAddress, new NodeGrant(issued.Token))
-            .CreateEventStream(SystemTimeProvider.Instance, NullLogger.Instance);
-        var drops = 0;
-        laptop.ConnectedChanged += (_, connected) =>
-        {
-            if (!connected)
-            {
-                Interlocked.Increment(ref drops);
-            }
-        };
-        laptop.Start(ct);
-
-        // Attached on BOTH sides: the node counts the laptop once it has accepted the socket, and the laptop says so only
-        // once its own connect has returned, a moment later. Waiting on the node's count alone let a loaded run revoke
-        // inside that moment and then read the laptop as not connected, which it had never yet been.
-        await NodeWait.UntilAsync("the laptop attached", _ => ValueTask.FromResult((hub.CommandingClientCount == 1 && laptop.IsConnected,
-            $"{hub.CommandingClientCount} commanding, laptop connected {laptop.IsConnected}")), ct);
-
-        (await Access.RevokeAsync(issued.Grant.Id, ct)).ShouldBeTrue();
-
-        hub.CommandingClientCount.ShouldBe(0, "its socket was upgraded with a grant it no longer holds");
-        laptop.IsConnected.ShouldBeTrue("revoking a grant closes nothing; the laptop goes on seeing");
-        Volatile.Read(ref drops).ShouldBe(0, "nor did the socket drop and come back");
-    }
-
-    [Fact(Timeout = 60_000)]
     public async Task AnIPv4AddressSeenThroughAnIPv6SocketIsTheIPv4Address()
     {
         // A dual-stack listener sees 192.168.1.5 as ::ffff:192.168.1.5; the Sharing panel shows and allows the first.
@@ -393,7 +336,9 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var client = NodeTestClients.ClientOf(local.Client);
 
         (await client.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeTrue();
-        (await client.RequestControlAsync("This machine", ct)).StatusCode.ShouldBe(400);
+        using var content = JsonContent.Create(new ControlRequestDto { Label = "this-machine", WireVersion = NodeWire.Version }, HostingJsonContext.Default.ControlRequestDto);
+        using var asked = await local.Client.PostAsync("api/v1/node/control/requests", content, ct);
+        asked.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await client.GetAccessAsync(ct)).IsSuccess.ShouldBeTrue("this machine manages who may command its rig");
 
         var hub = local.App.Services.GetRequiredService<EventHub>();
@@ -415,7 +360,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
 
         endpoints.Where(endpoint => endpoint.Metadata.GetMetadata<OpenToAskMetadata>() is not null)
             .Select(endpoint => endpoint.RoutePattern.RawText ?? "").Order(StringComparer.Ordinal).ToArray()
-            .ShouldBe(["/api/v1/node/control/requests", "/api/v1/node/control/requests/{id}/poll"], customMessage: "asking is the only command open to a stranger");
+            .ShouldBe(["/api/v1/node/control/requests", "/api/v1/node/control/requests/{id}/key", "/api/v1/node/control/requests/{id}/poll"], customMessage: "asking is the only command open to a stranger");
 
         string[] ninaReads =
         [

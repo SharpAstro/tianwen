@@ -565,7 +565,7 @@ public class WireframeSweepTests
         ["live session, focused"] = ["Calibrating Guider", "40s left", "Downloading #24\u2026", "Abort"],
         ["live session, the quit asks"] = ["Quit TianWen", "Escape: stay", "Stop the rig and quit", "Leave the rig running"],
         ["live session, the quit asks with a camera to warm up"] = ["Quit TianWen", "Escape: stay", "Warm up and disconnect"],
-        ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
+        ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Later", "Decline"],
         ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
         ["equipment, the mount tracks"] = ["Tracking"],
         ["equipment, the mount slews"] = ["Slewing"],

@@ -11,9 +11,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpAstro.AppShell;
 using Shouldly;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -307,10 +309,11 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     /// A real rig on the LAN (P6b): a node of its own over loopback TCP, which it treats as the LAN, holding a mount, a camera
     /// and a focuser of its own under an active profile with a site; connected as <see cref="RemoteRigActions"/> connects a
     /// bound rig (through the handler's grants, into its registry) and put on screen, its profile and access read once.
-    /// This client holds no grant on it until the test gives one (<see cref="GrantAsync"/>).
+    /// This client holds no grant on it until the test gives one (<see cref="GrantAsync"/>), or, not <paramref name="paired"/>,
+    /// neither a grant nor the rig's key.
     /// </summary>
     public async Task<(NodeHarness Node, RemoteRigConnection Connection, Profile Profile)> ConnectRigAsync(ITestOutputHelper output,
-        CancellationToken ct)
+        CancellationToken ct, bool paired = true)
     {
         var node = await NodeHarness.StartAsync(output, ct);
         _rigs.Add(node);
@@ -338,7 +341,17 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             Alias = "Observatory",
             LastAddress = node.Transport.BaseAddress.ToString(),
         };
-        var rig = RemoteRigConnection.TryConnect(binding, Contexts, peers: null, AppState.NodeGrants, SystemTimeProvider.Instance,
+        // As after a pairing: this window holds the rig's key, so its connection is encrypted from the first request on. The
+        // node grants the window's own key only when the test says so (GrantAsync).
+        var external = _services.GetRequiredService<IExternal>();
+        AppState.RigKeys = new RigKeys(new FileCredentialStore(Path.Combine(external.AppDataFolder.FullName, "Secrets")),
+            external.AppDataFolder, SystemTimeProvider.Instance, NullLogger.Instance);
+        if (paired)
+        {
+            await AppState.RigKeys.OwnForPairingAsync(ct);
+            AppState.RigKeys.Keep(nodeId, (await node.App.Services.GetRequiredService<LanDeviceKeys>().ReadOrMakeAsync(ct)).Public);
+        }
+        var rig = RemoteRigConnection.TryConnect(binding, Contexts, peers: null, AppState.RigKeys, SystemTimeProvider.Instance,
             NullLogger.Instance, _cts.Token).ShouldNotBeNull();
         _rigs.Add(rig);
         Handler.Rigs.Upsert(binding);
@@ -349,11 +362,11 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
         return (node, rig, profile);
     }
 
-    /// <summary>Grants this client control of <paramref name="rig"/>, as the rig's owner would, and has its view learn it.</summary>
-    public static async Task GrantAsync(NodeHarness node, RemoteRigConnection rig, CancellationToken ct)
+    /// <summary>Grants this client control of <paramref name="rig"/>, as a pairing would, and has its view learn it.</summary>
+    public async Task GrantAsync(NodeHarness node, RemoteRigConnection rig, CancellationToken ct)
     {
-        var issued = await node.App.Services.GetRequiredService<TianWen.Hosting.NodeAccess>().GrantAsync("This computer", ct);
-        rig.Transport.Grant.Token = issued.Token;
+        var own = await AppState.RigKeys.ShouldNotBeNull().OwnForPairingAsync(ct);
+        await node.App.Services.GetRequiredService<TianWen.Hosting.NodeAccess>().GrantAsync("this-computer", own.Public, ct);
         await rig.RefreshAccessNowAsync(ct);
         rig.MayCommand.ShouldBeTrue();
     }

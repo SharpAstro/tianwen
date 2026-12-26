@@ -121,7 +121,7 @@ public class RigContactAndFeedTests
             var contexts = new ViewContexts();
             var rigs = new RemoteRigRegistry();
             rigs.Upsert(binding);
-            await using var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, grants: null, SystemTimeProvider.Instance,
+            await using var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, keys: null, SystemTimeProvider.Instance,
                 NullLogger.Instance, ct).ShouldNotBeNull();
             rigs.Attach(rig);
 

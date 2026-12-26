@@ -19,7 +19,7 @@ namespace TianWen.Lib.Tests.Functional;
 public class ControlRequestOnThisComputerTests(ITestOutputHelper output)
 {
     [Fact(Timeout = 60_000)]
-    public async Task ARequestIsPutToWhoeverIsAtThisComputerAndTheirAllowIsTheNodes()
+    public async Task ARequestIsPutToWhoeverIsAtThisComputerAndTheirCodeIsTheNodes()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
@@ -27,23 +27,23 @@ public class ControlRequestOnThisComputerTests(ITestOutputHelper output)
         var access = h.Node.App.Services.GetRequiredService<NodeAccess>();
         var view = h.Contexts.Local.LiveSession;
 
-        var ticket = access.Request("Laptop, TianWen", IPAddress.Parse("192.168.1.20")).ShouldNotBeNull();
+        using var laptop = await AskingWindow.AskAsync(access, "laptop", IPAddress.Parse("192.168.1.20"), ct);
         await h.UntilAsync("the control request to reach the Live Session view", () =>
         {
             h.Handler.PollPreviewTelemetry();
             return view.ControlRequest is not null;
         }, ct);
 
-        view.ControlRequest.ShouldNotBeNull().Label.ShouldBe("Laptop, TianWen");
+        view.ControlRequest.ShouldNotBeNull().Label.ShouldBe("laptop");
         h.AppState.ActiveTab.ShouldBe(GuiTab.LiveSession, "the question is brought to the front");
         h.Contexts.Active.ShouldBeSameAs(h.Contexts.Local);
 
-        h.Post(new AnswerControlRequestSignal(view.ControlRequest.Id, Allow: true));
+        h.Post(new TypeControlCodeSignal(view.ControlRequest.Id, laptop.Code));
         await h.UntilSettledAsync(ct);
 
         view.ControlRequest.ShouldBeNull();
-        var outcome = await access.PollAsync(ticket.Id, ticket.Secret, ct);
-        outcome.State.ShouldBe(ControlRequestState.Granted);
+        access.Poll(laptop.Ticket.Id, laptop.Ticket.Secret).State.ShouldBe(ControlRequestState.Granted);
+        h.Local.Reply.ShouldNotBeNull().SecondCode.ShouldBe(TianWen.Hosting.Api.MachineNames.Spaced(laptop.SecondCode), "shown here, to be typed on the asking window");
     }
 
     [Fact(Timeout = 60_000)]
@@ -53,7 +53,7 @@ public class ControlRequestOnThisComputerTests(ITestOutputHelper output)
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         var access = h.Node.App.Services.GetRequiredService<NodeAccess>();
         var view = h.Contexts.Local.LiveSession;
-        access.Request("Laptop, TianWen", IPAddress.Parse("192.168.1.20")).ShouldNotBeNull();
+        using var laptop = await AskingWindow.AskAsync(access, "laptop", IPAddress.Parse("192.168.1.20"), ct);
         await h.UntilAsync("the waiting control request to reach the Live Session view", () =>
         {
             h.Handler.PollPreviewTelemetry();

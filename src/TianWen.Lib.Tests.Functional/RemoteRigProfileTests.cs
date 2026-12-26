@@ -40,7 +40,7 @@ public class RemoteRigProfileTests(ITestOutputHelper output)
             LastAddress = node.Transport.BaseAddress.ToString(),
         };
         var contexts = new ViewContexts();
-        await using (var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, grants: null, SystemTimeProvider.Instance, NullLogger.Instance, ct)
+        await using (var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, keys: null, SystemTimeProvider.Instance, NullLogger.Instance, ct)
             .ShouldNotBeNull())
         {
             (await rig.MaybeRefreshProfileAsync(ct)).ShouldBeTrue();
@@ -54,7 +54,7 @@ public class RemoteRigProfileTests(ITestOutputHelper output)
         contexts.All[1].RigProfile.ShouldBeNull("a rig let go leaves no profile on its view");
 
         // A binding that names a profile is planned with that one, whichever the rig runs.
-        await using var bound = RemoteRigConnection.TryConnect(binding with { RemoteProfileId = named.ProfileId }, contexts, peers: null, grants: null,
+        await using var bound = RemoteRigConnection.TryConnect(binding with { RemoteProfileId = named.ProfileId }, contexts, peers: null, keys: null,
             SystemTimeProvider.Instance, NullLogger.Instance, ct).ShouldNotBeNull();
         (await bound.MaybeRefreshProfileAsync(ct)).ShouldBeTrue();
         bound.Context.RigProfile.ShouldNotBeNull().Data.ShouldNotBeNull().SiteLatitude.ShouldBe(-31.27);
@@ -83,7 +83,7 @@ public class RemoteRigProfileTests(ITestOutputHelper output)
         var contexts = new ViewContexts();
         var rigs = new RemoteRigRegistry();
         rigs.SetBindings([binding, binding with { BindingId = Guid.NewGuid(), NodeId = "another-rig", Alias = "Another rig" }]);
-        await using var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, grants: null, SystemTimeProvider.Instance,
+        await using var rig = RemoteRigConnection.TryConnect(binding, contexts, peers: null, keys: null, SystemTimeProvider.Instance,
             NullLogger.Instance, ct).ShouldNotBeNull();
         rigs.Attach(rig);
         (await rig.MaybeRefreshProfileAsync(ct)).ShouldBeTrue();

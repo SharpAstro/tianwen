@@ -47,7 +47,8 @@ public class HomeSharingTests
         var posted = new List<object>();
         bus.Subscribe<AskForControlSignal>(s => posted.Add(s));
         bus.Subscribe<CancelControlAskSignal>(s => posted.Add(s));
-        bus.Subscribe<AnswerControlRequestSignal>(s => posted.Add(s));
+        bus.Subscribe<DeclineControlRequestSignal>(s => posted.Add(s));
+        bus.Subscribe<TypeControlCodeSignal>(s => posted.Add(s));
         bus.Subscribe<RevokeGrantSignal>(s => posted.Add(s));
         bus.Subscribe<AllowAppSignal>(s => posted.Add(s));
         bus.Subscribe<RevokeAppSignal>(s => posted.Add(s));
@@ -136,8 +137,7 @@ public class HomeSharingTests
         (string Hit, object Posted)[] actions =
         [
             ("Share", new SetLanShareSignal(false, binding)),
-            ("AllowRequest", new AnswerControlRequestSignal("request-1", true, binding)),
-            ("DeclineRequest", new AnswerControlRequestSignal("request-1", false, binding)),
+            ("DeclineRequest", new DeclineControlRequestSignal("request-1", binding)),
             ("Revoke:grant-1", new RevokeGrantSignal("grant-1", binding)),
             ("RevokeApp:192.168.1.30", new RevokeAppSignal("192.168.1.30", binding)),
             ("RevokeHost:sgp.lan", new RevokeHostSignal("sgp.lan", binding)),
@@ -163,7 +163,7 @@ public class HomeSharingTests
 
         var card = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit { Action: "HomeRig:This computer" });
         var panel = tab.GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("Sharing:")).ToArray();
-        panel.Length.ShouldBe(9);
+        panel.Length.ShouldBe(8);
         panel.ShouldAllBe(button => button.Y >= card.Y + card.Height, "the panel is under the cards, not over them");
         panel.ShouldAllBe(button => button.Y + button.Height <= renderer.Height && button.X + button.Width <= renderer.Width);
 

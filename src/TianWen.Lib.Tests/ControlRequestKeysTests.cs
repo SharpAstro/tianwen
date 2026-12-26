@@ -14,7 +14,8 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// A request for control of this computer's rig, answered from either tab (P6b of docs/plans/hardware-in-the-server.md,
-/// #1021): Enter declines, so an Enter meant for something else hands the rig to nobody; A allows; Escape answers it later.
+/// #1021): Enter declines, so an Enter meant for something else hands the rig to nobody; no key allows, since that takes the code of
+/// the asking window (#2981); Escape answers it later.
 /// It comes before the tab's own keys and after the quit's question.
 /// </summary>
 [Collection("UI")]
@@ -32,7 +33,8 @@ public class ControlRequestKeysTests
     private static List<object> Signals(SignalBus bus)
     {
         var signals = new List<object>();
-        bus.Subscribe<AnswerControlRequestSignal>(sig => signals.Add(sig));
+        bus.Subscribe<DeclineControlRequestSignal>(sig => signals.Add(sig));
+        bus.Subscribe<TypeControlCodeSignal>(sig => signals.Add(sig));
         bus.Subscribe<DismissControlRequestSignal>(sig => signals.Add(sig));
         bus.Subscribe<AnswerQuitSignal>(sig => signals.Add(sig));
         return signals;
@@ -48,14 +50,13 @@ public class ControlRequestKeysTests
         var state = new LiveSessionState { ControlRequest = Request };
         tab.Render(state, new RectF32(0f, 0f, 1280f, 800f), SystemTimeProvider.Instance);
 
-        tab.HandleInput(Key(InputKey.A)).ShouldBeTrue();
+        tab.HandleInput(Key(InputKey.A));
         tab.HandleInput(Key(InputKey.Enter)).ShouldBeTrue();
         tab.HandleInput(Key(InputKey.Escape)).ShouldBeTrue();
         bus.ProcessPending(new BackgroundTaskTracker());
 
         signals.ShouldBe([
-            new AnswerControlRequestSignal("request-1", Allow: true),
-            new AnswerControlRequestSignal("request-1", Allow: false),
+            new DeclineControlRequestSignal("request-1"),
             new DismissControlRequestSignal(),
         ]);
     }
@@ -95,8 +96,7 @@ public class ControlRequestKeysTests
         bus.ProcessPending(new BackgroundTaskTracker());
 
         signals.ShouldBe([
-            new AnswerControlRequestSignal("request-1", Allow: true),
-            new AnswerControlRequestSignal("request-1", Allow: false),
+            new DeclineControlRequestSignal("request-1"),
             new DismissControlRequestSignal(),
         ], "Enter declined rather than capturing a frame");
     }
