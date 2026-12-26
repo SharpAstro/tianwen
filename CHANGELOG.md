@@ -33,6 +33,12 @@ other commit hash from before 2026-04-22 no longer resolves anywhere.
 
 ## 12.0
 
+**A window and a rig pair by two typed codes** (#2981). Instead of a token sent with each request over plain HTTP, the
+window shows a code of six digits that is typed on the rig (`tianwen node allow <code>`; the fields on the screens come
+next), the rig then shows a second one that is typed on the window, and from then on everything between them is encrypted
+and each proves its key. **Every window pairs once again**: a grant from before ends at the node's first start, and a kept
+token is dropped. The node's wire is version 5, so a window and a rig need the same release to pair; seeing goes on.
+
 **The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
 nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
 stored secret, and the `Secrets` folder where there is none yet, are the owner's alone from the moment they are made (SharpAstro.AppShell 1.9.541).

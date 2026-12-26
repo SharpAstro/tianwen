@@ -1561,8 +1561,12 @@ over the socket or carry a live grant, re-evaluated as they are read, so a revok
 interactive-run grace (`NodeRunWatch`) keeps counting every watcher: a polar alignment someone is watching is not
 unwatched.
 
-**What it does not stop.** Plain HTTP: a token can be read off the wire, and a host name or an address can be spoofed.
-It closes "anyone who can reach the port", not a hostile LAN, which is TLS's job and a plan of its own.
+**What it does not stop.** Seeing stays plain HTTP, and the address or host name another application is allowed by can be
+spoofed. A TianWen window's commands go encrypted to a key checked by two codes (#2981).
+
+**Since #2981 a window and a rig pair** by two typed codes of six digits, a grant is to the window's key and no token is
+taken: what this section says of tokens is how it was first built. What holds now is in
+[../architecture/hosting-api.md](../architecture/hosting-api.md), "Who may command the node over TCP".
 
 #### P6b parts
 
