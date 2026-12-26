@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using Xunit;
@@ -332,6 +333,13 @@ public class NarrowbandCombinationTests
             new ImageMeta { ExposureDuration = TimeSpan.FromSeconds(1800) },
             new ImageMeta { ExposureDuration = TimeSpan.FromSeconds(900) }).ShouldBe(0.5);
         NarrowbandCombination.LineToBroadband(new ImageMeta(), new ImageMeta { ExposureDuration = TimeSpan.FromSeconds(900) }).ShouldBe(1.0);
+
+        // Two stacks reach two areas, so neither the sum nor the line less its continuum states one (#2952).
+        var reached = new PixelRect(0, 0, 5, 1);
+        NarrowbandCombination.AddLine(broadband.WithStackSection(reached), line.WithStackSection(reached), 0.5)
+            .ImageMeta.StackSection.ShouldBeNull();
+        ContinuumSubtractor.Subtract(line.WithStackSection(reached), broadband.WithStackSection(reached), 0.1)
+            .ImageMeta.StackSection.ShouldBeNull();
     }
 
     private static Image Plane(float max, int nanAt)

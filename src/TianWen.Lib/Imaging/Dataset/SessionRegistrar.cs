@@ -356,6 +356,12 @@ public static class SessionRegistrar
         Image? HalfMasterB = null)
     {
         /// <summary>
+        /// About the largest rectangle every sub reaches, which the retained master states (<see cref="ImageMeta.StackSection"/>).
+        /// <see cref="StatsRect"/> is the box around that region, and holds more where a sub is turned (#2952).
+        /// </summary>
+        public PixelRect ReachedRect { get; init; }
+
+        /// <summary>
         /// Every measured light that did NOT reach the master, with the stage that dropped it. Empty
         /// on a session that lost nothing, and on a hand-built session in a test.
         /// <para><see cref="GatedCount"/> and <see cref="SkippedCount"/> are the same information
@@ -753,7 +759,7 @@ public static class SessionRegistrar
             transforms.Add(t);
         }
         var (canvasShift, _, _, canvasW, canvasH) = CanvasGeometry.ComputeUnionCanvas(transforms, refW, refH);
-        var (footprints, statsRect) =
+        var (footprints, statsRect, reachedRect) =
             CanvasGeometry.ComputeFootprintsAndStatsRect(transforms, canvasShift, refW, refH, canvasW, canvasH);
         logger?.LogInformation("  [{Session}] canvas {W}x{H}, stats-rect {Rect}",
             session.Id, canvasW, canvasH, statsRect);
@@ -1091,7 +1097,7 @@ public static class SessionRegistrar
             var built = ImmutableArray.CreateBuilder<RegisteredSession>(2);
             foreach (var (label, pick) in new[] { (FlipSideFirst, sideOne), (FlipSideSecond, sideTwo) })
             {
-                var (_, sideStats) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+                var (_, sideStats, sideReached) = CanvasGeometry.ComputeFootprintsAndStatsRect(
                     [.. pick.Select(i => transforms[i])], canvasShift, refW, refH, canvasW, canvasH);
                 var sideIntegration = await IntegrateSubsetAsync(pick, $"_flip_{label}", sideStats);
                 var sideMaster = sideIntegration.Master;
@@ -1114,6 +1120,7 @@ public static class SessionRegistrar
                     useDrizzle ? IntegrationStrategyKind.BayerDrizzle : IntegrationStrategyKind.Float16Staged,
                     sideHalfA, sideHalfB)
                 {
+                    ReachedRect = sideReached,
                     WarpedSubs = warpedSubs,
                     RejectionMap = sideIntegration.TotalRejections > 0 ? sideIntegration.RejectionMap : null,
                     Coverage = sideIntegration.Coverage,
@@ -1135,6 +1142,7 @@ public static class SessionRegistrar
             useDrizzle ? IntegrationStrategyKind.BayerDrizzle : IntegrationStrategyKind.Float16Staged,
             halfA, halfB)
         {
+            ReachedRect = reachedRect,
             WarpedSubs = warpedSubs,
             FlipSides = sides,
             RejectionMap = integration.TotalRejections > 0 ? integration.RejectionMap : null,
