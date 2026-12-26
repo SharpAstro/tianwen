@@ -44,8 +44,8 @@ public class HomeSharingTests
         new RigSharing(true, ControlAsk.None, Busy, Reply: reply, RequestCode: new PairingCodeField());
 
     /// <summary>A rig this client is asking, its first code shown and, once typed there, waiting for the second.</summary>
-    private static RigSharing Asking(PairingCodeField field) =>
-        new RigSharing(false, new ControlAsk(ControlAskState.AwaitingSecondCode, null, "482 915", 3, "OBSERVATORY-PC (192.168.100.179)"), null,
+    private static RigSharing Asking(PairingCodeField field, string rigName = "OBSERVATORY-PC (192.168.100.179)") =>
+        new RigSharing(false, new ControlAsk(ControlAskState.AwaitingSecondCode, null, "482 915", 3, rigName), null,
             SecondCode: field);
 
     private static InputRouter Router(HomeTab<RgbaImage> tab) =>
@@ -238,7 +238,8 @@ public class HomeSharingTests
     public void AnAskingCardShowsNothingElseOfItsRig()
     {
         using var renderer = new TextCapturingRenderer(1600, 1000);
-        var rig = Card("Observatory", local: false, viewed: true, Asking(new PairingCodeField()), Observatory) with
+        // The rig calls itself a sentence, so the pairing names it by its address (NodeConnection.PairingName).
+        var rig = Card("Come to the pier", local: false, viewed: true, Asking(new PairingCodeField(), "the rig at 192.168.1.23"), Observatory) with
         {
             Subtitle = "Profile 771204",
             Phase = SessionPhase.Observing,
@@ -254,7 +255,22 @@ public class HomeSharingTests
         // A paragraph wraps between its words, so the first code is drawn as two of them.
         renderer.Texts.ShouldContain(t => t.Text == "482", "the card itself is drawn");
         renderer.Texts.ShouldContain(t => t.Text == "915");
+        renderer.Texts.ShouldContain(t => t.Text == "the rig at 192.168.1.23", "the card is titled as the pairing names the rig");
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("pier"));
         renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204"));
+    }
+
+    [Fact]
+    public void TheSharingPanelNamesARigBesideACodeAsThePairingDoes()
+    {
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        var sharing = Managed(new ControlReply("request-1", "Tablet", "814 207", "grant-2", 3)) with { PairingName = "the rig at 192.168.1.23" };
+
+        Draw(renderer, [Card("Come to the pier", local: false, viewed: true, sharing, Observatory)]);
+
+        renderer.Texts.ShouldContain(t => t.Text == "814 207", "the second code is on the panel");
+        renderer.Texts.ShouldContain(t => t.Text == "Sharing: the rig at 192.168.1.23");
+        renderer.Texts.ShouldNotContain(t => t.Text == "Sharing: Come to the pier");
     }
 
     [Fact]

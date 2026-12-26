@@ -375,7 +375,9 @@ namespace TianWen.UI.Abstractions
                 rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar(), .. actions])
                     .WithGap(6f).RowH(SharingRowHeight));
 
-            rows.Add(Layout.Builder.Text($"Sharing: {shown.Title}", BaseFontSize, style.BodyText).RowH(SharingRowHeight));
+            // Beside a code a rig is named as the pairing names it, never by the name it announces.
+            var rigName = pairing && binding is not null ? shown.Sharing.PairingName ?? "the rig" : shown.Title;
+            rows.Add(Layout.Builder.Text($"Sharing: {rigName}", BaseFontSize, style.BodyText).RowH(SharingRowHeight));
             Entry(RigSharing.DescribeLan(access),
                 SharingButton(access.Shared ? "Stop sharing" : "Share on the LAN", $"Sharing:{shown.Title}:Share", style,
                     () => bus.Post(new SetLanShareSignal(!access.Shared, binding))));
@@ -1171,7 +1173,7 @@ namespace TianWen.UI.Abstractions
         private static bool IsAsking(RigCard card) => card.Sharing is { IsAsking: true };
 
         /// <summary>
-        /// A card while this client asks its rig for control (#2981): its name, the first code with where it is typed, the
+        /// A card while this client asks its rig for control (#2981): the name the pairing uses, the first code with where it is typed, the
         /// field of the second code with Cancel, and where the pairing stands. Nothing else of the rig is on it: what the
         /// rig says over the network is not to stand beside a code. It takes no press, and the field stays where it is
         /// while the sentences under it change.
@@ -1186,7 +1188,8 @@ namespace TianWen.UI.Abstractions
 
             var rows = new List<Layout.Node>
             {
-                Layout.Builder.Text(card.Title, BaseFontSize * 1.05f, body).WStar().RowH(TitleRowHeight),
+                // Not the card's title, which is what the rig calls itself.
+                Layout.Builder.Text(sharing.Ask.RigName ?? "the rig", BaseFontSize * 1.05f, body).WStar().RowH(TitleRowHeight),
                 FormRowLayout.Paragraph(sharing.AskInstruction(), font, body),
             };
             var actions = new List<Layout.Node>(2);

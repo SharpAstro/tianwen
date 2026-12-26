@@ -10,11 +10,11 @@ namespace TianWen.UI.Abstractions;
 /// request for control stands, and, when this client may manage the rig, who else may: the Sharing panel's read.
 /// </summary>
 public sealed record RigSharing(bool MayCommand, ControlAsk Ask, NodeAccessDto? Access, bool AnotherKey = false,
-    ControlReply? Reply = null, PairingCodeField? RequestCode = null, PairingCodeField? SecondCode = null)
+    ControlReply? Reply = null, PairingCodeField? RequestCode = null, PairingCodeField? SecondCode = null, string? PairingName = null)
 {
     /// <summary>A node, as its connection knows it now.</summary>
     public static RigSharing Of(NodeConnection node) => new RigSharing(node.MayCommand, node.Ask, node.Access,
-        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey, node.Reply, node.RequestCode, node.SecondCode);
+        node.Mirror.Contact.Refusal == TianWen.Lib.Sequencing.NodeContactRefusal.AnotherKey, node.Reply, node.RequestCode, node.SecondCode, node.PairingName);
 
     /// <summary>
     /// The second code this rig shows for a window whose code was typed right here, or null once that window has connected
