@@ -23,9 +23,9 @@
     The app is started LOCAL-ONLY (TIANWEN_LOCAL_ONLY=1, unless the caller set the variable itself, to 0 for the
     LAN): it and any node it starts bind nothing but loopback and the node's socket, so a build in a fresh folder
     (a worktree) raises no Windows Firewall prompt, which comes once per executable path for a non-loopback bind.
-    No LAN rig is discovered (one bound earlier is still listed, offline) and no WiFi device is. The DEBUG inspector is left alone: a build against the
-    sibling sources answers multicast discovery until DIR.Lib 11.21 makes it a file registry, and a worktree's build
-    (no siblings found) has no inspector at all.
+    No LAN rig is discovered (one bound earlier is still listed, offline until its last address answers) and no WiFi
+    device is. The DEBUG inspector is left alone: a build against the sibling sources answers multicast discovery until
+    DIR.Lib 11.21 makes it a file registry, and a worktree's build (no siblings found) has no inspector at all.
 
 .PARAMETER App
     gui (tianwen-gui), fits (tianwen-fits), edit (tianwen-edit) or tui (the CLI's TUI, in a console window of its own).

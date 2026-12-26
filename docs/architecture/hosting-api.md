@@ -400,9 +400,31 @@ that does not prove the key gets no request: its card says whether the key is an
 encrypted (`NodeContact.Refusal`). The machine's key is one per user and data root, in the credential store
 (`DeviceKeyStore`, `AddDeviceKeys`).
 
-**What it does not stop.** Seeing stays plain HTTP, so what a node shows can be read on the LAN, and an address or a host
-name, which is all another application is allowed by, can be spoofed. A command from a TianWen window goes encrypted to a
-key that was checked by the two codes. The wire version is 5.
+**What it does not stop.** Encryption covers a window that has paired, what it watches and what it commands alike.
+Everything else on the port is plain HTTP:
+
+- **What a window only watches** (one that has not paired with the rig), and **what Alpaca and ninaAPI say**, commands
+  included, can be read and changed on the LAN. So can the LAN announcement.
+- **An address or a host name, which is all another application is allowed by, can be spoofed.**
+- **The two codes stop whoever is between the two computers.** That machine must end with the same codes on both sides
+  having chosen blind towards each (the rig is held to its key before it sees the window's), one chance in a million a
+  pairing, and each side gives out five codes in a row and then one a minute, so about one in 100,000 for as long as one
+  side waits (LAN.Lib's `docs/paired-encryption.md`).
+- **They do not stop** a person who types the code of a request they did not expect (it hands the rig to whoever asked,
+  and the question names only a computer's name and address), or whoever controls either computer or its user account,
+  which holds the key.
+- **They do not stop a nuisance.** One request waits at a time and the codes are rationed, so whoever can reach the rig can
+  keep anybody from pairing with it. Windows already paired do not notice. The codes hide nothing: the pairing's messages
+  go in the clear, and they only confirm that both sides saw the same ones.
+
+The wire version is 5.
+
+**Pinned by** `NodeAccessTests` (the gate and what each refusal says), `EncryptedConnectionTests`
+(the port takes both kinds, a grant to a key), `PairingTests` (the routes and their limits), `PairedRigByKeyTests` (a
+window takes a paired rig by its key alone), `PairedRigWholeWayTests` (two windows type the codes through their signals,
+then the window starts, answers, watches and aborts a run, and the rig's host saw each request encrypted),
+`GrantsEndTogetherTests` (a revoke, and the Host and Origin rule), `ControlRequestOnThisComputerTests` (the rig's question)
+and `RigControlTests`.
 
 **The clients** (P6b part 3, #2981). A window holds each rig's key in the credential store by the node's id (`RigKeys`),
 and a connection to such a rig is encrypted from its first request. A key the store would not take is held for as long as
@@ -424,9 +446,11 @@ revoked window keeps the rig's key, goes on seeing encrypted and may ask again. 
 key, and only when a person presses to pair again, does the ask go over a plain connection of its own, and the old key
 stays until the new second code was right. A view's runs and device actions go to the node on show through
 `CommandTargetOrSay`: this computer's, or a rig's once granted, never a rig only watched. A request to this computer's
-rig is drawn over its Live Session view (Decline, or Later), and is allowed by its code: `tianwen node allow <code>`,
-which prints the second code, since the screens' fields are not drawn yet. The Home board shows who may command each
-rig, with the Sharing panel of the rig on show under it.
+rig is drawn over its Live Session view with a field for the code the asking window shows (Decline, or Later), and then
+shows the second code until that window has connected or it is closed; the TUI asks it on its status bar, and
+`tianwen node allow <code>` answers it from a terminal. A rig's own Sharing panel takes the code and Decline too. The
+asking window shows its code on the rig's Home card, with a field for the second one, which is sent only once the rig
+has shown it. The Home board shows who may command each rig, with the Sharing panel of the rig on show under it.
 
 ## Six invariants on the session plane
 
@@ -1280,9 +1304,14 @@ USB.Lib U3 (#1755), and the warnings with it.
    app, from an allowed address or host. **A new route goes in its surface's group** (a new ninaAPI read owes
    `.ReadsOnly()`, only asking for control is `.OpenToAsk()`); `NodeAccessTests` fails on a route outside
    the groups. Refusals are each surface's own (a native 401, never the 403 a socket-only route keeps).
-   Control is asked through `LanInvites`; managing who may is socket-or-grant, and prompts and the quit
-   question count only clients that may command. Plain HTTP still: `docs/architecture/hosting-api.md`,
-   "Who may command the node over TCP".
+   A window and a rig pair by two typed codes (`LanPairingAsker`, `LanPairingAnswerer`; a request waits in
+   `LanInvites`), no token is taken, and a window that holds a rig's key talks to it encrypted and in no other way
+   (`NodeTransport.OverTcp`). Managing who may is socket-or-grant, a revoke ends what the grant made
+   (`NodeGrantOrigins`), a `Host` or `Origin` outside the node's own is refused before the gate (`NodeHostRule`), and
+   prompts and the quit question count only clients that may command. What stays plain:
+   `docs/architecture/hosting-api.md`, "Who may command the node over TCP". Pinned by `NodeAccessTests`,
+   `EncryptedConnectionTests`, `PairingTests`, `PairedRigByKeyTests`, `PairedRigWholeWayTests` and
+   `GrantsEndTogetherTests`.
 
 ## Moved from CLAUDE.md, 2026-11-15
 
