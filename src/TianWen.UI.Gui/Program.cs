@@ -86,14 +86,14 @@ SdlVulkanLog.Logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("SdlV
 var lanDiscovery = sp.GetService<LanDiscovery>();
 if (lanDiscovery is not null)
 {
-    // A transport that could not bind the discovery port runs ANNOUNCE-ONLY: this node still beacons but
-    // will never see a peer, so the Equipment tab's rig list stays empty and looks like a network with
+    // The window only listens, as it serves nothing to connect to. A transport that could not bind the
+    // discovery port hears nobody, so the Equipment tab's rig list stays empty and looks like a network with
     // nothing on it. Exactly one warning, which is what LanDiscoveryHostedService does for the server --
     // the GUI drives the lifecycle by hand, so it owes the same line. Known at construction (the bind is
     // in UdpLanTransport's ctor), so reading it before StartAsync is deliberate rather than early.
     if (lanDiscovery.Degradation is { } lanDegradation)
     {
-        logger.LogWarning("{Degradation}", lanDegradation);
+        logger.LogWarning("No rig on the LAN will be listed. This window only listens, and could not: {Degradation}", lanDegradation);
     }
 
     lanDiscovery.Changed += () => appState.NeedsRedraw = true;
