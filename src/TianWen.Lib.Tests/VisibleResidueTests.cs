@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Shouldly;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.StarRemoval;
+using TianWen.Lib.Imaging.StarRemoval.Scoring;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// Both sides of a starless picture (<see cref="VisibleResidue"/>, #2245): the stars it still shows, by brightness and by colour, and what
+/// it took that is no star.
+/// </summary>
+public class VisibleResidueTests(ITestOutputHelper output)
+{
+    private const int Size = 720;
+    private const double Fwhm = 2.6;
+    private const float Noise = 0.0004f;
+
+    // A light of 1 (its peak, in the photo's units) has this magnitude.
+    private const double Scale = 6.0;
+
+    // Two stars alone on the bright nebula, a third that the list has two magnitudes too faint, and a small galaxy on the dark sky that it has no star for.
+    private static readonly (double X, double Y) First = (560, 200), Second = (600, 420), Doubtful = (640, 560);
+    private static readonly (double X, double Y) Galaxy = (120, 360);
+
+    // The light of a star's form at a distance, peak 1.
+    private static double Form(double dx, double dy, double fwhm = Fwhm)
+        => Math.Pow(1.0 + (((dx * dx) + (dy * dy)) / (fwhm * fwhm) * 4.0 * (Math.Pow(2.0, 1.0 / 2.5) - 1.0)), -2.5);
+
+    // Dark sky on the left, a nebula with soft structure on the right.
+    private static double Ground(int channel, double x, double y)
+    {
+        var nebula = 1.0 / (1.0 + Math.Exp(-(x - 400.0) / 30.0));
+        var wave = 1.0 + (0.05 * Math.Sin(x / 37.0) * Math.Cos(y / 41.0));
+        return 0.01 + (nebula * wave * (channel switch { 0 => 0.030, 1 => 0.022, _ => 0.018 }));
+    }
+
+    // The three on the nebula and lone stars 52 px apart round them; and the fainter ones of the list, which the photo does not show.
+    private static List<(double X, double Y, double Peak)> StarsOfThePhoto()
+    {
+        var random = new Random(11);
+        var stars = new List<(double X, double Y, double Peak)> { (First.X, First.Y, 0.25), (Second.X, Second.Y, 0.18), (Doubtful.X, Doubtful.Y, 0.2) };
+        for (var row = 0; row < 13; row++)
+        {
+            for (var column = 0; column < 13; column++)
+            {
+                var (x, y) = (40.0 + (52 * column) + (4.0 * random.NextDouble()), 40.0 + (52 * row) + (4.0 * random.NextDouble()));
+                if (new[] { First, Second, Doubtful, Galaxy }.All(p => Math.Pow(p.X - x, 2) + Math.Pow(p.Y - y, 2) > 30 * 30))
+                {
+                    stars.Add((x, y, 0.012 * Math.Pow(20.0, random.NextDouble())));
+                }
+            }
+        }
+        return stars;
+    }
+
+    private static FrameStar[] Listed(List<(double X, double Y, double Peak)> stars)
+    {
+        var random = new Random(5);
+        return
+        [
+            .. stars.Select(static s => new FrameStar((float)s.X, (float)s.Y, (float)(Scale - (2.5 * Math.Log10(s.Peak)) + ((s.X, s.Y) == Doubtful ? 2.0 : 0.0)))),
+            .. Enumerable.Range(0, 200).Select(_ => new FrameStar((float)(Size * random.NextDouble()), (float)(Size * random.NextDouble()), (float)(Scale + 10.5 + (1.5 * random.NextDouble())))),
+        ];
+    }
+
+    // The ground with noise, and on it whatever light is asked for.
+    private static float[][,] Picture(int channels, int seed, Func<int, int, int, double>? light = null)
+    {
+        var random = new Random(seed);
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            planes[c] = new float[Size, Size];
+            for (var y = 0; y < Size; y++)
+            {
+                for (var x = 0; x < Size; x++)
+                {
+                    planes[c][y, x] = (float)(Ground(c, x, y) + (Noise * StarInjection.Gaussian(random)) + (light?.Invoke(c, x, y) ?? 0.0));
+                }
+            }
+        }
+        return planes;
+    }
+
+    private static Image ImageOf(float[][,] planes) => new(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+
+    private static double GalaxyLight(int x, int y) => 0.08 * Form(x - Galaxy.X, y - Galaxy.Y, 2.0 * Fwhm);
+
+    private static void Add(float[][,] planes, (double X, double Y) at, params double[] peaks)
+    {
+        for (var c = 0; c < planes.Length; c++)
+        {
+            for (var y = (int)at.Y - 14; y <= (int)at.Y + 14; y++)
+            {
+                for (var x = (int)at.X - 14; x <= (int)at.X + 14; x++)
+                {
+                    planes[c][y, x] += (float)(peaks[c] * Form(x - at.X, y - at.Y));
+                }
+            }
+        }
+    }
+
+    private static async Task<VisibleResidue> OpenAsync(int channels = 3)
+    {
+        var stars = StarsOfThePhoto();
+        var photo = Picture(channels, seed: 1, static (_, x, y) => GalaxyLight(x, y));
+        foreach (var star in stars)
+        {
+            Add(photo, (star.X, star.Y), [.. Enumerable.Repeat(star.Peak, channels)]);
+        }
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
+        return residue.ShouldNotBeNull(why);
+    }
+
+    // A starless picture: the photo's own ground and noise, the galaxy kept, and what a remover left at some places.
+    private static float[][,] Starless(int channels = 3, bool withGalaxy = true, params ((double X, double Y) At, double[] Peaks)[] left)
+    {
+        var planes = Picture(channels, seed: 1, withGalaxy ? static (_, x, y) => GalaxyLight(x, y) : null);
+        foreach (var (at, peaks) in left)
+        {
+            Add(planes, at, peaks);
+        }
+        return planes;
+    }
+
+    private static ResidueReading Read(VisibleResidue residue, float[][,] starless) => residue.Read(ImageOf(starless), TestContext.Current.CancellationToken);
+
+    private static int IndexAt(VisibleResidue residue, (double X, double Y) place)
+    {
+        var i = Enumerable.Range(0, residue.Sources.Length).MinBy(i => Math.Pow(residue.Sources[i].X - place.X, 2) + Math.Pow(residue.Sources[i].Y - place.Y, 2));
+        Math.Abs(residue.Sources[i].X - place.X).ShouldBeLessThan(1.5, "it is one of the photo's sources");
+        Math.Abs(residue.Sources[i].Y - place.Y).ShouldBeLessThan(1.5, "it is one of the photo's sources");
+        return i;
+    }
+
+    private static SeenSpot? At(VisibleResidue residue, ResidueReading reading, (double X, double Y) place) => reading.Seen[IndexAt(residue, place)];
+
+    [Fact]
+    public async Task AStarWhoseGreenAloneIsGoneIsSeenAsPurple()
+    {
+        var residue = await OpenAsync();
+
+        // What the 21 December model left of a star of 30 Doradus: 45 percent in red, 28 in blue, nothing in green.
+        var spot = At(residue, Read(residue, Starless(left: (First, [0.45 * 0.25, -0.01 * 0.25, 0.28 * 0.25]))), First).ShouldNotBeNull();
+
+        spot.Hue.ShouldBe(ResidueHue.Purple);
+        spot.Brightness.ShouldBeGreaterThan(0.0);
+    }
+
+    [Fact]
+    public async Task ASpotAsBrightAsItsSurroundingsIsSeenByItsColourAlone()
+    {
+        var residue = await OpenAsync();
+
+        // On the scale of the eye the three colours add up to about nothing there.
+        var spot = At(residue, Read(residue, Starless(left: (First, [0.012, -0.012, 0.009]))), First).ShouldNotBeNull();
+
+        spot.Hue.ShouldBe(ResidueHue.Purple);
+        spot.IsSeenByBrightness.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AStarLeftStandingIsBrightAndADugOneDark()
+    {
+        var residue = await OpenAsync();
+
+        var reading = Read(residue, Starless(left: [(First, [0.08, 0.08, 0.08]), (Second, [-0.016, -0.012, -0.010])]));
+
+        At(residue, reading, First).ShouldNotBeNull().Brightness.ShouldBeGreaterThan(VisibleResidue.LeastContrast);
+        At(residue, reading, Second).ShouldNotBeNull().Brightness.ShouldBeLessThan(-VisibleResidue.LeastContrast);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(1)]
+    public async Task ACleanPictureShowsNoStarAndEmptyPlacesReadTheSame(int channels)
+    {
+        var residue = await OpenAsync(channels);
+
+        var reading = Read(residue, Starless(channels));
+
+        output.WriteLine($"{residue.Sources.Length} sources, seen {reading.Seen.Count(static s => s is not null)}, empty places {100 * reading.EmptyShare:F2} %");
+        residue.Sources.Count(static s => s.Kind is SourceKind.Star).ShouldBeGreaterThan(130);
+        reading.Seen.Count(static s => s is not null).ShouldBeLessThanOrEqualTo(2);
+        reading.EmptyShare.ShouldBeLessThan(0.01);
+    }
+
+    [Fact]
+    public async Task WhatTheListHasNoStarForMustStayAndItsLossIsSaid()
+    {
+        var residue = await OpenAsync();
+
+        var galaxy = IndexAt(residue, Galaxy);
+        residue.Sources.Count(static s => s.Kind is SourceKind.NoStar).ShouldBe(1, "no star is taken for a galaxy");
+        residue.Sources[galaxy].Kind.ShouldBe(SourceKind.NoStar);
+        Read(residue, Starless()).Left[galaxy].ShouldBe(1.0, 0.1);
+        var lost = Read(residue, Starless(withGalaxy: false));
+        lost.Left[galaxy].ShouldBeLessThan(ResidueReading.LostShare);
+        lost.Asked[galaxy].ShouldBeFalse("a galaxy that is gone is lost, not left over");
+    }
+
+    [Fact]
+    public async Task WhatTheListDoesNotSettleIsAskedAboutWhereItWasTakenOutAndNotWhereItStayed()
+    {
+        var residue = await OpenAsync();
+        var doubtful = IndexAt(residue, Doubtful);
+        residue.Sources[doubtful].Kind.ShouldBe(SourceKind.Unsettled);
+
+        var takenOut = Read(residue, Starless(left: (Doubtful, [0.09, 0.0, 0.056])));
+        takenOut.Asked[doubtful].ShouldBeTrue();
+        takenOut.Seen[doubtful].ShouldNotBeNull().Hue.ShouldBe(ResidueHue.Purple);
+
+        var stayed = Read(residue, Starless(left: (Doubtful, [0.2, 0.2, 0.2])));
+        stayed.Asked[doubtful].ShouldBeFalse("it may be a knot of the nebula");
+        stayed.Seen[doubtful].ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task BesidePixelsWithoutDataAPlaceIsReadOnlyWhereItsRingHasDataAllRound()
+    {
+        // The star is bright enough to be looked for at the largest size, whose ring of 20 px reaches into the six rows without data.
+        (double X, double Y) atTheEdge = (586, 17);
+        var stars = StarsOfThePhoto();
+        stars.Add((atTheEdge.X, atTheEdge.Y, 0.25));
+        var photo = Picture(3, seed: 1);
+        foreach (var star in stars)
+        {
+            Add(photo, (star.X, star.Y), star.Peak, star.Peak, star.Peak);
+        }
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(WithoutItsFirstRows(photo)), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
+        residue.ShouldNotBeNull(why);
+
+        var clean = Read(residue, WithoutItsFirstRows(Starless(withGalaxy: false)));
+        var purple = Read(residue, WithoutItsFirstRows(Starless(withGalaxy: false, left: (atTheEdge, [0.45 * 0.25, 0.0, 0.28 * 0.25]))));
+
+        clean.Asked[IndexAt(residue, atTheEdge)].ShouldBeTrue();
+        At(residue, clean, atTheEdge).ShouldBeNull();
+        At(residue, purple, atTheEdge).ShouldNotBeNull().Hue.ShouldBe(ResidueHue.Purple);
+    }
+
+    private static float[][,] WithoutItsFirstRows(float[][,] planes)
+    {
+        foreach (var plane in planes)
+        {
+            for (var i = 0; i < 6 * Size; i++)
+            {
+                plane[i / Size, i % Size] = float.NaN;
+            }
+        }
+        return planes;
+    }
+
+    [Fact]
+    public async Task AMonoPhotoHasNoColours()
+    {
+        var residue = await OpenAsync(channels: 1);
+
+        var spot = At(residue, Read(residue, Starless(1, left: (First, [0.08]))), First).ShouldNotBeNull();
+
+        spot.IsSeenByBrightness.ShouldBeTrue();
+        spot.Hue.ShouldBe(ResidueHue.None);
+    }
+
+    [Fact]
+    public async Task APictureOfAnotherSizeOrWithoutThePhotosColoursIsRefused()
+    {
+        var residue = await OpenAsync();
+
+        Should.Throw<InvalidDataException>(() => Read(residue, [new float[Size, Size - 8], new float[Size, Size - 8], new float[Size, Size - 8]]));
+        Should.Throw<InvalidDataException>(() => Read(residue, [new float[Size, Size]]));
+    }
+
+    [Fact]
+    public async Task APhotoTheListCannotScaleSaysSo()
+    {
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(Picture(3, seed: 1)), [], cancellationToken: TestContext.Current.CancellationToken);
+
+        residue.ShouldBeNull();
+        why.ShouldNotBeNullOrEmpty();
+    }
+}
