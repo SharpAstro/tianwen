@@ -8,6 +8,7 @@ using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.SOFA;
 using static TianWen.Lib.Astrometry.CoordinateUtils;
 using TianWen.Lib.Extensions;
+using TianWen.Lib.Sequencing;
 
 namespace TianWen.Lib.Devices;
 
@@ -767,8 +768,8 @@ public interface IMountDriver : IDeviceDriver
 
     /// <summary>
     /// Waits until the mount says that it has stopped slewing: true then, false when it is not connected, is still slewing
-    /// after <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds, or was cancelled. One lost reply is asked again, never taken for
-    /// the end of the slew; a mount that does not answer any more throws.
+    /// after <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds, or was cancelled, which aborts the slew. One lost reply is asked
+    /// again, never taken for the end of the slew; a mount that does not answer any more throws.
     /// </summary>
     public async ValueTask<bool> WaitForSlewCompleteAsync(Func<CancellationToken, ValueTask>? onPoll, CancellationToken cancellationToken)
     {
@@ -782,27 +783,44 @@ public interface IMountDriver : IDeviceDriver
 
         // Measured on this computer's clock: a mount whose own clock does not answer can still say whether it slews.
         var started = TimeProvider.GetTimestamp();
-        while (!cancellationToken.IsCancellationRequested
-            && await this.ReadStatusAsync(IsSlewingAsync, cancellationToken)
-            && TimeProvider.GetElapsedTime(started) < maxSlewTime
-        )
+        try
         {
-            if (onPoll is not null)
+            while (await this.ReadStatusAsync(IsSlewingAsync, cancellationToken)
+                && TimeProvider.GetElapsedTime(started) < maxSlewTime
+            )
             {
-                await onPoll(cancellationToken);
+                if (onPoll is not null)
+                {
+                    await onPoll(cancellationToken);
+                }
+                await TimeProvider.SleepAsync(period, cancellationToken);
             }
-            await TimeProvider.SleepAsync(period, cancellationToken);
-        }
 
-        var isStillSlewing = await this.ReadStatusAsync(IsSlewingAsync, cancellationToken);
-        if (isStillSlewing && cancellationToken.IsCancellationRequested)
+            return !await this.ReadStatusAsync(IsSlewingAsync, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await AbortSlewAsync(cancellationToken);
+            // Not with the token that ended the wait: whatever is given that one throws before it does anything, and the mount slewed on to where nobody
+            // wanted it any more.
+            var mayStillSlew = true;
+            try
+            {
+                mayStillSlew = await this.ReadStatusAsync(IsSlewingAsync, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                // A read that failed is an unknown, never "it stands": the stop is sent all the same.
+                Logger.LogWarning(ex, "{Mount} does not say whether it still slews after the wait was cancelled, and is told to stop: {Message}", Name, ex.Message);
+            }
+
+            if (mayStillSlew)
+            {
+                // Asked again like a read, as at a mount's limit (MountLimitAction): a stop may be sent as often as it takes.
+                await ResilientCall.InvokeAsync(this, AbortSlewAsync, ResilientCallOptions.IdempotentRead with { OperationName = "stop" }, CancellationToken.None);
+            }
 
             return false;
         }
-
-        return !isStillSlewing;
     }
 
     /// <summary>
