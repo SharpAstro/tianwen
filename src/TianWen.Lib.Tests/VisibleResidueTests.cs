@@ -244,6 +244,44 @@ public class VisibleResidueTests(ITestOutputHelper output)
         At(residue, purple, atTheEdge).ShouldNotBeNull().Hue.ShouldBe(ResidueHue.Purple);
     }
 
+    // Fewer of a photo's frames reach its last rows, and their noise is as much higher. Read by the noise further in, one star in three that went cleanly there was seen.
+    [Fact]
+    public async Task InThePhotosNoisyLastRowsAStarThatWentCleanlyIsNotSeenAndOneLeftStandingIs()
+    {
+        var there = Enumerable.Range(0, 17).Select(static i => (X: 40.0 + (40 * i), Y: 702.0)).ToArray();
+        var stars = StarsOfThePhoto();
+        stars.RemoveAll(static s => s.Y > 670);
+        stars.AddRange(there.Select(static at => (at.X, at.Y, 0.06)));
+        var photo = WithNoisyLastRows(Picture(3, seed: 1));
+        foreach (var star in stars)
+        {
+            Add(photo, (star.X, star.Y), star.Peak, star.Peak, star.Peak);
+        }
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
+        residue.ShouldNotBeNull(why);
+
+        var clean = Read(residue, WithNoisyLastRows(Starless(withGalaxy: false)));
+        var standing = Read(residue, WithNoisyLastRows(Starless(withGalaxy: false, left: (there[8], [0.03, 0.03, 0.03]))));
+
+        output.WriteLine($"{there.Count(at => At(residue, clean, at) is not null)} of {there.Length} seen in the last rows");
+        there.Count(at => clean.Asked[IndexAt(residue, at)]).ShouldBe(there.Length);
+        there.Count(at => At(residue, clean, at) is not null).ShouldBe(0);
+        At(residue, standing, there[8]).ShouldNotBeNull().Brightness.ShouldBePositive();
+    }
+
+    private static float[][,] WithNoisyLastRows(float[][,] planes)
+    {
+        var random = new Random(9);
+        foreach (var plane in planes)
+        {
+            for (var i = 694 * Size; i < Size * Size; i++)
+            {
+                plane[i / Size, i % Size] += 7f * Noise * (float)StarInjection.Gaussian(random);
+            }
+        }
+        return planes;
+    }
+
     private static float[][,] WithoutItsFirstRows(float[][,] planes)
     {
         foreach (var plane in planes)

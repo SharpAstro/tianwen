@@ -96,7 +96,7 @@ public sealed record ResidueReading(ImmutableArray<double> Left, ImmutableArray<
 /// <see cref="LeastSpreads"/> spreads over the same reading at places without a star within <see cref="NearPx"/>, and
 /// <see cref="LeastContrast"/> off its surroundings. A nebula full of structure has a wide spread there, so its knots are not counted; and
 /// <see cref="ResidueReading.EmptyShare"/> says how often the test speaks up where nothing ever stood. Beside the photo's edge or pixels
-/// without data a place is read only at the sizes whose ring has data all round.</para>
+/// without data a place is read only at the sizes whose ring has data all round, and where fewer of its frames reach by its own coarser grain.</para>
 /// <para><b>Every place a source was taken from is asked about, listed or not.</b> A database of so many stars to the square degree ends early in a crowded
 /// field (#2964), and what a remover leaves of a star it does not hold is a leftover all the same.</para>
 /// </remarks>
@@ -124,7 +124,11 @@ public sealed class VisibleResidue
     // The scale's knee, in noises; and the photo's ceiling, as a share of its highest pixels.
     private const double KneeNoises = 4.0, CeilingShare = 0.6;
 
-    private const int MostEmptyPlaces = 40000, LeastNear = 12, EdgePx = 14;
+    // One place without a source to so many pixels, 127 within NearPx: with 29 of them (2026-12-26) a spot of 7.7 spreads read 13.9 in another draw of the places,
+    // and of two draws' finds on one plate under half were the same.
+    private const int PixelsToAnEmptyPlace = 50;
+
+    private const int LeastNear = 12, EdgePx = 14;
 
     private readonly Image _photo;
     private readonly BitMatrix? _absent;
@@ -242,7 +246,7 @@ public sealed class VisibleResidue
             var probe = z == 0 ? core : Probe.Of(Sizes[z], Fwhm);
             var empty = EmptyPlaces(places, probe);
             var spots = new Spot[empty.Count];
-            Over(empty.Count, cancellationToken, i => spots[i] = Spot.Of(probe.Read(starless, empty[i].X, empty[i].Y, Scaled)));
+            Over(empty.Count, cancellationToken, i => spots[i] = Spot.Of(probe.Read(starless, empty[i].X, empty[i].Y, Scaled), probe.GrainAt(starless, empty[i].X, empty[i].Y, Scaled)));
             var near = new CatalogueWitness.CellList(empty.Count, i => (empty[i].X, empty[i].Y));
             var all = Spread.Of(spots);
             var size = z;
@@ -253,8 +257,8 @@ public sealed class VisibleResidue
                 {
                     return;
                 }
-                var spot = Spot.Of(probe.Read(starless, x, y, Scaled));
-                var spread = Spread.Near(spots, near, places[i], all);
+                var spot = Spot.Of(probe.Read(starless, x, y, Scaled), probe.GrainAt(starless, x, y, Scaled));
+                var spread = Spread.Near(spots, near, places[i], all).AtGrain(spot.Grain);
                 var ground = probe.GroundAt(starless, x, y, Linear);
                 var would = 0.0;
                 for (var c = 0; c < ground.Length; c++)
@@ -281,7 +285,7 @@ public sealed class VisibleResidue
             var falsely = 0;
             Over(spots.Length, cancellationToken, i =>
             {
-                var spread = Spread.Near(spots, near, (empty[i].X, empty[i].Y), all);
+                var spread = Spread.Near(spots, near, (empty[i].X, empty[i].Y), all).AtGrain(spots[i].Grain);
                 var brightness = Math.Abs(spots[i].Brightness - spread.Middle);
                 if ((brightness > LeastContrast && brightness > LeastSpreads * spread.Brightness) || (spots[i].Cast > LeastContrast && spots[i].Cast > LeastSpreads * spread.Cast))
                 {
@@ -322,15 +326,16 @@ public sealed class VisibleResidue
                 places.Add((x, y));
             }
         }
-        if (places.Count > MostEmptyPlaces)
+        var most = Math.Max(1, _width * _height / PixelsToAnEmptyPlace);
+        if (places.Count > most)
         {
             var random = new Random(1);
-            for (var i = 0; i < MostEmptyPlaces; i++)
+            for (var i = 0; i < most; i++)
             {
                 var j = random.Next(i, places.Count);
                 (places[i], places[j]) = (places[j], places[i]);
             }
-            places.RemoveRange(MostEmptyPlaces, places.Count - MostEmptyPlaces);
+            places.RemoveRange(most, places.Count - most);
         }
         return places;
 
@@ -399,39 +404,42 @@ public sealed class VisibleResidue
         return steps.Count > 0 ? Math.Max(1.4826 * StatisticsHelper.MedianFast(steps.ToArray()) / Math.Sqrt(2.0), 1e-12) : 1e-12;
     }
 
-    // What a probe says of one place: how much brighter it is than its surroundings, and by how much each colour differs from that.
-    private readonly record struct Spot(double Brightness, double Cast, ResidueHue Hue)
+    // What a probe says of one place: how much brighter it is than its surroundings, by how much each colour differs from that, and the grain round it.
+    private readonly record struct Spot(double Brightness, double Cast, ResidueHue Hue, double Grain)
     {
-        public static Spot Of(double[] colours)
+        public static Spot Of(double[] colours, double grain)
         {
             var brightness = colours.Average();
             if (colours.Length < 3)
             {
-                return new Spot(brightness, 0.0, ResidueHue.None);
+                return new Spot(brightness, 0.0, ResidueHue.None, grain);
             }
             var (r, g, b) = (colours[0] - brightness, colours[1] - brightness, colours[2] - brightness);
             var hue = g < Math.Min(r, b) && Math.Min(r, b) - g > 0.3 * (Math.Max(r, b) - g) ? ResidueHue.Purple
                 : r >= g && r >= b ? ResidueHue.Red
                 : g >= b ? ResidueHue.Green
                 : ResidueHue.Blue;
-            return new Spot(brightness, Math.Sqrt((r * r) + (g * g) + (b * b)), hue);
+            return new Spot(brightness, Math.Sqrt((r * r) + (g * g) + (b * b)), hue, grain);
         }
     }
 
-    // How much the ground itself varies, by the places without a star: near one place, never under half of what it does over the photo.
-    private readonly record struct Spread(double Middle, double Brightness, double Cast)
+    // How much the ground itself varies, by the places without a star: near one place, never under half of what it does over the photo. Grain is those places' own.
+    private readonly record struct Spread(double Middle, double Brightness, double Cast, double Grain)
     {
         // What the middle of three colours' own noise reads, against the spread it stands for.
         private const double CastScale = 1.2;
+
+        // One place's grain is read off some eighty steps, so it counts from this much over its neighbours'.
+        private const double LeastRougher = 1.2;
 
         public static Spread Of(Spot[] spots)
         {
             if (spots.Length == 0)
             {
-                return new Spread(0.0, double.PositiveInfinity, double.PositiveInfinity);
+                return new Spread(0.0, double.PositiveInfinity, double.PositiveInfinity, 0.0);
             }
             var (_, mad) = StatisticsHelper.MedianAndMad(Array.ConvertAll(spots, static s => s.Brightness));
-            return new Spread(0.0, Math.Max(1.4826 * mad, 1e-9), Math.Max(CastScale * StatisticsHelper.MedianFast(Array.ConvertAll(spots, static s => s.Cast)), 1e-9));
+            return new Spread(0.0, Math.Max(1.4826 * mad, 1e-9), Math.Max(CastScale * StatisticsHelper.MedianFast(Array.ConvertAll(spots, static s => s.Cast)), 1e-9), GrainOf(spots));
         }
 
         public static Spread Near(Spot[] spots, CatalogueWitness.CellList places, (double X, double Y) at, Spread all)
@@ -439,12 +447,18 @@ public sealed class VisibleResidue
             var near = places.Within(at.X, at.Y, NearPx).Select(i => spots[i]).ToArray();
             if (near.Length < LeastNear)
             {
-                return new Spread(0.0, 2.0 * all.Brightness, 2.0 * all.Cast);
+                return new Spread(0.0, 2.0 * all.Brightness, 2.0 * all.Cast, all.Grain);
             }
             var (middle, mad) = StatisticsHelper.MedianAndMad(Array.ConvertAll(near, static s => s.Brightness));
             return new Spread(middle, Math.Max(1.4826 * mad, 0.5 * all.Brightness),
-                Math.Max(CastScale * StatisticsHelper.MedianFast(Array.ConvertAll(near, static s => s.Cast)), 0.5 * all.Cast));
+                Math.Max(CastScale * StatisticsHelper.MedianFast(Array.ConvertAll(near, static s => s.Cast)), 0.5 * all.Cast), GrainOf(near));
         }
+
+        /// <summary>The same where the picture has this grain. A place in the photo's last rows, which fewer of its frames reach, varies more than those a little further in.</summary>
+        public Spread AtGrain(double grain)
+            => grain > LeastRougher * Grain && Grain > 0.0 ? this with { Brightness = Brightness * grain / Grain, Cast = Cast * grain / Grain } : this;
+
+        private static double GrainOf(Spot[] spots) => StatisticsHelper.MedianFast(Array.ConvertAll(spots, static s => s.Grain));
     }
 
     // One size of spot: the pixels of its disc, and of the ring round it with the weights that say what a second order surface through them
@@ -592,6 +606,27 @@ public sealed class VisibleResidue
                 result[c] = (sum / _core.Length) - result[c];
             }
             return result;
+        }
+
+        /// <summary>The grain of the ring, the middle step between its neighbouring pixels, of the colours' mean that the brightness is read on.</summary>
+        public double GrainAt(Image image, int x, int y, Func<float, int, double> scale)
+        {
+            var (colours, width, height) = (Math.Min(3, image.ChannelCount), image.Width, image.Height);
+            var steps = new float[_ring.Length];
+            for (var c = 0; c < colours; c++)
+            {
+                var plane = image.GetChannelSpan(c);
+                for (var k = 0; k < steps.Length; k++)
+                {
+                    var (px, py) = (x + _ring[k].X, y + _ring[k].Y);
+                    steps[k] += (float)(scale(ValueAt(plane, width, height, px + 1, py), c) - scale(ValueAt(plane, width, height, px, py), c));
+                }
+            }
+            for (var k = 0; k < steps.Length; k++)
+            {
+                steps[k] = MathF.Abs(steps[k]) / colours;
+            }
+            return StatisticsHelper.MedianFast(steps);
         }
 
         /// <summary>What the ring says the ground at the disc is, per colour.</summary>
