@@ -4,8 +4,6 @@
     <OutputType>Library</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <!-- Derived; the version itself lives in src/Directory.Build.props (VersionMajorMinor). -->
-    <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
     <!-- The package id carries the org prefix (SharpAstro/.github#20). Up to 10.1 it was published as TianWen.Lib,
          deprecated on nuget.org in favour of this id; the move is why 11.0 is a major release. The assembly, the
          csproj and the namespaces keep their names. -->
