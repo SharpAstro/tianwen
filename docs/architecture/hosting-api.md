@@ -384,7 +384,19 @@ name, which is all another application is allowed by, can be spoofed. A command 
 key that was checked by the two codes. The wire version is 5.
 
 **The clients** (P6b part 3, #2981). A window holds each rig's key in the credential store by the node's id (`RigKeys`),
-and a connection to such a rig is encrypted from its first request. It reads whether it may command (`CallerMayCommand`)
+and a connection to such a rig is encrypted from its first request. A key the store would not take is held for as long as
+the program runs; only an entry in the form of the token from before pairing is dropped, and one in any other form stays
+and is a key that cannot be read. **A rig's binding says that it is paired** (`RemoteRigBinding.Paired`, set where the key
+is kept, gone when a person removes the rig). With it set and no key to read, the window opens no connection to the rig,
+not even to watch (`NodeTransport.Withheld`), its card says so and offers to pair again, and only that press goes over a
+plain connection. **A window counts itself as allowed to command only over the socket or an encrypted connection**,
+whatever an answer over plain HTTP says, and takes a second code only as six digits that came that way. No request to a
+rig follows a redirect or asks a proxy, and an answer that would redirect is a failed one. **A paired rig is looked for
+at each address it may have**: the last that proved its key, then each announced for its node id. A connection that does
+not prove the key, or gets no answer, moves to the next at the pace of the reconnects, and an announcement alone moves
+nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
+share one are titled apart (`RigNames.Titles`), and while a pairing is open every rig on the Home board is named as a
+pairing names it. It reads whether it may command (`CallerMayCommand`)
 and, when it may, the Sharing panel's read, at first contact, on `ACCESS-CHANGED` and every 30 s. It pairs with
 `NodeConnection.AskForControlAsync`, and, paired, the old connection is disposed and a new one takes the same view. A
 revoked window keeps the rig's key, goes on seeing encrypted and may ask again. Only where the rig answers with another
