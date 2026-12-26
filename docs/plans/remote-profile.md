@@ -900,7 +900,7 @@ Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Securit
   DI resolution, before its first frame, over a feature the app can live without. 38821 is outside
   that range, and a failed bind now degrades to announce-only (`ILanTransport.Degradation`, logged
   once at start-up by `LanDiscoveryHostedService` for the server and by `Program.cs` for the GUI, which
-  then lists no rig, as it only listens) rather than throwing. **Old and new nodes do not see each
+  then discovers no rig, as it only listens) rather than throwing. **Old and new nodes do not see each
   other**, so update every node together.
 - **TCP, the configured `tianwen-server` `--port`** (default **1888**) -- the actual native v1
   HTTP + WebSocket API a remote GUI/client connects to for control and mirroring. Inbound-only on

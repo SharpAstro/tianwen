@@ -87,13 +87,14 @@ var lanDiscovery = sp.GetService<LanDiscovery>();
 if (lanDiscovery is not null)
 {
     // The window only listens, as it serves nothing to connect to. A transport that could not bind the
-    // discovery port hears nobody, so the Equipment tab's rig list stays empty and looks like a network with
-    // nothing on it. Exactly one warning, which is what LanDiscoveryHostedService does for the server --
-    // the GUI drives the lifecycle by hand, so it owes the same line. Known at construction (the bind is
-    // in UdpLanTransport's ctor), so reading it before StartAsync is deliberate rather than early.
+    // discovery port hears nobody, so the Equipment tab finds no rig, which looks like a network with nothing
+    // on it (a rig bound earlier is still listed, as offline). Exactly one warning, which is what
+    // LanDiscoveryHostedService does for the server -- the GUI drives the lifecycle by hand, so it owes the
+    // same line. Known at construction (the bind is in UdpLanTransport's ctor), so reading it before
+    // StartAsync is deliberate rather than early.
     if (lanDiscovery.Degradation is { } lanDegradation)
     {
-        logger.LogWarning("No rig on the LAN will be listed. This window only listens, and could not: {Degradation}", lanDegradation);
+        logger.LogWarning("No rig on the LAN will be discovered. This window only listens, and could not: {Degradation}", lanDegradation);
     }
 
     lanDiscovery.Changed += () => appState.NeedsRedraw = true;
@@ -101,7 +102,7 @@ if (lanDiscovery is not null)
 }
 else
 {
-    logger.LogInformation("Local-only ({EnvVar}): no LAN discovery, so no LAN rig is listed; this window and its node bind nothing but loopback",
+    logger.LogInformation("Local-only ({EnvVar}): no LAN discovery, so no LAN rig is discovered; this window and its node bind nothing but loopback",
         LocalOnlyMode.EnvironmentVariable);
 }
 
