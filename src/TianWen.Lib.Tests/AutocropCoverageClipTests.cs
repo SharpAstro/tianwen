@@ -282,6 +282,33 @@ public class AutocropCoverageClipTests
         reached.ShouldBe(new PixelRect(start, start, length, length));
     }
 
+    /// <summary>
+    /// A data root can hold two copies of a turned sub, which register to the same transform, or to one an ulp off. Clipping
+    /// by the same quad twice crosses its edges with their own line, which put a vertex at infinity: the run died of an
+    /// array of that many columns, or the master stated no area (#2952).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATurnedSubHeldTwiceReachesWhatItReachesOnce(bool anUlpOff)
+    {
+        const int Width = 200, Height = 160;
+        var turned = new Matrix3x2(0.999924302f, 0.0123047177f, -0.0123047177f, 0.999924302f, 3.14333987f, -2.08518696f);
+        var copy = turned;
+        if (anUlpOff)
+        {
+            copy.M31 = MathF.BitIncrement(copy.M31);
+        }
+
+        var (_, _, once) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            [Matrix3x2.Identity, turned], Matrix3x2.Identity, Width, Height, Width, Height);
+        var (_, _, twice) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            [Matrix3x2.Identity, turned, copy], Matrix3x2.Identity, Width, Height, Width, Height);
+
+        once.ShouldNotBe(PixelRect.Empty);
+        twice.ShouldBe(once);
+    }
+
     private static Image Plane(System.Func<int, int, float> valueAt)
     {
         var plane = new float[Size, Size];

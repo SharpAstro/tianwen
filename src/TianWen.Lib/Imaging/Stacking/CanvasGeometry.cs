@@ -109,6 +109,9 @@ internal static class CanvasGeometry
         var clipFloat = new (float X, float Y)[4];
         var clipDouble = new (double X, double Y)[4];
         var footprints = new List<PixelRect>(transforms.Count);
+        // A sub held twice registers to the very same transform. Its copy changes nothing about what every frame reaches,
+        // and clipping by the same quad again crosses edges with their own line.
+        var reachedBy = new HashSet<Matrix3x2>(transforms.Count);
         for (var f = 0; f < transforms.Count; f++)
         {
             var t = transforms[f] * canvasShift;
@@ -138,7 +141,10 @@ internal static class CanvasGeometry
                 clipDouble[i] = (quad[i].X, quad[i].Y);
             }
             intersectionPoly = ClipConvex<float>(intersectionPoly, clipFloat);
-            reachedPoly = ClipConvex<double>(reachedPoly, clipDouble, exactOnStraightEdges: true);
+            if (reachedBy.Add(transforms[f]))
+            {
+                reachedPoly = ClipConvex<double>(reachedPoly, clipDouble, forReached: true);
+            }
             if (intersectionPoly.Count == 0)
             {
                 reachedPoly.Clear();
@@ -297,9 +303,9 @@ internal static class CanvasGeometry
     /// against the convex <paramref name="clip"/> polygon, both wound CW
     /// in canvas (y-down) axes. Returns the empty list when subject is
     /// fully outside clip. <typeparamref name="T"/> is the precision the clip is done in;
-    /// <paramref name="exactOnStraightEdges"/> is <see cref="IntersectSegment"/>'s.</summary>
+    /// <paramref name="forReached"/> is <see cref="IntersectSegment"/>'s.</summary>
     private static List<(T X, T Y)> ClipConvex<T>(List<(T X, T Y)> subject, ReadOnlySpan<(T X, T Y)> clip,
-        bool exactOnStraightEdges = false)
+        bool forReached = false)
         where T : IFloatingPointIeee754<T>
     {
         var output = new List<(T X, T Y)>(subject);
@@ -324,12 +330,12 @@ internal static class CanvasGeometry
                 var prevIn = prevSide >= T.Zero;
                 if (currIn)
                 {
-                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b, exactOnStraightEdges));
+                    if (!prevIn) output.Add(IntersectSegment(prev, curr, a, b, forReached));
                     output.Add(curr);
                 }
                 else if (prevIn)
                 {
-                    output.Add(IntersectSegment(prev, curr, a, b, exactOnStraightEdges));
+                    output.Add(IntersectSegment(prev, curr, a, b, forReached));
                 }
             }
         }
@@ -337,10 +343,12 @@ internal static class CanvasGeometry
     }
 
     /// <summary>Where the segment <paramref name="p1"/>-<paramref name="p2"/> crosses the line <paramref name="a"/>-<paramref name="b"/>.
-    /// With <paramref name="exactOnStraightEdges"/>, a crossing of an upright or level line takes that coordinate from the line:
-    /// computed, it is an ulp off it in either precision, and rounding inward from there costs a row or column (#2952).</summary>
+    /// With <paramref name="forReached"/>, a crossing of an upright or level line takes that coordinate from the line:
+    /// computed, it is an ulp off it in either precision, and rounding inward from there costs a row or column (#2952).
+    /// The crossing is also held to the segment: of two edges that are nearly parallel the divisor is about 0, and the
+    /// vertex computed from it lies anywhere up to infinity.</summary>
     private static (T X, T Y) IntersectSegment<T>((T X, T Y) p1, (T X, T Y) p2, (T X, T Y) a, (T X, T Y) b,
-        bool exactOnStraightEdges)
+        bool forReached)
         where T : IFloatingPointIeee754<T>
     {
         var dx = p2.X - p1.X;
@@ -349,9 +357,13 @@ internal static class CanvasGeometry
         var ey = b.Y - a.Y;
         var denom = dx * ey - dy * ex;
         var t = ((a.X - p1.X) * ey - (a.Y - p1.Y) * ex) / denom;
+        if (forReached)
+        {
+            t = T.IsFinite(t) ? T.Clamp(t, T.Zero, T.One) : T.Zero;
+        }
         return (
-            exactOnStraightEdges && ex == T.Zero ? a.X : p1.X + t * dx,
-            exactOnStraightEdges && ey == T.Zero ? a.Y : p1.Y + t * dy);
+            forReached && ex == T.Zero ? a.X : p1.X + t * dx,
+            forReached && ey == T.Zero ? a.Y : p1.Y + t * dy);
     }
 
     /// <summary>
