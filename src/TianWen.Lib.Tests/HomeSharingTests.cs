@@ -362,6 +362,49 @@ public class HomeSharingTests
         peers[1].ShouldBe("Observatory");
     }
 
+    // A rig whose key cannot be read, beside rigs told apart by their computers, at a narrow and a wide window. The capture
+    // is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(2000, 1100)]
+    public void ACardOfAPairedRigWithNoReadableKeyOffersToPairAgain(int width, int height)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        var shed = Guid.NewGuid();
+        var binding = new RemoteRigBinding { BindingId = Observatory, NodeId = "rig", Alias = "Observatory", Paired = true };
+        var why = RemoteRigActions.DescribeContact(
+            new NodeContact(NodeContactState.NotAnswering, null, NodeContactRefusal.NoKey), binding, Now);
+        ImmutableArray<RigCard> cards =
+        [
+            Card("This computer", local: true, viewed: false, new RigSharing(true, ControlAsk.None, new NodeAccessDto())),
+            Card("Observatory", local: false, viewed: true, new RigSharing(false, ControlAsk.None, null, PairAgain: true), Observatory)
+                with { Status = why ?? "", IsOnline = false },
+            Card("Observatory (THE-LONG-NAMED-SHED-COMPUTER)", local: false, viewed: false,
+                new RigSharing(false, ControlAsk.None, null), shed),
+        ];
+
+        var (tab, posted, bus) = Render(renderer, cards);
+        Keep(renderer, $"home-no-key-{width}");
+        // The sentence is longer than the card, so it is cut there and the whole of it is the line's hover.
+        tab.GetRegisteredRegions().Where(r => r.Tooltip == why).ShouldHaveSingleItem();
+        Press(tab, bus, "HomeAsk:Observatory");
+
+        posted.ShouldBe([new AskForControlSignal(Observatory)]);
+    }
+
+    private static void Keep(RgbaImageRenderer renderer, string name)
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } to)
+        {
+            return;
+        }
+
+        var surface = renderer.Surface;
+        Directory.CreateDirectory(to);
+        File.WriteAllBytes(Path.Combine(to, name + ".png"),
+            Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
+    }
+
     private static void Draw(TextCapturingRenderer renderer, ImmutableArray<RigCard> cards)
     {
         var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
