@@ -46,6 +46,9 @@ namespace TianWen.Cli.Tui
         /// <inheritdoc cref="WithForeground(SgrColor)"/>
         public RowPen WithForeground(RGBAColor32 foreground) => this with { Foreground = foreground };
 
+        /// <summary>This pen with its two colours swapped: what a block glyph leaves free of its cell is drawn, and the rest is the bar.</summary>
+        public RowPen Swapped => new RowPen(Background, Foreground);
+
         /// <summary>This pen as the style a text or button row takes.</summary>
         public VtStyle Style => new VtStyle(Foreground, Background);
 
