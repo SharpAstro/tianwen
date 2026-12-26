@@ -347,8 +347,22 @@ socket is open stops counting at once. A prompt waits only for a client present 
 `CommandingClientCount`): a watcher could answer neither. An interactive run's detach grace (`NodeRunWatch`) counts every
 client present, since a run someone watches is watched.
 
+**The TCP port takes encrypted connections beside plain ones** (#2981, LAN.Lib's `LanSessionStream`). A connection
+middleware on that endpoint only (`EncryptedConnections`, `UseNodeEncryption`), never the socket, reads the first byte
+without consuming it: an encrypted connection starts with a zero, an HTTP request with a letter. The peer proves a key,
+which is put on the connection as a feature, and **a grant can be to a key**: `NodeAccess` looks it up on every request,
+and an event socket asks by the key at every look, so a revoke counts at once and pairing again (which replaces the
+grant of a key) does not drop a socket. A key without a grant is as a caller over plain HTTP. A node that was never
+paired answers with an empty frame, so a window holding its old key is told it holds another; one whose key cannot be
+read closes the connection; both say so in the log at most once a minute. **A client that holds a rig's key**
+(`NodeTransport.OverTcp(address, own, rig)`) talks to it encrypted and in no other way, with no proxy, and a machine
+that does not prove the key gets no request: its card says whether the key is another one or the server does not talk
+encrypted (`NodeContact.Refusal`). The machine's key is one per user and data root, in the credential store
+(`DeviceKeyStore`, `AddDeviceKeys`). The pairing that hands the keys over is not yet built, so a window still asks for a
+token.
+
 **What it does not stop: plain HTTP.** A token can be read off the wire and an address or a host name spoofed. It
-closes "anyone who can reach the port", not a hostile LAN, which is TLS's job. The wire version moved to 3.
+closes "anyone who can reach the port", not a hostile LAN. The wire version moved to 3.
 
 **The clients** (P6b part 3). A connection over TCP keeps its token in the credential store by the node's id
 (`NodeGrants`) and presents it from its first request; it reads whether it may command (`CallerMayCommand`) and, when it
