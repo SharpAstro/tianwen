@@ -755,6 +755,68 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A session the recipe before this one made is kept by a resume, tile for tile: the grid moved into the
+        /// rectangle every sub reaches (#2980), and that costs no store a bake. The run says which recipe made it.
+        /// </summary>
+        [Fact]
+        public async Task Run_Resume_LeavesASessionOfThePreviousRecipeAsItIs()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+
+            var outDir = Path.Combine(_dir, "out");
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = outDir,
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+            var ledgerPath = Path.Combine(outDir, "stats", DatasetSessionLedger.FileName);
+            var made = (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Values.ShouldHaveSingleItem();
+
+            // The entry as the previous recipe wrote it: its version, and the fingerprint of that version.
+            var frames = (await SessionDiscovery.ScanAsync(options, cancellationToken: ct)).Frames;
+            var session = SessionDiscovery.GroupSessions(frames, options).Sessions.ShouldHaveSingleItem();
+            var digest = DatasetSessionLedger.CalibrationDigest(CalibrationResolver.Choose(
+                session, CalibrationResolver.GroupCalibration(frames.Select(f => f.Frame)), options.RequireGainMatch, options.MaxDarkTemperatureDelta));
+            DatasetSessionLedger.FingerprintOf(session, digest, options.RecipeKey()).ShouldBe(made.Fingerprint, "the fingerprint is computed as the run computes it");
+            var previous = DatasetSessionLedger.RecipeVersion - 1;
+            var older = made with { RecipeVersion = previous, Fingerprint = DatasetSessionLedger.FingerprintOf(session, digest, options.RecipeKey(), previous) };
+            await DatasetSessionLedger.AppendAsync(ledgerPath, older, ct);
+
+            var tiles = TileFiles(outDir).Order(StringComparer.Ordinal).ToArray();
+            tiles.ShouldNotBeEmpty();
+            var tileBytes = tiles.Select(File.ReadAllBytes).ToArray();
+            var manifestBytes = File.ReadAllBytes(first.ManifestPath);
+
+            var lines = new List<string>();
+            var resumed = await DatasetBuildRunner.RunAsync(options with { Resume = true }, logger: null, progress: new SyncProgress(lines.Add), cancellationToken: ct);
+
+            resumed.Redone.ShouldBe(0);
+            resumed.Resumed.ShouldBe(1);
+            lines.ShouldContain(l => l.Contains($"kept as recipe {previous} made it", StringComparison.Ordinal));
+            TileFiles(outDir).Order(StringComparer.Ordinal).ToArray().ShouldBe(tiles);
+            for (var i = 0; i < tiles.Length; i++)
+            {
+                File.ReadAllBytes(tiles[i]).ShouldBe(tileBytes[i], tiles[i]);
+            }
+            File.ReadAllBytes(first.ManifestPath).ShouldBe(manifestBytes);
+            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[older.SessionId].RecipeVersion.ShouldBe(previous);
+        }
+
+        /// <summary>
         /// A resume redoes a session whose lights moved and resumes the rest, and <c>--rebuild-session</c>
         /// rebuilds exactly the sessions it names.
         /// </summary>

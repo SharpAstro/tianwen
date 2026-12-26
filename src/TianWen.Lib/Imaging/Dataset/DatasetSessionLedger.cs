@@ -57,9 +57,12 @@ public static class DatasetSessionLedger
     /// 6 (2026-12-24, #2815): each frame's sky is levelled place by place before a drizzle's deposit and before a clip, so a colour master has no
     /// stripe from one pixel row to the next; sessions of recipe 5 are kept (<see cref="OldestKeptRecipe"/>). 7 (2026-12-25, #2922): the two greens of
     /// a camera that reads them at two levels are brought to one as a light is calibrated, with or without masters, so such a camera's master
-    /// and tiles have no fine rows in green; sessions of recipes 5 and 6 are kept.
+    /// and tiles have no fine rows in green; sessions of recipes 5 and 6 are kept. 8 (2026-12-27, #2980): the tile grid is laid out in the rectangle
+    /// every sub reaches (<c>ReachedRect</c>); sessions of recipes below 8 were tiled over the box around it (<c>StatsRect</c>), whose corners not
+    /// every turned sub reaches and where such a pixel was written as 0; sessions of recipes 5 to 7 are kept. An entry adopted from a PSF record
+    /// says 5 whatever recipe made its session.
     /// </summary>
-    public const int RecipeVersion = 7;
+    public const int RecipeVersion = 8;
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
