@@ -23,7 +23,7 @@ public class QuestionCardTests
 {
     private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 12, 23, 11, 0, 0, TimeSpan.Zero);
 
-    public static TheoryData<string> Questions => ["a prompt", "the quit", "the quit with a camera to warm up", "a request for control", "a refused profile switch"];
+    public static TheoryData<string> Questions => ["a prompt", "the quit", "the quit with a camera to warm up", "a request for control", "a wrong code", "the second code", "a refused profile switch"];
 
     /// <summary>Draws <paramref name="question"/> over its tab; what must be read on it, and its answers from left to right.</summary>
     internal static (PixelWidgetBase<RgbaImage> Tab, string[] Sentences, string[] Answers) Ask(string question, WireframeRenderer renderer, float scale)
@@ -67,6 +67,20 @@ public class QuestionCardTests
                 (sentences, answers) = ([ControlRequestQuestion.Title, ControlRequestQuestion.Message(request), .. ControlRequestQuestion.KeyHint.Split("   ")],
                     ["ControlRequestLater", "ControlRequestDecline"]);
                 break;
+            case "a wrong code":
+            case "the second code":
+                var asked = new PendingControlRequestDto { Id = "1", Label = "SEB-SURFACE-in-the-living-room", Address = "192.168.100.179" };
+                var wrong = question == "a wrong code";
+                state = new LiveSessionState
+                {
+                    ControlRequest = asked,
+                    ControlReply = wrong ? new ControlReply("1", "a window", null, null, 2) : new ControlReply("1", "a window", "814 207", "grant-1", 3),
+                };
+                (sentences, answers) = wrong
+                    ? ([ControlRequestQuestion.Message(asked), ControlRequestQuestion.TriesLeft(state.ControlReply).ShouldNotBeNull()],
+                        ["ControlRequestLater", "ControlRequestDecline"])
+                    : ((string[])[ControlRequestQuestion.SecondCodeMessage, "814 207", ControlRequestQuestion.SecondCodeStays], (string[])["ControlRequestClose"]);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(question), question, "no such question");
         }
@@ -108,6 +122,33 @@ public class QuestionCardTests
 
             Wireframe.Check(frame).ShouldBeEmpty(at);
         }
+    }
+
+    /// <summary>A label that holds a code is not a computer's name, so the question stands without it (#2981).</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void NoWordOfTheOtherSideStandsOnTheQuestion(int? triesLeftOrSecondCode)
+    {
+        var request = new PendingControlRequestDto { Id = "1", Label = "Tablet-771204", Address = "192.168.100.179" };
+        var reply = triesLeftOrSecondCode switch
+        {
+            null => null,
+            2 => new ControlReply("1", "Tablet-771204", null, null, 2),
+            _ => new ControlReply("1", "Tablet-771204", "814 207", "grant-1", 3),
+        };
+        using var renderer = new WireframeRenderer(1600, 900);
+        var tab = new LiveSessionTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text };
+
+        renderer.Begin();
+        tab.Render(new LiveSessionState { ControlRequest = request, ControlReply = reply }, new RectF32(0f, 0f, renderer.Width, renderer.Height),
+            new FakeTimeProviderWrapper(Now));
+
+        var read = string.Join(' ', renderer.Frame.Texts.Select(static t => t.Text));
+        read.ShouldContain(reply?.SecondCode ?? "192.168.100.179", customMessage: "the question is drawn");
+        read.ShouldNotContain("771204");
+        ControlRequestQuestion.OneLine(request, reply, "").ShouldNotContain("771204");
     }
 
     /// <summary>The equipment tab's notice let a press beside its card through to the rows under it, a device's switch among them. The answers are still pressed.</summary>
