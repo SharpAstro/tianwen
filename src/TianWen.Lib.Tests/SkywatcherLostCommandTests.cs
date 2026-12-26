@@ -534,6 +534,39 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
+    /// A connect finds that the power was gone by the axes, which are not initialised, and then initialises them. Where it fails after that, the next one sees nothing of it any
+    /// more on a board that came back a step off its home, so what the first one found stands.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ALossThatAConnectFoundIsKeptThoughItThenFailed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        await LosePowerAStepOffHomeAsync(rig, ct);
+        rig.Link.WatchCommands(static sent => sent.StartsWith(":P1", StringComparison.Ordinal) ? LinkFault.CommandLost : LinkFault.None);
+        await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.ConnectAsync(ct));
+        rig.Link.Sent.ShouldContain(":F2", "premise: it had initialised the axes");
+        rig.Link.Watch();
+
+        await rig.Mount.ConnectAsync(ct);
+
+        rig.Mount.PositionLoss.ShouldNotBeNull();
+        await rig.Mount.RestorePositionAsync(MountPositionRestore.LastKnown, ct);
+        await rig.Mount.DisconnectAsync(ct);
+        await rig.Mount.ConnectAsync(ct);
+        rig.Mount.PositionLoss.ShouldBeNull("it was restored since");
+    }
+
+    /// <summary>The power goes while nobody is connected, and the board comes back reading one step off its home.</summary>
+    private static async Task LosePowerAStepOffHomeAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await rig.Mount.DisconnectAsync(cancellationToken);
+        rig.Board.PowerCycle();
+        (await AskBoardAsync(rig, ":E2010080\r", cancellationToken)).ShouldBe("=");
+        rig.Board.Steps.ShouldBe((0, 1), "premise: a step off its home");
+    }
+
+    /// <summary>
     /// A poll that comes in the middle of a connect reads axes that are not initialised, as the connect does a moment later. It leaves it to that: a board that comes back a
     /// step off its home shows by nothing else that its power was gone, and whoever initialises the axes first wipes that out.
     /// </summary>
@@ -542,10 +575,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: false, ct);
-        await rig.Mount.DisconnectAsync(ct);
-        rig.Board.PowerCycle();
-        (await AskBoardAsync(rig, ":E2010080\r", ct)).ShouldBe("=");
-        rig.Board.Steps.ShouldBe((0, 1), "premise: a step off its home");
+        await LosePowerAStepOffHomeAsync(rig, ct);
         // The next evening, in a program that was started again.
         var later = new Rig(rig.Device, rig.Services, rig.Clock);
         bool? isTracking = null;
