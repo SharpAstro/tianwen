@@ -356,7 +356,7 @@ public static class SessionRegistrar
         Image? HalfMasterB = null)
     {
         /// <summary>
-        /// The largest rectangle every sub reaches, which the retained master states (<see cref="ImageMeta.StackSection"/>).
+        /// About the largest rectangle every sub reaches, which the retained master states (<see cref="ImageMeta.StackSection"/>).
         /// <see cref="StatsRect"/> is the box around that region, and holds more where a sub is turned (#2952).
         /// </summary>
         public PixelRect ReachedRect { get; init; }
