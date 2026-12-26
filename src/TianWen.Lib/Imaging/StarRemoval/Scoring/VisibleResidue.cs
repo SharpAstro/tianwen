@@ -129,6 +129,9 @@ public sealed class VisibleResidue
     // and of two draws' finds on one plate under half were the same.
     private const int PixelsToAnEmptyPlace = 50;
 
+    // Every so many of them is asked itself, for how often the test speaks up where nothing ever stood.
+    private const int ToAnEmptyAsked = 4;
+
     private const int LeastNear = 12, EdgePx = 14;
 
     private readonly Image _photo;
@@ -243,13 +246,14 @@ public sealed class VisibleResidue
 
         var seen = new SeenSpot?[places.Length];
         var (falselySeen, empties) = (0L, 0L);
+        using var read = new ScaledPicture(starless, this, cancellationToken);
         for (var z = 0; z < Sizes.Length; z++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var probe = z == 0 ? core : Probe.Of(Sizes[z], Fwhm);
             var empty = EmptyPlaces(places, probe);
             var spots = new Spot[empty.Count];
-            Over(empty.Count, cancellationToken, i => spots[i] = Spot.Of(probe.Read(starless, empty[i].X, empty[i].Y, Scaled), probe.GrainAt(starless, empty[i].X, empty[i].Y, Scaled)));
+            Over(empty.Count, cancellationToken, i => spots[i] = probe.At(read, empty[i].X, empty[i].Y));
             var near = new CatalogueWitness.CellList(empty.Count, i => (empty[i].X, empty[i].Y));
             var all = Spread.Of(spots);
             var size = z;
@@ -260,7 +264,7 @@ public sealed class VisibleResidue
                 {
                     return;
                 }
-                var spot = Spot.Of(probe.Read(starless, x, y, Scaled), probe.GrainAt(starless, x, y, Scaled));
+                var spot = probe.At(read, x, y);
                 var spread = Spread.Near(spots, near, places[i], all).AtGrain(spot.Grain);
                 var ground = probe.GroundAt(starless, x, y, Linear);
                 var would = 0.0;
@@ -286,8 +290,10 @@ public sealed class VisibleResidue
                 seen[i] = new SeenSpot(2.0 * probe.CorePx, brightness, spreads, spot.Cast, cast, byColour ? spot.Hue : ResidueHue.None) { IsSeenByBrightness = byBrightness };
             });
             var falsely = 0;
-            Over(spots.Length, cancellationToken, i =>
+            var some = (spots.Length + ToAnEmptyAsked - 1) / ToAnEmptyAsked;
+            Over(some, cancellationToken, k =>
             {
+                var i = k * ToAnEmptyAsked;
                 var spread = Spread.Near(spots, near, (empty[i].X, empty[i].Y), all).AtGrain(spots[i].Grain);
                 var brightness = Math.Abs(spots[i].Brightness - spread.Middle);
                 if ((brightness > LeastContrast && brightness > LeastSpreads * spread.Brightness) || (spots[i].Cast > LeastContrast && spots[i].Cast > LeastSpreads * spread.Cast))
@@ -296,7 +302,7 @@ public sealed class VisibleResidue
                 }
             });
             falselySeen += falsely;
-            empties += spots.Length;
+            empties += some;
         }
 
         return new ResidueReading([.. left], [.. asked], [.. seen], empties > 0 ? (double)falselySeen / empties : 0.0);
@@ -464,6 +470,63 @@ public sealed class VisibleResidue
         private static double GrainOf(Spot[] spots) => StatisticsHelper.MedianFast(Array.ConvertAll(spots, static s => s.Grain));
     }
 
+    // A picture on the scale that a spot is read on: every pixel as it is and as the middle one of its three by three, and the step to its right hand neighbour, of the
+    // colours' mean. Worked out once: a ring has hundreds of pixels, and there are hundreds of thousands of rings to a photo.
+    private sealed class ScaledPicture : IDisposable
+    {
+        private readonly ScratchMemory<float> _planes;
+        private readonly int _pixels;
+
+        public ScaledPicture(Image picture, VisibleResidue photo, CancellationToken cancellationToken)
+        {
+            (Colours, Width, _pixels) = (photo._colours, picture.Width, picture.Width * picture.Height);
+            _planes = ScratchMemory.Rent<float>(((2 * Colours) + 1) * _pixels);
+            var (width, height) = (picture.Width, picture.Height);
+            Over(height, cancellationToken, y =>
+            {
+                Span<float> nine = stackalloc float[9];
+                for (var c = 0; c < Colours; c++)
+                {
+                    var plane = picture.GetChannelSpan(c);
+                    var light = Row(c, y);
+                    var middle = Row(Colours + c, y);
+                    for (var x = 0; x < width; x++)
+                    {
+                        light[x] = (float)photo.Scaled(Probe.ValueAt(plane, width, height, x, y), c);
+                        middle[x] = (float)photo.Scaled(Probe.MiddleOfNine(plane, width, height, x, y, nine), c);
+                    }
+                }
+                var steps = Row(2 * Colours, y);
+                for (var x = 0; x + 1 < width; x++)
+                {
+                    var step = 0f;
+                    for (var c = 0; c < Colours; c++)
+                    {
+                        step += Row(c, y)[x + 1] - Row(c, y)[x];
+                    }
+                    steps[x] = MathF.Abs(step) / Colours;
+                }
+                steps[width - 1] = 0f;
+            });
+        }
+
+        public int Colours { get; }
+
+        public int Width { get; }
+
+        public ReadOnlySpan<float> Light(int colour) => Plane(colour);
+
+        public ReadOnlySpan<float> Middle(int colour) => Plane(Colours + colour);
+
+        public ReadOnlySpan<float> Steps => Plane(2 * Colours);
+
+        public void Dispose() => ((IDisposable)_planes).Dispose();
+
+        private Span<float> Plane(int at) => _planes.GetSpan().Slice(at * _pixels, _pixels);
+
+        private Span<float> Row(int plane, int y) => _planes.GetSpan().Slice((plane * _pixels) + (y * Width), Width);
+    }
+
     // One size of spot: the pixels of its disc, and of the ring round it with the weights that say what a second order surface through them
     // has at the disc. A ring pixel is read as the middle one of its three by three, so a single hot one says nothing.
     private sealed class Probe
@@ -611,48 +674,58 @@ public sealed class VisibleResidue
             return result;
         }
 
-        /// <summary>The grain of the ring, the middle step between its neighbouring pixels, of the colours' mean that the brightness is read on.</summary>
-        public double GrainAt(Image image, int x, int y, Func<float, int, double> scale)
+        /// <summary>What it says of a place whose ring lies on the picture.</summary>
+        public Spot At(ScaledPicture picture, int x, int y)
         {
-            var (colours, width, height) = (Math.Min(3, image.ChannelCount), image.Width, image.Height);
-            var steps = new float[_ring.Length];
-            for (var c = 0; c < colours; c++)
+            var at = (y * picture.Width) + x;
+            var colours = new double[picture.Colours];
+            for (var c = 0; c < colours.Length; c++)
             {
-                var plane = image.GetChannelSpan(c);
-                for (var k = 0; k < steps.Length; k++)
+                var light = picture.Light(c);
+                var middle = picture.Middle(c);
+                var (sum, ground) = (0.0, 0.0);
+                foreach (var (dx, dy) in _core)
                 {
-                    var (px, py) = (x + _ring[k].X, y + _ring[k].Y);
-                    steps[k] += (float)(scale(ValueAt(plane, width, height, px + 1, py), c) - scale(ValueAt(plane, width, height, px, py), c));
+                    sum += light[at + (dy * picture.Width) + dx];
                 }
+                for (var k = 0; k < _ring.Length; k++)
+                {
+                    ground += _weights[k] * middle[at + (_ring[k].Y * picture.Width) + _ring[k].X];
+                }
+                colours[c] = (sum / _core.Length) - ground;
             }
-            for (var k = 0; k < steps.Length; k++)
+            // The grain of the ring: the middle step between its neighbouring pixels, of the colours' mean that the brightness is read on.
+            var steps = picture.Steps;
+            Span<float> here = _ring.Length <= 2048 ? stackalloc float[_ring.Length] : new float[_ring.Length];
+            for (var k = 0; k < here.Length; k++)
             {
-                steps[k] = MathF.Abs(steps[k]) / colours;
+                here[k] = steps[at + (_ring[k].Y * picture.Width) + _ring[k].X];
             }
-            return StatisticsHelper.MedianFast(steps);
+            return Spot.Of(colours, StatisticsHelper.MedianFast(here));
         }
 
         /// <summary>What the ring says the ground at the disc is, per colour.</summary>
         public double[] GroundAt(Image image, int x, int y, Func<float, int, double> scale)
         {
             var result = new double[Math.Min(3, image.ChannelCount)];
+            Span<float> nine = stackalloc float[9];
             for (var c = 0; c < result.Length; c++)
             {
                 var plane = image.GetChannelSpan(c);
                 for (var k = 0; k < _ring.Length; k++)
                 {
-                    result[c] += _weights[k] * scale(MiddleOfNine(plane, image.Width, image.Height, x + _ring[k].X, y + _ring[k].Y), c);
+                    result[c] += _weights[k] * scale(MiddleOfNine(plane, image.Width, image.Height, x + _ring[k].X, y + _ring[k].Y, nine), c);
                 }
             }
             return result;
         }
 
-        private static float ValueAt(ReadOnlySpan<float> plane, int width, int height, int x, int y)
+        public static float ValueAt(ReadOnlySpan<float> plane, int width, int height, int x, int y)
             => plane[(Math.Clamp(y, 0, height - 1) * width) + Math.Clamp(x, 0, width - 1)] is var v && float.IsFinite(v) ? v : 0f;
 
-        private static float MiddleOfNine(ReadOnlySpan<float> plane, int width, int height, int x, int y)
+        // Nineteen exchanges put the middle one of nine in its place.
+        public static float MiddleOfNine(ReadOnlySpan<float> plane, int width, int height, int x, int y, Span<float> nine)
         {
-            Span<float> nine = stackalloc float[9];
             var n = 0;
             for (var dy = -1; dy <= 1; dy++)
             {
@@ -661,8 +734,34 @@ public sealed class VisibleResidue
                     nine[n++] = ValueAt(plane, width, height, x + dx, y + dy);
                 }
             }
-            nine.Sort();
+            Order(nine, 1, 2);
+            Order(nine, 4, 5);
+            Order(nine, 7, 8);
+            Order(nine, 0, 1);
+            Order(nine, 3, 4);
+            Order(nine, 6, 7);
+            Order(nine, 1, 2);
+            Order(nine, 4, 5);
+            Order(nine, 7, 8);
+            Order(nine, 0, 3);
+            Order(nine, 5, 8);
+            Order(nine, 4, 7);
+            Order(nine, 3, 6);
+            Order(nine, 1, 4);
+            Order(nine, 2, 5);
+            Order(nine, 4, 7);
+            Order(nine, 4, 2);
+            Order(nine, 6, 4);
+            Order(nine, 4, 2);
             return nine[4];
+
+            static void Order(Span<float> values, int low, int high)
+            {
+                if (values[low] > values[high])
+                {
+                    (values[low], values[high]) = (values[high], values[low]);
+                }
+            }
         }
     }
 }
