@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Calibration
 {
@@ -35,11 +36,10 @@ namespace TianWen.Lib.Imaging.Calibration
     /// per-frame test only needs to be strong enough that random noise cannot repeat at the same
     /// pixel in 80% of frames, because PERSISTENCE is what carries the specificity here.</para>
     ///
-    /// <para><b>Degenerate case:</b> an unmoved session (no dither, no drift) cannot separate the
-    /// two populations by this method, so <see cref="BuildMask"/> refuses (returns null) below
-    /// <see cref="MinTranslationSpreadPx"/> of registered translation spread and the caller falls
-    /// back to the dark-derived mask. The precondition is self-consistent: dither is also what
-    /// makes a defect visible as a drizzled cluster in the first place.</para>
+    /// <para><b>Degenerate case:</b> a session that shows the sky in one place through too many of its frames (no dither, no
+    /// drift) cannot separate the two populations by this method, so <see cref="BuildMask"/> refuses (returns null) above
+    /// <see cref="MostInOnePlace"/> of them and the caller falls back to the dark-derived mask. The precondition is
+    /// self-consistent: dither is also what makes a defect visible as a drizzled cluster in the first place.</para>
     /// </summary>
     public sealed class BadPixelAccumulator(float outlierSigma = BadPixelAccumulator.DefaultOutlierSigma)
     {
@@ -63,16 +63,17 @@ namespace TianWen.Lib.Imaging.Calibration
         public const int MinFramesForMask = 10;
 
         /// <summary>
-        /// Minimum RMS radial spread of the registered translations, in sensor px, for the
-        /// star/defect separation to hold. Derivation rather than taste: a bright star keeps a
-        /// pixel above the 8-neighbour test while its centre is within ~2 px, so with a Gaussian
-        /// dither of combined sigma 3 px the star occupies any one pixel in about a third of the
-        /// frames -- safely under <see cref="MinOutlierFraction"/> -- while at combined sigma 1.5
-        /// that fraction crosses 0.8 and star cores would be flagged as defects. Commanded dither
-        /// is typically 5-30 px and unguided drift tens of px, so real moved sessions clear this
-        /// easily; what it refuses is the genuinely parked session.
+        /// The most of the frames that may show the sky in one place (within <see cref="OnePlacePx"/>, <see cref="InOnePlace"/>) for stars to be told from defects: a star
+        /// stands on one photosite in as many of them. What keeps the others apart is that a defect stands alone (<see cref="Beside"/>); a star too faint for that needs the night to move.
         /// </summary>
-        public const float MinTranslationSpreadPx = 3f;
+        /// <remarks>
+        /// It used to be asked how far the frames spread, root mean square, at least 3 px, and a few frames far off answer that for all the others, as does a night in two clumps:
+        /// the ASI533 night of Orion of 2022-12-03 has 17 of its 35 frames in one place and the rest 41 px off, a spread of 104 px.
+        /// </remarks>
+        public const float MostInOnePlace = 0.7f;
+
+        /// <summary>How near two frames show the sky to be in one place, in photosites: as far from a bright star's middle as it still stands out of its neighbours.</summary>
+        public const float OnePlacePx = 2f;
 
         /// <summary>
         /// The WEAK vote's per-frame threshold, in sigmas of the frame's own LOCAL residual (a pixel against the
@@ -89,7 +90,7 @@ namespace TianWen.Lib.Imaging.Calibration
         /// a mean by a third of its core, so a mean flags stars; a vote counts it as a third of the frames
         /// whatever its brightness. At 1.5 sigma pure noise votes in about 7 % of frames and a pixel 2 sigma warm
         /// in about 69 %; <see cref="MinWeakOutlierFraction"/> sits between them with room on both sides, and
-        /// above the third of the frames a dithered star can occupy (see <see cref="MinTranslationSpreadPx"/>).</para>
+        /// above the third of the frames a dithered star can occupy (see <see cref="MostInOnePlace"/>).</para>
         ///
         /// <para><b>Why the LOCAL residual's spread.</b> The strong vote scales by the MAD of the frame's values,
         /// which a nebula or a gradient inflates several-fold (deliberately: it errs safe). A weak vote on that
@@ -135,6 +136,22 @@ namespace TianWen.Lib.Imaging.Calibration
             }
             return byFraction;
         }
+
+        /// <summary>
+        /// The side, in photosites, of the blocks whose own grain is read, and how far over what their light explains it has to be before it counts: a block's reading errs
+        /// by some 7 %, and the greatest of nine is taken.
+        /// </summary>
+        /// <remarks>
+        /// <para>Both votes used to measure a photosite in the frame's own grain, which is the dark sky's. A bright nebula's is many times that, so a photosite there that has nothing
+        /// wrong with it stood out in most frames: the maps of three nights of Orion held 64 to 130 of a thousand photosites on its core and 0 to 3 on dark sky, and the drizzle
+        /// of the Large Magellanic Cloud of 2021-12-29 had nothing left to put on the core of the Tarantula in places (2026-12-27). So both bars grow with the grain, in two steps.</para>
+        /// <para>With the light, as a photon count's grain does (<see cref="SubplaneGrain"/>), and then with what is left of the grain round the photosite, which is the nebula's own
+        /// structure on a night that moves little. Of what that Magellanic Cloud's map held on the brightest 500th of the frame 1 % was known to the dark, against 91 % on the dark half of
+        /// it: 41 of a thousand photosites there with one bar for all, 13 with the light's, 0.9 with both, and on the dark half 0.48 and 0.44.</para>
+        /// </remarks>
+        private const int GrainBlock = 32;
+
+        private const float GrainCounts = 1.3f;
 
         /// <summary>Stride (in subplane units) of the sample the per-subplane MAD is estimated
         /// from, mirroring <see cref="BadPixelDetection"/>'s strided estimation.</summary>
@@ -198,14 +215,14 @@ namespace TianWen.Lib.Imaging.Calibration
             // of the scene) and share nothing but the sensor.
             var step = _step;
             var deltas = new float[step * step];
-            var weakDeltas = new float[step * step];
+            var grains = new SubplaneGrain[step * step];
             for (var sy = 0; sy < step; sy++)
             {
                 for (var sx = 0; sx < step; sx++)
                 {
                     var mad = SubplaneStridedMad(data, sx, sy, step, w, h);
-                    var residualMad = SubplaneStridedResidualMad(data, sx, sy, step, w, h);
-                    if (!(mad > 0f) || !(residualMad > 0f))
+                    var grain = SubplaneStridedGrain(data, sx, sy, step, w, h);
+                    if (!(mad > 0f) || !(grain.Bar > 0f))
                     {
                         // No usable noise scale on some subplane (uniform synthetic input); a
                         // frame we cannot judge must not vote.
@@ -213,14 +230,14 @@ namespace TianWen.Lib.Imaging.Calibration
                         return;
                     }
                     deltas[sy * step + sx] = _outlierSigma * GaussianFactor * mad;
-                    weakDeltas[sy * step + sx] = WeakOutlierSigma * GaussianFactor * residualMad;
+                    grains[sy * step + sx] = grain;
                 }
             }
 
             var counts = _counts;
             var weakCounts = _weakCounts ?? throw new InvalidOperationException("the weak counts are allocated with the strong ones");
-            // Each pixel's residual from its same-subplane neighbours' median, in units of its subplane's weak delta
-            // (so past 1 is a weak outlier), kept for the second pass, which reads a pixel's IMMEDIATE neighbours.
+            // Each pixel's residual from its same-subplane neighbours' median, in units of its subplane's weak bar at that
+            // light (so past 1 is a weak outlier), kept for the second pass, which reads a pixel's IMMEDIATE neighbours.
             var z = _weakResidual is { Length: var len } existing && len == w * h ? existing : (_weakResidual = new float[w * h]);
             Array.Fill(z, float.NaN);
             // Rows partition the counts array, so the per-row increments never race. The border of
@@ -256,29 +273,46 @@ namespace TianWen.Lib.Imaging.Calibration
                     // A non-finite pixel is unusable by definition and counts as an outlier; a
                     // non-finite NEIGHBOUR makes the median NaN and every comparison false, so
                     // pixels bordering a NaN region simply never accumulate.
-                    var finite = float.IsFinite(v);
-                    if (!finite || MathF.Abs(v - median) > deltas[rowSub + x % step])
+                    if (!float.IsFinite(v))
                     {
                         counts[rowBase + x]++;
-                    }
-                    if (!finite)
-                    {
                         weakCounts[rowBase + x]++;
                     }
                     else
                     {
-                        z[rowBase + x] = (v - median) / weakDeltas[rowSub + x % step];
+                        z[rowBase + x] = (v - median) / grains[rowSub + x % step].BarAt(median);
                     }
                 }
             });
-            // Second pass: a weak outlier votes only where it stands ALONE in this frame (see BlobShare).
+            // Second pass, with each bar raised by the grain round the photosite (GrainBlock): an outlier votes where it stands ALONE in this
+            // frame (see Beside), a strong one for both.
+            var raised = GrainOverTheFrames(z, step, w, h);
+            var across = (w + GrainBlock - 1) / GrainBlock;
             Parallel.For(step, h - step, y =>
             {
                 var rowBase = y * w;
+                var rowSub = (y % step) * step;
+                var rowBlock = y / GrainBlock * across;
                 Span<float> n = stackalloc float[8];
                 for (var x = step; x < w - step; x++)
                 {
-                    if (MathF.Abs(z[rowBase + x]) > 1f && StandsAlone(z, rowBase + x, w, n))
+                    var off = MathF.Abs(z[rowBase + x]);
+                    var bar = raised[rowBlock + (x / GrainBlock)];
+                    if (!(off > bar))
+                    {
+                        continue;
+                    }
+                    var beside = Beside(z, rowBase + x, w, n);
+                    if (beside.Off > MathF.Max(bar, LitShare * off))
+                    {
+                        continue;
+                    }
+                    var lattice = rowSub + (x % step);
+                    if (off * grains[lattice].Bar > deltas[lattice] * bar)
+                    {
+                        counts[rowBase + x]++;
+                    }
+                    if (beside.Middle <= BlobShare * bar)
                     {
                         weakCounts[rowBase + x]++;
                     }
@@ -287,16 +321,62 @@ namespace TianWen.Lib.Imaging.Calibration
             FramesAccumulated++;
         }
 
+        // By block of the frame, how many times the frame's own the grain is, of the block and of those round it the greatest; 1 where it is about the frame's. The
+        // residuals are in weak bars, so dark sky's middle one stands at 1 / (1.4826 * WeakOutlierSigma), on every lattice of a mosaic alike.
+        private static float[] GrainOverTheFrames(float[] z, int step, int w, int h)
+        {
+            var (across, down) = ((w + GrainBlock - 1) / GrainBlock, (h + GrainBlock - 1) / GrainBlock);
+            var own = new float[across * down];
+            Parallel.For(0, down, by =>
+            {
+                Span<float> some = stackalloc float[GrainBlock * GrainBlock];
+                for (var bx = 0; bx < across; bx++)
+                {
+                    var count = 0;
+                    for (var y = by * GrainBlock; y < Math.Min(h, (by + 1) * GrainBlock); y++)
+                    {
+                        for (var x = bx * GrainBlock; x < Math.Min(w, (bx + 1) * GrainBlock); x++)
+                        {
+                            var v = z[(y * w) + x];
+                            if (float.IsFinite(v))
+                            {
+                                some[count++] = MathF.Abs(v);
+                            }
+                        }
+                    }
+                    own[(by * across) + bx] = count == 0 ? 1f : StatisticsHelper.MedianFast(some[..count]) * GaussianFactor * WeakOutlierSigma;
+                }
+            });
+            var raised = new float[own.Length];
+            for (var by = 0; by < down; by++)
+            {
+                for (var bx = 0; bx < across; bx++)
+                {
+                    var most = 0f;
+                    for (var y = Math.Max(0, by - 1); y <= Math.Min(down - 1, by + 1); y++)
+                    {
+                        for (var x = Math.Max(0, bx - 1); x <= Math.Min(across - 1, bx + 1); x++)
+                        {
+                            most = MathF.Max(most, own[(y * across) + x]);
+                        }
+                    }
+                    raised[(by * across) + bx] = most > GrainCounts ? most : 1f;
+                }
+            }
+            return raised;
+        }
+
         /// <summary>
-        /// Whether a weak outlier stands ALONE: the median of its 8 IMMEDIATE neighbours' residuals (each from its own
-        /// subplane's neighbours, in its own subplane's weak delta, so the colours' levels cancel) stays under
-        /// <see cref="BlobShare"/>. A defect is one photosite and its neighbours read noise; a star lights the photosites
-        /// beside its core, which on a mosaic are the other colours one pixel away, each the brightest of its own
-        /// lattice there. A neighbour with no residual (the border, a non-finite pixel) reads as not alone.
+        /// What stands beside an outlier: of its 8 IMMEDIATE neighbours' residuals (each from its own subplane's neighbours, in its
+        /// own subplane's weak bar, so the colours' levels cancel) the middle one, and the middle one of how far they lie off
+        /// either way. A defect is one photosite and its neighbours read noise; a star lights the photosites beside its core, which on
+        /// a mosaic are the other colours one pixel away, each the brightest of its own lattice there. An outlier votes where it stands ALONE:
+        /// what lies beside it is off by no more than noise is, or than a tenth of what it is itself (<see cref="LitShare"/>), and for the weak vote the neighbours do
+        /// not rise together (<see cref="BlobShare"/>). A neighbour with no residual (the border, a non-finite pixel) has no say in the first, and keeps the weak vote from being cast.
         /// </summary>
         /// <remarks>
-        /// Measured on the SV605CC Tarantula of 2026-10-17 (dithers of 3 px, the night within 13 x 17 px, a field of
-        /// 5,000 stars), before this guard: of the photosites the weak vote added, 42 to 56 % per colour sat on a blob
+        /// <para>Measured on the SV605CC Tarantula of 2026-10-17 (dithers of 3 px, the night within 13 x 17 px, a field of
+        /// 5,000 stars), before the weak vote had its guard: of the photosites it added, 42 to 56 % per colour sat on a blob
         /// in the subs' median and 1 % were lone pixels, against 1.6 % on a blob for the masks before it. A faint star
         /// that barely moves all night is at the same photosite in most frames, and a vote alone cannot tell it from a
         /// defect. Its SAME-colour neighbours cannot either: they are 2 px away on a mosaic, where a 2.4 px star leaves
@@ -306,9 +386,13 @@ namespace TianWen.Lib.Imaging.Calibration
         /// weak vote then cuts the blotches' single-channel outliers by 35 to 39 % rather than 60 to 79 % unguarded,
         /// the rest being photosites that read as a blob in their own frames, which is what a faint star does.
         /// Counting a frame's blob verdict apart and disqualifying only a mostly-blob pixel was worse on both: 27 to
-        /// 44 % of the added on a blob, the same Sculptor cut.
+        /// 44 % of the added on a blob, the same Sculptor cut.</para>
+        /// <para>The strong vote had none until 2026-12-27, and the edges of burnt-out stars passed it wherever the night moved by less than such a star is wide: on the Large
+        /// Magellanic Cloud of 2021-12-29 it added 1,027 photosites that the dark does not know, 99.6 % of them on stars, where 3 % would be by chance. They stand between
+        /// neighbours that lie far off both ways, so their middle one says nothing, and passed the weak vote's guard too. The two maps of that night and of Orion's in two clumps (2022-12-03) held 8,424 and
+        /// 4,506 photosites, 4,942 and 768 of them known to the night's own dark; with bars that grow with the grain and this guard they hold 4,290 and 762, and the dark knows 4,236 and 744 of them.</para>
         /// </remarks>
-        private static bool StandsAlone(float[] z, int index, int w, Span<float> n)
+        private static (float Middle, float Off) Beside(float[] z, int index, int w, Span<float> n)
         {
             n[0] = z[index - w - 1];
             n[1] = z[index - w];
@@ -318,20 +402,31 @@ namespace TianWen.Lib.Imaging.Calibration
             n[5] = z[index + w - 1];
             n[6] = z[index + w];
             n[7] = z[index + w + 1];
-            foreach (var v in n)
+            var middle = 0f;
+            foreach (ref var v in n)
             {
                 if (!float.IsFinite(v))
                 {
-                    return false;
+                    (v, middle) = (0f, float.NaN);
                 }
             }
             n.Sort();
-            return 0.5f * (n[3] + n[4]) <= BlobShare;
+            middle += 0.5f * (n[3] + n[4]);
+            foreach (ref var v in n)
+            {
+                v = MathF.Abs(v);
+            }
+            n.Sort();
+            return (middle, 0.5f * (n[3] + n[4]));
         }
 
-        /// <summary>The median of a weak outlier's immediate neighbours' residuals, in their weak deltas, above which it
+        /// <summary>How far off the photosites beside an outlier may lie, of what it is off itself, for it to be a defect. A very hot photosite spills some
+        /// hundredths of its charge to its neighbours; a star leaves a fifth of its peak there however sharp it is.</summary>
+        internal const float LitShare = 0.1f;
+
+        /// <summary>The median of a weak outlier's immediate neighbours' residuals, in their weak bars, above which it
         /// sits in a blob (a star) rather than alone (a defect). A star's neighbours read about half its core; noise's
-        /// median of 8 rarely passes half a weak delta.</summary>
+        /// median of 8 rarely passes half a weak bar.</summary>
         internal const float BlobShare = 0.5f;
 
         /// <summary>A gap between two subs longer than this starts another night (<see cref="Nights{T}"/>).</summary>
@@ -366,47 +461,48 @@ namespace TianWen.Lib.Imaging.Calibration
         }
 
         /// <summary>
-        /// RMS radial spread of the transforms' translation components about their mean -- the
-        /// "did this session move" statistic <see cref="BuildMask"/> gates on. Translation only:
-        /// rotation moves field corners further still, so ignoring it under-states the spread and
-        /// can only make the gate MORE conservative.
+        /// The greatest share of the frames that show the sky within <see cref="OnePlacePx"/> of where one of them does: 1 for a night that never moved, a part of one for a night
+        /// that did. Asked at the frame's middle, its corners and the middles of its sides, for a turning field stands still about one point alone.
         /// </summary>
-        public static float TranslationSpreadPx(IReadOnlyList<Matrix3x2> transforms)
+        public static float InOnePlace(IReadOnlyList<Matrix3x2> transforms, int width, int height)
         {
             if (transforms.Count == 0)
             {
-                return 0f;
+                return 1f;
             }
-            var meanX = 0.0;
-            var meanY = 0.0;
-            foreach (var t in transforms)
+            var at = new Vector2[transforms.Count];
+            var most = 0;
+            for (var point = 0; point < 9; point++)
             {
-                meanX += t.M31;
-                meanY += t.M32;
+                var photosite = new Vector2(point % 3 * 0.5f * width, point / 3 * 0.5f * height);
+                for (var i = 0; i < at.Length; i++)
+                {
+                    at[i] = Vector2.Transform(photosite, transforms[i]);
+                }
+                foreach (var one in at)
+                {
+                    var near = 0;
+                    foreach (var other in at)
+                    {
+                        near += Vector2.DistanceSquared(one, other) <= OnePlacePx * OnePlacePx ? 1 : 0;
+                    }
+                    most = Math.Max(most, near);
+                }
             }
-            meanX /= transforms.Count;
-            meanY /= transforms.Count;
-            var sumSq = 0.0;
-            foreach (var t in transforms)
-            {
-                var dx = t.M31 - meanX;
-                var dy = t.M32 - meanY;
-                sumSq += dx * dx + dy * dy;
-            }
-            return (float)Math.Sqrt(sumSq / transforms.Count);
+            return (float)most / transforms.Count;
         }
 
         /// <summary>
         /// Builds the sensor-space mask from the accumulated counts, or refuses with a logged
         /// reason (returns null) when the result would not be trustworthy: too few frames, a
-        /// session that never moved (<paramref name="transforms"/> spread under
-        /// <see cref="MinTranslationSpreadPx"/>), or a flagged fraction past
+        /// session that shows the sky in one place through more of its frames than
+        /// <see cref="MostInOnePlace"/>, or a flagged fraction past
         /// <see cref="BadPixelDetection.DefaultMaxMaskedFraction"/> (no plausible defect population
         /// is that large, so something else -- pattern noise, an ultra-dense star field on a barely
         /// moved session -- is being flagged). On refusal the caller falls back to the dark mask.
         /// </summary>
         /// <param name="transforms">The registered sensor-to-reference transforms of the matched
-        /// frames; only their translation spread is read.</param>
+        /// frames; only how many of them show the sky in one place is read (<see cref="InOnePlace"/>).</param>
         /// <param name="logger">Receives one line stating the verdict either way.</param>
         /// <param name="context">Optional log prefix (the dataset path tags its session id).</param>
         /// <returns>A single-element array (the mask is sensor-space, matching the one-channel raw
@@ -421,12 +517,12 @@ namespace TianWen.Lib.Imaging.Calibration
                     tag, FramesAccumulated, MinFramesForMask);
                 return null;
             }
-            var spread = TranslationSpreadPx(transforms);
-            if (spread < MinTranslationSpreadPx)
+            var inOnePlace = InOnePlace(transforms, _width, _height);
+            if (inOnePlace > MostInOnePlace)
             {
                 logger?.LogInformation(
-                    "  {Tag}registration bad-pixel map: translation spread {Spread:F2} px (< {Min}) -- an unmoved session cannot separate stars from defects by persistence; falling back to the dark-derived mask",
-                    tag, spread, MinTranslationSpreadPx);
+                    "  {Tag}registration bad-pixel map: {Share:P0} of the frames show the sky in one place (> {Most:P0}), where stars cannot be told from defects by persistence; falling back to the dark-derived mask",
+                    tag, inOnePlace, MostInOnePlace);
                 return null;
             }
 
@@ -462,9 +558,9 @@ namespace TianWen.Lib.Imaging.Calibration
             }
 
             logger?.LogInformation(
-                "  {Tag}registration bad-pixel map: {Count} px ({Pct:F4}% of frame): outliers in >= {Required}/{Frames} frames at sigma={Sigma:F1}, plus {Weak} only in >= {WeakRequired}/{Frames} at the weak {WeakSigma:F1} sigma of their local noise (spread {Spread:F1} px{Skipped})",
+                "  {Tag}registration bad-pixel map: {Count} px ({Pct:F4}% of frame): outliers in >= {Required}/{Frames} frames at sigma={Sigma:F1}, plus {Weak} only in >= {WeakRequired}/{Frames} at the weak {WeakSigma:F1} sigma of their local noise ({Share:P0} of the frames in one place{Skipped})",
                 tag, flagged, flagged * 100.0 / totalPx, required, FramesAccumulated, _outlierSigma, weakOnly, weakRequired,
-                FramesAccumulated, WeakOutlierSigma, spread, _skippedFrames > 0 ? $", {_skippedFrames} frame(s) skipped" : "");
+                FramesAccumulated, WeakOutlierSigma, inOnePlace, _skippedFrames > 0 ? $", {_skippedFrames} frame(s) skipped" : "");
             return [mask];
         }
 
@@ -573,11 +669,12 @@ namespace TianWen.Lib.Imaging.Calibration
         }
 
         /// <summary>
-        /// MAD of a strided sample of one CFA subplane's LOCAL residuals (a pixel minus the median of its 8
-        /// same-subplane neighbours): the pixel noise, which a nebula or a gradient does not inflate. The same
-        /// non-zero-tail fallback as <see cref="SubplaneStridedMad"/> for quantized data; 0 when no scale is recoverable.
+        /// How much a photosite of one CFA subplane differs by chance from the middle one of its 8 same-subplane neighbours: the frame's own weak bar
+        /// (<see cref="WeakOutlierSigma"/> times the spread of a strided sample of such residuals, which a nebula or a gradient does not inflate), and how it grows with the
+        /// light. A photon count's variance is a line over the light, so it grows from the dark half of the sample by one slope, fitted over the brighter half in ten parts. The same
+        /// non-zero-tail fallback as <see cref="SubplaneStridedMad"/> for quantized data; a bar of 0 when no scale is recoverable.
         /// </summary>
-        private static float SubplaneStridedResidualMad(float[,] data, int sx, int sy, int step, int w, int h)
+        private static SubplaneGrain SubplaneStridedGrain(float[,] data, int sx, int sy, int step, int w, int h)
         {
             var strideY = step * StatStride;
             var strideX = step * StatStride;
@@ -585,17 +682,17 @@ namespace TianWen.Lib.Imaging.Calibration
             var x0 = sx + step;
             if (y0 >= h - step || x0 >= w - step)
             {
-                return 0f;
+                return default;
             }
             var capacity = ((h - step - y0 + strideY - 1) / strideY) * ((w - step - x0 + strideX - 1) / strideX);
-            var sample = new float[capacity];
+            var off = new float[capacity];
+            var light = new float[capacity];
             var count = 0;
             Span<float> n = stackalloc float[8];
             for (var y = y0; y < h - step; y += strideY)
             {
                 for (var x = x0; x < w - step; x += strideX)
                 {
-                    var v = data[y, x];
                     n[0] = data[y - step, x - step];
                     n[1] = data[y - step, x];
                     n[2] = data[y - step, x + step];
@@ -605,35 +702,85 @@ namespace TianWen.Lib.Imaging.Calibration
                     n[6] = data[y + step, x];
                     n[7] = data[y + step, x + step];
                     n.Sort();
-                    var r = v - (0.5f * (n[3] + n[4]));
-                    if (float.IsFinite(r))
+                    var level = 0.5f * (n[3] + n[4]);
+                    if (float.IsFinite(data[y, x] - level))
                     {
-                        sample[count++] = r;
+                        (off[count], light[count++]) = (data[y, x] - level, level);
                     }
                 }
             }
             if (count == 0)
             {
-                return 0f;
+                return default;
             }
-            Array.Sort(sample, 0, count);
-            var median = sample[count / 2];
-            for (var i = 0; i < count; i++)
+            var residuals = off.AsSpan(0, count);
+            light.AsSpan(0, count).Sort(residuals);   // by the light, each residual with its own
+            var (darkLevel, perLevel) = GrowthWithLight(residuals, light.AsSpan(0, count));
+            return new SubplaneGrain(WeakOutlierSigma * GaussianFactor * SpreadOf(residuals), darkLevel, perLevel);
+        }
+
+        // Where the grain starts to grow and by how much of its dark sky's variance per unit of light, the residuals in the order of their light: the brighter half in parts of
+        // a tenth of the frame down to a 500th, each part's variance and light against the dark half's, a least-squares line through that point; each part counts by its photosites
+        // over its own variance squared, which is how well it knows its variance. No growth where the sample is too small to say.
+        private static (float DarkLevel, float PerLevel) GrowthWithLight(ReadOnlySpan<float> off, ReadOnlySpan<float> light)
+        {
+            const int LeastInAPart = 30;
+            ReadOnlySpan<double> parts = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.998, 1.0];
+            var half = off.Length / 2;
+            if (half < LeastInAPart)
+            {
+                return (0f, 0f);
+            }
+            var darkLevel = light[half / 2];
+            var dark = SpreadOf(off[..half]);
+            if (!(dark > 0f))
+            {
+                return (darkLevel, 0f);
+            }
+            var (along, square) = (0.0, 0.0);
+            for (var i = 0; i + 1 < parts.Length; i++)
+            {
+                var (from, to) = ((int)(parts[i] * off.Length), (int)(parts[i + 1] * off.Length));
+                if (to - from < LeastInAPart)
+                {
+                    continue;
+                }
+                var spread = SpreadOf(off[from..to]) / dark;
+                var variance = Math.Max(spread * spread, 1e-6);
+                var above = (double)light[(from + to) / 2] - darkLevel;
+                var weight = (to - from) / (variance * variance);
+                along += weight * above * (variance - 1.0);
+                square += weight * above * above;
+            }
+            return (darkLevel, square > 0 ? (float)Math.Max(0.0, along / square) : 0f);
+        }
+
+        // The median absolute deviation of residuals, from the smallest non-zero ones' middle where quantized data puts it at 0 (see SubplaneStridedMad). Works on a copy.
+        private static float SpreadOf(ReadOnlySpan<float> residuals)
+        {
+            var sample = residuals.ToArray();
+            Array.Sort(sample);
+            var median = sample[sample.Length / 2];
+            for (var i = 0; i < sample.Length; i++)
             {
                 sample[i] = MathF.Abs(sample[i] - median);
             }
-            Array.Sort(sample, 0, count);
-            var mad = sample[count / 2];
-            if (mad > 0f)
+            Array.Sort(sample);
+            if (sample[sample.Length / 2] is > 0f and var mad)
             {
                 return mad;
             }
-            var firstNonZero = 0;
-            while (firstNonZero < count && sample[firstNonZero] <= 0f)
-            {
-                firstNonZero++;
-            }
-            return firstNonZero >= count ? 0f : sample[firstNonZero + (count - firstNonZero) / 2];
+            var firstNonZero = Array.FindIndex(sample, static v => v > 0f);
+            return firstNonZero < 0 ? 0f : sample[firstNonZero + ((sample.Length - firstNonZero) / 2)];
+        }
+
+        /// <summary>A subplane's weak bar on dark sky, and how it grows with the light round a photosite (<see cref="SubplaneStridedGrain"/>).</summary>
+        /// <param name="Bar">The frame's own weak bar.</param>
+        /// <param name="DarkLevel">The light it is read at, the middle one of the frame's darker half.</param>
+        /// <param name="PerLevel">By how much of its square on dark sky the bar's square grows per unit of light above that.</param>
+        private readonly record struct SubplaneGrain(float Bar, float DarkLevel, float PerLevel)
+        {
+            public float BarAt(float light) => light > DarkLevel ? Bar * MathF.Sqrt(1f + (PerLevel * (light - DarkLevel))) : Bar;
         }
     }
 }

@@ -605,7 +605,7 @@ namespace TianWen.Lib.Tests
             var darksDir = Path.Combine(_dir, "DARK");
             Directory.CreateDirectory(lightsDir);
             Directory.CreateDirectory(darksDir);
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount);
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount, int.MaxValue, RgbBayerSyntheticFixture.Moved);
             RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
             var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(ReadFrames(darksDir, "dark_*.fits"), ct));
             var session = new ImagingSession(

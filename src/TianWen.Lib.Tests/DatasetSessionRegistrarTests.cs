@@ -157,9 +157,9 @@ namespace TianWen.Lib.Tests
             var logger = new XunitLogger(output);
             Directory.CreateDirectory(_dir);
 
-            IntegrationProbe Probe(int frameCount, SensorType sensor) => IntegrationProbe.Snapshot(
+            IntegrationProbe Probe(int frameCount, SensorType sensor, float? inOnePlace = null) => IntegrationProbe.Snapshot(
                 frameCount: frameCount, frameWidth: 512, frameHeight: 512, channelCount: 3,
-                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor);
+                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor, inOnePlace: inOnePlace);
 
             var deep = Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.RGGB);
             SessionRegistrar.TryDrizzle(deep, calibrator, logger, "deep+dark").ShouldBeTrue();
@@ -181,6 +181,9 @@ namespace TianWen.Lib.Tests
             SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), null, logger, "45 at 20, no dark", minFrames: 20).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.Monochrome),
                 calibrator, logger, "mono").ShouldBeFalse();
+            // Frames that lie in one place leave a hole wherever a photosite is left out.
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, inOnePlace: 0.12f), calibrator, logger, "moved").ShouldBeTrue();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, inOnePlace: 0.5f), calibrator, logger, "two clumps").ShouldBeFalse();
         }
 
         /// <summary>
@@ -490,8 +493,8 @@ namespace TianWen.Lib.Tests
             var ct = TestContext.Current.CancellationToken;
             var lightsDir = Path.Combine(_dir, "LIGHT");
             Directory.CreateDirectory(lightsDir);
-            // The drizzle gate is a frame count, so the session has to clear it to BE a drizzled one.
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount);
+            // The drizzle's gate is a frame count and a night that moved, so the session has to clear both to BE a drizzled one.
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount, int.MaxValue, RgbBayerSyntheticFixture.Moved);
             var calibrator = await BuildDarkCalibratorAsync(ct);
             var session = new ImagingSession(
                 lightsDir, "synth/rggb-deep", "SynthBayer", "SynthRgb", "", [.. ReadFrames(lightsDir, "light_*.fits")]);

@@ -55,6 +55,26 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         await TheTilersSubIsTheStacksAsync(night, ct);
     }
 
+    /// <summary>
+    /// The Lobster of 2022-05-29: 21 subs within a pixel, drizzled, and 6,085 pixels of the picture had no data, for a hot photosite left out was the only one its cell had. Enough frames for a drizzle do not
+    /// make one of a night that never moved.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ANightThatNeverMovedIsNotDrizzledAndHasNoHoles()
+    {
+        const int Enough = 10;
+        var ct = TestContext.Current.CancellationToken;
+        var plain = PlainPlaces((await RegisterAsync([], Still, 8, withDark: true, 8f, ct)).Master);
+
+        var still = await RegisterAsync(plain, Still, Enough, withDark: true, 8f, ct, drizzleMinFrames: Enough);
+        var moved = await RegisterAsync(plain, RgbBayerSyntheticFixture.Moved, Enough, withDark: true, 8f, ct, drizzleMinFrames: Enough);
+
+        moved.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle, "or the frames are not enough, and this night shows nothing");
+        still.MasterStrategy.ShouldBe(IntegrationStrategyKind.Float16Staged);
+        still.Master.GetChannelSpan(0).ToArray().Count(static v => !float.IsFinite(v)).ShouldBe(0);
+        DotsOf(still, plain).ShouldBe(0);
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task ANightAtTwoPointingsHasNoDotsWithoutADarkEither()
     {
@@ -292,7 +312,8 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
     };
 
     private async Task<SessionRegistrar.RegisteredSession> RegisterAsync(
-        ImmutableArray<(int X, int Y)> hot, Func<int, (double, double)> offsetOf, int count, bool withDark, float hotPixelSigma, CancellationToken ct, bool withAnotherDark = false)
+        ImmutableArray<(int X, int Y)> hot, Func<int, (double, double)> offsetOf, int count, bool withDark, float hotPixelSigma, CancellationToken ct, bool withAnotherDark = false,
+        int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount)
     {
         var root = _folders.Create("defects").FullName;
         var (lights, darks) = (Directory.CreateDirectory(Path.Combine(root, "LIGHT")).FullName, Directory.CreateDirectory(Path.Combine(root, "DARK")).FullName);
@@ -306,7 +327,7 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         var calibrator = withDark ? new Calibrator(Dark: dark) : null;
         var session = new ImagingSession(lights, "synth/defects", "SynthBayer", "SynthRgb", "", [.. DatasetSyntheticFixtures.ReadFrames(lights, "light_*.fits")]);
         var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4, hotPixelSigma: hotPixelSigma, defectDark: withDark ? null : dark,
-            logger: new XunitLogger(output), cancellationToken: ct);
+            drizzleMinFrames: drizzleMinFrames, logger: new XunitLogger(output), cancellationToken: ct);
         return registered.ShouldNotBeNull();
     }
 

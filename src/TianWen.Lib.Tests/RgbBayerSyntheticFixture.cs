@@ -56,6 +56,12 @@ internal static class RgbBayerSyntheticFixture
         (-0.9,  2.1),
     ];
 
+    /// <summary>
+    /// A night that really moved, for the lights' <c>offsetOf</c>: its frames lie over 17 x 13 px, so few of them show the sky in one place and a mosaic may be drizzled
+    /// (<see cref="Stacking.DrizzleStrategy.MostInOnePlace"/>). <see cref="DitherOffsets"/> lie within a few pixels, most of them in one place.
+    /// </summary>
+    public static (double DX, double DY) Moved(int frame) => ((frame * 5 % 17) - 8 + (0.31 * (frame % 3)), (frame * 3 % 13) - 6 - (0.23 * (frame % 4)));
+
     /// <summary>Light frames that get an injected hot pixel. The rejector
     /// (when used; not by drizzle) should kill them on the strength of the
     /// other inliers at the same canvas position.</summary>

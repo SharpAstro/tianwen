@@ -872,7 +872,8 @@ public static class SessionRegistrar
                     canvasWidth: canvasW,
                     canvasHeight: canvasH,
                     stagingDir: sessionScratch,
-                    sensorType: sensorType);
+                    sensorType: sensorType,
+                    inOnePlace: BadPixelAccumulator.InOnePlace(transforms, refW, refH));
                 useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
                 // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
                 // rather than discovered at the frame that fills the disk: the 861-sub session above

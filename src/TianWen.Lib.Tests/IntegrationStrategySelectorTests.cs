@@ -127,6 +127,29 @@ public class IntegrationStrategySelectorTests
         drizzle.Fit.Rationale.ShouldContain("matched frames");
     }
 
+    /// <summary>
+    /// A colour of a cell comes from one photosite in every frame of a night that never moved, so a photosite left out for a defect leaves a hole. Such a night is demosaiced; whoever
+    /// asks for a drizzle by name gets it.
+    /// </summary>
+    [Fact]
+    public void FramesThatLieInOnePlaceAreNotDrizzledUnasked()
+    {
+        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB);
+
+        IntegrationStrategySelector.Pick(probe with { InOnePlace = DrizzleStrategy.MostInOnePlace }).Chosen.Kind
+            .ShouldBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
+        var still = IntegrationStrategySelector.Pick(probe with { InOnePlace = 0.75f });
+
+        still.Chosen.Kind.ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
+        foreach (var kind in (IntegrationStrategyKind[])[IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle])
+        {
+            var drizzle = still.Considered.Single(c => c.Strategy.Kind == kind);
+            drizzle.Fit.CanRun.ShouldBeFalse();
+            drizzle.Fit.Rationale.ShouldContain("lie apart");
+        }
+        IntegrationStrategySelector.Pick(probe with { InOnePlace = 0.75f }, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
+    }
+
     [Fact]
     public void BigGroup_Monochrome_GatesOutBayerDrizzleBySensorType()
     {

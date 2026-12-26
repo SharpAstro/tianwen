@@ -2102,7 +2102,8 @@ public sealed partial class StackingPipeline(
                 sensorType: key.CalibrationKey.SensorType,
                 stagingDiskKind: DiskKind.Ssd,
                 interpolation: options.WarpInterpolation,
-                debayer: options.StackDebayerAlg);
+                debayer: options.StackDebayerAlg,
+                inOnePlace: BadPixelAccumulator.InOnePlace(transforms, referenceRaw.Width, referenceRaw.Height));
             // Build the strategy pool. Two reasons to deviate from the default:
             //   1) --no-bayer-drizzle: filter both drizzle variants out so
             //      auto-pick falls back to the standard path.
