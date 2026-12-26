@@ -26,11 +26,9 @@ public class SkywatcherUdpTransportTests
         var port = board.Client.LocalEndPoint.ShouldBeOfType<IPEndPoint>().Port;
         await using var link = new SkywatcherUdpConnection("127.0.0.1", port, Encoding.ASCII, new FakeTimeProviderWrapper(), NullLogger.Instance);
         await AskAsync(link, ":j1\r", ct);
-        // Twice, as after two reads that gave up.
         await AnswerAsync(board, "=000080\r", ct);
-        await AskAsync(link, ":j1\r", ct);
-        await AnswerAsync(board, "=010080\r", ct);
-        while (link.Available < 2 * "=000080\r".Length)
+        // One, and not two: how much there is in all only Windows says, Linux says how long the next one is.
+        while (link.Available is 0)
         {
             await Task.Delay(1, ct);
         }

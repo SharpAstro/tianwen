@@ -57,7 +57,7 @@ internal sealed class SkywatcherUdpConnection : ISerialConnection
 
     public ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken) => _lock.WaitAsync($"The connection to {_remoteEndPoint}", cancellationToken);
 
-    /// <summary>Test seam: how many bytes have come that nobody has read.</summary>
+    /// <summary>Test seam: 0 where nothing has come that nobody has read, otherwise its bytes (of all of it on Windows, of the next datagram on Linux).</summary>
     internal int Available => _client.Available;
 
     /// <summary>The most datagrams one drain throws away, so that a sender that never stops does not hold it.</summary>
