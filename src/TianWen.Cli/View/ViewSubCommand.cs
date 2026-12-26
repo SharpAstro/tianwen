@@ -85,11 +85,11 @@ internal class ViewSubCommand(
 
         // Print metadata header to stderr
         var meta = document.UnstretchedImage.ImageMeta;
-        System.Console.Error.WriteLine($"File: {Path.GetFileName(filePath)}");
+        System.Console.Error.WriteLine($"File: {TerminalWords.Of(Path.GetFileName(filePath))}");
         System.Console.Error.WriteLine($"Size: {document.UnstretchedImage.Width}x{document.UnstretchedImage.Height}x{document.UnstretchedImage.ChannelCount}ch");
         if (!string.IsNullOrEmpty(meta.ObjectName))
         {
-            System.Console.Error.WriteLine($"Object: {meta.ObjectName}");
+            System.Console.Error.WriteLine($"Object: {TerminalWords.Of(meta.ObjectName)}");
         }
 
         // Render image

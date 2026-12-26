@@ -14,7 +14,8 @@ namespace TianWen.RemoteClient
     /// docs/plans/hardware-in-the-server.md): the newest frame whenever the last one has been read, so a view that falls
     /// behind skips frames rather than queueing them. Opened through <see cref="NodeTransport.OpenFrameStreamAsync(string, ITimeProvider, CancellationToken)"/>.
     /// Over this machine's socket a frame may come in shared memory (P4b, #932): the node names its slot, and the stream copies
-    /// it out into the same recycled planes, so a caller never knows which carrier brought it.
+    /// it out into the same recycled planes, so a caller never knows which carrier brought it. Only a stream that asked for that
+    /// opens what a node names; to any other a slot is no answer.
     /// </summary>
     public sealed class NodeFrameStream : IAsyncDisposable
     {
@@ -24,13 +25,16 @@ namespace TianWen.RemoteClient
         private readonly ClientWebSocket _socket;
         private readonly HttpMessageInvoker? _invoker;
         private readonly ITimeProvider _timeProvider;
+        private readonly bool _sharedMemory;
         private FrameSlotReader? _slots;
 
-        internal NodeFrameStream(ClientWebSocket socket, HttpMessageInvoker? invoker, ITimeProvider timeProvider)
+        /// <param name="sharedMemory">Whether the stream was opened asking for shared memory, which is over this machine's socket only.</param>
+        internal NodeFrameStream(ClientWebSocket socket, HttpMessageInvoker? invoker, ITimeProvider timeProvider, bool sharedMemory)
         {
             _socket = socket;
             _invoker = invoker;
             _timeProvider = timeProvider;
+            _sharedMemory = sharedMemory;
         }
 
         /// <summary>
@@ -43,6 +47,10 @@ namespace TianWen.RemoteClient
             while (true)
             {
                 await FrameStreamWire.AskAsync(_socket, cancellationToken).ConfigureAwait(false);
+                if (!_sharedMemory)
+                {
+                    return await FrameStreamWire.ReadAsync(_socket, reader, cancellationToken).ConfigureAwait(false);
+                }
                 if (await FrameStreamWire.ReadAnswerAsync(_socket, reader, cancellationToken).ConfigureAwait(false) is not { } answer)
                 {
                     return null;

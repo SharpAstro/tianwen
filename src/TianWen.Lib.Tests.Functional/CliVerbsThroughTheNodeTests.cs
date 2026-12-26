@@ -39,12 +39,13 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
     private sealed class SharedWriter : TextWriter
     {
         private readonly StringBuilder _text = new StringBuilder();
+        private readonly Lock _gate = new Lock();
 
         public override Encoding Encoding => Encoding.Unicode;
 
         public override void Write(char value)
         {
-            lock (_text)
+            lock (_gate)
             {
                 _text.Append(value);
             }
@@ -52,7 +53,7 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 
         public override void Write(char[] buffer, int index, int count)
         {
-            lock (_text)
+            lock (_gate)
             {
                 _text.Append(buffer, index, count);
             }
@@ -60,7 +61,7 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 
         public override void Write(string? value)
         {
-            lock (_text)
+            lock (_gate)
             {
                 _text.Append(value);
             }
@@ -68,7 +69,7 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 
         public override string ToString()
         {
-            lock (_text)
+            lock (_gate)
             {
                 return _text.ToString();
             }
