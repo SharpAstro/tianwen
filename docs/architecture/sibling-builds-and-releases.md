@@ -145,11 +145,11 @@ graph.
 
 It was seven hand-edited places until then. `<VersionMajorMinor>` lives in `src/Directory.Build.props`
 and everything derives: `VersionPrefix` for every project (guarded on empty so CI's `-p:Version` wins),
-`AssemblyVersion` in `TianWen.Lib.csproj` as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
+`AssemblyVersion` for every project as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
 `/bump-version` edits the one line. **A version literal in a csproj or the workflow is a regression**;
 delete it and let it derive.
 
-Three things specific to this repo:
+Four things specific to this repo:
 
 - **The read-back writes BOTH `$GITHUB_ENV` and a `build` job output**, because `$GITHUB_ENV` is
   **per-job** and five jobs here consume `VERSION_PREFIX` (`build`, `test-unit`, `test-functional`,
@@ -165,6 +165,12 @@ Three things specific to this repo:
   its own, so a local `dotnet build` packed it at the SDK default **1.0.0** while its `AssemblyVersion`
   read 6.1; there was a 43 MB `TianWen.Lib.1.0.0.nupkg` sitting in `bin/Release` to prove it. The
   shared `VersionPrefix` now covers every project.
+- **The assembly version is `Major.Minor.0.0` in every project, never made from the package version.** A part of an
+  assembly version ends at 65534, and the patch CI stamps is `<run><attempt>`. Until 2026-12-26 only `TianWen.Lib` and
+  `TianWen.Devices.Native` set their own; the SDK made the others' from `-p:Version`, so from run 6554 on (12.0.65541) every
+  build failed with CS7034, on every PR, in the merge queue and on main. The package version and the informational version
+  have no such limit. What is left at 65535 is the run number alone, in the file version (`<run>.<attempt>`) and in the Store
+  package's version.
 - **A push to main does not test a tree its PR already tested** (#1287). `build`'s "Was this tree
   already tested on its PR" step exports `tested-on-pr`, and `test-unit` and `test-functional` skip on
   it. It is true only when the pushed tree is the tree of the merged PR's head and that PR's own CI/CD

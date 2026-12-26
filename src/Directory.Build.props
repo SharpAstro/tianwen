@@ -28,6 +28,13 @@
       `dotnet build` packed TianWen.Lib at the SDK default 1.0.0 while its AssemblyVersion read 6.1.
     -->
     <VersionPrefix Condition="'$(VersionPrefix)' == ''">$(VersionMajorMinor).0</VersionPrefix>
+    <!--
+      An assembly's own version is Major.Minor alone, in EVERY project. Where none is set, the SDK makes
+      it from CI's -p:Version, and a part of an assembly version ends at 65534: run 6554 of dotnet.yml,
+      attempt 1, gave 12.0.65541, and from that run on every build failed with CS7034 (2026-12-26). The package
+      version and the informational version have no such limit and keep run, attempt and commit.
+    -->
+    <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
   </PropertyGroup>
 
   <PropertyGroup>
