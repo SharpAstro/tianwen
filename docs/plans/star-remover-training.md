@@ -411,7 +411,7 @@ caches still on disk, times the shipped model's:
 | R25 with its giants replaced | 1.11 | 0.78 | 1.30 | nearly clean, one seed | passes | passes |
 | seven later sets with their giants replaced | 0.86 to 0.99 | 0.13 to 0.36 | 1.10 to 1.26 | | passes | passes |
 | R27b | 0.77 | 0.05 | 1.02 | leaves 32.7 % of the faint stars on bright nebula, the shipped one 48.4 % | fails | passes |
-| R28 | 0.76 | 0.05 | 1.01 | not trained yet | fails | passes |
+| R28 | 0.76 | 0.05 | 1.01 | leaves 38.0 % of them, no candidate (#2959) | fails | passes |
 
 The stars without the giants have an upper bound of their own, 1.4 times: the bound over all tiles would let them ask 1.6 times the shipped model's
 where the giants are left out (1.2 x 0.0203 / 0.0152). The highest reading of a set that trained well is 1.30 (R25 with its giants replaced); no set is
@@ -1030,6 +1030,7 @@ time, and each Python measure is retired in the PR that proves its port.
 | `plant_read.py`, `r16t_plant_bins.py` | the planted, psf, donor and question rows; the ground and texture bins | `starless-check planted` (`PlantedStarRead`) | ported |
 | `judge_band_rows.py`, `profiles.py`, `m31_nucleus.py` | the 9-41 px band, core residuals, M31's nucleus | | next |
 | `dig_read.py` (the campaign's, 2026-12-15, #2773) | the dig a removed bright star leaves: the smooth and gradient tables, the colour thirds, R23's brightest tenth and NGC 253's flagged star | `starless-check dig` (`BrightStarDig`) | ported |
+| none (2026-12-26, #2245) | what the eye still sees of every star, by brightness and by colour, and what was lost that is no star ("What the eye still sees, and what is lost") | `starless-check residue` (`VisibleResidue`) | new |
 
 **Parity, not a new measure.** The bars were set against the Python's numbers, so a ported measure prints the Python's
 lines in its wording (the scorecard's parsers are unchanged) and must give them to the printed digit on plates that are
@@ -1109,6 +1110,89 @@ and each watched star per arm (NGC 253's flagged star, at x 1496, y 1347 of the 
 `score_whole.py` runs both checks once per plate set, and a model's step runs it three times (as trained, with core
 protection, and through the floor5 chain), so a step's checks go from about 15 min to about 5.5 min against the frozen
 scorer. The verb's runs over all six folders took 23 to 38 s a stars check and 2.1 to 4.1 s a glow check.
+
+### What the eye still sees, and what is lost (2026-12-26, #2245)
+
+The owner found three purple spots in the ring nebula beside 30 Doradus, on a picture that every measure had passed (r27b, seed 0), and
+said "really need to get better at detecting residue".
+
+**Why nothing saw them.** Of the worst star's light 45 percent was left in red, 28 percent in blue and nothing in green. `starless-check
+stars` looks for what is left on green, and the rounds' counts took the mean of the colours. A star's place can be as bright as its
+surroundings and still be a spot, by its colour alone. And no measure asked the opposite: what became of the sources that are no
+stars.
+
+**The check**, `tianwen dataset starless-check residue <photo> <label>=<starless> [...] [--rows <csv>]` (`VisibleResidue`), on a
+plate-solved photo:
+
+1. It finds the photo's sources of 8 noises and more and asks the star list about each, as the builder of the truth plates does
+   (`CatalogueWitness`): a star, no star (a galaxy, a knot of nebula), or unsettled.
+2. It reads each colour on the scale of the eye, linear up to 4 noises over the sky and logarithmic above, so a spot counts the same
+   whatever stretch shows it.
+3. A spot is the mean of a disc less the curved ground of the ring round it, at 1, 2.5 and 5 star widths: once for the brightness and
+   once for how far the colours lie from it.
+4. It is seen from 4.5 spreads of the same reading at the places without a source within 45 px (some 127 of them, one to every 50 square
+   pixels), and from 12 percent off its surroundings. So a nebula full of structure needs a stronger spot. It also has to stand out from the ring's
+   plain mean, the same way and by half as much: the curve through a ring on the flanks of a small bright cloud runs on upward, and the cloud's flat top read
+   as a hole in it (Sharpless 2-297 on a photo of the Seagull Nebula). A star the photo shows clearly, over half of whose light is left, is also seen
+   from 2.5 spreads, at the smallest size and only brighter than its surroundings. How many of a group a clean picture would read so is printed beside
+   the count: places without a source are put to the test each source gets, one place counted once over the sizes the source is tried at. A count
+   about that size says nothing.
+5. It asks about every listed star among the sources of step 1, and about every unsettled one that lost half its light: in a crowded field the list ends early
+   (#2964), and what is left of a star the list lacks is a leftover all the same.
+6. The other side: how many of the sources that are no stars keep four fifths of their light, and how many lost more than four fifths.
+
+**Against a known ground.** 60 stars of dark sky were planted on Orion's nebula where it is 100 noises bright and more (the comet photo
+of 2026-05-11). The truth is the same model's picture without them:
+
+| model | seen | of them by their colour | off the true ground where seen | where not seen |
+|---|---|---|---|---|
+| R22 half seed 0 (shipped) | 4 of 60 | 4 | 26 % | 9 % |
+| r27b seed 0 | 11 of 60 | 9 | 12 % | 8 % |
+
+So what the check names is wrong by more than what it passes, and by brightness alone it would have missed 8 of the 15.
+
+**The twelve photos no model was trained on**, the whole program with the shipped model and with r27b seed 1. "Still seen" is of the listed
+stars; "a clean picture" is about how many of as many places without a source pass the same test, the mean of the two pictures.
+
+| photo | listed stars | still seen, shipped | still seen, 21 December | a clean picture, about | sources that are no stars | kept / lost, shipped | kept / lost, 21 December |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Comet C/2025 R3 beside Orion's nebula, 2026-05-11 | 5,625 | 7 | 2 | 4 | 82 | 12 / 66 | 12 / 66 |
+| Eagle and Omega, 2026-05-14 | 51,268 | 14 | 22 | 42 | 17 | 7 / 8 | 8 / 8 |
+| Helix, 2026-07-17 | 14,808 | 4 | 5 | 4 | 249 | 8 / 238 | 12 / 233 |
+| Helix, 2026-08-31 | 13,998 | 1 | 4 | 3 | 316 | 9 / 293 | 11 / 300 |
+| Helix, 2026-09-10 | 15,589 | 2 | 4 | 3 | 400 | 5 / 395 | 7 / 388 |
+| Leo Triplet, luminance, 2022-03-26 | 5,941 | 5 | 11 | 2 | 222 | 19 / 189 | 18 / 190 |
+| Lobster and Cat's Paw, 2026-07-06 | 45,179 | 10 | 15 | 42 | 21 | 10 / 5 | 15 / 4 |
+| M33, blue, 2021-12-29 | 1,586 | 108 | 66 | 1 | 57 | 5 / 49 | 4 / 51 |
+| M83, 2025-03-07 | 8,669 | 4 | 22 | 4 | 78 | 5 / 61 | 8 / 46 |
+| NGC 1365, 2026-10-17 | 11,966 | 3 | 14 | 6 | 620 | 18 / 580 | 37 / 570 |
+| SMC, 3 nm, 2026-08-01 | 11,265 | 49 | 69 | 6 | 81 | 31 / 39 | 35 / 34 |
+| Tarantula, 3 nm, 2025-11-01 | 14,962 | 46 | 95 | 13 | 76 | 32 / 24 | 42 / 18 |
+| **all** | 200,856 | 253 | 329 | 130 | 2,219 | 161 / 1,947 | 209 / 1,908 |
+
+Three things follow.
+
+- **Four in ten of these finds are objects of the Magellanic Clouds, not stars left.** The Clouds are full of small star clusters and little nebulae with a star in the middle. The star list has
+  the stars in them, so the check asks about each and sees the light of the whole. Against the published list of these objects (Bica and others 2008), which cover 4 percent of those
+  two photos, 87 of the shipped model's 95 finds there lie in one and 154 of r27b's 164. So the model that keeps a cluster looked worse than the one that erases it: NGC 2100 and
+  NGC 2127 are gone with the shipped model and whole with r27b (#2986).
+- **Few stars are left.** M33 in blue has 108 and 66 finds, the galaxy's own bright knots and stars. On the seven photos that show neither it nor the Clouds nor a crowd, the shipped model has 26 where a
+  clean picture would have 24, and r27b 62 where it would have 29. On the two crowded ones (Eagle and Omega, Lobster and Cat's Paw) it is 24 and 37, far fewer than places without a source give there, so
+  that number is an upper limit in a crowd. Burnt-out stars are 6 of the shipped model's finds (three beside Orion's nebula, three on the photo of the Eagle) and 17 of r27b's: 13 of the 173 on M83's photo, as
+  grey discs with rays, three on the Eagle's, a bright pair among them, and one on the Tarantula's. r27b's 14 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it
+  keeps and the shipped model erases, on NGC 1365's own arm and at the photo's edge, and one is a star's leftover. A place beside a galaxy still reads as a hole in the galaxy's glow.
+- **Much is lost that is no star.** Of 2,219 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
+  1,947 and r27b of 1,908. Nothing had counted them before. Of the brightest r27b keeps more: the galaxies NGC 1404, NGC 1381 and NGC 1374 beside NGC 1365 stay whole with it, and the shipped model leaves
+  a faint green ghost of the first two.
+
+What to do about each has an issue: they are set aside before the model runs (#2972), and what is still seen on bright nebula is filled from its
+surroundings (#2973). On a galaxy the check itself still calls too little "no star": the knots of M83 that are as narrow as a star (#2974).
+
+**What it does not say.** It judges places where the photo has a source, so it is blind to a streak, a spike or a ghost away from one.
+A listed star the finder misses (in a bright nebula's core, on the flank of a brighter star) is never asked about, nor one within 14 pixels of the
+photo's edge; `N of M listed stars` counts the sources it did ask.
+Beside the photo's edge or pixels without data a place is read only at the sizes whose ring has data all round. It needs a plate solution
+and lone stars to read a brightness scale off, and says so where it has none.
 
 ## 6. Experiments, in order
 
@@ -17634,6 +17718,29 @@ the catalogue planes.
 - **What it is not.** It still leaves more of the planted stars than StarXTerminator (42.4), a gap out of this round's
   scope. RC-Astro stays preferred under Auto where it serves. Seeds 2 and 3 of the same recipe are registered on #2770 to
   read whether seed 0's pass is typical; their read changes the shipped seed only at the owner's word.
+
+#### R28: r27b's recipe on the truth plates themselves, no candidate (2026-12-26, #2959)
+
+One round of four seeds, registered before it trained. In r27b's drawn tiles only the coarse light under the drawn stars is a photo's; everything finer is made up. R28 put the truth plate itself there,
+from plates that keep small galaxies and knots of nebula, and filled the places where a star had stood (`--background repaired`). It was to learn that such objects stay.
+
+| what is left or kept, mean of four seeds | r27b | R28 | shipped |
+| --- | --- | --- | --- |
+| real faint stars left on bright nebula, ten nights (1,293 stars), two views each | 32.7 % | 38.0 % | 48.4 % |
+| planted faint stars left on bright nebula | 30.3 % | 35.7 % | |
+| faint stars left in 30 Doradus | 15 % | 25 % | 21 % |
+| eight held-out nights, planted on dark sky (960 stars) | 4.9 % | 5.1 % | |
+| Andromeda, dark places left flat (more is better) | 64.0 % | 64.0 % | |
+| 29 known small nebulae, galaxies and clusters, light kept (middle one) | 61 % | 64 % | 31 % |
+
+**What it was made for did not come.** Knots drawn into a photo vanish as before or worse: at the two brightnesses tried r27b keeps 87 and 56 percent of their light and R28 62 and 22. Two small bright
+nebulae go in all four runs, NGC 6302 and NGC 248, which r27b kept in part.
+
+**Why, as far as it was measured.** 38 percent of a typical drawn tile was the exporter's own fill, smoother than the photo round it, so the ground itself told where a star had stood (#2960). And
+its knots were drawn on that fill, so the model learned that a bump on smooth ground stays, not that a galaxy does (#2969). Both are repaired in the exporter and not trained on yet.
+
+**What its counts did not see.** They took the mean of the colours, or green alone, and passed three purple spots that the owner found in the ring nebula beside 30 Doradus. That is what the check above is
+for (#2245). And the truth plates it trained on were read by shares and middles over a set, which hide the bad tiles; before the next round every tile is accounted for (#2975).
 
 #### The dig floor inside bright nebula: floor4, and what it leaves (2026-11-20)
 

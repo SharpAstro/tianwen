@@ -207,6 +207,9 @@ internal sealed class CatalogueWitness
         return new CatalogueWitness(stars, grid, calibrators, fwhmPx, zeroPoint, scatter, Median(heights), burntPeak);
     }
 
+    /// <summary>The magnitude the photo's own brightness scale gives a light, on the scale it was read off.</summary>
+    public double MagnitudeOf(double light) => light > 0 ? _zeroPoint - 2.5 * Math.Log10(light) : double.NaN;
+
     /// <summary>
     /// What the catalogue says of each of <paramref name="sources"/>. Every catalogued star is given out once, to the source it fits best
     /// in place and brightness: so the photo's first look is asked first, and what a later look finds where a star was taken out has

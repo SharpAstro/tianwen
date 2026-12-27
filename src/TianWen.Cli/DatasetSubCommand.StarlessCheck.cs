@@ -13,7 +13,7 @@ namespace TianWen.Cli;
 /// <c>tianwen dataset starless-check</c>: the star remover scorecard's measures, in our own code (#2693). Each sub-verb
 /// prints the lines the Python measure it replaces printed, in the same wording, so <c>score_whole.py</c> parses them as
 /// before and a scored folder's log reads the same: <c>stars</c> was <c>remover_check2.py</c>, <c>glow</c> was
-/// <c>glow_ring.py</c>, <c>planted</c> was <c>plant_read.py</c> and <c>dig</c> was <c>dig_read.py</c>.
+/// <c>glow_ring.py</c>, <c>planted</c> was <c>plant_read.py</c> and <c>dig</c> was <c>dig_read.py</c>; <c>residue</c> never had one.
 /// </summary>
 internal sealed partial class DatasetSubCommand
 {
@@ -22,7 +22,7 @@ internal sealed partial class DatasetSubCommand
             "The star remover scorecard's measures of a starless plate against its input master (#2693), printed in the wording " +
             "training/star-removal/score_whole.py parses.")
         {
-            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand(), BuildStarlessCheckPlantedCommand(), BuildStarlessCheckDigCommand() },
+            Subcommands = { BuildStarlessCheckStarsCommand(), BuildStarlessCheckGlowCommand(), BuildStarlessCheckPlantedCommand(), BuildStarlessCheckDigCommand(), BuildStarlessCheckResidueCommand() },
         };
 
     private Command BuildStarlessCheckDigCommand()

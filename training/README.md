@@ -256,6 +256,12 @@ protected core the input comes back with the plant in it, and the clamp to the i
 the master is clamped where the planted one is not). `judge_floor_check.py` is the check of whether a judge's smooth plate of
 a crowded field holds structure consistent with the data (the plan section has the figures).
 
+**What the eye still sees** (`tianwen dataset starless-check residue <photo> <label>=<starless> [...] [--rows <csv>]`, `VisibleResidue`, #2245)
+belongs beside every read, and is run on a picture before anybody is shown it: which stars of the photo still show in brightness or in
+colour, beside how often a place without a star reads so, and how many of the galaxies and knots of nebula, which are no stars, were lost.
+`--rows` names every place with its size, its brightness and its hue. It takes a plate-solved photo; the plan's "What the eye still sees, and what
+is lost" has how it reads and the twelve held-out photos.
+
 The guards are round 1's: the nucleus at most 5 % in every channel and purity at most 1.0 %. A row is read against
 the judges' rows (the ceiling), R2i seed 0's (the small-model baseline) and R2t's (the round 1 base). Two things the
 scripts do not hide: **every number is parsed from the checks' own printed output**, so a check that changes its
