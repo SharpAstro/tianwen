@@ -47,12 +47,17 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// </summary>
     /// <remarks>
     /// <para>A frame's sky is a height, one for the whole picture, and a shape about it. Its weight says how near that shape lies to the one all of them
-    /// have together, and nearly every frame of a clear night has all of it. A cloud that passed in a part of the night has no part in the level then, which
-    /// the plain mean leaves in the master as a patch.</para>
+    /// have together, and nearly every frame of a clear night has all of it. The height given back is the <see cref="StatisticsHelper.BiweightMean"/> of those of
+    /// the frames that have a part. A cloud that passed in a part of the night has no part in the level then, which the plain mean leaves in the master as a
+    /// patch.</para>
     /// <para><b>One weight for a frame, not one in every block</b> (#3012). It was the <see cref="StatisticsHelper.BiweightMean"/> of each block for itself. Where
     /// the frames are not scaled to one level, as in the training build, their skies lie hundreds of counts apart and in groups, and from one block to the
-    /// next another group tipped that balance: the master got borders and mottles, of 6 noises of a pixel on a night of the Orion Nebula. On 125 frames of eta
-    /// Carinae, more than half of them through cloud, it stood 5.7 noises off what the clear ones say, the plain mean 2.8, and this one 0.3.</para>
+    /// next another group tipped that balance: the master got borders and mottles. On a night of the Orion Nebula it stood up to 10 noises of a pixel off what
+    /// the night's clear frames say (99th percentile), the plain mean 1.8 and this one 1.1; on 125 frames of eta Carinae, 69 of them through cloud, 17, 6.9
+    /// and 0.7.</para>
+    /// <para><b>Sets of frames that share under half of their blocks can leave an edge</b> where either ends. A frame's height over the shape is the middle one
+    /// of all the blocks it read. Where most of them are reached only by frames framed like it, the shape there came from those same frames, so the middle one
+    /// is the height the frame had already and no round moves it. It can happen on a union canvas with a night framed far off the others.</para>
     /// </remarks>
     public static float[][] LevelOf(IReadOnlyList<float[][]> readings, BlockGrid grid)
     {
@@ -111,7 +116,9 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
             }
         }
 
-        var at = StatisticsHelper.BiweightMean(FiniteOf(height), new float[frames.Length]);
+        // Of the frames that have a part: the others are there for the shape of a block nothing else reached.
+        float[] taken = [.. height.Where((_, f) => weight[f] > Least)];
+        var at = StatisticsHelper.BiweightMean(FiniteOf(taken), new float[taken.Length]);
         for (var i = 0; i < blocks; i++)
         {
             shape[i] += at;
@@ -184,10 +191,11 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return distance;
     }
 
+    // The weight of a frame that has no part. Never quite none, or a block that only such frames reached would have no level.
+    private const double Least = 1e-6;
+
     private static double WeightOf(double distance, double ordinary)
     {
-        // Never quite none, or a block that only such frames reached would have no level.
-        const double Least = 1e-6;
         if (double.IsNaN(distance))
         {
             return 0.0;

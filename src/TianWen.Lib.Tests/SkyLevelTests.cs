@@ -51,9 +51,14 @@ public class SkyLevelTests(ITestOutputHelper output)
         output.WriteLine($"off what the clear frames say: {off:F1} counts, the plain mean {plain:F1}");
         off.ShouldBeLessThan(0.3f * Noise);
         off.ShouldBeLessThan(0.1f * plain);
+
+        // Nor of its height, which ApartFrom leaves out.
+        var higher = level.Average() - PlainMeanOf(clear).Average();
+        output.WriteLine($"over the clear frames' mean: {higher:F1} counts");
+        Math.Abs(higher).ShouldBeLessThan(Noise);
     }
 
-    /// <summary>Frames that reach a part of the picture only leave no edge where they end, however bright their sky.</summary>
+    /// <summary>Frames that reach a part of the picture only leave no edge where they end, however bright their sky, while they share over half of their blocks with the others.</summary>
     [Fact]
     public void AFrameThatReachesAPartLeavesNoEdge()
     {
@@ -74,7 +79,20 @@ public class SkyLevelTests(ITestOutputHelper output)
         var random = new Random(3);
         var frames = Enumerable.Range(0, 20).Select(i => Frame(random, 0f, i < 8 ? Cloud(random, 2000f) : (_, _) => 0f, upToColumn: i < 8 ? Columns - 1 : Columns - 10)).ToArray();
 
-        BlockSurface.LevelOf(frames, Grid)[0].ShouldAllBe(v => float.IsFinite(v));
+        var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        level.ShouldAllBe(v => float.IsFinite(v));
+
+        // Past the clear frames' reach a block has what the cloudy ones say: each frame less its own middle one, the clear frames' heights being none.
+        float[][] cloudy = [.. frames[..8].Select(f => (float[])[.. f[0].Select(v => v - StatisticsHelper.MedianFast([.. f[0].Where(float.IsFinite)]))])];
+        var byClouds = Enumerable.Range(0, Grid.Blocks)
+            .Where(i => i % Columns >= Columns - 10 && i % Columns < Columns - 1)
+            .Select(i => (Said: cloudy.Average(f => f[i]), Given: level[i]))
+            .ToArray();
+        var (said, apart) = (byClouds.Max(b => Math.Abs(b.Said)), byClouds.Max(b => Math.Abs(b.Given - b.Said)));
+        output.WriteLine($"where only clouds reach: they say up to {said:F0} counts, the level lies up to {apart:F1} off that");
+        said.ShouldBeGreaterThan(10f * Noise);
+        apart.ShouldBeLessThan(3f * Noise);
 
         float[][] none = [[.. Enumerable.Repeat(float.NaN, Grid.Blocks)]];
         BlockSurface.LevelOf([none, none], Grid)[0].ShouldAllBe(v => float.IsNaN(v));

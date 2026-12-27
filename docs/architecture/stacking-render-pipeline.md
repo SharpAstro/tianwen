@@ -219,7 +219,8 @@ percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsI
 one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
 whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
 It has to: what the frames are levelled by holds the light of a giant star too, which changes with the seeing, and weights that fell off at once took 3.7
-percent of a drawn giant's light in a drizzle, where these take 0.1. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. **Sets of frames
+that share under half of their blocks can still leave an edge** where either ends, since a frame's height is the middle one of all the blocks it read. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
 December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
 frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
 
