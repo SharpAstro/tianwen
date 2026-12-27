@@ -147,10 +147,10 @@ if d.get('com.apple.security.cs.allow-jit'):
     raise SystemExit('entitlements: allow-jit is granted; a NativeAOT binary must not ask for it')
 print(f'ok: entitlements parse ({len(d)} granted)')
 EOF
-  # attach_image against a stand-in for hdiutil: it takes a disk, and for anything else it ejects the
-  # volume by its folder and stops the build.
+  # attach_image against a stand-in for hdiutil: it takes the disk, never the slice named after it,
+  # and for anything else it ejects the volume by its folder and stops the build.
   (
-    hdiutil() { printf '/dev/disk7\tGUID_partition_scheme\n'; }
+    hdiutil() { printf '/dev/disk7\tGUID_partition_scheme\n/dev/disk7s1\tApple_APFS\n'; }
     attach_image image volume
     [ "$disk" = /dev/disk7 ]
   ) || die "attach_image did not take the disk attach names first"
