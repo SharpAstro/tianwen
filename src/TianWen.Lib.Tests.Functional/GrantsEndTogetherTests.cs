@@ -165,7 +165,10 @@ public class GrantsEndTogetherTests(ITestOutputHelper outputHelper) : IAsyncLife
         after.HostsAlwaysAllowed.ShouldBeEmpty();
         foreach (var gone in new[] { laptop, second, third })
         {
-            (await gone.Client.AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
+            // Over a connection made after the revoke: one from before is being closed just now, and a request sent into
+            // it is lost (a 503).
+            using var httpAfter = gone.Transport.CreateHttpClient();
+            (await NodeTestClients.ClientOf(httpAfter).AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
         }
         hub.CommandingClientCount.ShouldBe(0, "an open socket of a revoked key counts for nothing");
     }

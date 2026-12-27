@@ -380,7 +380,8 @@ written before the grant, and neither write ends with the request that asked for
 goes, and a grant or a host whose maker holds none any more is ended with it, never taken for the rig's own. The Sharing
 panel and `tianwen node grants` say "allowed by <label>". **A revoke ends the grant and all it made, and what those
 made**, and the reply names each. It also closes the open connections of every key it ended, beside their event and frame
-sockets; a command already under way on one finishes and answers. A key paired again keeps what it made, and one paired
+sockets; a command already under way on one finishes and answers. One sent into a connection just as it closes is lost:
+it does nothing, its sender hears no answer (a 503), and the next is told 401. A key paired again keeps what it made, and one paired
 again by itself or by a grant it made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
 grant says of one that is gone goes with it. A name is the asker's own word, not part of what the codes prove, so a grant
 whose label another has is listed with the address it was asked from. **Always allow** keeps an address until the restart
