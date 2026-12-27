@@ -467,7 +467,10 @@ though a sync had been aborted. Now it ends up as if it had been told one thing 
 - after a slew the mount tracks, also where the app that watched it is gone at that very moment. It could stand still at its target;
 - a sync no longer fails, or leaves the mount standing, where a guide pulse sets out at the same moment;
 - an axis stops at the end of a guide pulse, or as its button is let go of, also where something that was asked for meanwhile has failed, such as a slew or a park. It could go on
-  turning.
+  turning;
+- a guide pulse is refused while the mount slews. One in Dec stopped the axis on its way, and after a few of them the mount said that it was there, far from its target. So it did
+  where a slew was given during a guide pulse of more than three seconds;
+- a guide pulse does nothing to an axis while a direction button is held. It ended what the button did.
 
 **This has run against a simulated mount only**, so a report from a real one is welcome.
 

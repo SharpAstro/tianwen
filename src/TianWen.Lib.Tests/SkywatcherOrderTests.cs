@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using TianWen.DAL;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Skywatcher;
 using Xunit;
 using Rig = TianWen.Lib.Tests.LossySkywatcherRig;
 
@@ -113,6 +114,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         ["RA held slowly over tracking"] = (true, MoveRa(Sidereal)),
         ["Dec held"] = (true, MoveDec(Fast)),
         ["tracking just turned off"] = (true, Tracking(false)),
+        ["on its way"] = (true, GotoAsync),
         ["at the end of a goto"] = (true, GotoThatIsThereAsync),
         ["at its target"] = (true, GotoThatIsCorrected(1, TimeSpan.FromSeconds(2))), // any later, and it is corrected again
         ["at the end of its corrections"] = (true, GotoThatIsCorrected(2, TimeSpan.FromMinutes(1))),
@@ -585,6 +587,21 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
     }
 
+    /// <summary>And one that is over hides nothing any more: its handset may have the mount track after it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TrackingThatAHandsetStartsAfterAPulseIsNotDenied()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        await Pulse(GuideDirection.West)(rig, ct);
+        await rig.ShouldStandAsync("once the pulse is over", ct);
+
+        await rig.Board.TryWriteAsync(":J1\r"u8.ToArray(), ct); // at the rate of the pulse, which it still has
+        await rig.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct);
+
+        (await rig.Mount.IsTrackingAsync(ct)).ShouldBeTrue();
+    }
+
     /// <summary>A guide pulse that began as RA stood stops it at its end. A button that ends the goto has the mount track all the same.</summary>
     [Theory(Timeout = 60_000)]
     [InlineData(TelescopeAxis.Primary, "RA 2.0 deg/s, Dec stands, then RA 1x, Dec stands")]
@@ -592,10 +609,11 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     public async Task AButtonEndsAGotoDuringAGuidePulse(TelescopeAxis axis, string outcome)
     {
         var ct = TestContext.Current.CancellationToken;
-        var rig = await MountAsync("at the end of a goto", ct);
+        var rig = await MountAsync("stands", ct);
         var isPulseOver = new TaskCompletionSource();
         rig.Waits.HoldTheNextWait(isPulseOver.Task);
         await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(5), ct);
+        await Orders["a goto"](rig, ct);
         (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue("premise");
 
         await rig.Mount.MoveAxisAsync(axis, Fast, ct);
@@ -648,13 +666,16 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     /// <summary>
     /// A guide pulse in Dec, and one in RA on a mount that does not track, starts the axis, and gives way to whatever is given to that after it: its end stopped Dec under a button
     /// that was held. It says nothing then: a guider counts a pulse that failed. And a button that is let go of ends it, since nobody else would where that ended the pulse's own
-    /// stop. Nor does it wait for an axis that is no longer its own: while a pulse runs, a poll takes a mount that slews for one that stands.
+    /// stop. Nor does it wait for an axis that is no longer its own, which a guider would wait for as well. One on a mount that tracks set RA back to the rate of that under a button.
     /// </summary>
     [Theory(Timeout = 60_000)]
     [InlineData("stands", GuideDirection.West, "a goto")]
     [InlineData("stands", GuideDirection.West, "a flip")]
     [InlineData("stands", GuideDirection.West, "a park")]
     [InlineData("stands", GuideDirection.West, "RA let go of")]
+    [InlineData("tracks", GuideDirection.West, "a fast jog in RA")]
+    [InlineData("tracks", GuideDirection.West, "a slow jog in RA")]
+    [InlineData("tracks", GuideDirection.West, "RA let go of")]
     [InlineData("stands", GuideDirection.North, "a jog in Dec")]
     [InlineData("stands", GuideDirection.North, "a goto")]
     [InlineData("stands", GuideDirection.North, "a park")]
@@ -695,6 +716,10 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     [InlineData("stands", GuideDirection.North, "an abort")]
     [InlineData("tracks", GuideDirection.North, "a sync")]
     [InlineData("tracks", GuideDirection.North, "a park")]
+    [InlineData("tracks", GuideDirection.West, "a park")]
+    [InlineData("tracks", GuideDirection.West, "going home")]
+    [InlineData("tracks", GuideDirection.West, "tracking off")]
+    [InlineData("tracks", GuideDirection.West, "an abort")]
     [InlineData("stands", GuideDirection.West, "a park")]
     [InlineData("stands", GuideDirection.West, "a sync")]
     [InlineData("stands", GuideDirection.West, "tracking on")]
@@ -1075,6 +1100,123 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     }
 
     /// <summary>
+    /// A guide pulse does nothing in an axis in which a button is held, and says nothing of that either. One in RA had the axis turn at the rate of tracking after it, or 16 times
+    /// as fast under a fast button, and one in Dec stopped it. Once the button is let go of, there are pulses again.
+    /// </summary>
+    /// <param name="failed">What ended the move of the button, and never got to the board: the axis turns on for the button.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData("stands", "a slow jog in RA", GuideDirection.East, "a goto")]
+    [InlineData("tracks", "a slow jog in RA", GuideDirection.East, "a park")]
+    [InlineData("tracks", "a jog in Dec", GuideDirection.North, "a goto")]
+    [InlineData("stands", "a fast jog in RA", GuideDirection.West)]
+    [InlineData("stands", "a slow jog in RA", GuideDirection.East)]
+    [InlineData("tracks", "a fast jog in RA", GuideDirection.West)]
+    [InlineData("tracks", "a slow jog in RA", GuideDirection.East)]
+    [InlineData("tracks", "a jog in Dec", GuideDirection.North)]
+    [InlineData(PulsesByGoto, "a jog in Dec", GuideDirection.North)]
+    public async Task AGuidePulseLeavesAHeldButtonAlone(string mount, string button, GuideDirection direction, string? failed = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var withoutPulse = await MountAsync(mount, ct);
+        await PressAsync(withoutPulse);
+        var rig = await MountAsync(mount, ct);
+        await PressAsync(rig);
+
+        rig.Link.Watch();
+        await Pulse(direction)(rig, ct);
+
+        rig.Link.Sent.ShouldAllBe(static sent => sent[1] == 'f');
+        (await OutcomeAsync(rig, ct)).ShouldBe(await OutcomeAsync(withoutPulse, ct));
+
+        rig.Link.Watch();
+        await Pulse(direction)(rig, ct);
+        rig.Link.Sent.ShouldContain(static sent => sent[1] == 'I' || sent[1] == 'J');
+
+        async Task PressAsync(Rig onto)
+        {
+            await Orders[button](onto, ct);
+            if (failed is not null)
+            {
+                onto.Link.WatchCommands(static sent => sent[1] is 'f' or 'j' ? LinkFault.None : LinkFault.CommandLost);
+                (await Record.ExceptionAsync(async () => await Orders[failed](onto, ct))).ShouldNotBeNull("premise: the board has not heard of it");
+            }
+        }
+    }
+
+    /// <summary>A board takes no new mode for an axis that is still coming to a stop, so a guide pulse in Dec waits until the axis stands from the one before it.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGuidePulseInDecWaitsUntilTheAxisStands()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct, looksUntilItStands: 4);
+        await Pulse(GuideDirection.North)(rig, ct);
+
+        rig.Link.Watch();
+        await Pulse(GuideDirection.South)(rig, ct);
+
+        rig.Link.Sent.TakeWhile(static sent => !sent.StartsWith(":G2", StringComparison.Ordinal)).Count(static sent => sent is ":f2").ShouldBe(5, "four that say as before, and one that says it stands");
+        rig.Link.Sent.ShouldContain(":J2");
+    }
+
+    /// <summary>A press that failed holds nothing: there are pulses in Dec, and the second of two finds it still on, as it comes to a stop from the first.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AButtonThatFailedLeavesDecToThePulses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        rig.Link.WatchCommands(static sent => sent.StartsWith(":G2", StringComparison.Ordinal) ? LinkFault.CommandLost : LinkFault.None);
+        await Should.ThrowAsync<SkywatcherDriverException>(async () => await Orders["a jog in Dec"](rig, ct));
+
+        rig.Link.Watch();
+        await Pulse(GuideDirection.North)(rig, ct);
+        await Pulse(GuideDirection.North)(rig, ct);
+
+        rig.Link.Sent.Count(static sent => sent.StartsWith(":J2", StringComparison.Ordinal)).ShouldBe(2);
+    }
+
+    /// <summary>A guide pulse that is given up on before the board was told any of it says so, and not that it was carried out.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("tracks", GuideDirection.West, ":f1")]
+    [InlineData("tracks", GuideDirection.North, ":f2")]
+    [InlineData("stands", GuideDirection.West, ":f1")]
+    public async Task AGuidePulseThatIsGivenUpOnBeforeItsFirstCommandSaysSo(string mount, GuideDirection direction, string lastQuestion)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync(mount, ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        rig.Link.WatchCommands(sent =>
+        {
+            if (sent == lastQuestion)
+            {
+                rig.Link.DoBeforeTheNext(caller.CancelAsync);
+            }
+            return LinkFault.None;
+        });
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromSeconds(2), caller.Token));
+
+        rig.Link.Sent.ShouldAllBe(static sent => sent[1] == 'f');
+    }
+
+    /// <summary>A guide pulse that the board does as a short goto says of its axis what a slew does. A poll meanwhile takes it for a pulse all the same.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGuidePulseByAGotoIsNoSlew()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync(PulsesByGoto, ct);
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
+        var pulse = rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromSeconds(2), ct).AsTask();
+
+        (await rig.Link.IsRunningAsync('2', ct)).ShouldBeTrue("premise");
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+        (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue();
+
+        isPulseOver.SetResult();
+        await pulse;
+    }
+
+    /// <summary>
     /// RA turns at a guide pulse's rate while that lasts, and not at that of tracking, but it is no move that a release has to end. The end of the pulse only sets the rate again,
     /// so RA stood still from there on. Nor is the board asked anything then: a pulse is timed, and one that sets out between two questions has the second answered with its rate.
     /// </summary>
@@ -1115,25 +1257,132 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         }
     }
 
-    /// <summary>A guide pulse hides whether the axes slew. A park that a poll went on with then was stopped half way, and slewed again.</summary>
-    [Fact(Timeout = 60_000)]
-    public async Task AParkIsLeftAloneDuringAPulse()
+    /// <summary>
+    /// A guide pulse hides whether the axes slew. A goto or park that a poll went on with then was stopped half way and sent again, and after three polls a goto was taken to have
+    /// arrived, degrees from its target. Nor does the end of the pulse say anything to an axis that slews by then: a board supports no new step period at high speed.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a goto", GuideDirection.West, "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("a goto", GuideDirection.North, "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    [InlineData("a park", GuideDirection.West, "RA stands, Dec stands, then RA stands, Dec stands, parked")]
+    [InlineData("a park", GuideDirection.North, "RA stands, Dec stands, then RA stands, Dec stands, parked")]
+    public async Task ASlewIsLeftAloneDuringAPulse(string slew, GuideDirection direction, string outcome)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await MountAsync("tracks", ct);
         var isPulseOver = new TaskCompletionSource();
         rig.Waits.HoldTheNextWait(isPulseOver.Task);
-        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(5), ct);
-        await rig.Mount.ParkAsync(ct);
-        rig.Clock.Advance(TimeSpan.FromSeconds(3));
+        await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromSeconds(5), ct);
+        await Orders[slew](rig, ct);
 
         rig.Link.Watch();
-        (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue("premise");
-        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeTrue();
+        for (var second = 1; second <= 4; second++)
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeTrue("premise");
+            (await rig.Mount.IsSlewingAsync(ct)).ShouldBeTrue();
+        }
+        isPulseOver.SetResult();
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
 
         rig.Link.Sent.ShouldAllBe(static sent => sent[1] == 'f');
-        isPulseOver.SetResult();
-        (await OutcomeAsync(rig, ct)).ShouldBe("RA stands, Dec stands, then RA stands, Dec stands, parked");
+        (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
+    }
+
+    /// <summary>Nor does a pulse that had only asked whether the mount tracks as RA was given something else to do. Under a fast button its rate had RA turn 16 times as fast.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a goto")]
+    [InlineData("a park")]
+    [InlineData("a fast jog in RA")]
+    public async Task AGuidePulseThatIsOvertakenSaysNothingToRa(string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        int? sentBefore = null;
+        rig.Link.WatchCommands(_ =>
+        {
+            if (sentBefore is null)
+            {
+                sentBefore = 0;
+                rig.Link.DoBeforeTheNext(async () =>
+                {
+                    await Orders[newer](rig, ct);
+                    sentBefore = rig.Link.Sent.Count;
+                });
+            }
+            return LinkFault.None;
+        });
+
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(1), ct);
+
+        rig.Link.Sent[0].ShouldBe(":f1", "premise: the pulse asks");
+        rig.Link.Sent.ShouldContain(":J1", "premise: RA was started");
+        rig.Link.Sent.Skip(sentBefore.ShouldNotBeNull()).ShouldAllBe(static sent => sent[1] == 'f');
+    }
+
+    /// <summary>
+    /// As ASCOM has it. A pulse in Dec stopped the axis on its way, and after a few of them the goto was taken to have arrived, far from its target. One that finds the axes at the
+    /// end of a goto has them looked at, as a poll does, since nobody else may.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("on its way", GuideDirection.North)]
+    [InlineData("on its way", GuideDirection.West)]
+    [InlineData("at the end of a goto", GuideDirection.North)] // which has to be corrected
+    [InlineData("on its way to its park", GuideDirection.North)]
+    [InlineData("on its way to its park", GuideDirection.West)]
+    [InlineData("short of its park", GuideDirection.North)]
+    public async Task AGuidePulseIsRefusedWhileTheMountSlews(string mount, GuideDirection direction)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync(mount, ct);
+
+        for (var second = 1; second <= 3; second++)
+        {
+            var refusal = await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct));
+            refusal.Message.ShouldContain("slewing");
+            (await rig.Mount.IsPulseGuidingAsync(ct)).ShouldBeFalse();
+        }
+
+        await ArriveAsync(rig, ct);
+        if (mount.EndsWith("park", StringComparison.Ordinal))
+        {
+            (await rig.Mount.AtParkAsync(ct)).ShouldBeTrue();
+        }
+        else
+        {
+            (await rig.Mount.GetDeclinationAsync(ct)).ShouldBe(10, 0.01);
+            await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct);
+        }
+    }
+
+    /// <summary>Nor on its way home, which nothing but the call for it knows of.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(GuideDirection.North)]
+    [InlineData(GuideDirection.West)]
+    public async Task AGuidePulseIsRefusedOnTheWayHome(GuideDirection direction)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        rig.Link.Watch();
+        var isGiven = false;
+        Exception? refusal = null;
+        rig.Waits.BeforeEach = async () =>
+        {
+            if (!isGiven && rig.Link.Sent.Any(static sent => sent.StartsWith(":J2", StringComparison.Ordinal)))
+            {
+                isGiven = true;
+                refusal = await Record.ExceptionAsync(async () => await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct));
+            }
+        };
+
+        await rig.Mount.FindHomeAsync(ct);
+
+        refusal.ShouldBeOfType<InvalidOperationException>().Message.ShouldContain("slewing");
+        rig.Board.Steps.ShouldBe((0, 0));
+        await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct);
     }
 
     /// <summary>
