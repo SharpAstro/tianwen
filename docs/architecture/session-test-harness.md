@@ -200,7 +200,9 @@ failed on CI on 2026-12-24, once each, because it was not. Rough focus takes a l
 after a quarter of an hour, and the clock went through all of that in the middle of one look at the camera
 (`RoughFocusTakesAPictureThatNeverComesAgain`). A goto is stopped where it comes to the mount's limit, and it went on to its own
 end between two looks at that (`AStageWhoseGotoComesToTheLimitEndsTheRunWithThat`). With one look held up for three seconds they
-fail 9 times in 10 and 10 in 10, and not once in 10 each with the clock held.
+fail 9 times in 10 and 10 in 10, and not once in 10 each with the clock held. A third failed twice after that
+(`ARunStoppedDuringALimitsParkLetsTheParkRunOn`, #2996): its goto comes to the limit after 55.5 s of the 60 it was given, so one
+look that took more than 50 ms just before the limit, and with it one step of 5 s, was enough.
 
 `CreateSessionAsync(withRunClock: true)` gives the run a `DeviceClock` of its own, as a guided mount has below, and the mount
 shares it, since the run waits for a slew in the mount's sleeps. The pump's `clockHeld` is then that it has no sleep the clock

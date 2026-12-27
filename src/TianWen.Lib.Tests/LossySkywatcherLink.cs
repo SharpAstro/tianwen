@@ -336,6 +336,9 @@ internal sealed record LossySkywatcherRig(LossySkywatcherDevice Device, IService
         return rig;
     }
 
+    /// <summary>No guide pulse is in flight. The board answers at once, so a pulse is over with its wait, and there is nothing to wait for.</summary>
+    public async Task PulseShouldBeOverAsync(CancellationToken cancellationToken) => (await Mount.IsPulseGuidingAsync(cancellationToken)).ShouldBeFalse("the pulse is over with its wait");
+
     public async Task ShouldStandAsync(string when, CancellationToken cancellationToken)
     {
         (await Link.IsRunningAsync('1', cancellationToken)).ShouldBeFalse($"RA stands {when}");

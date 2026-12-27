@@ -992,7 +992,9 @@ jobs:
         include:
           - { os: windows-latest,   rid: win-x64 }
           - { os: windows-latest,   rid: win-arm64 }
-          - { os: ubuntu-latest,    rid: linux-x64 }
+          # Never ubuntu-latest: a program asks for the glibc it was linked against, so the runner's Ubuntu is the oldest
+          # one it starts on. ubuntu-latest became 26.04 after 10.0, and the x64 programs of 10.1 did not start on 24.04.
+          - { os: ubuntu-24.04,     rid: linux-x64 }
           - { os: ubuntu-24.04-arm, rid: linux-arm64 }
           - { os: macos-latest,     rid: osx-arm64 }
           - { os: macos-latest,     rid: osx-x64 }
@@ -1148,6 +1150,20 @@ jobs:
           case "${{ matrix.rid }}" in
             win-*) test -f "$dir/tianwen-ascomhost.exe" || { echo "::error::$app's publish has no tianwen-ascomhost.exe"; exit 1; } ;;
           esac
+        done
+      shell: bash
+    # Ubuntu 24.04 has glibc 2.39. The runner keeps the programs to that (the matrix above says why); the libraries that
+    # packages bring, SDL3's and the camera makers', are kept to it by this step alone.
+    - name: Verify the Linux downloads start on Ubuntu 24.04
+      if: startsWith(matrix.rid, 'linux-')
+      run: |
+        for app in TianWen.Cli TianWen.UI.FitsViewer TianWen.UI.Gui TianWen.Server; do
+          dir="src/$app/bin/Release/net10.0/${{ matrix.rid }}/publish"
+          # As "GLIBC_2.38 tianwen-server": the newest version any file asks for, and the file.
+          newest="$(find "$dir" -maxdepth 1 -type f \( -name 'tianwen*' ! -name '*.*' -o -name '*.so' \) -exec objdump -p {} + \
+            | awk '/file format/ { file = $1; gsub(/.*\/|:$/, "", file) } $NF ~ /^GLIBC_2/ { print $NF, file }' | sort -V | tail -1)"
+          echo "$app: ${newest:-nothing could be read}"
+          [[ "$newest" =~ ^GLIBC_2\.([0-9]+) && ${BASH_REMATCH[1]} -le 39 ]] || { echo "::error::$app does not start on Ubuntu 24.04, which has GLIBC_2.39: ${newest:-nothing could be read}"; exit 1; }
         done
       shell: bash
     - uses: actions/upload-artifact@v7
@@ -1401,6 +1417,9 @@ jobs:
         cd artifacts
         for dir in tianwen-cli-*/ tianwen-fits-*/ tianwen-gui-*/ tianwen-server-*/; do
           name="${dir%/}"
+          # An uploaded artifact keeps no file's executable mark, so the programs get theirs back (a Windows one, .exe,
+          # needs none): without it neither they nor the tianwen-server beside them start on Linux and macOS.
+          find "$dir" -maxdepth 1 -type f -name 'tianwen*' ! -name '*.*' -exec chmod +x {} +
           tar -czf "../${name}.tar.gz" -C "$dir" .
         done
         # The macOS images ship as they are: a .dmg is already the archive. The artifact is named
