@@ -124,8 +124,18 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
 
     public Encoding Encoding => board.Encoding;
 
+    /// <summary>Awaited before each exchange, for a test that says who has the next one.</summary>
+    public Func<Task>? BeforeEach { get; set; }
+
+    /// <summary>Awaited once a command is out, before the answer to it is read.</summary>
+    public Func<Task>? BeforeEachAnswer { get; set; }
+
     public async ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken)
     {
+        if (BeforeEach is { } before)
+        {
+            await before();
+        }
         if (Interlocked.Exchange(ref _between, null) is { } between)
         {
             await between();
@@ -195,6 +205,10 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
     /// </summary>
     public async ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
+        if (BeforeEachAnswer is { } before)
+        {
+            await before();
+        }
         var until = _input.TryPeek(out var first) ? first.ThereAt - clock.GetUtcNow() : TimeSpan.MaxValue;
         if (until > TimeSpan.Zero)
         {
@@ -244,8 +258,15 @@ internal sealed class HeldClock(FakeTimeProviderWrapper clock) : ITimeProvider
     /// <summary>Has the next wait last until <paramref name="over"/> is over, or none any more.</summary>
     public void HoldTheNextWait(Task? over) => Volatile.Write(ref _nextWaitLastsUntil, over);
 
+    /// <summary>Awaited before each wait, for a test that says who goes on.</summary>
+    public Func<Task>? BeforeEach { get; set; }
+
     public async ValueTask SleepAsync(TimeSpan duration, CancellationToken cancellationToken = default)
     {
+        if (BeforeEach is { } before)
+        {
+            await before();
+        }
         if (Interlocked.Exchange(ref _nextWaitLastsUntil, null) is { } over)
         {
             await over.WaitAsync(cancellationToken);
