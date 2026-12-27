@@ -165,7 +165,9 @@ mkdir -p "$contents/MacOS" "$contents/Resources"
 # nothing in it is sealed as a resource: every file there is treated as CODE and must carry its own
 # signature. The signing block below therefore signs all of them, not just the Mach-Os.
 cp -R "$publish_dir/." "$contents/MacOS/"
-chmod +x "$contents/MacOS/$exe"
+# Every program, not $exe alone: the artifact this tree comes from kept no file's executable mark, and the GUI starts
+# the tianwen-server beside it.
+find "$contents/MacOS" -maxdepth 1 -type f -name 'tianwen*' ! -name '*.*' -exec chmod +x {} +
 
 # Debug artefacts, dropped before anything is signed. They would sign fine now, but they have no
 # runtime value in a shipped bundle (symbolication uses the raw publish/ artifact, never the .app)
