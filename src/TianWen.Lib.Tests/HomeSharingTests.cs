@@ -485,7 +485,7 @@ public class HomeSharingTests
     [InlineData(true)]
     public void TheSharingPanelEndsAtItsLastRowOnATerminal(bool secondCode)
     {
-        var tree = HomeBoardLayout.Build(ManagedBoard(secondCode), HomeBoardStyle.Default, 100 * 8f, Now, bus: new SignalBus());
+        var tree = HomeBoardLayout.Build(ManagedBoard(secondCode), HomeBoardStyle.Default, 100 * 8f, Now, HomeTabLayoutTests.TerminalMeasure, bus: new SignalBus());
 
         var nodes = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 100, 60), CellMeasureContext.PixelAuthored);
         var (panel, lastRow) = PanelAndLastRow(nodes);

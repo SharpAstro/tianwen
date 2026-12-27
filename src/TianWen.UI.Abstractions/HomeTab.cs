@@ -47,7 +47,7 @@ namespace TianWen.UI.Abstractions
             RenderLayout(
                 HomeBoardLayout.Build(
                     appState.HomeCards, HomeBoardStyle.Default,
-                    contentRect.Width / scale, now, contentRect.Height / scale,
+                    contentRect.Width / scale, now, DesignHeight.Of(MeasureContext(), scale, scale), contentRect.Height / scale,
                     appState.HomeBoardView, card => SelectAction(card, open: false), SelectViewAction,
                     GuiTheme.State, CycleThemeAction,
                     onOpen: card => SelectAction(card, open: true),

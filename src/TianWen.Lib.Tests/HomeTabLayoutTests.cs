@@ -63,6 +63,10 @@ namespace TianWen.Lib.Tests
 
         private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 7, 29, 22, 0, 0, TimeSpan.Zero);
 
+        /// <summary>The measure of the terminal context the tests arrange with, as <c>TuiHomeTab</c> hands it to the builder.</summary>
+        internal static readonly Func<Layout.Node, float, float> TerminalMeasure =
+            DesignHeight.Of(CellMeasureContext.PixelAuthored, 1f / 8f, 1f / 16f);
+
         internal static RigCard Card(
             string title, bool running = false, RigCardPrompt? prompt = null, RigDeviceLink? devices = null,
             RigCardProgress? progress = null, RigCardCooling? cooling = null, double? hfd = null,
@@ -369,7 +373,7 @@ namespace TianWen.Lib.Tests
         {
             // No prompt waiting on this rig: a waiting rig's badge takes the place of the row's last two cells, this one among them.
             var cards = ImmutableArray.Create(Card("This computer", running: true) with { MountLimit = LatchedOnAMountThatCannotBeStopped });
-            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 150 * 8f, Now, view: HomeBoardView.Table);
+            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 150 * 8f, Now, TerminalMeasure, view: HomeBoardView.Table);
 
             var arranged = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 150, 30), CellMeasureContext.PixelAuthored);
 
@@ -384,7 +388,7 @@ namespace TianWen.Lib.Tests
             // tab renders -- arranged for a terminal. No TUI-specific card, rows, or metrics.
             var cards = ImmutableArray.Create(Card("This computer"), Card("Backyard"), Card("Roof"));
             // An 80-column terminal in design units (8 per cell), which resolves to the two columns this asserts.
-            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 80 * 8f, Now);
+            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
 
             // An 80x24 terminal.
             var arranged = Layout.Engine.Arrange(
@@ -424,7 +428,7 @@ namespace TianWen.Lib.Tests
             // reads one design unit as one cell, so the same tree claims a 132-ROW card -- which is what made
             // sharing a tree across surface kinds type-correct and geometrically meaningless.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now);
+                ImmutableArray.Create(Card("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
 
             var arranged = Layout.Engine.Arrange(
                 tree, new Rect<int>(0, 0, 80, 24), CellMeasureContext.CellAuthored);
@@ -492,7 +496,7 @@ namespace TianWen.Lib.Tests
         /// <summary>The one card of an 80 column terminal, and where the last of its rows ends.</summary>
         private static (Rect<int> Card, int LastRowBottom) TerminalCard(RigCard rig)
         {
-            var tree = HomeBoardLayout.Build(ImmutableArray.Create(rig), HomeBoardStyle.Default, width: 80 * 8f, Now);
+            var tree = HomeBoardLayout.Build(ImmutableArray.Create(rig), HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
 
             return CardAndLastRow(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 80, 60), CellMeasureContext.PixelAuthored),
                 $"HomeRig:{rig.Title}");
@@ -632,7 +636,7 @@ namespace TianWen.Lib.Tests
             ImmutableArray<RigCard> cards, int cols, int rows, HomeBoardView view = HomeBoardView.Auto)
         {
             var tree = HomeBoardLayout.Build(
-                cards, HomeBoardStyle.Default, cols * 8f, Now, rows * 16f, view,
+                cards, HomeBoardStyle.Default, cols * 8f, Now, TerminalMeasure, rows * 16f, view,
                 onSelect: _ => _ => { },
                 onSelectView: _ => _ => { });
 
@@ -669,7 +673,7 @@ namespace TianWen.Lib.Tests
 
             // What the cards take, read off the board arranged with room to spare.
             var roomy = Layout.Engine.Arrange(
-                HomeBoardLayout.Build(rigs, HomeBoardStyle.Default, 100 * 8f, Now, view: HomeBoardView.Cards),
+                HomeBoardLayout.Build(rigs, HomeBoardStyle.Default, 100 * 8f, Now, TerminalMeasure, view: HomeBoardView.Cards),
                 new Rect<int>(0, 0, 100, 60), CellMeasureContext.PixelAuthored);
             var rows = roomy.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeRig:"))
                 .Max(a => a.Bounds.Y + a.Bounds.Height);
@@ -714,7 +718,7 @@ namespace TianWen.Lib.Tests
         public void TheSelectorOffersEveryShapeAndMarksTheCurrentOne()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Table, onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -739,7 +743,7 @@ namespace TianWen.Lib.Tests
         public void EachSegmentCarriesItsShapesIcon()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Table, onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -768,7 +772,7 @@ namespace TianWen.Lib.Tests
         public void TheSegmentsKeepTheirFixedWidthInsteadOfSharingTheHeader()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Auto, onSelectView: _ => _ => { },
                 theme: UiThemeState.Dark, onCycleTheme: _ => { });
 
@@ -796,7 +800,7 @@ namespace TianWen.Lib.Tests
             // The callback IS the permission to offer the control: a host that cannot persist a choice must
             // not present one that silently does nothing.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now);
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure);
 
             var arranged = Layout.Engine.Arrange(
                 tree, new Rect<int>(0, 0, 200, 56), CellMeasureContext.PixelAuthored);
@@ -821,7 +825,7 @@ namespace TianWen.Lib.Tests
         public void TheThemeControlNamesTheStateItIsIn(UiThemeState state, string label)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: state, onCycleTheme: _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -848,7 +852,7 @@ namespace TianWen.Lib.Tests
             ThemeControlStyle presentation, bool expectWord, bool expectIcon)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: UiThemeState.Night, onCycleTheme: _ => { }, themeControl: presentation);
 
             var arranged = Layout.Engine.Arrange(
@@ -874,7 +878,7 @@ namespace TianWen.Lib.Tests
         public void EachThemeStateShowsItsMark(UiThemeState state, Layout.IconKind expected)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: state, onCycleTheme: _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -989,7 +993,7 @@ namespace TianWen.Lib.Tests
             // Same rule as the shape selector: the callback IS the permission to offer the control, so a
             // host with no theme to change does not get a button that silently does nothing.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(

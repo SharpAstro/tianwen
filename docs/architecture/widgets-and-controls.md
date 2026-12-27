@@ -851,6 +851,9 @@ rule: `docs/architecture/widgets-and-controls.md`, read it before any layout wor
 - **A box should be the engine's MEASUREMENT of its content, not a sum of the constants the body draws
   with.** State a control's widest state as `widthSample:` ON the node. What still does this by hand:
   `docs/plans/viewer-layout-engine.md` (HIGH PRIORITY).
+- **A tree shared by a window and a terminal is measured by each host's own context**, never summed: a row is a whole
+  cell there and a small gap or padding is nothing. A builder that must know a height before arranging takes the
+  measure from its host (`DesignHeight.Of`, as `HomeBoardLayout.Build` does).
 - **A declared node takes DESIGN units**: a `Base*` constant, never a `Foo => BaseFoo * DpiScale` property,
   which the engine would scale a second time (the LOG label read "L..." at 2x), unless the tree is arranged
   at `DesignScale.One`. `DeclaredLayoutTakesDesignUnitsTests` fails on a device-pixel property named where a
