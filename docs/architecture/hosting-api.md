@@ -1209,6 +1209,13 @@ consumes this node's devices with the existing `AddAlpaca()` and no new client c
 - **Device numbers come from the ACTIVE PROFILE, in profile order** -- never from discovery, whose
   order varies between scans; a number that moved would point a client at different hardware
   mid-session.
+- **Reading a picture takes nothing from whoever holds the camera** (#2995). A driver gives a frame away once, so while a
+  lease holds the camera (a run, a preview, guiding), `imagearray` and `imagearrayvariant` answer the picture the node
+  showed last of it (`NodeFrames.OfCamera`, what the frame route gives), `imageready` says whether there is one, and the
+  driver is not asked for its frame. A live view's and a planetary capture's frames, which are in [0, 1], go out in ADU.
+  A client that started the exposure itself (its `startexposure` PUT) reads that picture from the driver once, and again
+  from `AlpacaExposures` until the next exposure, as ASCOM has it. A camera that nobody holds and that the node has shown
+  nothing of is answered by its driver, its faults included. Pinned by `AlpacaPictureTests`.
 - **A gain and an offset answer as ASCOM has it** (`AlpacaMembers`), because reading them is how a client learns which kind
   of camera it has, our own driver too. A camera without one says NotImplemented (`0x400`) to every member of it; one that
   takes a number has no `gains`, and one that takes a name has no `gainmin` and `gainmax`. The range beside a Canon's list of

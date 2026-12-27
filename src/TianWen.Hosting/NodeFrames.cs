@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Hosting.Dto;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 
 namespace TianWen.Hosting;
@@ -125,6 +126,37 @@ internal sealed class NodeFrames(IHostedSession hosted)
                 NodeLiveViewRun { IsGuideCamera: true } => ResolveNamed(FrameSources.LiveView),
                 _ => null,
             }));
+
+    /// <summary>
+    /// The frame the node showed last of <paramref name="camera"/>, one of <paramref name="profile"/>'s: the run's own frame while a
+    /// live view or a planetary capture of it goes on, else its OTA's, or the guider's for the guide camera. No frame, and no
+    /// picture, for a camera the profile does not name.
+    /// </summary>
+    public Shown OfCamera(Uri camera, ProfileData profile)
+    {
+        var ota = -1;
+        for (var i = 0; i < profile.OTAs.Length && ota < 0; i++)
+        {
+            if (profile.OTAs[i].Camera == camera)
+            {
+                ota = i;
+            }
+        }
+        if (ota < 0 && profile.GuiderCamera != camera)
+        {
+            return default;
+        }
+
+        if (hosted.CurrentRun is NodeLiveViewRun { IsRunning: true } view && (ota >= 0 ? !view.IsGuideCamera && view.State.OtaIndex == ota : view.IsGuideCamera))
+        {
+            return Named(FrameSources.LiveView);
+        }
+        if (ota >= 0 && hosted.CurrentRun is NodePlanetaryRun { IsRunning: true } planetary && planetary.OtaIndex == ota)
+        {
+            return Named(FrameSources.PlanetaryLive);
+        }
+        return ota >= 0 ? Ota(ota) : Guider();
+    }
 
     /// <summary>How many OTA sources there are to watch: a session's slots, or the node's previews, whichever is more.</summary>
     public int OtaCount => Math.Max(hosted.CurrentSession?.LastCapturedImages.Length ?? 0, Volatile.Read(ref _previews).Length);

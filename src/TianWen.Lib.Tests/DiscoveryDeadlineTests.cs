@@ -1,15 +1,25 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Shouldly;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Hosting;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Devices.Alpaca;
 using TianWen.Lib.Devices.Discovery;
 using TianWen.Lib.Devices.OnStep;
 using TianWen.Lib.Devices.Skywatcher;
+using TianWen.Lib.Sequencing;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -19,10 +29,19 @@ namespace TianWen.Lib.Tests;
 /// to an hour, and the fake clock is advanced by that hour ONCE, as soon as the probe is waiting on the host (for OnStep,
 /// once the host has its first request, so the TCP connect's own timer is gone): the probe's deadline fires, and the
 /// timers the probe makes after the advance never do. On the wall clock the probe would hold for the hour.
+/// <para>
+/// And a whole scan (#2995): it looks into a bounded number of answers, each with a time and a size, skips one it cannot read, and
+/// ends within <see cref="IDeviceDiscovery.ScanBudget"/>, which is also the longest a run's start waits for the first one.
+/// </para>
 /// </summary>
 public class DiscoveryDeadlineTests
 {
     private static readonly TimeSpan Long = TimeSpan.FromHours(1);
+    private const int Limit = 30_000;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private readonly FakeTimeProviderWrapper _clock = new FakeTimeProviderWrapper();
 
     [Fact(Timeout = 30_000)]
     public async Task AnOnStepWifiHostThatNeverAnswersEndsItsProbeAtTheDeadline()
@@ -67,6 +86,88 @@ public class DiscoveryDeadlineTests
         (await found).ShouldBeEmpty("nothing answered");
     }
 
+    [Fact(Timeout = Limit)]
+    public async Task AThousandAnswersWithOneThatNeverEndsAndOneThatIsNoJsonStillGiveTheGoodDevice()
+    {
+        var servers = new Servers();
+        var log = new Lines<AlpacaDeviceSource>();
+        var source = new AlpacaDeviceSource(new AlpacaClient(new HttpClient(servers), _clock), log, LocalOnlyMode.On, _clock)
+        {
+            AskForServersAsync = (_, _, _) => Task.FromResult(Enumerable.Range(0, 1000).Select(i => ($"10.1.{i / 250}.{i % 250 + 1}", 11111 + i)).ToList()),
+        };
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [source], Substitute.For<ISerialProbeService>(), _clock);
+
+        var scan = discovery.DiscoverAsync(Token).AsTask();
+        await servers.NeverEndingAsked.WaitAsync(Token);
+        scan.IsCompleted.ShouldBeFalse("one server is still answering");
+        _clock.Advance(AlpacaClient.ConfiguredDevicesTimeout);
+        await scan;
+
+        source.RegisteredDevices(DeviceType.Camera).ShouldHaveSingleItem().DisplayName.ShouldBe("The good one");
+        servers.Asked.ShouldBe(64, "at most that many answers are looked into");
+        log.Messages.Count(m => m.Contains("Skipped", StringComparison.Ordinal)).ShouldBe(3, "one line for each server that could not be read");
+        discovery.WentWithout.ShouldBeEmpty();
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task ASourceThatHeedsNothingIsLeftBehindAfterAMinuteAndNamed()
+    {
+        var stuck = new StuckSource();
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [stuck], Substitute.For<ISerialProbeService>(), _clock);
+
+        var scan = discovery.DiscoverAsync(Token).AsTask();
+        await stuck.Asked.WaitAsync(Token);
+        _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace);
+        await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(1), DeviceDiscovery.PublishGrace, Token);
+        scan.IsCompleted.ShouldBeFalse("it has what is left of the minute to publish what it found");
+        _clock.Advance(DeviceDiscovery.PublishGrace);
+        await scan;
+
+        discovery.WentWithout.ShouldBe([nameof(StuckSource)]);
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task ARunsStartWaitsNoLongerThanAScanForTheFirstOne()
+    {
+        var factory = Substitute.For<ISessionFactory>();
+        factory.InitializeAsync(Arg.Any<CancellationToken>()).Returns(_ => new ValueTask(new TaskCompletionSource().Task));
+        var host = new HostedSession(factory, Substitute.For<IDeviceHub>(), _clock,
+            new NodeSettingsStore(Substitute.For<IExternal>(), NodeSettings.Default), NullLogger<HostedSession>.Instance);
+        await host.StartAsync(Token);
+
+        var waited = host.WhenInitialisedAsync(Token);
+        await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(30), IDeviceDiscovery.ScanBudget, Token);
+        waited.IsCompleted.ShouldBeFalse();
+        _clock.Advance(IDeviceDiscovery.ScanBudget);
+        await waited;
+
+        host.Notifications.ShouldContain(n => n.Kind == nameof(NoteKind.DeviceSearchCut));
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task AListingOfProfilesIsNotEndedByTheScanBudget()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var runsUnder = CancellationToken.None;
+        var profiles = Substitute.For<IDeviceSource<DeviceBase>>();
+        profiles.RegisteredDeviceTypes.Returns([DeviceType.Profile]);
+        profiles.CheckSupportAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
+        profiles.DiscoverAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            runsUnder = call.Arg<CancellationToken>();
+            return new ValueTask(release.Task);
+        });
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles], Substitute.For<ISerialProbeService>(), _clock);
+
+        var listing = discovery.DiscoverOnlyDeviceType(DeviceType.Profile, Token).AsTask();
+        _clock.Advance(IDeviceDiscovery.ScanBudget);
+
+        listing.IsCompleted.ShouldBeFalse("it ends when the files are read");
+        runsUnder.IsCancellationRequested.ShouldBeFalse();
+        release.SetResult();
+        await listing;
+    }
+
     private static async Task<List<SkywatcherDevice>> CollectAsync(IAsyncEnumerable<SkywatcherDevice> devices)
     {
         var list = new List<SkywatcherDevice>();
@@ -82,5 +183,85 @@ public class DiscoveryDeadlineTests
         public ValueTask ProbeAllAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
         public IReadOnlyList<SerialProbeMatch> ResultsFor(string probeName) => [];
+    }
+
+    /// <summary>A thousand servers' worth of answers: the first is good, the second never ends, the third is no JSON, the fourth too long.</summary>
+    private sealed class Servers : HttpMessageHandler
+    {
+        private readonly TaskCompletionSource _neverEndingAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _asked;
+
+        public Task NeverEndingAsked => _neverEndingAsked.Task;
+
+        public int Asked => Volatile.Read(ref _asked);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _asked);
+            var server = request.RequestUri!.Port - 11111;
+            HttpContent content = server switch
+            {
+                1 => new StreamContent(new NeverEndingStream(_neverEndingAsked)),
+                2 => new StringContent("<html>this is no JSON</html>"),
+                3 => new ByteArrayContent(new byte[AlpacaClient.ConfiguredDevicesLimit + 1]),
+                0 => new StringContent("""{"Value":[{"DeviceName":"The good one","DeviceType":"Camera","DeviceNumber":0,"UniqueID":"good-1"}],"ErrorNumber":0,"ErrorMessage":""}"""),
+                _ => new StringContent("""{"Value":[],"ErrorNumber":0,"ErrorMessage":""}"""),
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request });
+        }
+    }
+
+    // Sends nothing and never ends; says when it is first read.
+    private sealed class NeverEndingStream(TaskCompletionSource read) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            read.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class StuckSource : IDeviceSource<DeviceBase>
+    {
+        private readonly TaskCompletionSource _asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
+
+        public IEnumerable<DeviceType> RegisteredDeviceTypes => [DeviceType.Camera];
+
+        public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
+        public ValueTask DiscoverAsync(CancellationToken cancellationToken)
+        {
+            _asked.TrySetResult();
+            return new ValueTask(new TaskCompletionSource().Task);
+        }
+
+        public IEnumerable<DeviceBase> RegisteredDevices(DeviceType deviceType) => [];
+    }
+
+    private sealed class Lines<T> : ILogger<T>
+    {
+        public ConcurrentQueue<string> Messages { get; } = new ConcurrentQueue<string>();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Messages.Enqueue(formatter(state, exception));
     }
 }

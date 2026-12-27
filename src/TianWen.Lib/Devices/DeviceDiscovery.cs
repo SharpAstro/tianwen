@@ -199,7 +199,15 @@ internal class DeviceDiscovery(
     /// and a client's 10 s budget ran out under load (#1741). A full <see cref="DiscoverAsync"/> still asks every source.
     /// </remarks>
     public ValueTask DiscoverOnlyDeviceType(DeviceType type, CancellationToken cancellationToken)
-        => WithinTheBudgetAsync(ct => ScanOneTypeAsync(type, ct), cancellationToken);
+        => type is DeviceType.Profile
+            ? ScanOneTypeAsync(type, cancellationToken)
+            : WithinTheBudgetAsync(ct => ScanOneTypeAsync(type, ct), cancellationToken);
+
+    /// <summary>
+    /// Whether a source lists this computer's own profile files. That is no search for devices: it asks nobody for an answer, so
+    /// <see cref="IDeviceDiscovery.ScanBudget"/> does not end it, and it never publishes part of a listing.
+    /// </summary>
+    private static bool ListsProfiles(IDeviceSource<DeviceBase> source) => source.RegisteredDeviceTypes.Contains(DeviceType.Profile);
 
     private async ValueTask ScanOneTypeAsync(DeviceType type, CancellationToken cancellationToken)
     {
@@ -243,9 +251,11 @@ internal class DeviceDiscovery(
     }
 
     public ValueTask DiscoverAsync(CancellationToken cancellationToken)
-        => WithinTheBudgetAsync(ScanAllAsync, cancellationToken);
+        => WithinTheBudgetAsync(ct => ScanAllAsync(ct, cancellationToken), cancellationToken);
 
-    private async ValueTask ScanAllAsync(CancellationToken cancellationToken)
+    /// <param name="cancellationToken">Ends the search for devices: the caller's, or the budget's end.</param>
+    /// <param name="callersToken">The caller's own, which the listing of profiles runs under.</param>
+    private async ValueTask ScanAllAsync(CancellationToken cancellationToken, CancellationToken callersToken)
     {
         if (!await CheckSupportAsync(cancellationToken))
         {
@@ -270,8 +280,10 @@ internal class DeviceDiscovery(
         // sources all await the one probe pass.
         var serialProbeTask = RunSerialProbesAsync(cancellationToken).AsTask();
 
+        var profiles = Task.WhenAll(_supportedSources.Where(ListsProfiles).Select(source => source.DiscoverAsync(callersToken).AsTask()));
+
         await RunEachAsync(
-            _supportedSources,
+            [.. _supportedSources.Where(static s => !ListsProfiles(s))],
             async (source, ct) =>
             {
                 try
@@ -292,6 +304,15 @@ internal class DeviceDiscovery(
         // Observe the probe pass even if no consuming source awaited it (e.g. none supported); surfaces a
         // cancellation and ensures it has completed before DiscoverAsync returns. One that does not heed the token is not waited for.
         await serialProbeTask.WaitAsync(cancellationToken);
+
+        try
+        {
+            await profiles;
+        }
+        catch (Exception e) when (!callersToken.IsCancellationRequested)
+        {
+            logger.LogError(e, "Error while listing the profiles");
+        }
     }
 
     private async ValueTask RunSerialProbesAsync(CancellationToken cancellationToken)

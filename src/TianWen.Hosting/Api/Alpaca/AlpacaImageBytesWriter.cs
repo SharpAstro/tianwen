@@ -41,7 +41,10 @@ namespace TianWen.Hosting.Api.Alpaca
         /// bandwidth on a link that is already sending a full frame.
         /// </para>
         /// </summary>
-        public static byte[] Encode(Image image)
+        /// <param name="image">The frame.</param>
+        /// <param name="scale">What a sample is multiplied by to be in ADU: 1 for a frame in ADU, the camera's full scale for a
+        /// unit-referred one.</param>
+        public static byte[] Encode(Image image, float scale = 1f)
         {
             var (_, width, height) = image.Shape;
             var payload = new byte[MetadataV1Length + (width * height * sizeof(int))];
@@ -69,7 +72,7 @@ namespace TianWen.Hosting.Api.Alpaca
                     var value = image.GetChannelSpan(0)[(y * width) + x];
                     BinaryPrimitives.WriteInt32LittleEndian(
                         pixels[(columnStart + (y * sizeof(int)))..],
-                        (int)MathF.Round(value));
+                        (int)MathF.Round(value * scale));
                 }
             }
 

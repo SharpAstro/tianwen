@@ -115,6 +115,7 @@ public static class HostedSessionServiceCollectionExtensions
         services.AddSingleton<NodeDarkLibrary>();
         // The frame each source shows, whoever took it, and the node's preview exposures outside a session (P5 part 2).
         services.AddSingleton<NodeFrames>();
+        services.AddSingleton<Api.Alpaca.AlpacaExposures>();
         services.AddSingleton<NodePreviews>();
         // Polar alignment as the node's run (P5 part 4), and the watch that ends an interactive run nobody is watching.
         services.AddSingleton<NodePolarAlignment>();

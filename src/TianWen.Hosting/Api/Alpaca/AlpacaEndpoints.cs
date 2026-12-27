@@ -57,11 +57,15 @@ namespace TianWen.Hosting.Api.Alpaca
         {
             MapManagement(routes);
 
-            // imagearray is served as binary ImageBytes, so it bypasses the generic dispatcher entirely.
+            // imagearray is served as binary ImageBytes, so it bypasses the generic dispatcher entirely, and so does
+            // imagearrayvariant, which a client that negotiates ImageBytes gets as the same bytes.
             // Mapped BEFORE the catch-all member route so it wins the match.
-            routes.MapGet("/api/v1/camera/{deviceNumber:int}/imagearray",
-                async (int deviceNumber, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
-                    await ImageArrayAsync(deviceNumber, http, sp, ct));
+            foreach (var member in new[] { "imagearray", "imagearrayvariant" })
+            {
+                routes.MapGet($"/api/v1/camera/{{deviceNumber:int}}/{member}",
+                    async (int deviceNumber, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
+                        await ImageArrayAsync(deviceNumber, http, sp, ct));
+            }
 
             routes.MapGet($"/api/v1/{{deviceType:regex(^{DeviceTypeConstraint}$)}}/{{deviceNumber:int}}/{{member}}",
                 (string deviceType, int deviceNumber, string member, HttpContext http, IServiceProvider sp, CancellationToken ct) =>
@@ -108,16 +112,16 @@ namespace TianWen.Hosting.Api.Alpaca
         /// visible on the next <c>configureddevices</c> read, and the build is a walk over a handful of
         /// URIs.
         /// </summary>
-        private static AlpacaDeviceCatalog BuildCatalog(IServiceProvider sp)
+        private static AlpacaDeviceCatalog BuildCatalog(IServiceProvider sp) => AlpacaDeviceCatalog.FromProfile(ActiveProfile(sp));
+
+        private static ProfileData? ActiveProfile(IServiceProvider sp)
         {
             var hosted = sp.GetRequiredService<IHostedSession>();
             var discovery = sp.GetRequiredService<IDeviceDiscovery>();
 
-            var profile = discovery.RegisteredDevices(DeviceType.Profile)
+            return discovery.RegisteredDevices(DeviceType.Profile)
                 .OfType<Profile>()
-                .FirstOrDefault(p => p.ProfileId == hosted.ActiveProfileId);
-
-            return AlpacaDeviceCatalog.FromProfile(profile?.Data);
+                .FirstOrDefault(p => p.ProfileId == hosted.ActiveProfileId)?.Data;
         }
 
         private static async Task<IResult> HandleAsync(
@@ -176,6 +180,13 @@ namespace TianWen.Hosting.Api.Alpaca
 
                     await write(Connected(hub, entry), new AlpacaParameters(form), cancellationToken).ConfigureAwait(false);
 
+                    // The picture of an exposure a client took itself is that client's to read, and to read again.
+                    if (IsStartOfExposure(deviceType, member))
+                    {
+                        var camera = (ICameraDriver)Connected(hub, entry);
+                        sp.GetRequiredService<AlpacaExposures>().Started(entry.DeviceUri, camera.LastExposureStartTime);
+                    }
+
                     // A cooler commanded over the plane is the node's to re-establish after a crash (the journal).
                     if (IsCoolerCommand(deviceType, member))
                     {
@@ -194,6 +205,12 @@ namespace TianWen.Hosting.Api.Alpaca
                 if (isConnectedMember && !hub.TryGetConnectedDriver<IDeviceDriver>(entry.DeviceUri, out _))
                 {
                     return Results.Json(Envelope(false, http), AlpacaServerJsonContext.Default.AlpacaResponseBoolean);
+                }
+
+                if (IsImageReady(deviceType, member))
+                {
+                    var camera = (ICameraDriver)Connected(hub, entry);
+                    return Payload(AlpacaValue.Of(await ImageReadyAsync(sp, hub, entry, camera, cancellationToken).ConfigureAwait(false)), http);
                 }
 
                 var value = await read(Connected(hub, entry), cancellationToken).ConfigureAwait(false);
@@ -215,11 +232,13 @@ namespace TianWen.Hosting.Api.Alpaca
         }
 
         /// <summary>
-        /// <c>GET camera/{n}/imagearray</c> as binary ImageBytes.
+        /// <c>GET camera/{n}/imagearray</c> as binary ImageBytes (#2995).
         /// <para>
-        /// Only ever <i>reads</i> the driver's current frame. It must not release or recycle it: the
-        /// buffer belongs to the camera, and handing it back to the pool here would corrupt the next
-        /// local read of the same frame.
+        /// <b>A read takes nothing from whoever holds the camera.</b> While a run, a preview or guiding holds it, the answer is the
+        /// picture the node showed last of it, as the frame route gives it, and the driver is not asked for its frame: that one is
+        /// the holder's, and a driver gives it away once. A client that took the exposure itself gets that picture from the driver,
+        /// once, and again from <see cref="AlpacaExposures"/> until the next exposure. A camera that nobody holds and that the node has shown
+        /// nothing of is answered by its driver.
         /// </para>
         /// </summary>
         private static async Task<IResult> ImageArrayAsync(
@@ -238,21 +257,36 @@ namespace TianWen.Hosting.Api.Alpaca
 
             try
             {
-                if (!await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false))
+                if (!IsHeld(hub, entry.DeviceUri)
+                    && sp.GetRequiredService<AlpacaExposures>().Of(entry.DeviceUri, camera.LastExposureStartTime) is { } own)
                 {
-                    // ASCOM's answer for "you asked before the exposure finished".
-                    return ImageBytesFault(AlpacaError.InvalidOperation, "No image is ready");
+                    await own.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        // A holder may have taken the camera while this waited.
+                        if (!IsHeld(hub, entry.DeviceUri))
+                        {
+                            own.Picture ??= await ReadOwnPictureAsync(camera, cancellationToken).ConfigureAwait(false);
+                            return own.Picture is { } mine
+                                ? Picture(mine, http)
+                                : ImageBytesFault(AlpacaError.InvalidOperation, "No image is ready");
+                        }
+                    }
+                    finally
+                    {
+                        own.Gate.Release();
+                    }
                 }
 
-                var image = await camera.GetImageAsync(cancellationToken).ConfigureAwait(false);
-                if (image is null)
+                if (ShownPicture(sp, entry.DeviceUri, camera) is { } shown)
                 {
-                    return ImageBytesFault(AlpacaError.UnspecifiedError, "The camera reported a ready image but returned none");
+                    return Picture(shown, http);
                 }
 
-                var payload = AlpacaImageBytesWriter.Encode(image);
-                http.Response.Headers["Content-Type"] = AlpacaImageBytesMimeType;
-                return Results.Bytes(payload, AlpacaImageBytesMimeType);
+                // Nobody holds the camera and the node has shown nothing of it: the driver says what it has, or what is wrong.
+                return !IsHeld(hub, entry.DeviceUri) && await ReadOwnPictureAsync(camera, cancellationToken).ConfigureAwait(false) is { } driven
+                    ? Picture(driven, http)
+                    : ImageBytesFault(AlpacaError.InvalidOperation, "No image is ready");
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
@@ -262,6 +296,79 @@ namespace TianWen.Hosting.Api.Alpaca
                 return ImageBytesFault(AlpacaError.UnspecifiedError, ex.Message);
             }
         }
+
+        /// <summary>Whether there is a picture for <c>imagearray</c> to give, by the same rule.</summary>
+        private static async ValueTask<bool> ImageReadyAsync(
+            IServiceProvider sp, IDeviceHub hub, AlpacaDeviceEntry entry, ICameraDriver camera, CancellationToken cancellationToken)
+        {
+            if (!IsHeld(hub, entry.DeviceUri)
+                && sp.GetRequiredService<AlpacaExposures>().Of(entry.DeviceUri, camera.LastExposureStartTime) is { } own)
+            {
+                return own.Picture is not null || await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return ShownFrame(sp, entry.DeviceUri).Frame is not null
+                || (!IsHeld(hub, entry.DeviceUri) && await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false));
+        }
+
+        private static bool IsHeld(IDeviceHub hub, Uri camera) => hub.TryGetLease(camera, out _);
+
+        /// <summary>The picture of the client's own exposure, taken from the driver, or null while it is not ready.</summary>
+        private static async ValueTask<byte[]?> ReadOwnPictureAsync(ICameraDriver camera, CancellationToken cancellationToken)
+        {
+            if (!await camera.GetImageReadyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            if (await camera.GetImageAsync(cancellationToken).ConfigureAwait(false) is not { } image)
+            {
+                return null;
+            }
+
+            try
+            {
+                return AlpacaImageBytesWriter.Encode(image);
+            }
+            finally
+            {
+                image.Release();
+            }
+        }
+
+        private static NodeFrames.Shown ShownFrame(IServiceProvider sp, Uri camera)
+            => ActiveProfile(sp) is { } profile ? sp.GetRequiredService<NodeFrames>().OfCamera(camera, profile) : default;
+
+        /// <summary>The picture the node showed last of <paramref name="camera"/>, leased while it is encoded, or null.</summary>
+        private static byte[]? ShownPicture(IServiceProvider sp, Uri cameraUri, ICameraDriver camera)
+        {
+            if (FrameEndpoints.LeaseLatest(() => ShownFrame(sp, cameraUri), after: null, out _, out var lease) != FrameEndpoints.LeaseOutcome.Leased)
+            {
+                return null;
+            }
+
+            using (lease)
+            {
+                // A live view's and a planetary capture's frames are in [0, 1]; a client reads ADU.
+                var image = lease.Image;
+                var scale = image.SamplesAreUnitReferred ? image.ImageMeta.SensorFullScaleAdu ?? camera.MaxADU : 1f;
+                return AlpacaImageBytesWriter.Encode(image, scale);
+            }
+        }
+
+        private static IResult Picture(byte[] payload, HttpContext http)
+        {
+            http.Response.Headers["Content-Type"] = AlpacaImageBytesMimeType;
+            return Results.Bytes(payload, AlpacaImageBytesMimeType);
+        }
+
+        private static bool IsStartOfExposure(string deviceType, string member) =>
+            string.Equals(deviceType, "camera", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(member, "startexposure", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsImageReady(string deviceType, string member) =>
+            string.Equals(deviceType, "camera", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(member, "imageready", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The negotiated binary transfer type. Mirrors <c>AlpacaImageBytes.MimeType</c>, which
         /// is internal to TianWen.Lib.</summary>

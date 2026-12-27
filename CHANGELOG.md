@@ -55,6 +55,12 @@ command under. A browser's command on Alpaca or ninaAPI (its `User-Agent` begins
 application's only with an `Origin` or a `Referer` of the network. A paired rig is looked for at the address that proved
 its key every second time, between at most 16 announced ones.
 
+**What a run waits for is the run's** (#2995). Reading a picture over Alpaca takes nothing from whoever holds the camera:
+a run, a preview or guiding keeps every frame, and the reader gets the last one the node showed; a client that exposed by
+itself reads its picture as often as it likes until the next exposure. A guide picture is taken only from a PHD2 on this
+computer, and only the file it makes for it. A search for devices ends within a minute, asks every Alpaca server at once
+under a time and a size, and a run's start waits no longer for the first one and says what it went without.
+
 **The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
 nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
 stored secret, and the `Secrets` folder where there is none yet, are the owner's alone from the moment they are made (SharpAstro.AppShell 1.9.541).
