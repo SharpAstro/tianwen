@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.IO;
 
 namespace TianWen.Lib.Imaging.StarRemoval;
 
@@ -11,7 +12,8 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// The catalogued stars of a plate-solved frame, for <see cref="CoreStars"/> (#2242): from the star database ASTAP installs
 /// where there is one (Gaia, to about magnitude 17 at its density cap), else from the embedded Tycho-2 (to about magnitude
 /// 11, which holds the bright stars a core is most marked by). Magnitudes are each catalogue's own (Gaia BP, or Tycho's V);
-/// <see cref="CoreStars"/> reads its zero point off the same list, so the two are never mixed.
+/// <see cref="CoreStars"/> reads its zero point off the same list, so the two are never mixed. What the database lists inside
+/// another galaxy and is a part of it (<see cref="GalaxySourceTable"/>, #2974) is left off: it is no star of ours.
 /// </summary>
 public static class CatalogFrameStars
 {
@@ -35,8 +37,11 @@ public static class CatalogFrameStars
     /// <param name="installed">The star database ASTAP installed (<see cref="AstapStarDatabase.FindInstalled"/>), asked
     /// first; null where there is none.</param>
     /// <param name="embedded">The embedded catalogue, asked when there is no installed database; null to ask only for that.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    /// <param name="files">Where the table of other galaxies' own sources is read (<see cref="GalaxySourceTable.OpenAsync"/>); the process's where null.</param>
     public static async ValueTask<(Result? Stars, string? Why)> ReadAsync(
-        WCS wcs, int width, int height, AstapStarDatabase? installed, ICelestialObjectDB? embedded, CancellationToken cancellationToken = default)
+        WCS wcs, int width, int height, AstapStarDatabase? installed, ICelestialObjectDB? embedded, CancellationToken cancellationToken = default,
+        IDataFileSource? files = null)
     {
         if (!IsSolved(wcs))
         {
@@ -52,12 +57,18 @@ public static class CatalogFrameStars
             {
                 return (null, "the plate solution cannot place the frame on the sky");
             }
+            var galaxies = await GalaxySourceTable.OpenAsync(files, cancellationToken).ConfigureAwait(false);
             var stars = new List<FrameStar>(frame.Stars.Length);
             foreach (var star in frame.Stars)
             {
-                stars.Add(new FrameStar((float)star.X, (float)star.Y, star.Star.Magnitude));
+                if (galaxies is null || !galaxies.Holds(star.Star.RA, star.Star.Dec))
+                {
+                    stars.Add(new FrameStar((float)star.X, (float)star.Y, star.Star.Magnitude));
+                }
             }
-            return (new Result(stars, $"the installed ASTAP database {database.Name}, {stars.Count} stars"), null);
+            var left = frame.Stars.Length - stars.Count;
+            return (new Result(stars, $"the installed ASTAP database {database.Name}, {stars.Count} stars"
+                + (left > 0 ? $" ({left} left off as parts of other galaxies)" : "")), null);
         }
         if (embedded is not { } objectDb)
         {

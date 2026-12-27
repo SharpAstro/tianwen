@@ -61,6 +61,15 @@ public sealed record CatalogueScene(
     /// </summary>
     public ImmutableArray<GalaxyNuclei.Ellipse> Globulars { get; init; } = [];
 
+    // How long half a galaxy is, arc seconds, that lies so near that its stars show one by one: the Magellanic Clouds are 2.5 and 5.4 degrees, Andromeda 1.5.
+    private const double NearGalaxyArcsec = 7200.0;
+
+    /// <summary>
+    /// The galaxies on the frame that are not the Magellanic Clouds, whose stars show one by one: what the star list has no star for on one of these is a part of the
+    /// galaxy, a cloud of gas or a star cluster (<see cref="CatalogueWitness"/>, #2974).
+    /// </summary>
+    public IReadOnlyList<GalaxyNuclei.Ellipse> FarGalaxies => [.. Galaxies.Where(g => g.Shaped && g.SemiMajorPx * PixelScaleArcsec < NearGalaxyArcsec)];
+
     private static readonly IReadOnlySet<ObjectType> GlobularTypes = new HashSet<ObjectType> { ObjectType.GlobCluster };
 
     /// <summary>The scene of a frame with no plate solution: it renders as all zeros.</summary>

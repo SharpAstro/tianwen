@@ -65,9 +65,11 @@
     <resource name="TianWen.Lib.Astrometry.Catalogs.tyc2_gsc_bounds.bin.lz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.tyc2_pm_sidecar.bin.lz" action="remove" />
   </assembly>
-  <!-- What colour calibration reads: filter curves, sensor QE and the Pickles stellar spectra. -->
+  <!-- What the work on a photo reads: for its colours the filter curves, sensor QE and the Pickles stellar spectra; for its stars
+       the sources of a star list that are parts of other galaxies. -->
   <assembly fullname="TianWen.Lib" feature="TianWen.Lib.EmbeddedData.Imaging" featurevalue="false">
     <resource name="TianWen.Lib.Astrometry.Catalogs.filter_curves.gs.gz" action="remove" />
+    <resource name="TianWen.Lib.Astrometry.Catalogs.galaxy_sources.gz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.pickles_sed.gs.gz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.sensor_qe.gs.gz" action="remove" />
   </assembly>

@@ -76,6 +76,10 @@ comes out as well and its nebula stays (#2897), for about 65 seconds: the photo'
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.
 
+**A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
+beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
+so a galaxy's protected core keeps them, and the training's truth plates do too.
+
 **No training tile holds a pixel a sub does not reach** (#2980). Where the frames of a night are turned against each other, the dataset's tiles were
 laid out in the box around the sky every frame shares, so a tile at a corner could hold pixels some frame never saw, written as black. The tiles are
 now laid out in the rectangle every frame reaches. A store's sessions stay as they are; `--rebuild-session` makes one again. A session baked again replaces its stored master and tiles,

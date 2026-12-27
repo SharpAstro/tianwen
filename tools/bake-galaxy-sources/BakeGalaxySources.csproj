@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Build-time tool: bake galaxy_sources.gz, what Gaia DR3 lists inside other galaxies and is no star of ours (#2974).
+    Run on demand and the output committed; see tools/bake-galaxy-sources/README.md.
+
+    Not part of the solution; not packed; not shipped. Sibling of bake-object-imagery.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>BakeGalaxySources</AssemblyName>
+    <RootNamespace>BakeGalaxySources</RootNamespace>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TianWen.Lib\TianWen.Lib.csproj" />
+  </ItemGroup>
+
+</Project>
