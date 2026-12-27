@@ -1152,37 +1152,37 @@ of 2026-05-11). The truth is the same model's picture without them:
 So what the check names is wrong by more than what it passes, and by brightness alone it would have missed 8 of the 15.
 
 **The twelve photos no model was trained on**, the whole program with the shipped model and with r27b seed 1. "Still seen" is of the listed
-stars; "by chance" is how many of as many places without a source read so.
+stars; "a clean picture" is about how many of as many places without a source pass the same test, the mean of the two pictures.
 
-| photo | listed stars | still seen, shipped | still seen, 21 December | by chance | sources that are no stars | kept / lost, shipped | kept / lost, 21 December |
+| photo | listed stars | still seen, shipped | still seen, 21 December | a clean picture, about | sources that are no stars | kept / lost, shipped | kept / lost, 21 December |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Comet C/2025 R3 beside Orion's nebula, 2026-05-11 | 5,625 | 7 | 2 | 2 | 82 | 12 / 66 | 12 / 66 |
-| Eagle and Omega, 2026-05-14 | 51,268 | 14 | 22 | 8 | 17 | 7 / 8 | 8 / 8 |
-| Helix, 2026-07-17 | 14,808 | 4 | 4 | 1 | 249 | 8 / 238 | 12 / 233 |
-| Helix, 2026-08-31 | 13,998 | 1 | 4 | 1 | 316 | 9 / 293 | 11 / 300 |
-| Helix, 2026-09-10 | 15,589 | 1 | 3 | 2 | 400 | 5 / 395 | 7 / 388 |
-| Leo Triplet, luminance, 2022-03-26 | 5,941 | 5 | 10 | 4 | 221 | 19 / 188 | 18 / 189 |
-| Lobster and Cat's Paw, 2026-07-06 | 45,179 | 10 | 15 | 11 | 21 | 10 / 5 | 15 / 4 |
-| M33, blue, 2021-12-29 | 1,587 | 106 | 68 | 0 | 56 | 5 / 48 | 4 / 50 |
-| M83, 2025-03-07 | 8,669 | 4 | 21 | 1 | 78 | 5 / 61 | 8 / 46 |
-| NGC 1365, 2026-10-17 | 11,967 | 3 | 15 | 2 | 618 | 17 / 579 | 36 / 569 |
-| SMC, 3 nm, 2026-08-01 | 11,265 | 50 | 68 | 2 | 81 | 31 / 39 | 35 / 34 |
-| Tarantula, 3 nm, 2025-11-01 | 14,962 | 49 | 100 | 2 | 76 | 32 / 24 | 42 / 18 |
-| **all** | 200,858 | 254 | 332 | 37 | 2,215 | 160 / 1,944 | 208 / 1,905 |
+| Comet C/2025 R3 beside Orion's nebula, 2026-05-11 | 5,625 | 7 | 2 | 4 | 82 | 12 / 66 | 12 / 66 |
+| Eagle and Omega, 2026-05-14 | 51,268 | 14 | 22 | 42 | 17 | 7 / 8 | 8 / 8 |
+| Helix, 2026-07-17 | 14,808 | 4 | 5 | 4 | 249 | 8 / 238 | 12 / 233 |
+| Helix, 2026-08-31 | 13,998 | 1 | 4 | 3 | 316 | 9 / 293 | 11 / 300 |
+| Helix, 2026-09-10 | 15,589 | 2 | 4 | 3 | 400 | 5 / 395 | 7 / 388 |
+| Leo Triplet, luminance, 2022-03-26 | 5,941 | 5 | 11 | 2 | 222 | 19 / 189 | 18 / 190 |
+| Lobster and Cat's Paw, 2026-07-06 | 45,179 | 10 | 15 | 42 | 21 | 10 / 5 | 15 / 4 |
+| M33, blue, 2021-12-29 | 1,586 | 108 | 66 | 1 | 57 | 5 / 49 | 4 / 51 |
+| M83, 2025-03-07 | 8,669 | 4 | 22 | 4 | 78 | 5 / 61 | 8 / 46 |
+| NGC 1365, 2026-10-17 | 11,966 | 3 | 14 | 6 | 620 | 18 / 580 | 37 / 570 |
+| SMC, 3 nm, 2026-08-01 | 11,265 | 49 | 69 | 6 | 81 | 31 / 39 | 35 / 34 |
+| Tarantula, 3 nm, 2025-11-01 | 14,962 | 46 | 95 | 13 | 76 | 32 / 24 | 42 / 18 |
+| **all** | 200,856 | 253 | 329 | 130 | 2,219 | 161 / 1,947 | 209 / 1,908 |
 
 Three things follow.
 
 - **Four in ten of these finds are objects of the Magellanic Clouds, not stars left.** The Clouds are full of small star clusters and little nebulae with a star in the middle. The star list has
   the stars in them, so the check asks about each and sees the light of the whole. Against the published list of these objects (Bica and others 2008), which cover 4 percent of those
-  two photos, 90 of the shipped model's 99 finds there lie in one and 156 of r27b's 168. So the model that keeps a cluster looked worse than the one that erases it: NGC 2100 and
+  two photos, 87 of the shipped model's 95 finds there lie in one and 154 of r27b's 164. So the model that keeps a cluster looked worse than the one that erases it: NGC 2100 and
   NGC 2127 are gone with the shipped model and whole with r27b (#2986).
-- **Few stars are left, and by neither model on the same kind of place.** Without those objects, and without what the rings round it show to be the photo's own light (21 and 29, the
-  test of #2975), 145 and 147 finds are left. M33 in blue has 98 and 59 of them, the galaxy's own bright knots and stars. On the other eleven photos it is 47 and 88, where 37 would be there by
-  chance. Burnt-out stars are 7 of the shipped model's (four beside Orion's nebula, three on the photo of the Eagle) and 16 of r27b's: 13 of the 173 on M83's photo, as grey discs with rays,
-  and three on the Eagle's, a bright pair among them. r27b's 13 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it keeps and the shipped model erases, on NGC 1365's own arm and at the photo's
-  edge, and one is a star's leftover. A place beside a galaxy still reads as a hole in the galaxy's glow.
-- **Much is lost that is no star.** Of 2,215 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
-  1,944 and r27b of 1,905. Nothing had counted them before. Of the brightest r27b keeps more: the galaxies NGC 1404, NGC 1381 and NGC 1374 beside NGC 1365 stay whole with it, and the shipped model leaves
+- **Few stars are left.** M33 in blue has 108 and 66 finds, the galaxy's own bright knots and stars. On the seven photos that show neither it nor the Clouds nor a crowd, the shipped model has 26 where a
+  clean picture would have 24, and r27b 62 where it would have 29. On the two crowded ones (Eagle and Omega, Lobster and Cat's Paw) it is 24 and 37, far fewer than places without a source give there, so
+  that number is an upper limit in a crowd. Burnt-out stars are 6 of the shipped model's finds (three beside Orion's nebula, three on the photo of the Eagle) and 17 of r27b's: 13 of the 173 on M83's photo, as
+  grey discs with rays, three on the Eagle's, a bright pair among them, and one on the Tarantula's. r27b's 14 finds on NGC 1365's photo are no such thing, looked at one by one: they lie beside galaxies that it
+  keeps and the shipped model erases, on NGC 1365's own arm and at the photo's edge, and one is a star's leftover. A place beside a galaxy still reads as a hole in the galaxy's glow.
+- **Much is lost that is no star.** Of 2,219 such sources (small galaxies, knots of nebula, clusters) the shipped model takes more than four fifths of the light of
+  1,947 and r27b of 1,908. Nothing had counted them before. Of the brightest r27b keeps more: the galaxies NGC 1404, NGC 1381 and NGC 1374 beside NGC 1365 stay whole with it, and the shipped model leaves
   a faint green ghost of the first two.
 
 What to do about each has an issue: they are set aside before the model runs (#2972), and what is still seen on bright nebula is filled from its
@@ -17726,7 +17726,7 @@ from plates that keep small galaxies and knots of nebula, and filled the places 
 
 | what is left or kept, mean of four seeds | r27b | R28 | shipped |
 | --- | --- | --- | --- |
-| real faint stars left on bright nebula, ten nights (1,293 stars) | 32.7 % | 38.0 % | 50.8 % |
+| real faint stars left on bright nebula, ten nights (1,293 stars), two views each | 32.7 % | 38.0 % | 48.4 % |
 | planted faint stars left on bright nebula | 30.3 % | 35.7 % | |
 | faint stars left in 30 Doradus | 15 % | 25 % | 21 % |
 | eight held-out nights, planted on dark sky (960 stars) | 4.9 % | 5.1 % | |
