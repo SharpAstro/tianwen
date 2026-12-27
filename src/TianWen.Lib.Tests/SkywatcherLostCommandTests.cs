@@ -375,10 +375,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Link.WatchCommands(sent => sent.StartsWith(":I1", StringComparison.Ordinal) && rates++ == 0 ? fault : LinkFault.None);
 
         await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(1), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         rates.ShouldBe(2, "the pulse's, and the sidereal one");
         rig.IsTrackingAtSidereal.ShouldBeTrue();
@@ -463,10 +460,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         var asked = rig.Clock.GetUtcNow();
 
         await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(100), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         isLost.ShouldBeTrue("premise");
         (rig.Clock.GetUtcNow() - asked).ShouldBeLessThan(TimeSpan.FromSeconds(1));
@@ -491,10 +485,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Link.WatchCommands(sent => sent is ":J2" && lost-- > 0 ? fault : LinkFault.None);
 
         await rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromMilliseconds(500), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
 
         (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse();

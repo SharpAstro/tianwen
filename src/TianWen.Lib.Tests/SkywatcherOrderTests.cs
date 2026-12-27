@@ -885,10 +885,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
         rig.Board.Steps.ShouldBe((0, 0));
         isPulseOver.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
     }
 
     /// <summary>
@@ -911,10 +908,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         (await rig.Mount.IsTrackingAsync(ct)).ShouldBeTrue();
         await Orders[order](rig, ct);
         isPulseOver.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
     }
@@ -950,10 +944,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
 
         await rig.Mount.MoveAxisAsync(axis, Fast, ct);
         isPulseOver.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
     }
@@ -970,10 +961,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     private static Order Pulse(GuideDirection direction) => async (rig, ct) =>
     {
         await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
     };
 
     /// <summary>
@@ -990,7 +978,8 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     public async Task AGuidePulseLeavesAMountTracking(string mount, string order, bool isPulseNewer)
     {
         var ct = TestContext.Current.CancellationToken;
-        var pulse = Pulse(GuideDirection.West);
+        // One that has waited for its turn is over once the older order is, and not as its caller hears that it has begun.
+        Order pulse = async (rig, ct) => await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromMilliseconds(500), ct);
         await AtEachPlaceAsync(mount, isPulseNewer ? Orders[order] : pulse, isLost: null, isPulseNewer ? pulse : Orders[order],
             rig => Task.FromResult(rig.IsTrackingAtSidereal ? null : $"RA: {rig.Board.RaMotion}"), ct);
     }
@@ -1094,10 +1083,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
                 }
 
                 isPulseOver.SetResult();
-                while (await rig.Mount.IsPulseGuidingAsync(ct))
-                {
-                    await Task.Delay(1, ct);
-                }
+                await rig.PulseShouldBeOverAsync(ct);
                 await ArriveAsync(rig, ct);
                 var (ra, dec) = await rig.DegPerSecAsync(ct);
                 if ((Math.Abs(ra) > 0.1 * Sidereal && Math.Abs(ra - Sidereal) > 0.1 * Sidereal) || Math.Abs(dec) > 0.1 * Sidereal)
@@ -1399,10 +1385,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         var since = rig.Clock.GetUtcNow();
 
         isParkAsking.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         (rig.Clock.GetUtcNow() - since).ShouldBe(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(0.1));
         (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse("the pulse is over");
@@ -1423,10 +1406,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
 
         await rig.Mount.SetGuideRateRightAscensionAsync(0.75 * Sidereal, ct);
         isPulseOver.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         await rig.ShouldStandAsync("once the pulse is over", ct);
     }
@@ -1558,15 +1538,15 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     public async Task AButtonThatIsLetGoOfDuringAPulseSaysNothingToRa(bool isAsItSetsOut)
     {
         var ct = TestContext.Current.CancellationToken;
-        var pulse = TimeSpan.FromMilliseconds(500);
         var rig = await MountAsync("tracks", ct);
-        rig.Clock.ExternalTimePump = true; // the pulse lasts until the test says so
+        var isPulseOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isPulseOver.Task);
         string[]? said = null;
         if (isAsItSetsOut)
         {
             rig.Link.DoBeforeTheNext(LetGoAsync); // before its first question to the board
         }
-        await rig.Mount.StartPulseGuideAsync(GuideDirection.East, pulse, ct);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.East, TimeSpan.FromMilliseconds(500), ct);
         rig.IsTrackingAtSidereal.ShouldBeFalse("premise");
         if (!isAsItSetsOut)
         {
@@ -1574,11 +1554,8 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         }
 
         said.ShouldNotBeNull().ShouldBeEmpty();
-        rig.Clock.Advance(pulse);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        isPulseOver.SetResult();
+        await rig.PulseShouldBeOverAsync(ct);
         rig.IsTrackingAtSidereal.ShouldBeTrue();
 
         async Task LetGoAsync()
@@ -1615,10 +1592,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
             (await rig.Mount.IsSlewingAsync(ct)).ShouldBeTrue();
         }
         isPulseOver.SetResult();
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         rig.Link.Sent.ShouldAllBe(static sent => sent[1] == 'f');
         (await OutcomeAsync(rig, ct)).ShouldBe(outcome);
@@ -1949,6 +1923,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
             }
             olderIsOver.SetResult();
             await given;
+            await rig.PulseShouldBeOverAsync(cancellationToken);
 
             var at = $"behind {behind ?? "nothing"}, the {place}. exchange";
             if (failure is not null && !failure.Message.EndsWith("was aborted", StringComparison.Ordinal)) // as a goto and the like say to whoever waits for them

@@ -520,9 +520,10 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         var started = rig.Clock.GetTimestamp();
 
         await rig.Mount.StartPulseGuideAsync(direction, Pulse, cancellationToken);
-        while (await rig.Mount.IsPulseGuidingAsync(cancellationToken))
+        if (await rig.Mount.IsPulseGuidingAsync(cancellationToken)) // it throws what went wrong with the pulse
         {
-            await Task.Delay(1, cancellationToken);
+            rig.PulseMissed = "the pulse is not over with its wait";
+            return;
         }
 
         await rig.Link.IsRunningAsync('1', cancellationToken); // the board moves its axes up to now as it is asked
