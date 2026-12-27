@@ -136,7 +136,8 @@ session produces is added to `RecipeKey`, or a resume keeps the old outputs. A b
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
 recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both;
 recipe 8, #453, keeps all three, except a session with no dark of its own whose camera has another: that dark is now part of its
-calibration digest, so a resume makes it again; recipe 9, #2980, keeps all four). Recipe 9 lays the tile grid out in `ReachedRect`,
+calibration digest, so a resume makes it again, and so is the camera's dark from after the night, which knows the photosites that went bad in between, #3004;
+recipe 9, #2980, keeps all four). Recipe 9 lays the tile grid out in `ReachedRect`,
 the rectangle every sub reaches, so a session made before it was tiled over `StatsRect`, whose corners a turned sub does not reach,
 and such a pixel was written as 0.
 Raise `OldestKeptRecipe` with a change that every store has to take.

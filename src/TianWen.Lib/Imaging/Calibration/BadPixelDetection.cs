@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -399,39 +400,55 @@ public static class BadPixelDetection
     }
 
     /// <summary>
-    /// The bad-pixel mask the calibration masters give before a single light is read: the dark's
+    /// The bad-pixel mask the calibration masters give before a single light is read: the darks'
     /// (<see cref="BuildMaskFromDark"/>) and the flat's (<see cref="BuildMaskFromFlat"/>), as their union. The ONE
     /// call the stacker and the dataset registrar both make, so neither can have one without the other.
-    /// <paramref name="sigmaThreshold"/> 0 disables both, as it always disabled the dark's; null when neither master
-    /// is given, or the flat's geometry is not the dark's (then the dark's alone, said in the log).
+    /// <paramref name="sigmaThreshold"/> 0 disables all, as it always disabled the dark's; null when no master
+    /// is given. One whose geometry is not the first dark's is left out, said in the log.
     /// </summary>
-    public static BitMatrix[]? BuildMaskFromMasters(Image? darkMaster, Image? flatMaster, float sigmaThreshold, ILogger? logger = null)
+    /// <param name="darkMasters">The dark that is subtracted first, then those that only say which photosites are hot (<see cref="Dataset.CalibrationResolver.DefectDarksAsync"/>).</param>
+    /// <param name="flatMaster">The flat, or null.</param>
+    /// <param name="sigmaThreshold">How far a dark's photosite stands out before it is hot.</param>
+    /// <param name="logger">Optional log.</param>
+    public static BitMatrix[]? BuildMaskFromMasters(IReadOnlyList<Image> darkMasters, Image? flatMaster, float sigmaThreshold, ILogger? logger = null)
     {
         if (sigmaThreshold <= 0f)
         {
             return null;
         }
-        var mask = darkMaster is null ? null : BuildMaskFromDark(darkMaster, sigmaThreshold, logger);
-        if (flatMaster is null)
+        BitMatrix[]? mask = null;
+        Image? first = null;
+        foreach (var dark in darkMasters)
         {
-            return mask;
+            Join(dark, BuildMaskFromDark(dark, sigmaThreshold, logger), "a dark");
         }
-        var flatMask = BuildMaskFromFlat(flatMaster, logger: logger);
-        if (mask is null)
+        if (flatMaster is not null)
         {
-            return flatMask;
-        }
-        if (mask.Length != flatMask.Length || darkMaster is not { } dark || dark.Width != flatMaster.Width || dark.Height != flatMaster.Height)
-        {
-            logger?.LogWarning("  the flat ({FlatW}x{FlatH}x{FlatC}) is not the dark's shape, so its defects are not masked",
-                flatMaster.Width, flatMaster.Height, flatMaster.ChannelCount);
-            return mask;
-        }
-        for (var c = 0; c < mask.Length; c++)
-        {
-            BadPixelAccumulator.UnionInto(mask[c], flatMask[c], dark.Width, dark.Height);
+            Join(flatMaster, BuildMaskFromFlat(flatMaster, logger: logger), "the flat");
         }
         return mask;
+
+        void Join(Image master, BitMatrix[]? defects, string which)
+        {
+            if (defects is null)
+            {
+                return;
+            }
+            if (mask is null || first is null)
+            {
+                (mask, first) = (defects, master);
+                return;
+            }
+            if (mask.Length != defects.Length || first.Width != master.Width || first.Height != master.Height)
+            {
+                logger?.LogWarning("  {Which} ({Width}x{Height}x{Channels}) is not the first dark's shape, so its defects are not masked", which, master.Width, master.Height, master.ChannelCount);
+                return;
+            }
+            for (var c = 0; c < mask.Length; c++)
+            {
+                BadPixelAccumulator.UnionInto(mask[c], defects[c], first.Width, first.Height);
+            }
+        }
     }
 
     /// <summary>
