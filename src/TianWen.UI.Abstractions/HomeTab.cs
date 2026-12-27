@@ -36,8 +36,8 @@ namespace TianWen.UI.Abstractions
             BeginFrame();
 
             // Design units, since the layout engine re-applies DpiScale itself. Columns, card detail and the
-            // cards-versus-table decision are all resolved inside Build from these two numbers -- the tab
-            // supplies the viewport and the user's choice, and decides nothing about shape itself.
+            // cards-versus-table decision are all resolved inside Build from these two numbers and this host's
+            // measure; the tab supplies them and the user's choice, and decides nothing about shape itself.
             var scale = DpiScale > 0f ? DpiScale : 1f;
 
             // The cards are built by the telemetry poll, right before every frame and only while this tab is on
@@ -47,7 +47,7 @@ namespace TianWen.UI.Abstractions
             RenderLayout(
                 HomeBoardLayout.Build(
                     appState.HomeCards, HomeBoardStyle.Default,
-                    contentRect.Width / scale, now, contentRect.Height / scale,
+                    contentRect.Width / scale, now, DesignHeight.Of(MeasureContext(), scale, scale), contentRect.Height / scale,
                     appState.HomeBoardView, card => SelectAction(card, open: false), SelectViewAction,
                     GuiTheme.State, CycleThemeAction,
                     onOpen: card => SelectAction(card, open: true),

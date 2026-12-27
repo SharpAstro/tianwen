@@ -72,6 +72,7 @@ internal sealed class TuiHomeTab(
         return HomeBoardLayout.Build(
             appState.HomeCards, HomeBoardStyle.Default,
             Content.Width * PixelAuthoredCellWidth, timeProvider.GetUtcNow(),
+            DesignHeight.Of(MeasureContext, 1f / PixelAuthoredCellWidth, 1f / PixelAuthoredCellHeight),
             Content.Height * PixelAuthoredCellHeight,
             appState.HomeBoardView, SelectAction, SelectViewAction,
             GuiTheme.State, CycleThemeAction, bus: bus, viewCursor: _viewCursor);

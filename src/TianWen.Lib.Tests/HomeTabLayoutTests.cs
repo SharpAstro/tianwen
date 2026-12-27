@@ -4,8 +4,10 @@ using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -60,6 +62,10 @@ namespace TianWen.Lib.Tests
         }
 
         private static readonly DateTimeOffset Now = new DateTimeOffset(2026, 7, 29, 22, 0, 0, TimeSpan.Zero);
+
+        /// <summary>The measure of the terminal context the tests arrange with, as <c>TuiHomeTab</c> hands it to the builder.</summary>
+        internal static readonly Func<Layout.Node, float, float> TerminalMeasure =
+            DesignHeight.Of(CellMeasureContext.PixelAuthored, 1f / 8f, 1f / 16f);
 
         internal static RigCard Card(
             string title, bool running = false, RigCardPrompt? prompt = null, RigDeviceLink? devices = null,
@@ -367,7 +373,7 @@ namespace TianWen.Lib.Tests
         {
             // No prompt waiting on this rig: a waiting rig's badge takes the place of the row's last two cells, this one among them.
             var cards = ImmutableArray.Create(Card("This computer", running: true) with { MountLimit = LatchedOnAMountThatCannotBeStopped });
-            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 150 * 8f, Now, view: HomeBoardView.Table);
+            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 150 * 8f, Now, TerminalMeasure, view: HomeBoardView.Table);
 
             var arranged = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 150, 30), CellMeasureContext.PixelAuthored);
 
@@ -382,7 +388,7 @@ namespace TianWen.Lib.Tests
             // tab renders -- arranged for a terminal. No TUI-specific card, rows, or metrics.
             var cards = ImmutableArray.Create(Card("This computer"), Card("Backyard"), Card("Roof"));
             // An 80-column terminal in design units (8 per cell), which resolves to the two columns this asserts.
-            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 80 * 8f, Now);
+            var tree = HomeBoardLayout.Build(cards, HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
 
             // An 80x24 terminal.
             var arranged = Layout.Engine.Arrange(
@@ -422,7 +428,7 @@ namespace TianWen.Lib.Tests
             // reads one design unit as one cell, so the same tree claims a 132-ROW card -- which is what made
             // sharing a tree across surface kinds type-correct and geometrically meaningless.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now);
+                ImmutableArray.Create(Card("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
 
             var arranged = Layout.Engine.Arrange(
                 tree, new Rect<int>(0, 0, 80, 24), CellMeasureContext.CellAuthored);
@@ -487,21 +493,143 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>The one card of an 80 column terminal, and where the last of its rows ends.</summary>
+        private static (Rect<int> Card, int LastRowBottom) TerminalCard(RigCard rig)
+        {
+            var tree = HomeBoardLayout.Build(ImmutableArray.Create(rig), HomeBoardStyle.Default, width: 80 * 8f, Now, TerminalMeasure);
+
+            return CardAndLastRow(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 80, 60), CellMeasureContext.PixelAuthored),
+                $"HomeRig:{rig.Title}");
+        }
+
+        /// <summary>A card as arranged, and where the last of its rows (its children) ends.</summary>
+        private static (Rect<T> Card, T LastRowBottom) CardAndLastRow<T>(IReadOnlyList<Layout.ArrangedNode<T>> nodes, string hit)
+            where T : INumber<T>
+        {
+            var at = Enumerable.Range(0, nodes.Count).Single(i => nodes[i].Node.Hit is HitResult.ButtonHit { Action: var a } && a == hit);
+            var card = nodes[at];
+            var bottom = nodes.Skip(at + 1).TakeWhile(n => n.Depth > card.Depth).Where(n => n.Depth == card.Depth + 1)
+                .Select(n => n.Bounds.Y + n.Bounds.Height).Max();
+            return (card.Bounds, bottom ?? T.Zero);
+        }
+
         [Fact]
         public void AFullCardCostsAKnownNumberOfTerminalRows()
         {
-            // A cell row is indivisible, so a 14-design-unit row costs a whole one: the card that is ~9.6
-            // rows' worth of pixels is 13 rows in a terminal. Pinned because it is the number that decides
-            // how many rigs fit an 80x24 window, and it is not obvious from the design units.
-            var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(FullCard("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now);
+            // A cell row is indivisible, so each of the card's eleven lines costs a whole one, and a terminal rounds the
+            // gaps and paddings between them to nothing: eleven rows, which the engine measures. Pinned because it is the
+            // number that decides how many rigs fit an 80x24 window, and it is not obvious from the design units.
+            var (card, lastRow) = TerminalCard(FullCard("This computer"));
 
-            var card = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 80, 60), CellMeasureContext.PixelAuthored)
-                .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeRig:"))
-                .Select(a => a.Bounds)
-                .ShouldHaveSingleItem();
+            card.Height.ShouldBe(11);
+            (card.Y + card.Height).ShouldBe(lastRow, "the card ends where its last row does");
+        }
 
-            card.Height.ShouldBe(13);
+        [Fact]
+        public void AQuietCardKeepsTheFloorOnATerminal()
+        {
+            // CardHeight, 132 units, is 8 rows: three lines alone would leave a quiet rig looking like a label.
+            var (card, _) = TerminalCard(Card("This computer"));
+
+            card.Height.ShouldBe(8);
+        }
+
+        // #2997: an asking card sizes itself, with no floor under it, so one alone in its grid row is no taller than its
+        // rows. It has no code yet, which is where it is shortest: well under CardHeight.
+        private static ImmutableArray<RigCard> TwoQuietAndAnAsking() =>
+        [
+            Card("This computer"),
+            Card("Backyard"),
+            Card("Observatory") with
+            {
+                Sharing = new RigSharing(false, new ControlAsk(ControlAskState.Asking, null), null),
+            },
+        ];
+
+        /// <summary>
+        /// The asking card, which takes no press, so it is found as the box two levels above its Cancel button.
+        /// </summary>
+        private static (Rect<T> Card, T LastRowBottom) AskingCardAndLastRow<T>(IReadOnlyList<Layout.ArrangedNode<T>> nodes)
+            where T : INumber<T>
+        {
+            var button = Enumerable.Range(0, nodes.Count)
+                .First(i => nodes[i].Node.Hit is HitResult.ButtonHit { Action: "HomeAsk:Observatory" });
+            var at = Enumerable.Range(0, button).Last(i => nodes[i].Depth == nodes[button].Depth - 2);
+            var card = nodes[at];
+            var bottom = nodes.Skip(at + 1).TakeWhile(n => n.Depth > card.Depth).Where(n => n.Depth == card.Depth + 1)
+                .Select(n => n.Bounds.Y + n.Bounds.Height).Max();
+            return (card.Bounds, bottom ?? T.Zero);
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public void AnAskingCardAloneInItsRowEndsOnePaddingUnderItsLastRowOnAWindow(float scale)
+        {
+            using var renderer = new RgbaImageRenderer((uint)(620 * scale), (uint)(900 * scale));
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+            tab.Render(new GuiAppState { HomeCards = TwoQuietAndAnAsking(), HomeBoardView = HomeBoardView.Cards },
+                new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+            HomeSharingTests.Keep(renderer, $"home-cards-asking-alone-620-{scale:0.0}");
+
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            tab.CollectPaintedNodes(nodes);
+            var (card, lastRow) = AskingCardAndLastRow(nodes);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            card.Y.ShouldBeGreaterThan(quiet.Y, "the asking card is alone in the second row");
+            (card.Y + card.Height - lastRow).ShouldBe(10f * scale, 0.5f);
+        }
+
+        [Fact]
+        public void AnAskingCardAloneInItsRowEndsWithItsLastRowOnATerminal()
+        {
+            var tree = HomeBoardLayout.Build(TwoQuietAndAnAsking(), HomeBoardStyle.Default, width: 60 * 8f, Now,
+                TerminalMeasure, bus: new SignalBus());
+            var nodes = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 60, 60), CellMeasureContext.PixelAuthored);
+
+            var (card, lastRow) = AskingCardAndLastRow(nodes);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            card.Y.ShouldBeGreaterThan(quiet.Y, "the asking card is alone in the second row");
+            (card.Y + card.Height).ShouldBe(lastRow);
+        }
+
+        // #2997: the tallest card is as tall as the engine measures it, so it ends one padding under its last row, and
+        // every card that is not asking shares its box. The capture is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+        [Theory]
+        [InlineData(800, 1f, false)]
+        [InlineData(800, 1.5f, false)]
+        [InlineData(1600, 1f, false)]
+        [InlineData(1600, 1.5f, false)]
+        [InlineData(800, 1f, true)]
+        [InlineData(800, 1.5f, true)]
+        [InlineData(1600, 1f, true)]
+        public void TheTallestCardEndsOnePaddingUnderItsLastRowOnAWindow(int width, float scale, bool asking)
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, (uint)(900 * scale));
+            ImmutableArray<RigCard> cards = [FullCard("This computer"), Card("Backyard"), Card("Roof")];
+            if (asking)
+            {
+                cards = cards.Add(Card("Observatory") with
+                {
+                    Sharing = new RigSharing(false, new ControlAsk(ControlAskState.AwaitingSecondCode, null, "482 915", 3, "OBSERVATORY-PC"),
+                        null, SecondCode: new PairingCodeField()),
+                });
+            }
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+            tab.Render(new GuiAppState { HomeCards = cards, HomeBoardView = HomeBoardView.Cards },
+                new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+            HomeSharingTests.Keep(renderer, $"home-cards-{(asking ? "asking-" : "")}{width}-{scale:0.0}");
+
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            tab.CollectPaintedNodes(nodes);
+            var (card, lastRow) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            // The padding is the card's own, 10 design units; rows and gaps add up to a hair off at 1.5.
+            (card.Y + card.Height - lastRow).ShouldBe(10f * scale, 0.5f);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:Backyard");
+            quiet.Height.ShouldBe(card.Height, 0.5f);
         }
 
         [Fact]
@@ -569,7 +697,7 @@ namespace TianWen.Lib.Tests
             ImmutableArray<RigCard> cards, int cols, int rows, HomeBoardView view = HomeBoardView.Auto)
         {
             var tree = HomeBoardLayout.Build(
-                cards, HomeBoardStyle.Default, cols * 8f, Now, rows * 16f, view,
+                cards, HomeBoardStyle.Default, cols * 8f, Now, TerminalMeasure, rows * 16f, view,
                 onSelect: _ => _ => { },
                 onSelectView: _ => _ => { });
 
@@ -592,11 +720,32 @@ namespace TianWen.Lib.Tests
             roomy.Texts.ShouldContain(t => t.Contains("Guide star lost"), "a wide board shows the full card");
             roomy.Texts.ShouldNotContain("Rig", "the table's column headings are not drawn in card mode");
 
-            // Cramped: four 13-row cards in two columns need 27 rows and there are 20. The table is the
+            // Cramped: four 11-row cards in three columns need two rows of them, 24 with the header, and there are 20. The table is the
             // answer, and every rig keeps a row -- nothing is hidden behind anything.
             var cramped = Board(rigs, cols: 100, rows: 20);
             cramped.Texts.ShouldContain("Rig");
             cramped.RigRows.ShouldBe(4);
+        }
+
+        [Fact]
+        public void AutoKeepsTheCardsInTheSmallestTerminalThatHoldsThem()
+        {
+            var rigs = ImmutableArray.Create(FullCard("A"), FullCard("B"), FullCard("C"), FullCard("D"));
+
+            // What the cards take, read off the board arranged with room to spare.
+            var roomy = Layout.Engine.Arrange(
+                HomeBoardLayout.Build(rigs, HomeBoardStyle.Default, 100 * 8f, Now, TerminalMeasure, view: HomeBoardView.Cards),
+                new Rect<int>(0, 0, 100, 60), CellMeasureContext.PixelAuthored);
+            var rows = roomy.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeRig:"))
+                .Max(a => a.Bounds.Y + a.Bounds.Height);
+
+            var fits = Board(rigs, cols: 100, rows: rows);
+            fits.Texts.ShouldNotContain("Rig", $"the cards fit {rows} rows");
+            fits.RigRows.ShouldBe(4);
+
+            var short1 = Board(rigs, cols: 100, rows: rows - 1);
+            short1.Texts.ShouldContain("Rig", $"one row fewer than {rows} does not hold them");
+            short1.RigRows.ShouldBe(4);
         }
 
         [Fact]
@@ -630,7 +779,7 @@ namespace TianWen.Lib.Tests
         public void TheSelectorOffersEveryShapeAndMarksTheCurrentOne()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Table, onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -655,7 +804,7 @@ namespace TianWen.Lib.Tests
         public void EachSegmentCarriesItsShapesIcon()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Table, onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -684,7 +833,7 @@ namespace TianWen.Lib.Tests
         public void TheSegmentsKeepTheirFixedWidthInsteadOfSharingTheHeader()
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 view: HomeBoardView.Auto, onSelectView: _ => _ => { },
                 theme: UiThemeState.Dark, onCycleTheme: _ => { });
 
@@ -712,7 +861,7 @@ namespace TianWen.Lib.Tests
             // The callback IS the permission to offer the control: a host that cannot persist a choice must
             // not present one that silently does nothing.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now);
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure);
 
             var arranged = Layout.Engine.Arrange(
                 tree, new Rect<int>(0, 0, 200, 56), CellMeasureContext.PixelAuthored);
@@ -737,7 +886,7 @@ namespace TianWen.Lib.Tests
         public void TheThemeControlNamesTheStateItIsIn(UiThemeState state, string label)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: state, onCycleTheme: _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -764,7 +913,7 @@ namespace TianWen.Lib.Tests
             ThemeControlStyle presentation, bool expectWord, bool expectIcon)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: UiThemeState.Night, onCycleTheme: _ => { }, themeControl: presentation);
 
             var arranged = Layout.Engine.Arrange(
@@ -790,7 +939,7 @@ namespace TianWen.Lib.Tests
         public void EachThemeStateShowsItsMark(UiThemeState state, Layout.IconKind expected)
         {
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 theme: state, onCycleTheme: _ => { });
 
             var arranged = Layout.Engine.Arrange(
@@ -905,7 +1054,7 @@ namespace TianWen.Lib.Tests
             // Same rule as the shape selector: the callback IS the permission to offer the control, so a
             // host with no theme to change does not get a button that silently does nothing.
             var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now,
+                ImmutableArray.Create(Card("A")), HomeBoardStyle.Default, 200 * 8f, Now, TerminalMeasure,
                 onSelectView: _ => _ => { });
 
             var arranged = Layout.Engine.Arrange(

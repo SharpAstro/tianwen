@@ -4,6 +4,8 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Numerics;
+using Console.Lib;
 using DIR.Lib;
 using LAN.Lib;
 using SharpAstro.Raster;
@@ -392,7 +394,7 @@ public class HomeSharingTests
         posted.ShouldBe([new AskForControlSignal(Observatory)]);
     }
 
-    private static void Keep(RgbaImageRenderer renderer, string name)
+    internal static void Keep(RgbaImageRenderer renderer, string name)
     {
         if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } to)
         {
@@ -427,6 +429,69 @@ public class HomeSharingTests
         // For a look: the board as drawn.
         var path = Path.Combine(SharedTestData.CreateTempTestOutputDir(), "home_sharing.png");
         File.WriteAllBytes(path, PngWriter.Encode(renderer.Surface.Pixels, (int)renderer.Width, (int)renderer.Height));
+    }
+
+    /// <summary>
+    /// The Sharing panel as arranged, and where its last row ends: the panel is the node its heading stands in, and its
+    /// rows are that node's children.
+    /// </summary>
+    private static (Layout.ArrangedNode<T> Panel, T LastRowBottom) PanelAndLastRow<T>(IReadOnlyList<Layout.ArrangedNode<T>> nodes)
+        where T : INumber<T>
+    {
+        var heading = Enumerable.Range(0, nodes.Count).Single(i =>
+            nodes[i].Node is Layout.Node.Leaf { Content: Layout.Content.Text text } && text.Value.StartsWith("Sharing: "));
+        var at = heading;
+        while (nodes[at].Depth >= nodes[heading].Depth)
+        {
+            at--;
+        }
+
+        var panel = nodes[at];
+        var bottom = nodes.Skip(at + 1).TakeWhile(n => n.Depth > panel.Depth).Where(n => n.Depth == panel.Depth + 1)
+            .Select(n => n.Bounds.Y + n.Bounds.Height).Max();
+        return (panel, bottom ?? T.Zero);
+    }
+
+    /// <summary>A managed rig's card, and the same rig once the request's code was right and the second code is shown.</summary>
+    private static ImmutableArray<RigCard> ManagedBoard(bool secondCode) =>
+        [Card("This computer", local: true, viewed: true,
+            Managed(secondCode ? new ControlReply("request-1", "Tablet", "814 207", "grant-2", 3) : null))];
+
+    // #2997: the panel is as tall as the engine measures it, so it ends one padding under its last row. The capture is kept to
+    // PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory]
+    [InlineData(800, 1f, false)]
+    [InlineData(800, 1.5f, false)]
+    [InlineData(1600, 1f, false)]
+    [InlineData(1600, 1.5f, false)]
+    [InlineData(800, 1f, true)]
+    [InlineData(1600, 1.5f, true)]
+    public void TheSharingPanelEndsOnePaddingUnderItsLastRowOnAWindow(int width, float scale, bool secondCode)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)(900 * scale));
+        var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+        tab.Render(new GuiAppState { HomeCards = ManagedBoard(secondCode) }, new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+        Keep(renderer, $"home-sharing-{(secondCode ? "second-code" : "panel")}-{width}-{scale:0.0}");
+
+        var nodes = new List<Layout.ArrangedNode<float>>();
+        tab.CollectPaintedNodes(nodes);
+        var (panel, lastRow) = PanelAndLastRow(nodes);
+
+        (panel.Bounds.Y + panel.Bounds.Height - lastRow).ShouldBe(panel.Node.PadDown * scale, 0.5f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSharingPanelEndsAtItsLastRowOnATerminal(bool secondCode)
+    {
+        var tree = HomeBoardLayout.Build(ManagedBoard(secondCode), HomeBoardStyle.Default, 100 * 8f, Now, HomeTabLayoutTests.TerminalMeasure, bus: new SignalBus());
+
+        var nodes = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 100, 60), CellMeasureContext.PixelAuthored);
+        var (panel, lastRow) = PanelAndLastRow(nodes);
+
+        // A terminal rounds the padding under a row to nothing, so the panel ends where its last row does.
+        (panel.Bounds.Y + panel.Bounds.Height - lastRow).ShouldBe(0);
     }
 
     // Every row that says who allowed it, at a narrow and a wide window: a row too narrow cuts its sentence and hovers it

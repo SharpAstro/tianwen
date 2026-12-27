@@ -185,10 +185,8 @@ namespace TianWen.UI.Abstractions
         public const float MinCardWidth = 220f;
 
         /// <summary>
-        /// Design-unit <b>minimum</b> card height. A card is as tall as the rows it built, so this only keeps
-        /// a rig with little to report looking like a card rather than a label. It used to be the exact height
-        /// and had to be raised by hand whenever a row was added, which silently clipped the last row when it
-        /// was not.
+        /// Design-unit <b>minimum</b> card height. A card is content-high, as the engine measures it, so this only
+        /// keeps a rig with little to report looking like a card rather than a label.
         /// </summary>
         public const float CardHeight = 132f;
 
@@ -246,6 +244,9 @@ namespace TianWen.UI.Abstractions
         /// rather than by the caller: both hosts were running the same three-step arithmetic
         /// (<see cref="ColumnsFor"/> then <see cref="ColumnWidth"/> then <see cref="DetailFor"/>) and a fourth
         /// input would have had to be threaded through both again.</param>
+        /// <param name="measure">The host's measure, the engine's own height of a node at a width, both in design units
+        /// (<see cref="DesignHeight.Of"/>): what a card, the Sharing panel and the board come to differs between a window
+        /// and a terminal, so no sum of constants here can say it.</param>
         /// <param name="height">Content height in design units, which is what <see cref="HomeBoardView.Auto"/>
         /// decides on. <see cref="float.PositiveInfinity"/> means "unbounded", so a caller that genuinely does
         /// not know (a test arranging into a tall surface) never gets the table by accident.</param>
@@ -270,6 +271,7 @@ namespace TianWen.UI.Abstractions
             HomeBoardStyle style,
             float width,
             DateTimeOffset now,
+            Func<Layout.Node, float, float> measure,
             float height = float.PositiveInfinity,
             HomeBoardView view = HomeBoardView.Auto,
             Func<RigCard, Action<InputModifier>?>? onSelect = null,
@@ -291,11 +293,15 @@ namespace TianWen.UI.Abstractions
 
             var cardArea = width - BodyPadding * 2f;
             var columns = ColumnsFor(cardArea, cards.Length);
-            var sharing = SharingPanel(cards, style, bus, out var sharingHeight);
-            height -= sharingHeight;
+            var sharing = SharingPanel(cards, style, bus);
+            var cursor = viewCursor ?? new ListCursor();
+            Layout.Node HeaderSaying(bool fellBackToTable) =>
+                Header(cards, style, view, fellBackToTable, onSelectView, theme, onCycleTheme, themeControl, cursor);
+            Layout.Node Board(Layout.Node header, Layout.Node body) =>
+                sharing is null ? Layout.Builder.VStack(header, body) : Layout.Builder.VStack(header, body, sharing);
 
+            var header = HeaderSaying(false);
             Layout.Node body;
-            var fellBack = false;
 
             if (view is HomeBoardView.Table)
             {
@@ -303,27 +309,32 @@ namespace TianWen.UI.Abstractions
             }
             else
             {
-                // Auto falls back to the table when the cards would not fit; an explicit Cards does not,
-                // because overriding a choice the user just made is worse than an overflowing board.
-                var cardsFitWithin = view is HomeBoardView.Auto
-                    ? height - HeaderHeight - BodyPadding * 2f
-                    : float.PositiveInfinity;
+                var columnWidth = ColumnWidth(cardArea, columns);
+                body = Body(cards, style, columns, now, DetailFor(columnWidth), onSelect, measure, columnWidth, onOpen, bus);
 
-                body = Body(cards, style, columns, now, DetailFor(ColumnWidth(cardArea, columns)), onSelect,
-                    cardsFitWithin, out fellBack, onOpen, bus);
-
-                if (fellBack)
+                // Auto falls back to the table when the board would not fit; an explicit Cards does not, because
+                // overriding a choice the user just made is worse than an overflowing board. The board is measured
+                // before its body takes the leftover, since a Star child adds nothing to a measured stack.
+                if (view is HomeBoardView.Auto && !cards.IsDefaultOrEmpty && !float.IsPositiveInfinity(height)
+                    && measure(Board(header, body), width) > height + FitSlack)
                 {
+                    header = HeaderSaying(true);
                     body = Table(cards, style, now, onSelect, onOpen);
+                }
+                else if (!cards.IsDefaultOrEmpty)
+                {
+                    body = body.HStar();
                 }
             }
 
-            var header = Header(cards, style, view, fellBack, onSelectView, theme, onCycleTheme, themeControl, viewCursor ?? new ListCursor());
-            return (sharing is null
-                    ? Layout.Builder.VStack(header, body)
-                    : Layout.Builder.VStack(header, body, sharing.RowH(sharingHeight)))
-                .Bg(style.ContentBg);
+            return Board(header, body).Bg(style.ContentBg);
         }
+
+        /// <summary>
+        /// How far over the window a measured board may be and still fit it: the sums at a scale of 1.5 land a hair either
+        /// side of the height they were sized to, and half a design unit cannot be seen.
+        /// </summary>
+        private const float FitSlack = 0.5f;
 
         /// <summary>
         /// While a pairing is open, every rig's card stands beside the one with the codes, so each is named as a pairing
@@ -356,7 +367,11 @@ namespace TianWen.UI.Abstractions
         /// <summary>A Sharing row holds buttons, so it is at least a button tall.</summary>
         private static float SharingRowHeight => MathF.Max(20f, GuiTheme.Metrics.ButtonHeight);
         private const float SharingRowGap = 3f;
-        private const float SecondCodeRowHeight = 44f;
+        /// <summary>The second code is read across a room and typed into another window, so it is set large.</summary>
+        private const float SecondCodeFontSize = BaseFontSize * 2.4f;
+
+        /// <summary>The second code's row, a line box of its font with room round it (44 units).</summary>
+        private static float SecondCodeRowHeight => MathF.Round(SecondCodeFontSize * 1.4f);
         private const float CodeFieldWidth = 120f;
 
         /// <summary>At most this many entries (requests, grants, apps, hosts, refusals) in the panel; the rest are counted.</summary>
@@ -368,9 +383,8 @@ namespace TianWen.UI.Abstractions
         /// applications allowed and refused, each with what can be done about it. Null for none, and for a rig this client
         /// only watches, whose card offers to ask instead.
         /// </summary>
-        private static Layout.Node? SharingPanel(ImmutableArray<RigCard> cards, HomeBoardStyle style, SignalBus? bus, out float height)
+        private static Layout.Node? SharingPanel(ImmutableArray<RigCard> cards, HomeBoardStyle style, SignalBus? bus)
         {
-            height = 0f;
             if (bus is null || cards.IsDefaultOrEmpty)
             {
                 return null;
@@ -392,7 +406,6 @@ namespace TianWen.UI.Abstractions
             var binding = shown.BindingId;
             var font = BaseFontSize * 0.9f;
             var rows = new List<Layout.Node>();
-            var tall = 0f;
             var second = shown.Sharing.ShownSecondCode;
             // While a pairing is open the codes stand alone: a refused application's own words are kept off the panel.
             var pairing = access.Pending is not null || second is not null;
@@ -426,8 +439,7 @@ namespace TianWen.UI.Abstractions
                 Entry("That code was right. Type this in the window that asks:",
                     SharingButton("Close", $"Sharing:{shown.Title}:CloseSecondCode", style,
                         () => bus.Post(new CloseSecondCodeSignal(binding))));
-                rows.Add(Layout.Builder.Text(second, BaseFontSize * 2.4f, style.BodyText, TextAlign.Center).WStar().RowH(SecondCodeRowHeight));
-                tall += SecondCodeRowHeight - SharingRowHeight;
+                rows.Add(Layout.Builder.Text(second, SecondCodeFontSize, style.BodyText, TextAlign.Center).WStar().RowH(SecondCodeRowHeight));
                 entries++;
             }
             else if (access.Pending is { } pending && Room())
@@ -513,15 +525,13 @@ namespace TianWen.UI.Abstractions
                     font, style.DimText).RowH(SharingRowHeight));
             }
 
-            // Inset by the board's own margin, so the panel lines up with the cards above it.
-            height = rows.Count * SharingRowHeight + tall + (rows.Count - 1) * SharingRowGap + CardPadding * 2f + BodyPadding * 2f;
+            // Inset by the board's own margin, so the panel lines up with the cards above it. It is as tall as its rows.
             var panel = Layout.Builder.VStack([.. rows])
                 .WithGap(SharingRowGap)
                 .Pad(CardPadding)
                 .Bg(style.CardBg)
                 .Radius(CardRadius)
-                .WStar()
-                .HStar();
+                .WStar();
             return Layout.Builder.VStack(panel).Pad(BodyPadding).WStar();
         }
 
@@ -944,23 +954,20 @@ namespace TianWen.UI.Abstractions
                 .HStar()
                 .CollapseBelow(min);
 
-        /// <param name="fitWithin">
-        /// Height the card grid must not exceed, or <see cref="float.PositiveInfinity"/> to never fall back.
-        /// Checked against the height the cards ACTUALLY came to rather than a worst-case constant, so a board
-        /// of quiet rigs keeps its cards in a window where a board of busy ones would not -- and there is no
-        /// second estimate of the card height to drift from the real one.
-        /// </param>
-        /// <param name="fellBackToTable">True when the grid did not fit and the caller should draw the table.</param>
+        /// <summary>
+        /// The card grid, every card but an asking one in the same box. The trailing spacer takes the slack once the body
+        /// is made Star; the caller does that, because the body is measured first.
+        /// </summary>
+        /// <param name="measure">The engine's height of a node at a width, see <see cref="Build"/>.</param>
+        /// <param name="columnWidth">The width one card gets, in design units, at which it is measured.</param>
         private static Layout.Node Body(
             ImmutableArray<RigCard> cards, HomeBoardStyle style, int columns,
             DateTimeOffset now, RigCardDetail detail,
             Func<RigCard, Action<InputModifier>?>? onSelect,
-            float fitWithin, out bool fellBackToTable,
+            Func<Layout.Node, float, float> measure, float columnWidth,
             Func<RigCard, Action<InputModifier>?>? onOpen = null,
             SignalBus? bus = null)
         {
-            fellBackToTable = false;
-
             if (cards.IsDefaultOrEmpty)
             {
                 return Layout.Builder
@@ -968,59 +975,47 @@ namespace TianWen.UI.Abstractions
                     .WStar().HStar();
             }
 
-            // Every card gets the SAME box, sized to the busiest one. Cards are built first and measured
-            // second, so the height comes from the rows that were actually emitted rather than from a
-            // constant somebody has to remember to raise -- which is what used to clip the last row.
+            // Every card gets the SAME box, sized to the busiest one, as the engine measures it at the column's width.
             //
             // One shared height rather than a per-card one is what keeps this a board: a grid row already
             // equalises its own cards, so per-card heights would only show up as ragged row heights, and an
             // idle rig's card would change size the moment its rig started a run. The cost is some empty
             // space on quiet cards when one rig is busy, which is the right trade for a screen you scan.
-            var built = new (Layout.Node Node, float Height)[cards.Length];
+            var built = new Layout.Node[cards.Length];
             var tallest = CardHeight;
             for (var i = 0; i < cards.Length; i++)
             {
                 built[i] = CardBody(cards[i], style, now, detail, onSelect, onOpen, bus);
-                // An asking card is as tall as the engine measures it, and sizes no other card.
+                // An asking card wraps its sentences and is as tall as they are, and sizes no other card.
                 if (!IsAsking(cards[i]))
                 {
-                    tallest = Math.Max(tallest, built[i].Height);
+                    tallest = Math.Max(tallest, measure(built[i], columnWidth));
                 }
-            }
-
-            var gridRows = (cards.Length + columns - 1) / Math.Max(1, columns);
-            if (gridRows * tallest + CardGap * Math.Max(0, gridRows - 1) > fitWithin)
-            {
-                fellBackToTable = true;
-                return Layout.Builder.Spacer();
             }
 
             var cardNodes = new Layout.Node[cards.Length];
             for (var i = 0; i < cards.Length; i++)
             {
-                // An asking card wraps its sentences, so its height is the engine's, not the shared one.
-                cardNodes[i] = IsAsking(cards[i]) ? built[i].Node : built[i].Node.RowH(tallest);
+                cardNodes[i] = IsAsking(cards[i]) ? built[i] : built[i].RowH(tallest);
             }
 
+            // No gap before the spacer: nothing stands there, and it would count in the board's measured height.
             return Layout.Builder.VStack(
                     Layout.Builder.Grid(Math.Max(1, columns), cardNodes)
                         .WithGaps(CardGap, CardGap)
                         .WithAutoRows(),
                     Layout.Builder.Spacer().HStar())
-                .WithGap(CardGap)
-                .Pad(BodyPadding)
-                .HStar();
+                .Pad(BodyPadding);
         }
 
         /// <summary>
         /// One card: the rig, the profile it runs, a status line, then -- only while a run is live -- how far
         /// through the night it is, and a prompt badge when one is outstanding.
         /// <para>
-        /// <b>Every row past the first three is conditional on having something to say</b>, and the card's
-        /// height is the sum of the rows it actually built. That is why there is no constant here to keep in
-        /// step: adding a row cannot clip the card, and a rig with nothing to report does not reserve blank
-        /// space for rows it will never draw. <see cref="CardHeight"/> survives only as a floor, so a bare
-        /// card still looks like a card.
+        /// <b>Every row past the first three is conditional on having something to say</b>, and the card is
+        /// content-high: each row states its own height and the engine adds them up, so adding a row cannot clip the
+        /// card and a rig with nothing to report does not reserve blank space for rows it will never draw.
+        /// <see cref="CardHeight"/> is a floor, so a bare card still looks like a card.
         /// </para>
         /// </summary>
         /// <param name="now">Resolves the flip countdown. Passed in rather than read from a clock so the tree
@@ -1035,17 +1030,13 @@ namespace TianWen.UI.Abstractions
             RigCardDetail detail = RigCardDetail.Full,
             Func<RigCard, Action<InputModifier>?>? onSelect = null,
             Func<RigCard, Action<InputModifier>?>? onOpen = null)
-        {
-            var (node, height) = CardBody(card, style, now, detail, onSelect, onOpen);
-            return IsAsking(card) ? node : node.RowH(height);
-        }
+            => CardBody(card, style, now, detail, onSelect, onOpen);
 
         /// <summary>
-        /// The card, plus the height its rows came to. Split out so <see cref="Body"/> can size every card to
-        /// the tallest without a second function deciding which rows exist -- two such functions would drift
-        /// the first time a row was added to one of them.
+        /// The card, as tall as its rows and no shorter than <see cref="CardHeight"/>. One function decides which rows
+        /// exist, so what <see cref="Body"/> measures is what is drawn.
         /// </summary>
-        private static (Layout.Node Node, float Height) CardBody(
+        private static Layout.Node CardBody(
             RigCard card,
             HomeBoardStyle style,
             DateTimeOffset now,
@@ -1072,13 +1063,8 @@ namespace TianWen.UI.Abstractions
                 ErrorText = Read(style.ErrorText),
             };
             var rows = ImmutableArray.CreateBuilder<Layout.Node>(12);
-            var contentHeight = 0f;
 
-            void Row(Layout.Node node, float height)
-            {
-                rows.Add(node.RowH(height));
-                contentHeight += height;
-            }
+            void Row(Layout.Node node, float height) => rows.Add(node.RowH(height));
 
             Row(Layout.Builder.HStack(
                     Layout.Builder.Text(card.Title, BaseFontSize * 1.05f, words.BodyText).WStar().HStar(),
@@ -1191,17 +1177,16 @@ namespace TianWen.UI.Abstractions
                     TitleRowHeight);
             }
 
-            var gaps = RowGap * Math.Max(0, rows.Count - 1);
             var node = Layout.Builder.VStack([.. rows])
                 .WithGap(RowGap)
                 .Pad(CardPadding)
                 .Bg(cardFill)
                 .Radius(CardRadius)
+                .WStar()
+                .HClamp(CardHeight)
                 .Clickable(new HitResult.ButtonHit($"HomeRig:{card.Title}"), selectHandler);
             if (selectHandler is not null) node = node.BgHover(GuiTheme.Hover(cardFill));
-            node = WithOpenOnDoubleClick(node, card, onOpen);
-
-            return (node, Math.Max(CardHeight, contentHeight + gaps + CardPadding * 2f));
+            return WithOpenOnDoubleClick(node, card, onOpen);
         }
 
         private static bool IsAsking(RigCard card) => card.Sharing is { IsAsking: true };
@@ -1212,7 +1197,7 @@ namespace TianWen.UI.Abstractions
         /// rig says over the network is not to stand beside a code. It takes no press, and the field stays where it is
         /// while the sentences under it change.
         /// </summary>
-        private static (Layout.Node Node, float Height) AskingCardBody(RigCard card, HomeBoardStyle style, SignalBus? bus)
+        private static Layout.Node AskingCardBody(RigCard card, HomeBoardStyle style, SignalBus? bus)
         {
             var sharing = card.Sharing ?? throw new InvalidOperationException("Only a card with sharing asks.");
             var fill = style.CardBg;
@@ -1245,13 +1230,14 @@ namespace TianWen.UI.Abstractions
             rows.Add(Layout.Builder.HStack([.. actions]).WithGap(6f).RowH(buttons));
             rows.Add(FormRowLayout.Paragraph(sharing.AskStatus(), font, body));
 
-            var node = Layout.Builder.VStack([.. rows])
+            // No height of its own, not even the floor: it is as tall as its rows, and an asking board is always the card
+            // grid, which measures it.
+            return Layout.Builder.VStack([.. rows])
                 .WithGap(RowGap)
                 .Pad(CardPadding)
                 .Bg(fill)
-                .Radius(CardRadius);
-            // No height of its own: an asking board is always the card grid, which measures it.
-            return (node, CardHeight);
+                .Radius(CardRadius)
+                .WStar();
         }
 
         /// <summary>

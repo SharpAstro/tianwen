@@ -717,7 +717,10 @@ choice the user just made is worse than an overflowing board.
 
 `Build` now takes the viewport rather than a pre-resolved column count -- both hosts had been running the
 same `ColumnsFor` -> `ColumnWidth` -> `DetailFor` arithmetic, and each new input had to be threaded through
-both again.
+both again. The hosts also hand it their measure (`DesignHeight.Of` over the context they arrange with), because
+`Build` chooses cards or table before anything is arranged and needs to know how tall the board is: on a terminal
+a row is a whole cell and small gaps and paddings are nothing, so a height added up from the design units gave a full
+card 13 rows for its 11 lines and turned Auto to the table while the cards still fit (#2997).
 
 Two card details are already settled. **Title is the rig, subtitle is the profile it runs** -- which
 makes the local node just another card rather than a special case, and puts the one field that
