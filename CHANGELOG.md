@@ -466,6 +466,10 @@ another program gives a SkyWatcher ends its way home too, where the mount was se
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.
 
+**An external plate solver gets the photo's name as one word, whatever is in it.** ASTAP and `solve-field`, also in WSL and in Cygwin, are given their
+arguments one by one and no shell reads them. Their numbers have a decimal point on every computer, also where Windows writes a comma. For who extends
+`ExternalProcessPlateSolverBase`: its three `Format...` methods and `StartRedirectedProcess` take and return a list of words instead of one text.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

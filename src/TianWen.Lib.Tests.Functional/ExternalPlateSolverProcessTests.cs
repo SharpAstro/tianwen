@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -74,6 +75,24 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
         var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
 
         (await solver.CheckSupportAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The way to a tool of Cygwin's goes over a login shell, which reads its own short script and nothing of the words after it. Asked
+    /// of the real one, which a Windows runner need not have.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ALoginShellHandsTheWordsOnAsTheyAre()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "there is no bash of Windows' own");
+        const string name = "/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits";
+        var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
+
+        using var tool = Process.Start(solver.StartInfoOf("printf", ["%s", name], ExternalProcessPlateSolverBase.CygwinPlatformId)).ShouldNotBeNull();
+        var printed = await tool.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await tool.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        printed.ShouldBe(name);
     }
 
     /// <summary>
@@ -184,13 +203,13 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
         // the test's own timeout.
         protected override TimeSpan ProbeTimeout => probeBound ?? (hang ? Timeout : TimeSpan.FromSeconds(45));
 
-        protected override string FormatImageDimenstions(ImageDim? imageDim, float range) => "";
+        protected override ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range) => [];
 
-        protected override string FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => "";
+        protected override ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => [];
 
-        protected override string FormatSolveProcessArgs(string normalisedFilePath, string pixelScaleFmt, string searchPosFmt) => "";
+        protected override ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition) => [];
 
-        protected override Process? StartRedirectedProcess(string proc, string arguments, PlatformID? executionPlatform = default)
+        protected override Process? StartRedirectedProcess(string proc, ImmutableArray<string> arguments, PlatformID? executionPlatform = default)
         {
             // On Windows the inner process is started through .NET, not Start-Process: a cmdlet is found by module auto-loading,
             // which reads the module analysis cache of every module on PSModulePath (a hosted runner carries the Az modules), and

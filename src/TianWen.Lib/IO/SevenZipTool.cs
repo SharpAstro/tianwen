@@ -63,7 +63,7 @@ public sealed class SevenZipTool(string executable, ITimeProvider timeProvider)
     /// <summary>The archive's files (never its directories), in the order 7-Zip lists them.</summary>
     public async Task<ImmutableArray<ArchiveMember>> ListAsync(string archive, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        using var process = Start(["l", "-slt", "-ba", archive], redirectOutput: true);
+        using var process = Start(["l", "-slt", "-ba", "--", archive], redirectOutput: true);
         var listing = process.StandardOutput.ReadToEndAsync(cancellationToken);
         if (!await BoundedProcess.WaitForExitOrKillAsync(process, timeout, timeProvider, cancellationToken).ConfigureAwait(false))
         {
@@ -84,7 +84,7 @@ public sealed class SevenZipTool(string executable, ITimeProvider timeProvider)
     public async Task<byte[]> ReadPrefixAsync(string archive, string member, int count, TimeSpan timeout, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        using var process = Start(["e", "-so", archive, member], redirectOutput: true);
+        using var process = Start(["e", "-so", "--", archive, member], redirectOutput: true);
         using var timeoutCts = timeProvider.CancelAfter(timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         var buffer = new byte[count];
@@ -118,7 +118,7 @@ public sealed class SevenZipTool(string executable, ITimeProvider timeProvider)
     public async Task<string> ExtractAsync(string archive, string member, string directory, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(directory);
-        using var process = Start(["e", "-y", "-o" + directory, archive, member], redirectOutput: true);
+        using var process = Start(["e", "-y", "-o" + directory, "--", archive, member], redirectOutput: true);
         var drain = process.StandardOutput.ReadToEndAsync(cancellationToken);
         await BoundedProcess.WaitForExitOrKillAsync(process, timeout: null, timeProvider, cancellationToken).ConfigureAwait(false);
         await drain.ConfigureAwait(false);
