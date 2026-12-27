@@ -310,9 +310,15 @@ internal class HostedSession(ISessionFactory sessionFactory, IDeviceHub hub, ITi
     public async Task WhenInitialisedAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _waitingForInitialisation);
+        using var deadline = timeProvider.CancelAfter(IDeviceDiscovery.ScanBudget);
+        using var waited = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
-            await _initialisation.WaitAsync(cancellationToken);
+            await _initialisation.WaitAsync(waited.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            SayWentWithout($"the start did not wait longer than {IDeviceDiscovery.ScanBudget.TotalMinutes:0} min for the first search for devices");
         }
         finally
         {
@@ -510,11 +516,28 @@ internal class HostedSession(ISessionFactory sessionFactory, IDeviceHub hub, ITi
         await _lifetime.CancelAsync();
     }
 
+    // In the log and among the node's notes, so whoever starts a run can tell what it may be missing.
+    private void SayWentWithout(string what)
+    {
+        logger.LogWarning("Node initialisation: {What}", what);
+        AddNotification(new NotificationDto
+        {
+            Severity = "Warning",
+            Kind = NoteKind.DeviceSearchCut.ToString(),
+            Message = char.ToUpperInvariant(what[0]) + what[1..],
+            TimestampUtc = timeProvider.GetUtcNow(),
+        });
+    }
+
     private async Task InitialiseAsync(CancellationToken cancellationToken)
     {
         try
         {
             await sessionFactory.InitializeAsync(cancellationToken);
+            if (discovery?.WentWithout is { IsDefaultOrEmpty: false } behind)
+            {
+                SayWentWithout($"the first search for devices went on without {string.Join(", ", behind)}");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

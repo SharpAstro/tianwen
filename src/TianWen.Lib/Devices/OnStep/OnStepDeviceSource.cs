@@ -114,6 +114,11 @@ internal partial class OnStepDeviceSource(
             var mdnsHits = await ScanMdnsAsync(MdnsTimeout, cancellationToken);
             foreach (var (instanceName, ipAddr) in mdnsHits)
             {
+                // Out of the scan's time: what was found so far counts.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 try
                 {
                     await QueryWifiHostAsync(devices, instanceName, ipAddr, OnStepDevice.DefaultTcpPort, cancellationToken);

@@ -130,6 +130,11 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
             {
                 // Quick PTP/IP handshake to get stable responder GUID
                 var guid = await GetWifiGuidAsync(ipAddr, HandshakeTimeout, timeProvider, cancellationToken);
+                // Out of the scan's time: what was found so far counts, and a camera not asked is not keyed by its address.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
                 var deviceId = guid ?? ipAddr; // fall back to IP if handshake fails
                 var displayName = instanceName.Length > 0 ? instanceName : "Canon WiFi";
 

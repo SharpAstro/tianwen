@@ -1368,23 +1368,40 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
         await AskAndNoteAppStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <remarks>
+    /// The picture comes as a file, so only from a PHD2 on this computer, and only the file PHD2 makes for <c>save_image</c>
+    /// (<see cref="Phd2SavedImage"/>): that file is read and deleted, and nothing else is touched (#2995). Otherwise there is no
+    /// guide picture, which the log says.
+    /// </remarks>
     public async ValueTask<string?> SaveImageAsync(string outputFolder, CancellationToken cancellationToken)
     {
-        using var response = await CallAsync("save_image", cancellationToken).ConfigureAwait(false);
-        if (response.RootElement.GetProperty("result").GetProperty("filename").GetString() is { Length: > 0 } tempFileName
-            && File.Exists(tempFileName)
-        )
+        if (!Phd2SavedImage.IsThisComputer(_guiderDevice.Host))
         {
-            var outputFolderFullName = Directory.CreateDirectory(outputFolder).FullName;
-            var copiedFile = Path.Combine(outputFolderFullName, $"{Guid.NewGuid():D}.fits");
-            File.Copy(tempFileName, copiedFile);
-            File.Delete(tempFileName);
-
-            return copiedFile;
+            Logger.LogWarning("No guide picture: {Phd2} is another computer, and PHD2 gives its picture only as a file of its own computer", Who);
+            return null;
         }
 
-        return null;
+        using var response = await CallAsync("save_image", cancellationToken).ConfigureAwait(false);
+        if (response.RootElement.GetProperty("result").GetProperty("filename").GetString() is not { Length: > 0 } named)
+        {
+            return null;
+        }
+        if (Phd2SavedImage.TryResolve(named, Phd2DataFolder) is not { } saved)
+        {
+            Logger.LogWarning("No guide picture: {Phd2} named a file that is not one it makes in {Folder} for save_image", Who, Phd2DataFolder);
+            return null;
+        }
+
+        var outputFolderFullName = Directory.CreateDirectory(outputFolder).FullName;
+        var copiedFile = Path.Combine(outputFolderFullName, $"{Guid.NewGuid():D}.fits");
+        File.Copy(saved, copiedFile);
+        File.Delete(saved);
+
+        return copiedFile;
     }
+
+    /// <summary>Where the PHD2 of this account on this computer puts its files. A seam for a test, which has a folder of its own.</summary>
+    internal string Phd2DataFolder { get; init; } = Phd2SavedImage.DefaultFolder;
 
     public override string ToString() =>
         Connected

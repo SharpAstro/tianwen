@@ -283,7 +283,7 @@ public interface IGuider : IDeviceDriver
     /// The caller will need to remove the file when done.
     /// It is advisable to use a subfolder of <see cref="System.IO.Path.GetTempPath"/>.
     /// The implementation will copy the output file to <paramref name="outputFolder"/> and delete the temporary file created by the guider.
-    /// &#x26A0; <em>This will only work as expected when the guider is on the same host.</em>.
+    /// A guider on another computer gives no picture this way (PHD2 hands it over as a file of its own computer): null.
     /// </summary>
     /// <param name="outputFolder">Output folder path.</param>
     /// <param name="cancellationToken">Cancellation token.</param>

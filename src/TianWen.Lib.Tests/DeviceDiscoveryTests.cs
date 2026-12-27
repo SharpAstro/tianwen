@@ -17,6 +17,8 @@ namespace TianWen.Lib.Tests;
 /// </summary>
 public class DeviceDiscoveryTests
 {
+    private static FakeTimeProviderWrapper TimeProvider => new FakeTimeProviderWrapper();
+
     [Fact]
     public async Task GivenNoSourceForTheTypeConsumesTheSerialProbeWhenDiscoveringOnlyThatTypeThenNoPortIsProbed()
     {
@@ -24,7 +26,7 @@ public class DeviceDiscoveryTests
         var probes = Substitute.For<ISerialProbeService>();
         var profiles = SourceFor(DeviceType.Profile, consumesSerialProbe: false);
         var mounts = SourceFor(DeviceType.Mount, consumesSerialProbe: true);
-        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, mounts], probes);
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, mounts], probes, TimeProvider);
 
         await discovery.DiscoverOnlyDeviceType(DeviceType.Profile, ct);
 
@@ -40,7 +42,7 @@ public class DeviceDiscoveryTests
         var probes = Substitute.For<ISerialProbeService>();
         var profiles = SourceFor(DeviceType.Profile, consumesSerialProbe: false);
         var mounts = SourceFor(DeviceType.Mount, consumesSerialProbe: true);
-        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, mounts], probes);
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, mounts], probes, TimeProvider);
 
         await discovery.DiscoverOnlyDeviceType(DeviceType.Mount, ct);
 
@@ -61,7 +63,7 @@ public class DeviceDiscoveryTests
         var profiles = SourceFor(DeviceType.Profile, consumesSerialProbe: false);
         var weather = SourceFor(DeviceType.Weather, consumesSerialProbe: false, supported: false);
         var mounts = SourceFor(DeviceType.Mount, consumesSerialProbe: true);
-        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, weather, mounts], Substitute.For<ISerialProbeService>());
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, weather, mounts], Substitute.For<ISerialProbeService>(), TimeProvider);
 
         await discovery.DiscoverOnlyDeviceType(DeviceType.Profile, ct);
         await discovery.DiscoverOnlyDeviceType(DeviceType.Profile, ct);
@@ -82,7 +84,7 @@ public class DeviceDiscoveryTests
         var ct = TestContext.Current.CancellationToken;
         var profiles = SourceFor(DeviceType.Profile, consumesSerialProbe: false);
         var weather = SourceFor(DeviceType.Weather, consumesSerialProbe: false, supported: false);
-        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, weather], Substitute.For<ISerialProbeService>());
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, weather], Substitute.For<ISerialProbeService>(), TimeProvider);
 
         await discovery.DiscoverOnlyDeviceType(DeviceType.Weather, ct);
         await discovery.DiscoverOnlyDeviceType(DeviceType.Weather, ct);
