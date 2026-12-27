@@ -320,7 +320,7 @@ internal partial class OnStepDeviceSource(
 
     /// <summary>
     /// The hosts that answered a search, those that say they are a telescope first. Whatever else is announced on the shared mDNS port
-    /// meanwhile is kept behind them, as a mount need not name the service in the packet that has its address; each kind has its own
+    /// meanwhile is kept behind them, as a mount need not name the service in the packet that has its address. Each kind is kept up to the
     /// limit, so a busy network takes no mount's place.
     /// </summary>
     internal sealed class TelescopeAnswers
@@ -328,10 +328,12 @@ internal partial class OnStepDeviceSource(
         private readonly Dictionary<string, string> _telescopes = new Dictionary<string, string>();
         private readonly HashSet<string> _others = new HashSet<string>();
 
+        /// <summary>The hosts to ask, <see cref="MdnsPacket.MostFound"/> in all.</summary>
         public IReadOnlyList<(string InstanceName, string IpAddr)> Found =>
         [
-            .. _telescopes.Select(static host => (host.Value, host.Key)),
-            .. _others.Where(host => !_telescopes.ContainsKey(host)).Select(static host => ("", host)),
+            .. _telescopes.Select(static host => (host.Value, host.Key))
+                .Concat(_others.Where(host => !_telescopes.ContainsKey(host)).Select(static host => ("", host)))
+                .Take(MdnsPacket.MostFound),
         ];
 
         public void Take(byte[] packet)

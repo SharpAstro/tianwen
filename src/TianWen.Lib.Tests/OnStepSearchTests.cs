@@ -44,7 +44,7 @@ public class OnStepSearchTests
         answers.Take(Telescope("OnStep", 7));
 
         answers.Found[0].ShouldBe(("OnStep", "192.168.0.7"));
-        answers.Found.Count.ShouldBe(1 + MdnsPacket.MostFound);
+        answers.Found.Count.ShouldBe(MdnsPacket.MostFound);
         answers.Found.Skip(1).ShouldAllBe(static host => host.InstanceName.Length == 0);
     }
 }
