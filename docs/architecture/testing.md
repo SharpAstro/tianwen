@@ -118,6 +118,10 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   filter it out (`dotnet.yml`) and `heavy-tests.yml` runs it nightly against main and on dispatch; a local `dotnet test`
   runs everything. Tag by MEASUREMENT on a green x64 leg (its log prints each test's time), never by guess: 28 such tests
   were 46 % of the suite's summed time and held the x64 leg at 21 to 28 minutes.
+- **The native programs of a release are compiled every night too** (`heavy-tests.yml`, `native-programs`), for Linux x64:
+  the release build runs on dispatch only, so a native compile that broke on 2 December 2026 showed on the 27th (#3001).
+  It takes its LFS objects from the cache alone (`cached-only` of `.github/actions/lfs-pull`), so it costs the LFS budget
+  nothing: without the cache entry it fails.
 - **Avoid duplication**: extract shared setup to helpers (e.g., `SessionTestHelper`)
 - **A test that reads the star catalogue takes the shared one, `SharedCatalogDB.InitAsync`** (#2895). A loaded catalogue takes
   about 3 s to read and stays at about 100 MB. The shared one had been there for long, and still 26 places loaded their own and
