@@ -268,4 +268,20 @@ public class CanonDiscoveryTests
             ("Canon-TS7700.local", 1, address));
         CanonDeviceSource.ParseMdnsResponse(otherService).ShouldBeEmpty("a printer's IPP is no PTP camera");
     }
+
+    /// <summary>A packet that ends anywhere, or whose names point past its end, is no camera, and the search goes on.</summary>
+    [Fact]
+    public void An_mDNS_packet_that_is_cut_short_is_no_camera_and_ends_no_search()
+    {
+        var camera = MdnsResponse(
+            ("_ptp._tcp.local", 12, Name("EOS 6D Mark II._ptp._tcp.local")),
+            ("EOS-6D.local", 1, [192, 168, 0, 201]));
+
+        for (var length = 0; length < camera.Length; length++)
+        {
+            CanonDeviceSource.ParseMdnsResponse(camera[..length]).ShouldBeEmpty($"cut after {length} bytes");
+        }
+        CanonDeviceSource.ParseMdnsResponse(MdnsResponse(("_ptp._tcp.local", 12, [0xC0]))).ShouldBeEmpty("half a pointer");
+        CanonDeviceSource.ParseMdnsResponse(MdnsResponse(("_ptp._tcp.local", 12, [0xFF, 0xFF]))).ShouldBeEmpty("a pointer past the end");
+    }
 }

@@ -37,4 +37,18 @@ public class AlpacaDeadlineTests
         (await found).ShouldBeEmpty("nothing answered");
         Encoding.ASCII.GetString(asked.Buffer).ShouldBe("alpacadiscovery1", "the broadcast was sent before the window opened");
     }
+
+    /// <summary>The answers come from whoever is on the network: one that is no answer names no server, and ends no search.</summary>
+    [Theory]
+    [InlineData("{\"AlpacaPort\":11111}", 11111)]
+    [InlineData("{\"AlpacaPort\":0}", null)]
+    [InlineData("{\"AlpacaPort\":70000}", null)]
+    [InlineData("{\"AlpacaPort\":\"x\"}", null)]
+    [InlineData("{\"AlpacaPort\":", null)]
+    [InlineData("[]", null)]
+    [InlineData("null", null)]
+    [InlineData("no JSON at all", null)]
+    [InlineData("", null)]
+    public void APacketThatIsNoAnswerNamesNoServer(string answer, int? port)
+        => AlpacaDeviceSource.PortOf(Encoding.UTF8.GetBytes(answer)).ShouldBe(port);
 }

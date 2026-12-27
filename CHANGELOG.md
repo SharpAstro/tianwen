@@ -466,6 +466,9 @@ another program gives a SkyWatcher ends its way home too, where the mount was se
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.
 
+**A search for devices passes over an answer it cannot read.** WiFi cameras, OnStep mounts and Alpaca devices are looked for by asking the network, where anything
+may answer: a packet that is cut short, or is no answer, no longer ends the search. It goes on to ask 64 devices at most.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

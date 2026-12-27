@@ -312,7 +312,7 @@ internal partial class OnStepDeviceSource(
                 var parsed = ParseMdnsResponse(result.Buffer);
                 foreach (var entry in parsed)
                 {
-                    if (seen.Add(entry.IpAddr))
+                    if (results.Count < MdnsPacket.MostFound && seen.Add(entry.IpAddr))
                     {
                         results.Add(entry);
                     }
@@ -344,7 +344,7 @@ internal partial class OnStepDeviceSource(
         var questionCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
         for (var i = 0; i < questionCount && offset < data.Length; i++)
         {
-            SkipDnsName(data, ref offset);
+            MdnsPacket.SkipName(data, ref offset);
             offset += 4; // QTYPE + QCLASS
         }
 
@@ -353,7 +353,7 @@ internal partial class OnStepDeviceSource(
 
         for (var i = 0; i < totalRecords && offset < data.Length; i++)
         {
-            SkipDnsName(data, ref offset);
+            MdnsPacket.SkipName(data, ref offset);
             if (offset + 10 > data.Length)
             {
                 break;
@@ -374,7 +374,7 @@ internal partial class OnStepDeviceSource(
                 case 12: // PTR; instance name
                 {
                     var nameOffset = offset;
-                    var name = ReadDnsName(data, ref nameOffset);
+                    var name = MdnsPacket.ReadName(data, ref nameOffset);
                     var suffixIdx = name.IndexOf("._telescope._tcp.local", StringComparison.OrdinalIgnoreCase);
                     instanceName = suffixIdx > 0 ? name[..suffixIdx] : name;
                     break;
@@ -396,53 +396,5 @@ internal partial class OnStepDeviceSource(
         }
 
         return results;
-    }
-
-    /// <summary>Reads a DNS name (handles label compression pointers).</summary>
-    private static string ReadDnsName(byte[] data, ref int offset)
-    {
-        var sb = new StringBuilder(64);
-        var maxJumps = 10;
-        var jumped = false;
-        var savedOffset = 0;
-
-        while (offset < data.Length && maxJumps-- > 0)
-        {
-            var len = data[offset];
-            if (len == 0)
-            {
-                if (!jumped) offset++;
-                break;
-            }
-
-            // Compression pointer (top 2 bits = 11)
-            if ((len & 0xC0) == 0xC0)
-            {
-                if (!jumped) savedOffset = offset + 2;
-                jumped = true;
-                offset = ((len & 0x3F) << 8) | data[offset + 1];
-                continue;
-            }
-
-            offset++;
-            if (sb.Length > 0) sb.Append('.');
-            sb.Append(Encoding.ASCII.GetString(data, offset, len));
-            offset += len;
-        }
-
-        if (jumped) offset = savedOffset;
-        return sb.ToString();
-    }
-
-    /// <summary>Skips past a DNS name in the packet without parsing it.</summary>
-    private static void SkipDnsName(byte[] data, ref int offset)
-    {
-        while (offset < data.Length)
-        {
-            var len = data[offset];
-            if (len == 0) { offset++; break; }
-            if ((len & 0xC0) == 0xC0) { offset += 2; break; }
-            offset += 1 + len;
-        }
     }
 }

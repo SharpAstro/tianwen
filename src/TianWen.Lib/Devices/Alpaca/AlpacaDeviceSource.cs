@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Connections;
 
 namespace TianWen.Lib.Devices.Alpaca;
 
@@ -130,13 +131,10 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
                 try
                 {
                     var result = await udpClient.ReceiveAsync(timeoutCts.Token);
-                    var json = Encoding.UTF8.GetString(result.Buffer);
-                    var discovery = JsonSerializer.Deserialize(json, AlpacaJsonSerializerContext.Default.AlpacaDiscoveryResponse);
-
-                    if (discovery is { AlpacaPort: > 0 })
+                    if (servers.Count < MdnsPacket.MostFound && PortOf(result.Buffer) is { } port)
                     {
                         var host = await HostOfAsync(result.RemoteEndPoint.Address);
-                        servers.Add((host, discovery.AlpacaPort));
+                        servers.Add((host, port));
                     }
                 }
                 catch (OperationCanceledException)
@@ -151,6 +149,24 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
         }
 
         return servers;
+    }
+
+    /// <summary>
+    /// The port an answer to the discovery message names; null for a packet that is no such answer. Anybody on the network may send one,
+    /// and it ends no search.
+    /// </summary>
+    internal static int? PortOf(byte[] answer)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(Encoding.UTF8.GetString(answer), AlpacaJsonSerializerContext.Default.AlpacaDiscoveryResponse) is { AlpacaPort: > 0 and <= ushort.MaxValue } discovery
+                ? discovery.AlpacaPort
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
