@@ -208,6 +208,17 @@ public class SkywatcherProtocolTests
         SkywatcherProtocol.TryParseFirmwareResponse("0027", out _).ShouldBeFalse();
     }
 
+    /// <summary>The WiFi search asks the whole network, so what comes back may be anybody's.</summary>
+    [Theory]
+    [InlineData("zzzzzz")]
+    [InlineData("03 7 0")]
+    [InlineData("+3-7+0")]
+    [InlineData("0327\u00B2\u00B2")]
+    public void TryParseFirmwareResponse_NoHex_ReturnsFalse(string answer)
+    {
+        SkywatcherProtocol.TryParseFirmwareResponse(answer, out _).ShouldBeFalse();
+    }
+
     #endregion
 
     #region Mount Model Names
