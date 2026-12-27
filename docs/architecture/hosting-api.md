@@ -384,7 +384,9 @@ sockets; a command already under way on one finishes and answers. A key paired a
 again by itself or by a grant it made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
 grant says of one that is gone goes with it. A name is the asker's own word, not part of what the codes prove, so a grant
 whose label another has is listed with the address it was asked from. **Always allow** keeps an address until the restart
-and a host name for good; taking either away takes both, and says so.
+and a host name for good; taking either away takes both, and says so. The node keeps the name it last let each address in
+by, so a revoke by address after a restart takes that name away without asking a resolver; where it keeps none and names
+are always allowed, the answer says the address may still be let in by one of them.
 
 **Managing it is for the socket or a grant**: `GET /api/v1/node/access` (everything the Sharing panel shows, a 401 to
 anyone else although it is a GET), revoking a grant, allowing or revoking an app or a host, and `PUT /api/v1/node/share`,

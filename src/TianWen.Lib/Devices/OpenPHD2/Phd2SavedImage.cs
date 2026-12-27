@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
+using TianWen.Lib.Connections;
 
 namespace TianWen.Lib.Devices.OpenPHD2;
 
@@ -27,8 +28,9 @@ internal static partial class Phd2SavedImage
     /// <summary>Whether <paramref name="host"/>, as a guider's address names it, is this computer.</summary>
     public static bool IsThisComputer(string host)
     {
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(host, Dns.GetHostName(), StringComparison.OrdinalIgnoreCase))
+        var bare = host.TrimEnd('.');
+        if (string.Equals(bare, "localhost", StringComparison.OrdinalIgnoreCase)
+            || ThisComputerName.IsNamed(bare, [Environment.MachineName, Dns.GetHostName()], ThisComputerName.Suffixes()))
         {
             return true;
         }

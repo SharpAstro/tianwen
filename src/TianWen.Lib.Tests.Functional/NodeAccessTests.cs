@@ -223,6 +223,35 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ARevokeOfAnAddressLetInByItsHostNameAfterARestartTakesTheNameAway()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var address = IPAddress.Loopback;
+        var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
+        NodeAccess Restarted() => new NodeAccess(_harness.External, settings, _harness.App.Services.GetRequiredService<EventHub>(),
+            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(),
+            NullLogger<NodeAccess>.Instance);
+        (await Access.AllowAppAsync(address, always: true, by: null, ct)).ShouldBe(NodeAccess.AppAllowOutcome.Allowed);
+
+        // Never heard from since the restart: no name is kept for it, and the words say it may still get in.
+        var unheard = Restarted();
+        var told = (await unheard.RevokeAppAsync(address, ct)).ShouldNotBeNull();
+        told.ShouldContain("may still be let in");
+        told.ShouldContain(LoopbackHost);
+        (await unheard.AppMayCommandAsync(address, ct)).ShouldBeTrue("its name is still always allowed");
+
+        // Let in by its name since the restart: that name goes with it.
+        var restarted = Restarted();
+        (await restarted.AppMayCommandAsync(address, ct)).ShouldBeTrue();
+        (await restarted.RevokeAppAsync(address, ct)).ShouldNotBeNull().ShouldContain($"Nor are those on {LoopbackHost}");
+        (await restarted.AppMayCommandAsync(address, ct)).ShouldBeFalse();
+        (settings.Current.AlwaysAllowedHosts ?? []).ShouldBeEmpty();
+
+        // And with no host name always allowed, an address that was never let in has nothing to take away.
+        (await Restarted().RevokeAppAsync(IPAddress.Parse("10.1.0.9"), ct)).ShouldBeNull();
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AnAddressWithNoConfirmedNameCanBeAllowedOnlyUntilTheNodeRestarts()
     {
         var ct = TestContext.Current.CancellationToken;

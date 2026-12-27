@@ -48,7 +48,8 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
         0x00, 0x0C, 0x80, 0x01
     ];
 
-    private readonly List<CanonDevice> _cameras = [];
+    // Replaced whole when a scan ends: a scan that was left behind by another one may still be running.
+    private volatile IReadOnlyList<CanonDevice> _cameras = [];
     private bool _supported;
 
     public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken = default)
@@ -70,10 +71,10 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
 
     public async ValueTask DiscoverAsync(CancellationToken cancellationToken = default)
     {
-        _cameras.Clear();
+        var cameras = new List<CanonDevice>();
 
         // Phase 1: WPD cameras (Windows only, uses stock MTP driver, no Zadig needed)
-        _cameras.AddRange(await DiscoverWpdAsync(cancellationToken));
+        cameras.AddRange(await DiscoverWpdAsync(cancellationToken));
 
         // Phase 2: USB cameras (LibUsbDotNet, needs WinUSB driver on Windows)
         try
@@ -89,7 +90,7 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
                 var displayName = !string.IsNullOrEmpty(usb.Product) ? usb.Product : "Canon DSLR";
                 var uri = new Uri($"{DeviceType.Camera}://{nameof(CanonDevice)}/{Uri.EscapeDataString(deviceId)}" +
                     $"?{DeviceQueryKey.Port.Key}=usb#{Uri.EscapeDataString(displayName)}");
-                _cameras.Add(new CanonDevice(uri) );
+                cameras.Add(new CanonDevice(uri));
 
                 logger.LogDebug("Discovered Canon USB camera: {Name} ({Id})", displayName, deviceId);
             }
@@ -101,7 +102,8 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
         }
 
         // Phase 3: WiFi cameras via mDNS
-        _cameras.AddRange(await DiscoverWifiAsync(cancellationToken));
+        cameras.AddRange(await DiscoverWifiAsync(cancellationToken));
+        _cameras = cameras;
     }
 
     /// <summary>

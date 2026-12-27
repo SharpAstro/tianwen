@@ -22,6 +22,14 @@ internal class DeviceDiscovery(
     /// </summary>
     internal static readonly TimeSpan PublishGrace = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How much of a scan the support checks may take, so that one that never answers leaves the sources that did time to be searched.
+    /// </summary>
+    internal static readonly TimeSpan SupportBudget = TimeSpan.FromSeconds(15);
+
+    /// <summary>What <see cref="WentWithout"/> calls the pass over the serial ports when the scan's time ran out in it.</summary>
+    internal const string SerialProbePass = "the serial probe pass";
+
     private ImmutableArray<string> _wentWithout = [];
 
     public ImmutableArray<string> WentWithout => _wentWithout;
@@ -31,7 +39,12 @@ internal class DeviceDiscovery(
     private volatile bool _initialized;
     private List<IDeviceSource<DeviceBase>> _supportedSources = [];
 
-    public async ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken)
+    public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken)
+        => CheckSupportAsync(cancellationToken, cancellationToken);
+
+    /// <param name="supportToken">Ends the checks, a scan's <see cref="SupportBudget"/> among it.</param>
+    /// <param name="cancellationToken">The scan's: only where it is cancelled is the answer asked for again.</param>
+    private async ValueTask<bool> CheckSupportAsync(CancellationToken supportToken, CancellationToken cancellationToken)
     {
         if (_initialized)
         {
@@ -44,7 +57,7 @@ internal class DeviceDiscovery(
             return _supportedSources.Count > 0;
         }
 
-        _supportedSources = await ProbeSupportAsync(_allSources, cancellationToken);
+        _supportedSources = await ProbeSupportAsync(_allSources, supportToken);
         _initialized = !cancellationToken.IsCancellationRequested;
         return _supportedSources.Count > 0;
     }
@@ -60,7 +73,8 @@ internal class DeviceDiscovery(
     /// </summary>
     private async ValueTask RefreshUnsupportedAsync(CancellationToken cancellationToken)
     {
-        if (!_initialized) return;
+        // Past the support budget there is no time to ask a source that did not answer a second time.
+        if (!_initialized || cancellationToken.IsCancellationRequested) return;
 
         var supportedSet = new HashSet<IDeviceSource<DeviceBase>>(_supportedSources);
         var unsupported = _allSources.Where(s => !supportedSet.Contains(s)).ToList();
@@ -123,7 +137,10 @@ internal class DeviceDiscovery(
                         supported.Add(deviceSource);
                     }
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception e)
                 {
                     logger.LogError(e, "Error while checking support for {DeviceSource}", deviceSource.GetType().Name);
                 }
@@ -134,36 +151,49 @@ internal class DeviceDiscovery(
 
     /// <summary>
     /// Runs <paramref name="work"/> on each source at once, and ends when all have, or <see cref="PublishGrace"/> after
-    /// <paramref name="cancellationToken"/> is cancelled, leaving behind (named in <see cref="WentWithout"/>) those that have not.
+    /// <paramref name="cancellationToken"/> is cancelled. A source that the cancellation ended, or that was left behind, is named in
+    /// <see cref="WentWithout"/>. <paramref name="work"/> catches what a source throws, so that one source never ends the others.
     /// </summary>
     private async Task RunEachAsync(
         IReadOnlyList<IDeviceSource<DeviceBase>> sources,
         Func<IDeviceSource<DeviceBase>, CancellationToken, Task> work,
         CancellationToken cancellationToken)
     {
-        var running = sources.Select(source => (Source: source, Task: Task.Run(() => work(source, cancellationToken), CancellationToken.None))).ToList();
+        var running = sources.Select(source => (Source: source, Task: Task.Run(async () =>
+        {
+            await work(source, cancellationToken);
+            return cancellationToken.IsCancellationRequested;
+        }, CancellationToken.None))).ToList();
         var all = Task.WhenAll(running.Select(static r => r.Task));
         try
         {
             await all.WaitAsync(cancellationToken);
-            return;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            using var grace = timeProvider.CancelAfter(PublishGrace);
+            try
+            {
+                await all.WaitAsync(grace.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // Left behind: what a source publishes later still counts, and nobody waits for it.
+            }
         }
 
-        using var grace = timeProvider.CancelAfter(PublishGrace);
-        try
+        GoWithout([.. running.Where(static r => !r.Task.IsCompleted || r.Task is { IsCompletedSuccessfully: true, Result: true })
+            .Select(static r => r.Source.GetType().Name)]);
+    }
+
+    private void GoWithout(ImmutableArray<string> names)
+    {
+        if (names.IsEmpty)
         {
-            await all.WaitAsync(grace.Token);
+            return;
         }
-        catch (OperationCanceledException)
-        {
-            // Left behind: what a source publishes later still counts, and nobody waits for it.
-            var behind = running.Where(static r => !r.Task.IsCompleted).Select(static r => r.Source.GetType().Name).ToImmutableArray();
-            ImmutableInterlocked.InterlockedExchange(ref _wentWithout, _wentWithout.AddRange(behind));
-            logger.LogWarning("The search for devices went on without {DeviceSources}, which had not ended", string.Join(", ", behind));
-        }
+        ImmutableInterlocked.Update(ref _wentWithout, static (before, added) => [.. before.Union(added)], names);
+        logger.LogWarning("The search for devices went on without {DeviceSources}, which had not ended in time", string.Join(", ", names));
     }
 
     /// <summary>
@@ -200,8 +230,14 @@ internal class DeviceDiscovery(
     /// </remarks>
     public ValueTask DiscoverOnlyDeviceType(DeviceType type, CancellationToken cancellationToken)
         => type is DeviceType.Profile
-            ? ScanOneTypeAsync(type, cancellationToken)
+            ? ListProfilesAsync(cancellationToken)
             : WithinTheBudgetAsync(ct => ScanOneTypeAsync(type, ct), cancellationToken);
+
+    private async ValueTask ListProfilesAsync(CancellationToken cancellationToken)
+    {
+        await ScanOneTypeAsync(DeviceType.Profile, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
 
     /// <summary>
     /// Whether a source lists this computer's own profile files. That is no search for devices: it asks nobody for an answer, so
@@ -212,7 +248,11 @@ internal class DeviceDiscovery(
     private async ValueTask ScanOneTypeAsync(DeviceType type, CancellationToken cancellationToken)
     {
         var candidates = _allSources.Where(s => s.RegisteredDeviceTypes.Contains(type)).ToList();
-        await EnsureSupportCheckedAsync(candidates, cancellationToken);
+        using (var supportDeadline = timeProvider.CancelAfter(SupportBudget))
+        using (var support = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, supportDeadline.Token))
+        {
+            await EnsureSupportCheckedAsync(candidates, support.Token);
+        }
 
         var supported = _supportedSources;
         var sources = candidates.Where(supported.Contains).ToList();
@@ -229,9 +269,11 @@ internal class DeviceDiscovery(
         // GUI start-up on the main thread, where a Bluetooth port with no peer parked the
         // process for good (see SerialConnection.WriteTimeoutMs), and from MountLimitWatcher
         // on every 5 s tick. Pinned by DeviceDiscoveryTests.
-        if (sources.Exists(static s => s.ConsumesSerialProbe))
+        if (sources.Exists(static s => s.ConsumesSerialProbe) && await ProbeWithinAsync(RunSerialProbesAsync(cancellationToken), cancellationToken))
         {
-            await RunSerialProbesAsync(cancellationToken);
+            // The scan's time went into the serial ports: none of this type's sources has been asked.
+            GoWithout([SerialProbePass, .. sources.Select(static s => s.GetType().Name)]);
+            return;
         }
 
         await RunEachAsync(
@@ -242,7 +284,10 @@ internal class DeviceDiscovery(
                 {
                     await source.DiscoverAsync(ct);
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception e)
                 {
                     logger.LogError(e, "Error while discovering devices of type {DeviceType} from {DeviceSource}", type, source.GetType().Name);
                 }
@@ -257,17 +302,17 @@ internal class DeviceDiscovery(
     /// <param name="callersToken">The caller's own, which the listing of profiles runs under.</param>
     private async ValueTask ScanAllAsync(CancellationToken cancellationToken, CancellationToken callersToken)
     {
-        if (!await CheckSupportAsync(cancellationToken))
+        using (var supportDeadline = timeProvider.CancelAfter(SupportBudget))
+        using (var support = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, supportDeadline.Token))
         {
-            // Even if the initial support check found nothing, allow a refresh; a
-            // host that started offline will often be back online by the time the
-            // user clicks Discover.
-            await RefreshUnsupportedAsync(cancellationToken);
-            if (_supportedSources.Count == 0) return;
+            await CheckSupportAsync(support.Token, cancellationToken);
+            // Even if the initial support check found nothing, allow a refresh; a host that started offline will often be back
+            // online by the time the user clicks Discover.
+            await RefreshUnsupportedAsync(support.Token);
         }
-        else
+        if (_supportedSources.Count == 0)
         {
-            await RefreshUnsupportedAsync(cancellationToken);
+            return;
         }
 
         // Start serial probing CONCURRENTLY with the per-source discovery rather than strictly before it.
@@ -278,7 +323,7 @@ internal class DeviceDiscovery(
         // with a per-source try/catch so one failure never sinks the rest (mirrors ProbeSupportAsync).
         // RunSerialProbesAsync swallows its own non-cancellation exceptions, and AsTask() lets the consuming
         // sources all await the one probe pass.
-        var serialProbeTask = RunSerialProbesAsync(cancellationToken).AsTask();
+        var serialProbeTask = RunSerialProbesAsync(cancellationToken);
 
         var profiles = Task.WhenAll(_supportedSources.Where(ListsProfiles).Select(source => source.DiscoverAsync(callersToken).AsTask()));
 
@@ -294,16 +339,22 @@ internal class DeviceDiscovery(
                     }
                     await source.DiscoverAsync(ct);
                 }
-                catch (Exception e) when (!ct.IsCancellationRequested)
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                }
+                catch (Exception e)
                 {
                     logger.LogError(e, "Error while discovering devices from {DeviceSource}", source.GetType().Name);
                 }
             },
             cancellationToken);
 
-        // Observe the probe pass even if no consuming source awaited it (e.g. none supported); surfaces a
-        // cancellation and ensures it has completed before DiscoverAsync returns. One that does not heed the token is not waited for.
-        await serialProbeTask.WaitAsync(cancellationToken);
+        // Observe the probe pass even if no consuming source awaited it (e.g. none supported), so it has completed before
+        // DiscoverAsync returns. One that does not heed the token is not waited for.
+        if (await ProbeWithinAsync(serialProbeTask, cancellationToken))
+        {
+            GoWithout([SerialProbePass]);
+        }
 
         try
         {
@@ -315,7 +366,21 @@ internal class DeviceDiscovery(
         }
     }
 
-    private async ValueTask RunSerialProbesAsync(CancellationToken cancellationToken)
+    /// <summary>Whether the scan's time ran out in the serial probe pass <paramref name="probes"/>.</summary>
+    private static async Task<bool> ProbeWithinAsync(Task<bool> probes, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await probes.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return true;
+        }
+    }
+
+    /// <returns>Whether the scan was told to stop before the pass ended.</returns>
+    private async Task<bool> RunSerialProbesAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -323,11 +388,11 @@ internal class DeviceDiscovery(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
         }
         catch (Exception e)
         {
             logger.LogError(e, "Serial probe pass failed, continuing with per-source discovery.");
         }
+        return cancellationToken.IsCancellationRequested;
     }
 }

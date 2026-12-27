@@ -127,6 +127,72 @@ public class DiscoveryDeadlineTests
     }
 
     [Fact(Timeout = Limit)]
+    public async Task ASourceThatFailsWhenItIsToldToStopSinksNeitherTheScanNorTheOthers()
+    {
+        var failing = new FailsWhenStopped();
+        var good = new GoodSource();
+        var log = new Lines<DeviceDiscovery>();
+        var discovery = new DeviceDiscovery(log, [failing, good], Substitute.For<ISerialProbeService>(), _clock);
+
+        var scan = discovery.DiscoverAsync(Token).AsTask();
+        await failing.Asked.WaitAsync(Token);
+        _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace);
+        await scan;
+
+        good.Searched.ShouldBeTrue();
+        log.Messages.ShouldContain(m => m.Contains(nameof(FailsWhenStopped), StringComparison.Ordinal) && m.StartsWith("Error", StringComparison.Ordinal));
+        discovery.WentWithout.ShouldBe([nameof(FailsWhenStopped)]);
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task ASupportCheckThatNeverAnswersLeavesTheOthersToBeSearchedAndTheScanWithinItsMinute()
+    {
+        var hung = new HungSupport();
+        var good = new GoodSource();
+        var stuck = new StuckSource();
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [hung, good, stuck], Substitute.For<ISerialProbeService>(), _clock);
+        var started = _clock.GetUtcNow();
+
+        var scan = discovery.DiscoverAsync(Token).AsTask();
+        await hung.Asked.WaitAsync(Token);
+        _clock.Advance(DeviceDiscovery.SupportBudget);
+        await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(1), DeviceDiscovery.PublishGrace, Token);
+        _clock.Advance(DeviceDiscovery.PublishGrace);
+        await stuck.Asked.WaitAsync(Token);
+        good.Searched.ShouldBeTrue("the source that answered is searched");
+        good.ToldToStop.ShouldBeFalse("with time left");
+        _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace - (_clock.GetUtcNow() - started));
+        await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(1), DeviceDiscovery.PublishGrace, Token);
+        _clock.Advance(DeviceDiscovery.PublishGrace);
+        await scan;
+
+        (_clock.GetUtcNow() - started).ShouldBe(IDeviceDiscovery.ScanBudget);
+        discovery.WentWithout.ShouldBe([nameof(HungSupport), nameof(StuckSource)], ignoreOrder: true);
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task ASerialProbePassThatRunsOutTheScanIsNamedWithTheSourceThatWaitedForIt()
+    {
+        var probes = Substitute.For<ISerialProbeService>();
+        var probing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        probes.ProbeAllAsync(Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            probing.TrySetResult();
+            return new ValueTask(Task.Delay(Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>()));
+        });
+        var serial = new GoodSource { ConsumesSerialProbe = true };
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [serial], probes, _clock);
+
+        var scan = discovery.DiscoverAsync(Token).AsTask();
+        await probing.Task.WaitAsync(Token);
+        _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace);
+        await scan;
+
+        serial.Searched.ShouldBeFalse();
+        discovery.WentWithout.ShouldBe([DeviceDiscovery.SerialProbePass, nameof(GoodSource)], ignoreOrder: true);
+    }
+
+    [Fact(Timeout = Limit)]
     public async Task ARunsStartWaitsNoLongerThanAScanForTheFirstOne()
     {
         var factory = Substitute.For<ISessionFactory>();
@@ -252,6 +318,68 @@ public class DiscoveryDeadlineTests
             _asked.TrySetResult();
             return new ValueTask(new TaskCompletionSource().Task);
         }
+
+        public IEnumerable<DeviceBase> RegisteredDevices(DeviceType deviceType) => [];
+    }
+
+    private sealed class GoodSource : IDeviceSource<DeviceBase>
+    {
+        public bool Searched { get; private set; }
+
+        public bool ToldToStop { get; private set; }
+
+        public bool ConsumesSerialProbe { get; init; }
+
+        public IEnumerable<DeviceType> RegisteredDeviceTypes => [DeviceType.Camera];
+
+        public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
+        public ValueTask DiscoverAsync(CancellationToken cancellationToken)
+        {
+            Searched = true;
+            ToldToStop = cancellationToken.IsCancellationRequested;
+            return ValueTask.CompletedTask;
+        }
+
+        public IEnumerable<DeviceBase> RegisteredDevices(DeviceType deviceType) => [];
+    }
+
+    private sealed class FailsWhenStopped : IDeviceSource<DeviceBase>
+    {
+        private readonly TaskCompletionSource _asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
+
+        public IEnumerable<DeviceType> RegisteredDeviceTypes => [DeviceType.Camera];
+
+        public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken) => ValueTask.FromResult(true);
+
+        public ValueTask DiscoverAsync(CancellationToken cancellationToken)
+        {
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancellationToken.Register(() => stopped.TrySetException(new IOException("the port went away")));
+            _asked.TrySetResult();
+            return new ValueTask(stopped.Task);
+        }
+
+        public IEnumerable<DeviceBase> RegisteredDevices(DeviceType deviceType) => [];
+    }
+
+    private sealed class HungSupport : IDeviceSource<DeviceBase>
+    {
+        private readonly TaskCompletionSource _asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Asked => _asked.Task;
+
+        public IEnumerable<DeviceType> RegisteredDeviceTypes => [DeviceType.Mount];
+
+        public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken)
+        {
+            _asked.TrySetResult();
+            return new ValueTask<bool>(new TaskCompletionSource<bool>().Task);
+        }
+
+        public ValueTask DiscoverAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("It was never said to be supported");
 
         public IEnumerable<DeviceBase> RegisteredDevices(DeviceType deviceType) => [];
     }

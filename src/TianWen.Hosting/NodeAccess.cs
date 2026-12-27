@@ -104,6 +104,12 @@ internal sealed class NodeAccess
     private readonly LanHostNames _hostNames;
     private readonly Lazy<Task> _loaded;
 
+    // The host name each address was last let in by, while names are always allowed: what a revoke of the address takes
+    // away, without asking a resolver again. At most MostLetInKept, the addresses past it being told of in the revoke's words.
+    private readonly ConcurrentDictionary<IPAddress, string> _letInByName = new ConcurrentDictionary<IPAddress, string>();
+
+    private const int MostLetInKept = 256;
+
     // The addresses another application may command from, until the node restarts.
     private readonly ConcurrentDictionary<IPAddress, AppAllowance> _appsAllowed = new ConcurrentDictionary<IPAddress, AppAllowance>();
 
@@ -554,7 +560,7 @@ internal sealed class NodeAccess
                 : $"{rootName} may no longer command this rig. With it went: {string.Join(", ", named)}.";
             _logger.LogInformation("Grant {Id} was revoked: {Words}", id, words);
             PushAccessChanged();
-            // Last, so that what tells those windows is on its way before their connections are asked to close.
+            // A window of a revoked key learns of it when it connects again: its connection is cut here, the push with it.
             _connections.End(ended);
             return words;
         }
@@ -588,8 +594,16 @@ internal sealed class NodeAccess
         {
             return false;
         }
-        return await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false) is { } name
-            && hosts.Contains(name, StringComparer.OrdinalIgnoreCase);
+        if (await _hostNames.ConfirmedNameOfAsync(address, cancellationToken).ConfigureAwait(false) is not { } name
+            || !hosts.Contains(name, StringComparer.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        if (_letInByName.Count < MostLetInKept || _letInByName.ContainsKey(address))
+        {
+            _letInByName[address] = name;
+        }
+        return true;
     }
 
     /// <summary>
@@ -761,8 +775,9 @@ internal sealed class NodeAccess
     }
 
     /// <summary>
-    /// Takes <paramref name="address"/>'s allowance away, and the host name it was always allowed by with it, since that
-    /// would let it in again (#2981): what was ended, in words, or null when nothing let it in.
+    /// Takes <paramref name="address"/>'s allowance away, and the host names it is or was let in by with it, since those
+    /// would let it in again (#2981): what was ended, in words. Where no name is kept for it and host names are always
+    /// allowed, the words say that one of them may still let it in; null only when nothing could.
     /// </summary>
     public async Task<string?> RevokeAppAsync(IPAddress address, CancellationToken cancellationToken)
     {
@@ -772,13 +787,20 @@ internal sealed class NodeAccess
         {
             var allowed = _appsAllowed.TryGetValue(address, out var allowance);
             var always = _settings.Current.AlwaysAllowedHosts ?? [];
-            string[] hosts = allowance?.Host is { } kept && always.Contains(kept, StringComparer.OrdinalIgnoreCase) ? [kept] : [];
-            if (!allowed && hosts.Length == 0)
+            _letInByName.TryRemove(address, out var letInBy);
+            string[] hosts = [.. new[] { allowance?.Host, letInBy }.OfType<string>()
+                .Where(name => always.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
+            var mayStill = hosts.Length == 0 && always.Count > 0
+                ? $" No host name is kept for {address}, so it may still be let in by one of those always allowed ({string.Join(", ", always)}): revoke that host name to keep it out."
+                : "";
+            if (!allowed && hosts.Length == 0 && mayStill.Length == 0)
             {
                 return null;
             }
             _appsAllowed.TryRemove(address, out _);
-            var words = $"Applications at {address} may no longer command this rig.";
+            var words = mayStill.Length == 0 ? $"Applications at {address} may no longer command this rig."
+                : allowed ? $"Applications at {address} are no longer allowed by their address.{mayStill}"
+                : mayStill.TrimStart();
             if (hosts.Length > 0)
             {
                 var others = await ForgetHostsAndAddressesAsync(hosts).ConfigureAwait(false);

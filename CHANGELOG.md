@@ -49,7 +49,9 @@ commands nothing as an allowed application. `tianwen node` talks to this compute
 **Who may command a rig is a short list, and taking somebody off it is final** (#2995). At most 32 addresses and 32
 host names are allowed, one more is refused and says so, and the lists are read and revoked without a question to the
 network. A command is judged when it takes effect, so one whose body arrives after a revoke changes nothing; a revoke
-closes the connections of every key it ends, and what a key that pairs again had made stays with it. A window commands a
+closes the connections of every key it ends, and what a key that pairs again had made stays with it. Revoking an address
+also takes away the host name it was let in by; where the node holds none for it, the answer says a name always allowed
+may still let it in. A window commands a
 node on this computer only over its socket or once it has paired with it, and `tianwen` says which account to run a
 command under. A browser's command on Alpaca or ninaAPI (its `User-Agent` begins with `Mozilla/`) is an allowed
 application's only with an `Origin` or a `Referer` of the network. A paired rig is looked for at the address that proved
@@ -59,7 +61,8 @@ its key every second time, between at most 16 announced ones.
 a run, a preview or guiding keeps every frame, and the reader gets the last one the node showed; a client that exposed by
 itself reads its picture as often as it likes until the next exposure. A guide picture is taken only from a PHD2 on this
 computer, and only the file it makes for it. A search for devices ends within a minute, asks every Alpaca server at once
-under a time and a size, and a run's start waits no longer for the first one and says what it went without.
+under a time and a size, one source that fails or never answers leaves the others to be searched, and a run's start waits
+no longer for the first one and says what it went without.
 
 **The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
 nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
