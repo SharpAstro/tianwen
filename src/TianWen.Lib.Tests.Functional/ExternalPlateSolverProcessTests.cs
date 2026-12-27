@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
@@ -78,21 +79,32 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The way to a tool of Cygwin's goes over a login shell, which reads its own short script and nothing of the words after it. Asked
-    /// of the real one, which a Windows runner need not have.
+    /// The way to a tool of Cygwin's goes over a login shell, which reads its own short script and nothing of the words after it, and
+    /// each of its programs takes its words out of one line by rules of its own. Asked of real ones: on Windows of Git's, whose runtime
+    /// is Cygwin's, or of a Cygwin where there is one.
     /// </summary>
-    [Fact(Timeout = 60_000)]
-    public async Task ALoginShellHandsTheWordsOnAsTheyAre()
+    [Theory(Timeout = 60_000)]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinPlatformId)]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinProgramPlatformId)]
+    public async Task AProgramOfCygwinsGetsTheWordsAsTheyAre(PlatformID way)
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "there is no bash of Windows' own");
-        const string name = "/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits";
+        string[] folders = OperatingSystem.IsWindows()
+            ? [.. new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cygwin_ansvr", "bin"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "usr", "bin") }.Where(Directory.Exists)]
+            : [""];
+        Assert.SkipWhen(folders.Length == 0, "neither Git nor a Cygwin is installed where they usually are");
+        string[] words = ["/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits", "C:\\Users\\O'Brien\\a.fits", "M31_{1,2}.fits", "*.fits", "@words", "~", "a\\\\\"b\\", "", "last"];
         var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
 
-        using var tool = Process.Start(solver.StartInfoOf("printf", ["%s", name], ExternalProcessPlateSolverBase.CygwinPlatformId)).ShouldNotBeNull();
-        var printed = await tool.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await tool.WaitForExitAsync(TestContext.Current.CancellationToken);
+        foreach (var folder in folders)
+        {
+            var start = solver.StartInfoOf("printf", ["[%s]\n", .. words], way);
+            start.FileName = Path.Combine(folder, start.FileName);
+            using var tool = Process.Start(start).ShouldNotBeNull();
+            var printed = await tool.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await tool.WaitForExitAsync(TestContext.Current.CancellationToken);
 
-        printed.ShouldBe(name);
+            printed.ReplaceLineEndings("\n").ShouldBe(string.Concat(words.Select(static word => $"[{word}]\n")), folder);
+        }
     }
 
     /// <summary>

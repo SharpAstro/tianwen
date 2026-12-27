@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -17,6 +18,9 @@ namespace TianWen.Lib.Astrometry.PlateSolve;
 public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider) : IPlateSolver
 {
     protected internal const PlatformID CygwinPlatformId = (PlatformID)('C' << 14 | 'y' << 7 | 'g');
+
+    /// <summary>A program of Cygwin's that Windows starts by itself, with no shell of Cygwin's before it.</summary>
+    protected internal const PlatformID CygwinProgramPlatformId = (PlatformID)('C' << 14 | 'y' << 7 | 'p');
 
     public abstract string Name { get; }
 
@@ -261,24 +265,51 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
     /// How <paramref name="proc"/> is started with <paramref name="arguments"/>. Each is handed over as it is, on every way there:
     /// a file has the name that somebody gave it, so it is a word of its own and never part of a line that a shell reads.
     /// </summary>
-    /// <param name="fromWindows">What Windows starts: a tool of its own, one of Cygwin's, or one in WSL. Null on any other system, whose own tool it is.</param>
+    /// <param name="fromWindows">What Windows starts: a tool of its own, one of Cygwin's (over its login shell, or by itself), or one in WSL. Null on any other system, whose own tool it is.</param>
     internal ProcessStartInfo StartInfoOf(string proc, ImmutableArray<string> arguments, PlatformID? fromWindows)
     {
-        (string Program, ImmutableArray<string> Before) start = fromWindows switch
+        var start = fromWindows switch
         {
-            null or PlatformID.Win32NT => (FullNativeCmdPath(proc), []),
+            null or PlatformID.Win32NT => new ProcessStartInfo(FullNativeCmdPath(proc), arguments),
             // A login shell, which knows Cygwin's folders. It runs the words after its script and reads none of them.
-            CygwinPlatformId => (FullNativeCmdPath("bash"), ["-l", "-c", "exec \"$0\" \"$@\"", proc]),
+            CygwinPlatformId => new ProcessStartInfo(FullNativeCmdPath("bash"), CygwinCommandLine(["-l", "-c", "exec \"$0\" \"$@\"", proc, .. arguments])),
+            CygwinProgramPlatformId => new ProcessStartInfo(FullNativeCmdPath(proc), CygwinCommandLine(arguments)),
             // The program itself, with no shell of the distribution's in between.
-            _ => ("wsl", ["--exec", proc]),
+            _ => new ProcessStartInfo("wsl", ["--exec", proc, .. arguments]),
         };
-        return new ProcessStartInfo(start.Program, [.. start.Before, .. arguments])
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        return start;
+    }
+
+    /// <summary>
+    /// The command line of a program of Cygwin's. Windows hands a program one line, and Cygwin's take their words out of it by rules of
+    /// their own: outside double quotes an apostrophe opens a quote, braces and wildcards are filled in, and <c>@</c> names a file with
+    /// more words. A list of .NET's has quotes only round what holds a blank or a quote. So here every word stands in double quotes, a
+    /// quote in it escaped, and the backslashes before one, which both read alike.
+    /// </summary>
+    private static string CygwinCommandLine(ImmutableArray<string> words)
+    {
+        var line = new StringBuilder();
+        foreach (var word in words)
         {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
+            line.Append(line.Length > 0 ? " \"" : "\"");
+            var backslashes = 0;
+            foreach (var c in word)
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                    continue;
+                }
+                line.Append('\\', c == '"' ? 2 * backslashes + 1 : backslashes).Append(c);
+                backslashes = 0;
+            }
+            line.Append('\\', 2 * backslashes).Append('"');
+        }
+        return line.ToString();
     }
 
     protected virtual async Task<string> NormaliseFilePathAsync(string fitsFile, CancellationToken cancellationToken = default)
@@ -291,7 +322,7 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
 
         using var pathTranslateProc = (
             CommandPlatform == CygwinPlatformId
-                ? StartRedirectedProcess("cygpath", [fitsFile], executionPlatform: PlatformID.Win32NT)
+                ? StartRedirectedProcess("cygpath", [fitsFile], executionPlatform: CygwinProgramPlatformId)
                 : StartRedirectedProcess("wslpath", [fitsFile])
             )
             ?? throw new PlateSolverException($"Failed to start process for {fitsFile}");

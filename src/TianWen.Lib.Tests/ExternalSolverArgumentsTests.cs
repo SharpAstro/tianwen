@@ -22,7 +22,6 @@ public class ExternalSolverArgumentsTests
     [InlineData(null, "solve-field", new string[0])]
     [InlineData(PlatformID.Win32NT, "solve-field", new string[0])]
     [InlineData(PlatformID.Unix, "wsl", new[] { "--exec", "solve-field" })]
-    [InlineData(ExternalProcessPlateSolverBase.CygwinPlatformId, "bash", new[] { "-l", "-c", "exec \"$0\" \"$@\"", "solve-field" })]
     public void AFilesNameIsOneWordOfItsOwnOnEveryWayToTheTool(PlatformID? fromWindows, string program, string[] before)
     {
         var start = new AstrometryNetPlateSolverUnix(SystemTimeProvider.Instance).StartInfoOf("solve-field", [AnyName, "--no-plots"], fromWindows);
@@ -30,6 +29,23 @@ public class ExternalSolverArgumentsTests
         start.FileName.ShouldBe(program);
         start.Arguments.ShouldBeEmpty();
         start.ArgumentList.ShouldBe([.. before, AnyName, "--no-plots"]);
+        start.UseShellExecute.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A program of Cygwin's takes its words out of the line by rules of its own, so each stands in double quotes there.
+    /// (<c>ExternalPlateSolverProcessTests</c> asks a real one.)
+    /// </summary>
+    [Theory]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinPlatformId, "bash", """ "-l" "-c" "exec \"$0\" \"$@\"" "solve-field" "O'Brien" "M31_{1,2}.fits" "a \"b\"\\" "" """)]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinProgramPlatformId, "solve-field", """ "O'Brien" "M31_{1,2}.fits" "a \"b\"\\" "" """)]
+    public void AProgramOfCygwinsHasEveryWordInQuotes(PlatformID fromWindows, string program, string line)
+    {
+        var start = new AstrometryNetPlateSolverUnix(SystemTimeProvider.Instance).StartInfoOf("solve-field", ["O'Brien", "M31_{1,2}.fits", "a \"b\"\\", ""], fromWindows);
+
+        start.FileName.ShouldBe(program);
+        start.ArgumentList.ShouldBeEmpty();
+        start.Arguments.ShouldBe(line.Trim());
         start.UseShellExecute.ShouldBeFalse();
     }
 
