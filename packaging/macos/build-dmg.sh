@@ -271,17 +271,19 @@ image_mb=$((app_mb + app_mb / 4 + 64))
 # The volume is filled and ejected here, not by hdiutil create -srcfolder. That gives up with "create
 # failed - Resource busy" when something still reads the volume ten seconds after it was filled, as
 # macOS's own malware scanner may: one image of release build 6635. Here the eject waits until the
-# volume is let go, for two minutes at most.
+# volume is let go, for two minutes at most. What is ejected is the image's disk, which attach names
+# first, and it being gone is success too: an eject can say "Resource busy" and have done its work, or
+# half of it (OpenJDK's MacDmgPackager has seen it), and then no volume is left to eject.
 image="$work/image.dmg"
 volume="$work/volume"
 mkdir "$volume"
 hdiutil create -volname "$display" -fs APFS -size "${image_mb}m" "$image"
-hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen
-trap 'hdiutil detach "$volume" -force; rm -rf "$work"' EXIT
+disk="$(hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen | awk 'NR == 1 { print $1 }')"
+trap 'hdiutil detach "$disk" -force || true; rm -rf "$work"' EXIT
 cp -R "$bundle" "$volume/"
 ln -s /Applications "$volume/Applications"
 eject_by=$((SECONDS + 120))
-until hdiutil detach "$volume"; do
+until hdiutil detach "$disk" || [ ! -e "$disk" ]; do
   [ "$SECONDS" -lt "$eject_by" ] || die "the volume of $out is still in use after two minutes"
   sleep 2
 done
