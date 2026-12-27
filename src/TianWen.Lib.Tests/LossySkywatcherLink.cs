@@ -127,6 +127,9 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
     /// <summary>Awaited before each exchange, for a test that says who has the next one.</summary>
     public Func<Task>? BeforeEach { get; set; }
 
+    /// <summary>Awaited once a command is out, before the answer to it is read.</summary>
+    public Func<Task>? BeforeEachAnswer { get; set; }
+
     public async ValueTask<ResourceLock> WaitAsync(CancellationToken cancellationToken)
     {
         if (BeforeEach is { } before)
@@ -202,6 +205,10 @@ internal sealed class LossySkywatcherLink(FakeSkywatcherSerialDevice board, ITim
     /// </summary>
     public async ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)
     {
+        if (BeforeEachAnswer is { } before)
+        {
+            await before();
+        }
         var until = _input.TryPeek(out var first) ? first.ThereAt - clock.GetUtcNow() : TimeSpan.MaxValue;
         if (until > TimeSpan.Zero)
         {

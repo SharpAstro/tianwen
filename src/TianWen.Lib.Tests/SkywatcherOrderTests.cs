@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -109,6 +110,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         ["RA held"] = (false, MoveRa(Fast)),
         ["RA held slowly"] = (false, MoveRa(Sidereal)), // which a board does not tell from tracking
         ["RA held over tracking"] = (true, MoveRa(Fast)),
+        ["RA held slowly over tracking"] = (true, MoveRa(Sidereal)),
         ["Dec held"] = (true, MoveDec(Fast)),
         ["tracking just turned off"] = (true, Tracking(false)),
         ["at the end of a goto"] = (true, GotoThatIsThereAsync),
@@ -690,6 +692,75 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         await rig.ShouldStandAsync("once the pulse has failed", ct);
     }
 
+    /// <summary>
+    /// A move of which nobody knows whether it started is stopped at once, too, where the board never heard what had ended it: here an abort. The move has its turn itself, and does not
+    /// wait for that.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMoveOfWhichNobodyKnowsWhetherItStartedIsStoppedAtOnceThoughItWasEnded()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        Exception? abort = null;
+        var looks = -1;
+        var lastLook = DateTimeOffset.MaxValue;
+        var stop = DateTimeOffset.MaxValue;
+        rig.Link.WatchCommands(sent =>
+        {
+            switch (sent)
+            {
+                case ":J2":
+                    looks = 0;
+                    rig.Link.DoBeforeTheNext(async () => abort = await Record.ExceptionAsync(async () => await rig.Mount.AbortSlewAsync(ct)));
+                    return LinkFault.ReplyLost;
+                case ":L1" or ":L2":
+                    return LinkFault.CommandLost;
+                case ":f2" when looks is >= 0 and < 3:
+                    looks++;
+                    lastLook = rig.Clock.GetUtcNow();
+                    return LinkFault.CommandLost;
+                case ":K2" when looks == 3:
+                    stop = rig.Clock.GetUtcNow();
+                    return LinkFault.None;
+                default:
+                    return LinkFault.None;
+            }
+        });
+
+        await Record.ExceptionAsync(async () => await Orders["a jog in Dec"](rig, ct));
+
+        abort.ShouldNotBeNull("premise: the board has not heard of it");
+        looks.ShouldBe(3, "premise: the board does not say whether Dec turns");
+        (stop - lastLook).ShouldBeLessThan(TimeSpan.FromSeconds(5));
+        await rig.ShouldStandAsync("once the move has failed", ct);
+    }
+
+    /// <summary>A move that fails behind its release has not failed for anybody: its button is let go of, and the axis stands.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AMoveThatFailsBehindItsReleaseSaysNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("stands", ct);
+        var tries = 0;
+        rig.Link.WatchCommands(sent =>
+        {
+            if (sent is not ":J2")
+            {
+                return LinkFault.None;
+            }
+            if (++tries == 3)
+            {
+                rig.Link.DoBeforeTheNext(() => Orders["Dec let go of"](rig, ct).AsTask());
+            }
+            return LinkFault.CommandLost;
+        });
+
+        await Orders["a jog in Dec"](rig, ct);
+
+        tries.ShouldBe(3, "premise: it was the last try");
+        await rig.ShouldStandAsync("once the button is let go of", ct);
+    }
+
     /// <summary>A button that is let go of before its axis has started leaves nothing to stop but for the release, which waits for no more than what was on its way.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AButtonThatIsLetGoOfBeforeItsAxisStartsIsStoppedOnce()
@@ -767,6 +838,129 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         (await Record.ExceptionAsync(async () => await Orders["RA let go of"](rig, ct))).ShouldNotBeNull("premise: it does not track again");
 
         await rig.ShouldStandAsync("once the button is let go of", ct);
+    }
+
+    /// <summary>
+    /// Nor does it matter that the release came first: what has RA from then on may fail as well. After that nobody turns RA for the button, so the next release, which may be that of a
+    /// button in Dec, leaves the tracking of a handset alone.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("RA held slowly", "tracking on")]
+    [InlineData("RA held over tracking", "tracking on")]
+    [InlineData("RA held", "a park")]
+    public async Task AButtonThatIsLetGoOfStopsRaThoughWhatOvertookTheReleaseFailed(string mount, string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync(mount, ct, looksUntilItStands: 0);
+        var isStartOver = new TaskCompletionSource();
+        Task? release = null;
+        rig.Link.WatchCommands(sent =>
+        {
+            if (release is null)
+            {
+                rig.Link.DoBeforeTheNext(() =>
+                {
+                    rig.Link.BeforeEach = () => isStartOver.Task; // the release has been given, and the start has the port next
+                    release = Orders["RA let go of"](rig, ct).AsTask();
+                    rig.Link.BeforeEach = null;
+                    return Task.CompletedTask;
+                });
+            }
+            return sent[1] is 'f' or 'j' ? LinkFault.None : LinkFault.CommandLost;
+        });
+        (await Record.ExceptionAsync(async () => await Orders[newer](rig, ct))).ShouldNotBeNull("premise: the board has not heard of it");
+
+        rig.Link.Watch();
+        isStartOver.SetResult();
+        await release.ShouldNotBeNull();
+
+        await rig.ShouldStandAsync("once the button is let go of", ct);
+
+        (await rig.Mount.IsTrackingAsync(ct)).ShouldBeFalse(); // which has seen RA stand
+        foreach (var command in (string[])[":G110\r", ":I1F23700\r", ":J1\r"])
+        {
+            await rig.Board.TryWriteAsync(Encoding.ASCII.GetBytes(command), ct);
+            (await rig.Board.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=", command);
+        }
+        rig.IsTrackingAtSidereal.ShouldBeTrue("premise: its handset has it track");
+        await Orders["RA let go of"](rig, ct);
+        rig.IsTrackingAtSidereal.ShouldBeTrue("a button was let go of that nobody held any more");
+    }
+
+    /// <summary>
+    /// A button whose move something has ended is let go of: RA is stopped at once, unless a start has its turn that may take RA. Only that is waited for, and not for ever. The board
+    /// never heard here of what had ended the move.
+    /// </summary>
+    /// <param name="stuck">What has its turn, and does not go on.</param>
+    /// <param name="waiting">What waits for that one, and so for its turn.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData("tracking on", null, 10)]
+    [InlineData("a jog in Dec", null, 0)]
+    [InlineData("a jog in Dec", "tracking on", 0)]
+    public async Task AButtonThatIsLetGoOfWaitsOnlyForWhatMayTakeRa(string stuck, string? waiting, int seconds)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("RA held slowly", ct);
+        rig.Link.WatchCommands(static sent => sent[1] is 'f' or 'j' ? LinkFault.None : LinkFault.CommandLost);
+        (await Record.ExceptionAsync(async () => await Orders["a goto"](rig, ct))).ShouldNotBeNull("premise: the board has not heard of it");
+        var isFree = new TaskCompletionSource();
+        List<Task> starts = [GiveAndHold(rig, stuck, isFree.Task, ct)];
+        if (waiting is not null)
+        {
+            rig.Waits.HoldTheNextWait(isFree.Task);
+            starts.Add(Orders[waiting](rig, ct).AsTask());
+        }
+        var since = rig.Clock.GetUtcNow();
+
+        await Orders["RA let go of"](rig, ct);
+
+        (rig.Clock.GetUtcNow() - since).ShouldBe(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(0.5));
+        await rig.ShouldStandAsync("once the button is let go of", ct);
+        starts.ShouldAllBe(static start => !start.IsCompleted, "premise");
+        isFree.SetResult();
+        await Task.WhenAll(starts);
+    }
+
+    /// <summary>Gives a start that gets its turn, and is held there before it has the board do anything.</summary>
+    private static Task GiveAndHold(Rig rig, string order, Task until, CancellationToken cancellationToken)
+    {
+        rig.Link.Watch(exchange =>
+        {
+            if (exchange == 1) // two of them ask whether the mount still knows where it points, and then it has its turn
+            {
+                rig.Link.DoBeforeTheNext(() => until);
+            }
+            return LinkFault.None;
+        });
+        var given = Orders[order](rig, cancellationToken).AsTask();
+        rig.Link.Watch();
+        return given;
+    }
+
+    /// <summary>Nor does a guide pulse go on for longer because of a start that has its turn, and has not ended the pulse yet.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGuidePulseIsNoLongerForAParkThatStillAsks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        var isParkAsking = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isParkAsking.Task);
+        await rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromSeconds(2), ct);
+        var isFree = new TaskCompletionSource();
+        var park = GiveAndHold(rig, "a park", isFree.Task, ct);
+        var since = rig.Clock.GetUtcNow();
+
+        isParkAsking.SetResult();
+        while (await rig.Mount.IsPulseGuidingAsync(ct))
+        {
+            await Task.Delay(1, ct);
+        }
+
+        (rig.Clock.GetUtcNow() - since).ShouldBe(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(0.1));
+        (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse("the pulse is over");
+        park.IsCompleted.ShouldBeFalse("premise");
+        isFree.SetResult();
+        await park;
     }
 
     /// <summary>The speed of the autoguide port says nothing of how the axis turns, so the pulse that turns it still has to stop it.</summary>

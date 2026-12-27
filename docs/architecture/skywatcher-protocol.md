@@ -300,7 +300,8 @@ a move with them, and starts tracking again only where the mount tracked. A lost
 every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
 told, nor one that something else sees to (`_raIsSeenTo`), which turns otherwise or stands for a moment and tracks after that: during a guide pulse or a sync, while tracking
 is being turned on, and in the poll that ends a goto. Any other is sent `:K1`, and so is one of which the board does not say how it turns. So is one that still goes by the
-button's own command (`RaGoesByAButton`): what ended its move may have failed before the board heard of it, and at the rate of tracking the move looks like tracking.
+button's own command (`_raPress`, `StopWhatItStartedAsync`): what ended its move may have failed before the board heard of it, and at the rate of tracking the move looks like
+tracking.
 
 **An axis that was told to stop says until it stands what it said before**, that it tracks, where it did: `:K` only starts its deceleration. A new `:I1` does not keep
 it going, so RA is started again then, however it reads (`RaIsStopping`: from a `:K1` or `:L1` until an `:f1` says that it stands, or for the 3.5 s that an axis is waited for).
@@ -346,7 +347,7 @@ does not answer `:i1` is taken to have the pulse's rate: a correction that was n
 made twice costs that frame. What ends a pulse runs in a
 `finally` under `CancellationToken.None`, so a cancelled pulse still restores, and so does one whose own rate was not
 acknowledged. **It stops what it started though something newer has ended it**, unless the board goes by somebody else's command
-for that axis by then (`EndOfWhatItStarted`, `_goesBy`). What ends a pulse in Dec does so with a command for RA, and may fail
+for that axis by then (`StopWhatItStartedAsync`, `_goesBy`). What ends a pulse in Dec does so with a command for RA, and may fail
 before it comes to Dec, or be given up on. *Until 12.0 Dec turned on at the rate of the pulse then*, and so did RA where the
 board had not heard that command. A fault after "commanded" has no caller,
 so it is parked in `_pendingPulseFault` and re-thrown by the next `StartPulseGuideAsync` **and by `IsPulseGuidingAsync`**,
@@ -378,7 +379,7 @@ the primary angle folded into (-180, 180] and negated in the south, the secondar
 What a mount is told takes several commands, up to a dozen exchanges and the time an axis takes to stand. Meanwhile somebody else lets go of a button, turns tracking
 off, aborts, or presses the next button, and a safety limit parks.
 
-**The mount ends up as if each order had been given once the one before it was out.** Five rules see to that:
+**The mount ends up as if each order had been given once the one before it was out.** Six rules see to that:
 
 - **A stop waits for nobody** (`StopAsync`): an abort, tracking turned off, a button let go of. All of it goes out, also where its caller has given up on it.
 - **A start takes its turn** (`QueueStart`, `WaitForTurnAsync`): a move, tracking turned on, a goto, a flip, a park, going home, the poll that sends one of these on, and a
@@ -397,6 +398,10 @@ off, aborts, or presses the next button, and a safety limit parks.
   (`StartByLookAsync`, `AxisStatus.AsOf`): tracking turned on only set a new rate then, on an axis that had just been told to stop. And its first command ends what is left of
   such a release too, though that is the newer of the two (`TakeRaMove`, `RaReleaseOrder`): what RA goes back to is up to the start from there on. The release went on to start RA
   beside a sync, a goto or a park that had just stopped it, and the board refused these.
+- **Who stops an axis for an order that was ended goes by whose command the axis goes by** (`StopWhatItStartedAsync`, `_goesBy`): the end of a guide pulse, and the release of
+  a button whose move something newer has ended. That may have failed before it came to the axis, and nobody else would stop it. While it is still at it, nobody can say:
+  its command may have got there, and the answer be on its way or lost. So such a stop, and only that, waits until the newer order has come through or is over. A `:K1` behind
+  the `:I1` that had an axis go on as tracking left RA standing, and the mount said that it tracked.
 
 | Given | Ends what is older of |
 |-------|-----------------------|
@@ -422,7 +427,8 @@ seconds for a slew that was being sent, and stopped it a second time. A mount th
 ones are those of `OlderOrders`, some with a command of theirs lost; a poll, going home and a guide pulse as the older one have tests of their own, against what can end them.
 And it has the caller of a start give up on it while it waits, and at each of the questions that the start asks first: the mount is as if that had never been given.
 In all of these the two go on in one way from where the newer one is given. `WhoeverHasThePortNextTheyEndUpAsOneAfterTheOther` has them take turns at the port instead, in every way
-that has up to three, for the pairs that this matters to.
+that has up to three, for the pairs that this matters to. And `WhatIsGivenBeforeTheAnswerIsThereComesOutTheSame` gives the newer one while a command of the older one is out and not
+answered yet, or its answer is lost, or it never gets to the board.
 
 ## Park / home
 
