@@ -207,7 +207,7 @@ no sky. The first form of this took the middle of each block's own values. It ro
 up to half of the light at one side of its brightest stars while every ordinary star kept all of its own. `AGiantStarKeepsItsLight` draws
 that star. **The block takes it before the frames are compared**: some of them read a block there and others do not, and the usual sky of those
 that do is not the night's, which the blocks beside it go by (`AFallingSkyLeavesNoPatchBesideAGiantStar`). What
-the levelling itself still moves beside such a star is some 2 percent of its light in a tile of 6 px at the most; the clip alone moves 6 to 11.
+the levelling itself still moves beside such a star is some 0.6 percent of its light in a tile of 6 px at the most; the clip alone moves 6 to 11.
 
 **A drizzle leaves a giant star's blocks out as well** (`LocalSky.SteepBlocks`): those whose photosites spread over five times as far about
 their plane as in the frame's usual block, which on a raw light is 33 of some 9000 blocks at most. **The first frame that reaches a block says

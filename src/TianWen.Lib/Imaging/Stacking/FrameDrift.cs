@@ -34,7 +34,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <para><b>It takes it before the frames are compared</b>, so that every block goes by the same frames. Beside a giant some frames read a block and
 /// others do not, and the usual sky of those that do is not the night's: under a drawn sky that falls through the night such a block stood 5 to 15 of
 /// the stack's grain off the ones beside it, and 2 to 5 since. Under a steady one 4 to 8 are left, by the few frames whose reading beside the star
-/// follows its glow: some 2 percent of its light there at the most, of which the clip alone moves 6 to 11.</para>
+/// follows its glow: some 0.6 percent of its light there at the most, of which the clip alone moves 6 to 11.</para>
 /// <para><b>A frame has no part in a block where it stands off as far as the clip lets nothing stand</b> (<see cref="SkyClip"/>), by a roof or a
 /// thick cloud in front of it. Levelled it would be a sky like the others' without their stars.</para>
 /// <para><b>A Bayer drizzle has none of this</b>: there the drift makes the stripe through which frames reach a cell, clip or no clip, so each
