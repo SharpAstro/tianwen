@@ -646,7 +646,7 @@ public static class DatasetBuildRunner
 
                         // Strategy and train label come from the record, never guessed: the retained
                         // file IS whatever integrator produced it, and relabelling a drizzled master as
-                        // AHD would corrupt exactly the per-channel comparison this report exists for.
+                        // demosaiced would corrupt exactly the per-channel comparison this report exists for.
                         var remeasured = await DatasetPsfNoiseReport.MeasureMasterAsync(
                             session.Id, priorPsf.OpticalTrain, retainedMaster,
                             retainedWidth, retainedHeight,

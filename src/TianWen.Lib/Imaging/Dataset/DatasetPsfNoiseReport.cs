@@ -398,7 +398,7 @@ public static class DatasetPsfNoiseReport
 
     /// <summary>How many of a train's sessions were mastered by one integrator
 /// (<see cref="SessionPsf.MasterStrategy"/>; <c>"(unrecorded)"</c> for records written before it was
-    /// tracked). Carried into the report so the per-channel table can never quietly average an AHD
+    /// tracked). Carried into the report so the per-channel table can never quietly average a demosaiced
     /// population together with a drizzled one, which would read as chromatic optics and is demosaic
     /// behaviour: see <see cref="SessionPsf.MasterStrategy"/> for the mechanism and the measured size
     /// of it.</summary>

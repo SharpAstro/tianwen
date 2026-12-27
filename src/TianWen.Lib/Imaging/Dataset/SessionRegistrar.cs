@@ -99,8 +99,9 @@ public static class SessionRegistrar
     /// the second is not part of the stacker's own gate:
     /// <list type="number">
     /// <item><see cref="DrizzleStrategy.Evaluate"/> must report <c>CanRun</c>: RGGB sensor,
-    /// enough matched frames for the per-Bayer-position coverage to fill R/B, and the flux +
-    /// weight planes inside the RAM budget. Its <c>Rationale</c> is logged when it refuses, so a
+    /// enough matched frames for the per-Bayer-position coverage to fill R/B, frames that lie apart
+    /// (at most <see cref="DrizzleStrategy.MostInOnePlace"/> of them showing the sky in one place), and
+    /// the flux + weight planes inside the RAM budget. Its <c>Rationale</c> is logged when it refuses, so a
     /// session that silently fell back can be explained after the fact.</item>
     /// <item><b>A matched dark master must exist.</b> The bad-pixel mask
     /// (<see cref="IntegrationJob.BadPixelMask"/>) is read by both paths: a drizzle leaves a flagged

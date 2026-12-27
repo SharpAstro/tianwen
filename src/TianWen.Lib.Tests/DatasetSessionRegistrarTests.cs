@@ -138,8 +138,8 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// The per-session drizzle gate, both halves of it. The stacker's own
-        /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count and RAM; the
-        /// extra condition here is a MATCHED DARK, and it is not the stacker's business.
+        /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count, frames that lie
+        /// apart and RAM; the extra condition here is a MATCHED DARK, and it is not the stacker's business.
         ///
         /// <para>Why the dark is load-bearing: the bad-pixel mask holds only the photosites it flags.
         /// Dark subtraction also removes the offset of a warm one below the mask's threshold, and
