@@ -70,6 +70,7 @@
 
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Collections.Generic;
@@ -411,6 +412,9 @@ namespace TianWen.UI.Abstractions
         /// <param name="equalSegments">The segments share the row equally, for options whose words are of a length; false sizes each
         /// segment to its word and the track to them, for words of very different lengths (an equal share gives "Green pivot" less
         /// room than it needs while "Off" sits in empty space).</param>
+        // Never inlined, or no program with the viewer in it publishes with native AOT (dotnet/runtime#139017): inlined, the compiler meets
+        // ColourLook, the one class among the choices, only after its scan of the types is over. A release is all that would show it.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         private Layout.Node PopoverChoice<T>(ReadOnlySpan<Layout.ButtonGroupOption<T>> options, T selected, Action<T> onSelect, string listId,
             bool equalSegments = true)
         {
