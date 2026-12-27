@@ -53,6 +53,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         ["an abort"] = static (rig, ct) => rig.Mount.AbortSlewAsync(ct),
         ["a sync"] = static async (rig, ct) => await rig.Mount.SyncRaDecAsync(await rig.Mount.GetRightAscensionAsync(ct), 41, ct),
         ["a goto"] = static async (rig, ct) => await rig.Mount.BeginSlewRaDecAsync(CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1), 10, ct),
+        ["a park"] = static (rig, ct) => rig.Mount.ParkAsync(ct),
         ["the guide rate"] = static (rig, ct) => rig.Mount.SetGuideRateDeclinationAsync(0.5 * SiderealDegPerSec, ct),
         ["the shutter"] = static (rig, ct) => rig.Mount.CameraSnapAsync(new CameraSnapSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, 1), ct),
     };
@@ -126,6 +127,32 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         await Should.ThrowAsync<IOException>(async () => await rig.Mount.MoveAxisAsync(axis, JogDegPerSec, ct));
 
         await rig.ShouldStandAsync("after a jog that failed", ct);
+    }
+
+    /// <summary>
+    /// A button ends a goto or a park, and the board does not answer any more once the first axis was told to stop. The caller hears that the move failed, so neither axis goes on.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData("a goto", TelescopeAxis.Primary)]
+    [InlineData("a goto", TelescopeAxis.Seconary)]
+    [InlineData("a park", TelescopeAxis.Seconary)]
+    public async Task ASlewOfWhichNobodyKnowsWhetherItEndedIsStopped(string slew, TelescopeAxis axis)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        await Asks[slew](rig, ct);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        (await rig.Link.IsRunningAsync('1', ct) && await rig.Link.IsRunningAsync('2', ct)).ShouldBeTrue("premise: it is under way");
+        var isTold = false;
+        rig.Link.WatchCommands(sent => (isTold |= sent is ":K1") && sent[1] is 'f' ? LinkFault.ReplyLost : LinkFault.None);
+
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.MoveAxisAsync(axis, JogDegPerSec, ct));
+
+        rig.Link.Sent.Where(static sent => sent[1] is not 'f').ShouldBe([":K1", ":K2", ":K1", ":K2"], "both are told at once, and told again where nobody answers");
+        rig.Link.Watch();
+        await rig.ShouldStandAsync("after a jog that failed", ct);
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse("and the next poll does not send it on");
+        await rig.ShouldStandAsync("after that poll", ct);
     }
 
     [Fact(Timeout = 30_000)]
@@ -220,23 +247,46 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     }
 
     /// <summary>
-    /// A goto fails with RA on its way already where Dec's start is lost, and the question whether it was taken, too. RA at its target with Dec where it was is a place nobody
-    /// asked for.
+    /// A goto or a park fails with RA on its way already where Dec's start is lost, and the question whether it was taken, too. RA at its target with Dec where it was is a place
+    /// nobody asked for, and at a safety limit a mount that did not park is said to have been stopped.
     /// </summary>
-    [Fact(Timeout = 30_000)]
-    public async Task AGotoThatFailsWithRaOnItsWayStopsIt()
+    [Theory(Timeout = 30_000)]
+    [InlineData("a goto")]
+    [InlineData("a park")]
+    public async Task ASlewThatFailsWithRaOnItsWayStopsIt(string slew)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: false, ct);
-        var ra = CoordinateUtils.ConditionRA(await rig.Mount.GetSiderealTimeAsync(ct) - 1);
         var isRaOnItsWay = false;
         rig.Link.WatchCommands(LostUntilAStop(sent => sent is ":J2" && (isRaOnItsWay = rig.Board.RaMotion.Running), LinkFault.CommandLost));
 
-        await Should.ThrowAsync<IOException>(async () => await rig.Mount.BeginSlewRaDecAsync(ra, 10, ct));
+        await Should.ThrowAsync<IOException>(async () => await Asks[slew](rig, ct));
 
         isRaOnItsWay.ShouldBeTrue("premise");
-        await rig.ShouldStandAsync("after a goto that failed", ct);
+        await rig.ShouldStandAsync("after a slew that failed", ct);
         (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+        (await rig.Mount.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A mount on its way home that does not answer for a while. Whoever waits for it is told that it failed, and nobody else knows of the slew: a button stopped its own axis then, and
+    /// the other one went on.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AWayHomeThatFailsIsOver()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: true, ct);
+        rig.Link.WatchCommands(LostUntilAStop(sent => sent is ":f1" && rig.Link.Sent.Any(static before => before is ":J2")));
+
+        await Should.ThrowAsync<IOException>(async () => await rig.Mount.FindHomeAsync(ct));
+
+        rig.Link.Sent.TakeLast(2).ShouldBe([":K1", ":K2"]);
+        rig.Link.Watch(); // it answers again
+        await rig.ShouldStandAsync("after a way home that failed", ct);
+        (await rig.Mount.IsSlewingAsync(ct)).ShouldBeFalse();
+        rig.Board.Steps.Ra.ShouldNotBe(0);
+        rig.Board.Steps.Dec.ShouldNotBe(0);
     }
 
     /// <summary>
@@ -325,10 +375,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Link.WatchCommands(sent => sent.StartsWith(":I1", StringComparison.Ordinal) && rates++ == 0 ? fault : LinkFault.None);
 
         await rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromSeconds(1), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         rates.ShouldBe(2, "the pulse's, and the sidereal one");
         rig.IsTrackingAtSidereal.ShouldBeTrue();
@@ -413,10 +460,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         var asked = rig.Clock.GetUtcNow();
 
         await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(100), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
 
         isLost.ShouldBeTrue("premise");
         (rig.Clock.GetUtcNow() - asked).ShouldBeLessThan(TimeSpan.FromSeconds(1));
@@ -441,10 +485,7 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.Link.WatchCommands(sent => sent is ":J2" && lost-- > 0 ? fault : LinkFault.None);
 
         await rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromMilliseconds(500), ct);
-        while (await rig.Mount.IsPulseGuidingAsync(ct))
-        {
-            await Task.Delay(1, ct);
-        }
+        await rig.PulseShouldBeOverAsync(ct);
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
 
         (await rig.Link.IsRunningAsync('2', ct)).ShouldBeFalse();

@@ -330,7 +330,7 @@ What bites:
   `MountLimitAction.CarryOutAsync` alone, which ends the goto first; it latches once the mount has stopped. The plan, "A mount on its way, and
   one that stands past its limit".
 - **A mount that stops tracking unasked is a LIMIT EVENT, not a fault** (`Session.DetectDriverEnforcedStop`;
-  `_raPulseOnStoppedAxis`).
+  `_raPulsesOnStoppedAxis`).
 - **Test traps:** `default(PointingState)` is `Normal`, SILENT for the meridian test, so place the mount by SYNC;
   **a run's site is `Session.Site`** (#798, `MountSiteExtensions`): a NaN altitude switches the HORIZON test off.
 - **The verdict is telemetry** to the Home card's Flip column, on CLASS transitions only.
