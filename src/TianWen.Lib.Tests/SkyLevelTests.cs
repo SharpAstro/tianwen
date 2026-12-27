@@ -1,0 +1,132 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Shouldly;
+using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// The sky that a master made of levelled frames is given back (<see cref="BlockSurface.LevelOf"/>): one smooth sky whatever the night did, with no steps from block to block and
+/// none of its clouds.
+/// </summary>
+public class SkyLevelTests(ITestOutputHelper output)
+{
+    // The blocks of a camera of 12 megapixels, and what one reading of one frame is uncertain by, in counts.
+    private const int Columns = 130, Rows = 88;
+    private const float Noise = 14f;
+    private static readonly BlockGrid Grid = new(32 * Columns, 32 * Rows, Columns, Rows);
+
+    /// <summary>The skies of frames that nobody scaled to one level lie thousands of counts apart. Of each block for itself, a robust mean gives them other weights here than beside it.</summary>
+    [Fact]
+    public void FramesWhoseSkiesLieFarApartLeaveNoSteps()
+    {
+        var random = new Random(28);
+        // From the middle one, those of a night of the Orion Nebula (2021-11-28), every fourth frame; the lower it stands, the brighter the sky and the steeper.
+        float[] night = [-1088, -1069, -1017, -921, -713, -552, -281, 54, 684, 1260, 2194, 3020, 4048, 5185];
+        var frames = Enumerable.Range(0, 4 * night.Length).Select(i => Frame(random, night[i / 4] + (10f * (i % 4)), Slope(random, 0.04f * (night[i / 4] + 1500f)))).ToArray();
+
+        var steps = StepsOf(BlockSurface.LevelOf(frames, Grid)[0]);
+
+        var plain = StepsOf(PlainMeanOf(frames));
+        var byTheBlock = StepsOf([.. Enumerable.Range(0, Grid.Blocks).Select(i => StatisticsHelper.BiweightMean([.. frames.Select(f => f[0][i])], new float[frames.Length]))]);
+        output.WriteLine($"from a block to those beside it: {steps:F2} counts, the plain mean {plain:F2}, a robust mean of each block {byTheBlock:F2}");
+        steps.ShouldBeLessThan(1.15f * plain);
+        byTheBlock.ShouldBeGreaterThan(2f * plain);
+    }
+
+    /// <summary>Clouds through more than half of the frames, each somewhere else, are no part of it.</summary>
+    [Fact]
+    public void CloudsHaveNoPartInIt()
+    {
+        var random = new Random(125);
+        var clear = Enumerable.Range(0, 40).Select(i => Frame(random, 3f * i, Slope(random, 30f))).ToArray();
+        var cloudy = Enumerable.Range(0, 50).Select(i => Frame(random, 100f + (40f * i), Cloud(random, 300f + (30f * i)))).ToArray();
+
+        var level = BlockSurface.LevelOf([.. clear, .. cloudy], Grid)[0];
+
+        var (off, plain) = (ApartFrom(level, PlainMeanOf(clear)), ApartFrom(PlainMeanOf([.. clear, .. cloudy]), PlainMeanOf(clear)));
+        output.WriteLine($"off what the clear frames say: {off:F1} counts, the plain mean {plain:F1}");
+        off.ShouldBeLessThan(0.3f * Noise);
+        off.ShouldBeLessThan(0.1f * plain);
+    }
+
+    /// <summary>Frames that reach a part of the picture only leave no edge where they end, however bright their sky.</summary>
+    [Fact]
+    public void AFrameThatReachesAPartLeavesNoEdge()
+    {
+        var random = new Random(9);
+        var frames = Enumerable.Range(0, 30).Select(i => Frame(random, i < 12 ? 800f : 0f, Slope(random, 20f), upToColumn: i < 12 ? Columns / 2 : Columns)).ToArray();
+
+        var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        var edge = Enumerable.Range(0, Rows).Average(row => level[(row * Columns) + (Columns / 2)] - level[(row * Columns) + (Columns / 2) - 1]);
+        output.WriteLine($"where twelve frames of thirty end: {edge:F2} counts");
+        Math.Abs(edge).ShouldBeLessThan(0.1f * Noise);
+    }
+
+    /// <summary>A block that nothing but cloudy frames reach has the sky they say, and one that no frame reaches its neighbours'.</summary>
+    [Fact]
+    public void ABlockIsNeverWithoutASky()
+    {
+        var random = new Random(3);
+        var frames = Enumerable.Range(0, 20).Select(i => Frame(random, 0f, i < 8 ? Cloud(random, 2000f) : (_, _) => 0f, upToColumn: i < 8 ? Columns - 1 : Columns - 10)).ToArray();
+
+        BlockSurface.LevelOf(frames, Grid)[0].ShouldAllBe(v => float.IsFinite(v));
+
+        float[][] none = [[.. Enumerable.Repeat(float.NaN, Grid.Blocks)]];
+        BlockSurface.LevelOf([none, none], Grid)[0].ShouldAllBe(v => float.IsNaN(v));
+        BlockSurface.LevelOf([none, frames[0]], Grid)[0].ShouldAllBe(v => float.IsFinite(v));
+    }
+
+    private static float[][] Frame(Random random, float height, Func<float, float, float> shape, int upToColumn = Columns)
+    {
+        var blocks = new float[Grid.Blocks];
+        for (var i = 0; i < blocks.Length; i++)
+        {
+            var (x, y) = (((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f);
+            blocks[i] = i % Columns < upToColumn ? height + shape(x, y) + (Noise * Gauss(random)) : float.NaN;
+        }
+        return [blocks];
+    }
+
+    private static Func<float, float, float> Slope(Random random, float most)
+    {
+        var (across, down) = (most * ((2f * random.NextSingle()) - 1f), most * ((2f * random.NextSingle()) - 1f));
+        return (x, y) => (across * x) + (down * y);
+    }
+
+    private static Func<float, float, float> Cloud(Random random, float height)
+    {
+        var (atX, atY, reach) = (random.NextSingle() - 0.5f, random.NextSingle() - 0.5f, 0.15f + (0.25f * random.NextSingle()));
+        return (x, y) => height * MathF.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2f * reach * reach));
+    }
+
+    private static float Gauss(Random random) => MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(2f * MathF.PI * random.NextSingle());
+
+    private static float[] PlainMeanOf(IReadOnlyList<float[][]> frames) => [.. Enumerable.Range(0, Grid.Blocks).Select(i => frames.Average(f => f[0][i]))];
+
+    // How far the middle block lies off the mean of the four beside it.
+    private static float StepsOf(float[] level)
+    {
+        var off = new List<float>();
+        for (var i = Columns + 1; i < Grid.Blocks - Columns - 1; i++)
+        {
+            if (i % Columns is not 0 and not Columns - 1)
+            {
+                off.Add(MathF.Abs(level[i] - (0.25f * (level[i - 1] + level[i + 1] + level[i - Columns] + level[i + Columns]))));
+            }
+        }
+        return StatisticsHelper.MedianFast([.. off]);
+    }
+
+    // Root mean square, each about its own middle.
+    private static float ApartFrom(float[] level, float[] truth)
+    {
+        float[] off = [.. level.Zip(truth, static (a, b) => a - b)];
+        var middle = off.Average();
+        return MathF.Sqrt(off.Average(v => (v - middle) * (v - middle)));
+    }
+}

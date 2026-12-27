@@ -110,6 +110,10 @@ tree or a thick cloud before part of its sky has no part in the stack there, so 
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
 
+**No borders and mottles in the sky of a session master** (#3012). A master made of frames that were levelled place by place is given one sky back. In a dataset build,
+whose frames are not scaled to one brightness, that sky could jump from one block of 32 pixels to the next where the night's sky changed much: by nearly
+a pixel's noise on a night of the Orion Nebula, up to ten noises off where it should have been. It is now one smooth sky, made of the frames whose skies are alike.
+
 **No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
 themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the sky
 hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known

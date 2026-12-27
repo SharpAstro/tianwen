@@ -215,9 +215,21 @@ for all of them**, since a block that some frames read and others did not would 
 that back. With those blocks read a photo stood 11 to 14 of its grain off the truth 42 to 50 px from a drawn giant whose seeing changes by 12
 percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsItsLightInADrizzle`).
 
-**What goes back is a robust mean of the frames' skies**, block by block (`BlockSurface.LevelOf`, `StatisticsHelper.BiweightMean`). Their
-plain mean would leave the cloud of a few frames in the master as a patch, now that the clip no longer sees it, and a clip of the readings
-would put a step between two blocks. It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
+**What goes back is a mean of the frames' skies in which each frame has one weight for the whole picture** (`BlockSurface.LevelOf`). A frame's sky is
+one height and a shape about it, and the weight says how near the shape lies to the one the frames have together: whole as far as the better quarter of
+them keep to it, none from six times that on. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
+frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
+
+| night | frames | each block's own robust mean | the plain mean | one weight a frame |
+|---|---|---|---|---|
+| Orion Nebula, 2021-11-28 | 56, the sky falling by 6,750 counts | steps of 0.83 noises, up to 10 noises off | 0.05, 1.8 | 0.05, 1.1 |
+| Centaurus A, 2022-03-12 | 110, by 1,900 | 0.13, 0.7 | 0.07, 0.7 | 0.05, 0.2 |
+| Large Magellanic Cloud, 2021-12-29 | 22, by 1,700 | 0.05, 0.3 | 0.04, 0.3 | 0.04, 0.2 |
+| eta Carinae, 2025-01-14 | 125, 69 through cloud | 0.88, 17 | 0.20, 6.9 | 0.03, 0.7 |
+
+In noises of a pixel of the stack: how unlike a block is to those beside it, and how far the level stands off what the night's clear frames say (the 99th
+percentile). It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
 with the level in it the ring round a stack would pass for sky. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes,
 and the live view's running mean (`LiveAccumulatorStrategy`) is not levelled.
 
