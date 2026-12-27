@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,6 +88,7 @@ public static class HostedSessionServiceCollectionExtensions
         // requests for control, and the other applications allowed. The machine's resolver names an address; a test
         // registers its own first.
         services.TryAddSingleton<LAN.Lib.IHostNameResolver, LAN.Lib.DnsHostNameResolver>();
+        services.AddSingleton<PeerConnections>();
         services.AddSingleton<NodeAccess>();
         // Ends a grant from before pairing at the node's start (#2981), not at whoever happens to ask first.
         services.AddHostedService<NodeAccessStart>();
@@ -290,7 +292,9 @@ public static class HostedSessionServiceCollectionExtensions
             : await context.RequestServices.GetRequiredService<NodeAccess>().MayCommandOverTimeAsync(context, context.RequestAborted);
         var ws = await context.WebSockets.AcceptWebSocketAsync();
         var clientId = hub.AddClient(ws, ninaV2, mayCommand);
-        using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+        // A revoke of this client's key asks its connection to close (#2995), which ends the socket as a stop does.
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping,
+            context.Features.Get<IConnectionLifetimeNotificationFeature>()?.ConnectionClosedRequested ?? CancellationToken.None);
 
         try
         {

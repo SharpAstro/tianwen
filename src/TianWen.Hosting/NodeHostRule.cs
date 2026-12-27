@@ -59,12 +59,16 @@ internal static class NodeHostRule
     }
 
     /// <summary>
-    /// Whether a browser says a request comes from a page outside this computer's network: a <c>Referer</c> that is not of
-    /// it, or <c>Sec-Fetch-Site: cross-site</c>. Such a command is not an allowed application's (<see cref="NodeAccessGate"/>).
+    /// Whether a request is a browser's from a page not said to be of this computer's network: a <c>Referer</c> that is not
+    /// of it, <c>Sec-Fetch-Site: cross-site</c>, or a browser's <c>User-Agent</c> (it begins with <c>Mozilla/</c>) with
+    /// neither an <c>Origin</c> nor a <c>Referer</c> (#2995; an <c>Origin</c> outside the network is a 403 before this).
+    /// Such a command is not an allowed application's (<see cref="NodeAccessGate"/>).
     /// </summary>
     internal static bool ComesFromAPageOutside(HttpContext context) =>
         string.Equals(context.Request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase)
-        || context.Request.Headers.TryGetValue("Referer", out var referer) && !IsOfTheNetwork(context, referer.ToString());
+        || context.Request.Headers.TryGetValue("Referer", out var referer) && !IsOfTheNetwork(context, referer.ToString())
+        || context.Request.Headers.UserAgent.ToString().StartsWith("Mozilla/", StringComparison.Ordinal)
+            && !context.Request.Headers.ContainsKey("Origin") && !context.Request.Headers.ContainsKey("Referer");
 
     private static bool IsOfTheNetwork(HttpContext context, string url) =>
         IsOfTheNetwork(url, context.Request.Host.Host, default) || IsOfTheNetwork(url, context.Request.Host.Host, Suffixes());

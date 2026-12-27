@@ -7,6 +7,7 @@ using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,8 +117,10 @@ internal static class FrameEndpoints
 
         var slots = WantsSharedMemory(context) ? context.RequestServices.GetService<NodeSharedMemory>()?.CreateWriter() : null;
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        // Ends the sends: the client closing the stream, the request aborted, or the host stopping.
-        using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
+        // Ends the sends: the client closing the stream, the request aborted, the host stopping, or a revoke of the client's
+        // key, which asks its connection to close (#2995).
+        using var ending = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping,
+            context.Features.Get<IConnectionLifetimeNotificationFeature>()?.ConnectionClosedRequested ?? CancellationToken.None);
         // Ends the reads, and only after the node's own close, so the client's answer to it can still arrive.
         using var reading = new CancellationTokenSource();
         using var asks = new SemaphoreSlim(0, 1);

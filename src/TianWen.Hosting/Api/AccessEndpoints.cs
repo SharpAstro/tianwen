@@ -84,8 +84,7 @@ internal static class AccessEndpoints
                 NodeAccess.AppAllowOutcome.Allowed => EnvelopeResults.Json(
                     ResponseEnvelope<string>.Ok(allow.Always ? "Always allowed" : "Allowed until the node restarts"), HostingJsonContext.Default.ResponseEnvelopeString),
                 NodeAccess.AppAllowOutcome.NotGranted => Refused(NoGrant, HostingJsonContext.Default.ResponseEnvelopeString),
-                _ => EnvelopeResults.Json(
-                    ResponseEnvelope<string>.Fail($"{address} has no host name that resolves back to it, so it can be allowed only until the node restarts", 409),
+                _ => EnvelopeResults.Json(ResponseEnvelope<string>.Fail(NodeAccess.WhyNotAllowed(outcome, address), 409),
                     HostingJsonContext.Default.ResponseEnvelopeString),
             };
         });
@@ -108,7 +107,7 @@ internal static class AccessEndpoints
 
     private static readonly NodeAccess.Refusal NoGrant = new NodeAccess.Refusal(401, "This computer was not granted control of the rig");
 
-    // Who a change is made by: the rig itself over the node's socket (null), else the grant of the connection's key, which
+    // Who a change is made by: the rig itself over the node's socket (null), else the connection's key, whose grant
     // the gate asked for already and which can have been revoked since.
     private static async ValueTask<(bool May, string? By)> ActorAsync(HttpContext context, NodeAccess access, CancellationToken ct)
     {
@@ -116,7 +115,7 @@ internal static class AccessEndpoints
         {
             return (true, null);
         }
-        return await access.GrantOfAsync(context, ct) is { } grant ? (true, grant.Id) : (false, null);
+        return await access.GrantOfAsync(context, ct) is { } grant ? (true, NodeAccess.KeyTextOf(grant)) : (false, null);
     }
 
     /// <summary>A route anybody may ask of reads <see cref="NodeWire.ControlRequestBodyLimit"/> of a request at most.</summary>

@@ -180,7 +180,7 @@ public class GrantsEndTogetherTests(ITestOutputHelper outputHelper) : IAsyncLife
 
         var restarted = new NodeAccess(_harness.External, _harness.App.Services.GetRequiredService<NodeSettingsStore>(),
             _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(),
-            _harness.App.Services.GetRequiredService<LanDeviceKeys>(), NullLogger<NodeAccess>.Instance);
+            _harness.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), NullLogger<NodeAccess>.Instance);
         await restarted.LoadAsync(ct);
         var read = await restarted.DescribeAsync(_harness.App.Services.GetRequiredService<NodeListening>(), ct);
         read.Grants.Single(g => g.Id == tablet.Grant.Id).AllowedBy.ShouldBe("laptop");
