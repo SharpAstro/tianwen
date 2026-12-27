@@ -166,9 +166,11 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// (<see cref="LocalSky"/>) and before a clip (<see cref="FrameDrift"/>), which moves the pixels of every master but one nothing is clipped from. Version 5 (2026-12-24, #2916):
     /// a colour that the lens draws larger than green is made as small as green (<see cref="ChannelShifts.Larger"/>), and where a frame has its red and blue
     /// is read off all its stars together (<see cref="Image.ChannelOffsets"/>). Version 6 (2026-12-24, #2922): a camera whose two greens stand at two
-    /// levels has them brought to one before the demosaic (<see cref="Calibration.GreenBalance"/>), which gives other pixels on its lights.</remarks>
+    /// levels has them brought to one before the demosaic (<see cref="Calibration.GreenBalance"/>), which gives other pixels on its lights. Version 7
+    /// (2026-12-27, #453): the sensor's known defects are repaired in each frame before the demosaic, where only a drizzle left them out, and a warm dark masks
+    /// its hottest photosites instead of none (<see cref="Calibration.BadPixelDetection"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 6, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 7, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

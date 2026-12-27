@@ -118,14 +118,12 @@ public sealed record IntegrationJob(
     // read by DrizzleStrategy; other strategies ignore. Null means the
     // strategy receives DrizzleOptions defaults if it runs at all.
     DrizzleOptions? DrizzleOptions = null,
-    // Per-channel hot-pixel mask, indexed in the same channel order as
-    // the raw Bayer / debayered frames. Drizzle consumes this on its
-    // accumulation pass to skip flagged Bayer cells, since drizzle has
-    // no per-cell rejection to wash them out. Built upstream from the
-    // dark master via BadPixelDetection.BuildMaskFromDark. Other
-    // strategies ignore -- their integrator's MeanCombiner already
-    // sigma-clips hot-pixel outliers across N frames, so the mask isn't
-    // a net win for them and would just spread NaN through Debayer.
+    // Per-channel mask of the sensor's defective photosites, on the raw frame, built upstream
+    // from the masters and the lights (BadPixelDetection.BuildMaskFromMasters, BadPixelAccumulator).
+    // A drizzle skips the flagged cells in its accumulation pass. TilePipelined repairs them from
+    // their own colour's neighbours before it demosaics (BadPixelDetection.WithMaskedFromNeighbours,
+    // #453); the other strategies take frames whose producer did that already (WarpedFrames,
+    // FrameRegistration.WarpToCanvasAsync).
     BitMatrix[]? BadPixelMask = null,
     // The resampling kernel every strategy that warps places its frames with (the WarpedFrames
     // producer applies it upstream; TilePipelined warps per strip and reads it here). Clamped

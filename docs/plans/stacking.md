@@ -26,8 +26,9 @@ async / strong-typed Span\<float\> in C#.
   wavelet sharpening, and a rolling-window live path).
 - **Dark scaling by exposure**. SetiAstro doesn't do it either; nearest-match selection
   is enough for amateur data. Revisit only if users report mismatched-darks artifacts.
-- **Cosmetic correction / satellite masking**. Useful but orthogonal; add later as
-  pre-rejection filters.
+- **Satellite masking**. Useful but orthogonal; add later as a pre-rejection filter. Cosmetic correction is in since #453
+  (2026-12-27): the sensor's known defects are repaired in every frame before the demosaic
+  ([stacking-render-pipeline.md](../architecture/stacking-render-pipeline.md), "A stack that demosaics repairs the sensor's known defects").
 
 ## Architecture
 

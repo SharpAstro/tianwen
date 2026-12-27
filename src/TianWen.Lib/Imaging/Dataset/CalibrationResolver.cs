@@ -312,7 +312,12 @@ public static class CalibrationResolver
     /// <param name="FlatPedestal">The bias / dark-flat the flat's own pedestal is taken from, or null.</param>
     /// <param name="DarkBias">The bias that separates the dark's offset from its thermal signal when the
     /// dark's exposure differs from the lights', or null.</param>
-    public sealed record CalibrationChoice(CalGroup? Dark, CalGroup? Flat, CalGroup? FlatPedestal, CalGroup? DarkBias);
+    /// <param name="Dark">The dark that is subtracted.</param>
+    /// <param name="Flat">The flat that is divided out.</param>
+    /// <param name="FlatPedestal">What takes the flat's own offset out.</param>
+    /// <param name="DarkBias">What the dark is scaled about where its exposure is not the lights'.</param>
+    /// <param name="DefectDark">Where no dark can be subtracted, the one that says which photosites are hot (<see cref="BestDefectDark"/>). It is never subtracted.</param>
+    public sealed record CalibrationChoice(CalGroup? Dark, CalGroup? Flat, CalGroup? FlatPedestal, CalGroup? DarkBias, CalGroup? DefectDark = null);
 
     /// <summary>
     /// Chooses a session's calibration groups without reading a pixel or building a master: the
@@ -353,7 +358,8 @@ public static class CalibrationResolver
                 darkBiasGroup = BestDarkBias(calGroups.GetValueOrDefault(FrameType.Bias), darkGroup);
             }
         }
-        return new CalibrationChoice(darkGroup, flatGroup, flatPedestalGroup, darkBiasGroup);
+        return new CalibrationChoice(darkGroup, flatGroup, flatPedestalGroup, darkBiasGroup,
+            darkGroup is null ? BestDefectDark(calGroups.GetValueOrDefault(FrameType.Dark), light, lightKey) : null);
     }
 
     /// <summary>
@@ -367,6 +373,33 @@ public static class CalibrationResolver
         return applied == CalibrationApplied.None
             ? new CalibrationProvenance()
             : new CalibrationProvenance(PreCalibrated: PreCalibration.Letters(applied));
+    }
+
+    /// <summary>
+    /// The master of the dark that says which photosites of a session's sensor are hot where none can be subtracted from it, and its slug; null where the session has
+    /// its own dark, or the archive none of its camera (<see cref="BestDefectDark"/>).
+    /// </summary>
+    public static async Task<(Image Master, string Slug)?> DefectDarkAsync(
+        ImagingSession session,
+        IReadOnlyDictionary<FrameType, List<CalGroup>> calGroups,
+        MasterCache masterCache,
+        bool requireGainMatch = true,
+        double? maxDarkTemperatureDelta = null,
+        ILogger? logger = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (Choose(session, calGroups, requireGainMatch, maxDarkTemperatureDelta).DefectDark is not { } group)
+        {
+            return null;
+        }
+        var scale = session.Lights[0].BitDepth.UnsignedFullScale is { } fullScale ? (float)fullScale : (float?)null;
+        var master = await masterCache.GetOrBuildAsync(group.Key, group.Train, group.Frames, group.IsMaster, scale, epochSuffix: group.EpochSuffix, cancellationToken: cancellationToken);
+        if (master is null)
+        {
+            return null;
+        }
+        logger?.LogInformation("  [{Session}] no dark to subtract; which photosites are hot is read off {Dark}", session.Id, group.Key.Slug());
+        return (master, group.Key.Slug());
     }
 
     /// <summary>
@@ -747,6 +780,50 @@ public static class CalibrationResolver
         }
         return best;
     }
+
+    /// <summary>
+    /// Of the darks of a light's own camera the one whose hot photosites stand in for a dark's that it has not (#453): any exposure, gain and temperature will do, since a
+    /// photosite that is hot in one is hot in the others, but none is subtracted. Null where the archive has no dark of that camera.
+    /// </summary>
+    internal static CalGroup? BestDefectDark(List<CalGroup>? darks, FrameInfo light, MasterGroupKey? lightKey = null)
+    {
+        lightKey ??= MasterGroupKey.FromFrame(light);
+        CalGroup? best = null;
+        var bestScore = double.PositiveInfinity;
+        foreach (var g in darks ?? [])
+        {
+            if (Buildable(g) && DefectDarkPenalty(g.Key, g.EpochStart, lightKey, light.Meta.ExposureStartTime) is { } score
+                && (score < bestScore || (score == bestScore && SlugBefore(g, best))))
+            {
+                (best, bestScore) = (g, score);
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// What a dark costs as the map of a light's hot photosites, lower is better; null where it is another camera's or another read-out's. A dark whose camera is not
+    /// named says nothing about this one.
+    /// </summary>
+    /// <remarks>
+    /// It is how far the dark's heat, its exposure and its temperature together, lies from twice the light's, in doublings. Measured on the Seagull of 2022-02-05
+    /// (240 s at -10 C, no dark of its own): of 321 dots that were hot photosites each of the camera's 23 darks, of 2022 to 2026, 30 s to 240 s, gain 100 to 252, held at least 307, those with
+    /// one to six times the light's heat 309 to 320. Darks of under a second held 158 and 64. Three years further off cost three dots.
+    /// </remarks>
+    internal static double? DefectDarkPenalty(MasterGroupKey dark, DateTimeOffset darkDate, MasterGroupKey light, DateTimeOffset lightDate)
+    {
+        if (dark.Camera is not { Length: > 0 } || light.Camera is not { Length: > 0 } || !CameraCompatible(dark, light) || !DimensionCompatible(dark, light))
+        {
+            return null;
+        }
+        var heat = dark.Exposure > TimeSpan.Zero && light.Exposure > TimeSpan.Zero
+            ? Math.Log2(dark.Exposure / light.Exposure) + (dark.TemperatureC is { } own && light.TemperatureC is { } theirs ? (own - theirs) / DarkCurrentDoublingC : 0.0)
+            : DefectDarkUnknownHeat;
+        return Math.Abs(heat - 1.0) + (DefectDarkYear * TimePenalty(darkDate, lightDate));
+    }
+
+    // A dark that does not state its exposure is taken after every one that does; a year between it and the lights costs a fifth of a doubling.
+    private const double DefectDarkUnknownHeat = -16.0, DefectDarkYear = 0.2;
 
     /// <summary>Best flat for a light: same OPTICAL TRAIN (camera + telescope + focal length -- a
     /// flat encodes this train's vignetting + dust, so a different scope / body / focal length flat

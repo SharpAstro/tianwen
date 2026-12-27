@@ -22,8 +22,8 @@ namespace TianWen.Lib.Tests
         private const int Size = 128;
         private const int FrameCount = 12;
 
-        /// <summary>Integer dither offsets whose RMS radial spread (~4 px) clears
-        /// <see cref="BadPixelAccumulator.MinTranslationSpreadPx"/>, asserted below rather than
+        /// <summary>Integer dither offsets, no more than two of them within
+        /// <see cref="BadPixelAccumulator.OnePlacePx"/> of one another, asserted below rather than
         /// assumed.</summary>
         private static readonly (int DX, int DY)[] Dither =
         [
@@ -31,13 +31,13 @@ namespace TianWen.Lib.Tests
             (-4, 3), (3, -5), (-2, -4), (5, 3), (-5, 4), (4, -2),
         ];
 
-        private static Image MonoFrame(int seed, Action<float[,]>? mutate = null)
+        private static Image MonoFrame(int seed, Action<float[,]>? mutate = null, int size = Size)
         {
-            var arr = new float[Size, Size];
+            var arr = new float[size, size];
             var rng = new Random(seed);
-            for (var y = 0; y < Size; y++)
+            for (var y = 0; y < size; y++)
             {
-                for (var x = 0; x < Size; x++)
+                for (var x = 0; x < size; x++)
                 {
                     arr[y, x] = 100f + (float)(rng.NextDouble() * 10.0 - 5.0);
                 }
@@ -57,13 +57,13 @@ namespace TianWen.Lib.Tests
         /// <summary>RGGB mosaic with strongly separated per-subplane levels (R 1000 / G 500 / B
         /// 100), so a cross-subplane neighbourhood would make EVERY pixel an outlier. This is the
         /// input that tells step-2 (same-colour) neighbours apart from step-1.</summary>
-        private static Image RggbFrame(int seed, Action<float[,]>? mutate = null)
+        private static Image RggbFrame(int seed, Action<float[,]>? mutate = null, int size = Size)
         {
-            var arr = new float[Size, Size];
+            var arr = new float[size, size];
             var rng = new Random(seed);
-            for (var y = 0; y < Size; y++)
+            for (var y = 0; y < size; y++)
             {
-                for (var x = 0; x < Size; x++)
+                for (var x = 0; x < size; x++)
                 {
                     var level = (y % 2, x % 2) switch
                     {
@@ -96,12 +96,12 @@ namespace TianWen.Lib.Tests
             return transforms;
         }
 
-        private static long CountFlagged(BitMatrix mask)
+        private static long CountFlagged(BitMatrix mask, int size = Size)
         {
             var flagged = 0L;
-            for (var y = 0; y < Size; y++)
+            for (var y = 0; y < size; y++)
             {
-                for (var x = 0; x < Size; x++)
+                for (var x = 0; x < size; x++)
                 {
                     if (mask[y, x])
                     {
@@ -128,8 +128,8 @@ namespace TianWen.Lib.Tests
             acc.FramesAccumulated.ShouldBe(FrameCount);
 
             var transforms = DitherTransforms();
-            BadPixelAccumulator.TranslationSpreadPx(transforms)
-                .ShouldBeGreaterThanOrEqualTo(BadPixelAccumulator.MinTranslationSpreadPx,
+            BadPixelAccumulator.InOnePlace(transforms, Size, Size)
+                .ShouldBeLessThanOrEqualTo(BadPixelAccumulator.MostInOnePlace,
                     "the fixture's dither must clear the gate, or every assertion below is vacuous");
 
             var mask = acc.BuildMask(transforms);
@@ -220,6 +220,152 @@ namespace TianWen.Lib.Tests
 
         /// <summary>Nights are runs of subs no gap over six hours separates: a pause for focus or cloud stays in its night,
         /// the next session is another (the SV605CC Sculptor of 2026-09-12 and 2026-10-17, stacked together).</summary>
+        /// <summary>
+        /// A bright nebula's own grain is many times the dark sky's, by which both votes measure. On Orion's core the maps of three nights held 64 to 130 of a thousand
+        /// photosites, on dark sky 0 to 3, and nothing was wrong with them (2026-12-27).
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ABrightNebulaIsNoDefectByItsOwnGrain_AndADefectOnItIsStillFound(bool mosaic)
+        {
+            const int Frames = 30, Wide = 512;
+            var (onDarkSky, warmOnDarkSky, onTheNebula) = ((X: 420, Y: 90), (X: 300, Y: 403), (X: 65, Y: 60));
+            var accumulator = new BadPixelAccumulator();
+            var transforms = new List<Matrix3x2>(Frames);
+            for (var i = 0; i < Frames; i++)
+            {
+                var (dx, dy) = Dither[i % Dither.Length];
+                transforms.Add(Matrix3x2.CreateTranslation(dx, dy));
+                var random = new Random(1000 + i);
+                void Sky(float[,] arr)
+                {
+                    for (var y = 0; y < Wide; y++)
+                    {
+                        for (var x = 0; x < Wide; x++)
+                        {
+                            // Bright in one corner, a twentieth of the frame, and moving with the dither; the grain grows with its light, to ten times the sky's.
+                            var nebula = 1f / (1f + MathF.Exp((x + y - dx - dy - 160f) / 12f));
+                            arr[y, x] += (nebula * 4000f) + (MathF.Sqrt(nebula) * 100f * (float)(random.NextDouble() - 0.5));
+                        }
+                    }
+                    arr[onDarkSky.Y, onDarkSky.X] += 200f;
+                    arr[warmOnDarkSky.Y, warmOnDarkSky.X] += 9f;
+                    arr[onTheNebula.Y, onTheNebula.X] += 600f;
+                }
+                accumulator.Accumulate(mosaic ? RggbFrame(3000 + i, Sky, Wide) : MonoFrame(3000 + i, Sky, Wide));
+            }
+
+            var mask = accumulator.BuildMask(transforms).ShouldNotBeNull().ShouldHaveSingleItem();
+
+            mask[onDarkSky.Y, onDarkSky.X].ShouldBeTrue();
+            mask[warmOnDarkSky.Y, warmOnDarkSky.X].ShouldBeTrue("a photosite three noises warm in every frame, on dark sky, is found as before");
+            mask[onTheNebula.Y, onTheNebula.X].ShouldBeTrue("one that stands out from the nebula's own grain is one");
+            CountFlagged(mask, Wide).ShouldBe(3);
+        }
+
+        /// <summary>
+        /// A burnt-out star is wider than a night that moves little: its edge lies on the same photosites in most frames, between lit ones and dark ones. On the Large Magellanic Cloud of
+        /// 2021-12-29 the strong vote took 1,027 such for defects (2026-12-27).
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void TheEdgeOfABurntOutStarIsNotADefect_AndAHotPhotositeThatSpillsIs(bool mosaic)
+        {
+            const int Frames = 30;
+            var accumulator = new BadPixelAccumulator();
+            var transforms = new List<Matrix3x2>(Frames);
+            for (var i = 0; i < Frames; i++)
+            {
+                var (dx, dy) = ((i % 6) - 2.5f, (i / 6) - 2f);
+                transforms.Add(Matrix3x2.CreateTranslation(dx, dy));
+                void Sky(float[,] arr)
+                {
+                    for (var y = 0; y < Size; y++)
+                    {
+                        for (var x = 0; x < Size; x++)
+                        {
+                            var out2 = MathF.Max(0f, MathF.Sqrt(((x - 80 - dx) * (x - 80 - dx)) + ((y - 60 - dy) * (y - 60 - dy))) - 7f);
+                            arr[y, x] += 6000f * MathF.Exp(-out2 * out2 / 2f);
+                        }
+                    }
+                    arr[30, 30] += 6000f;
+                    foreach (var (x, y) in ((int, int)[])[(29, 30), (31, 30), (30, 29), (30, 31)])
+                    {
+                        arr[y, x] += 6000f * 0.03f;
+                    }
+                }
+                accumulator.Accumulate(mosaic ? RggbFrame(7000 + i, Sky) : MonoFrame(7000 + i, Sky));
+            }
+
+            var mask = accumulator.BuildMask(transforms).ShouldNotBeNull().ShouldHaveSingleItem();
+            mask[30, 30].ShouldBeTrue();
+            for (var y = 45; y < 76; y++)
+            {
+                for (var x = 65; x < 96; x++)
+                {
+                    mask[y, x].ShouldBeFalse($"({x}, {y}) is the star's");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Two clumps 41 px apart: Orion of 2022-12-03. Every star is on the same photosites in half of the frames, and noise votes for it in the others.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AStarThatStandsStillInHalfOfTheFramesIsNotADefect(bool mosaic)
+        {
+            const int Frames = 33;
+            var accumulator = new BadPixelAccumulator();
+            var transforms = new List<Matrix3x2>(Frames);
+            for (var i = 0; i < Frames; i++)
+            {
+                var shift = i < 17 ? 0 : 41;
+                transforms.Add(Matrix3x2.CreateTranslation(0, shift));
+                void Sky(float[,] arr)
+                {
+                    // Stars of 2.4 px, from what the weak vote sees to what burns out, no two on the same part of a photosite.
+                    for (var star = 0; star < 30; star++)
+                    {
+                        var (cx, cy, top) = (12 + (star % 10 * 11.3), 12 + shift + (star / 10 * 17.7), Math.Min(6000.0, 10.0 * Math.Pow(1.35, star)));
+                        for (var y = (int)cy - 7; y <= (int)cy + 7; y++)
+                        {
+                            for (var x = Math.Max(0, (int)cx - 7); x <= Math.Min(Size - 1, (int)cx + 7); x++)
+                            {
+                                var r2 = ((x - cx) * (x - cx)) + ((y - cy) * (y - cy));
+                                arr[y, x] += (float)(top * Math.Exp(-r2 / (2 * 1.02 * 1.02)));
+                            }
+                        }
+                    }
+                    arr[121, 100] += 3000f;
+                    arr[121, 41] += 12f;
+                }
+                accumulator.Accumulate(mosaic ? RggbFrame(5000 + i, Sky) : MonoFrame(5000 + i, Sky));
+            }
+
+            BadPixelAccumulator.InOnePlace(transforms, Size, Size).ShouldBe(17f / Frames);
+            var mask = accumulator.BuildMask(transforms).ShouldNotBeNull().ShouldHaveSingleItem();
+            mask[121, 100].ShouldBeTrue();
+            mask[121, 41].ShouldBeTrue("four noises warm in every frame");
+            CountFlagged(mask).ShouldBe(2);
+        }
+
+        /// <summary>How many frames show the sky in one place, asked all over the frame: a field that turns about a corner stands still there and nowhere else.</summary>
+        [Fact]
+        public void TheFramesInOnePlaceAreCountedWhereTheFieldStandsStill()
+        {
+            BadPixelAccumulator.InOnePlace([], Size, Size).ShouldBe(1f, "no frame says that the night moved");
+            BadPixelAccumulator.InOnePlace([Matrix3x2.Identity, Matrix3x2.CreateTranslation(1f, 1f), Matrix3x2.CreateTranslation(3f, 0f)], Size, Size).ShouldBe(2f / 3f);
+
+            List<Matrix3x2> Turning(Vector2 about) => [.. Enumerable.Range(0, 20).Select(i => Matrix3x2.CreateRotation(i * 0.01f, about))];
+            BadPixelAccumulator.InOnePlace(Turning(Vector2.Zero), 4000, 3000).ShouldBe(1f);
+            BadPixelAccumulator.InOnePlace(Turning(new Vector2(2000, 1500)), 4000, 3000).ShouldBe(1f);
+            BadPixelAccumulator.InOnePlace(Turning(new Vector2(-4000, 1500)), 4000, 3000).ShouldBe(1f / 20f);
+        }
+
         [Fact]
         public void NightsSplitOnlyAtALongGap()
         {
