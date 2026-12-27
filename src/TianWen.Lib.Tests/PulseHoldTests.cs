@@ -127,8 +127,10 @@ public class PulseHoldTests
         (start >= 0 && end > start).ShouldBeTrue("premise: the pulse's core and the micro-goto after it are where they were");
         var core = driver[start..end];
 
-        Occurrences(core, "await PulseHold.RunAsync(TimeProvider, duration, commanded, cancellationToken);")
+        // What is left of the pulse, not all of it: a start whose answer was lost has run for as long as the driver did not know that it was taken.
+        Occurrences(core, "await PulseHold.RunAsync(TimeProvider, LeftOf(duration, since), commanded, cancellationToken);")
             .ShouldBe(3, "RA while tracking, RA on a stopped axis, and Dec");
+        Occurrences(core, "PulseHold.RunAsync(").ShouldBe(3, "and none of another kind");
         Occurrences(core, "SleepAsync(").ShouldBe(0, "a hold that sleeps by hand has left PulseHold");
         Occurrences(core, "commanded.TrySetResult()").ShouldBe(0, "and so has one that tells its caller by hand");
     }

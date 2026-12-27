@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -198,6 +199,10 @@ namespace TianWen.RemoteClient
         {
             public static Histories None { get; } = new Histories(null, [], [], [], [], [], 0);
 
+            /// <summary>The most entries a history is continued to, several nights of the shortest exposures. One that would go
+            /// beyond is asked for whole again, which an answer's own length bounds (<see cref="NodeAnswer.MostBytes"/>).</summary>
+            public const int MostEntries = 500_000;
+
             /// <summary>Where the client's copy ends, for the next poll to name; null while it holds no session's.</summary>
             public SessionStateCursor? Cursor => SessionId is { } id
                 ? new SessionStateCursor(id, ExposureLog.Length, FocusHistory.Length, CoolingSamples.Length, PhaseTimeline.Length, NextGuideStep)
@@ -219,7 +224,7 @@ namespace TianWen.RemoteClient
                 ImmutableArray<T> Next<TDto, T>(ImmutableArray<T> have, int start, ImmutableArray<TDto> sent, Func<TDto, T> map)
                 {
                     var part = Map(sent, map);
-                    if (same && start == have.Length)
+                    if (same && start == have.Length && have.Length + (long)part.Length <= MostEntries)
                     {
                         return have.AddRange(part);
                     }
@@ -287,6 +292,20 @@ namespace TianWen.RemoteClient
         // socket's thread, so concurrent.
         private readonly ConcurrentDictionary<string, int> _frameTokens = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
 
+        /// <summary>The most sources a token is kept for: the node names them, and a rig has a few telescopes, a guider and its views.</summary>
+        internal const int MostSources = 256;
+
+        /// <summary>How many sources a token is held for.</summary>
+        internal int SourcesKnown => _frameTokens.Count;
+
+        private void KeepToken(FrameAvailableDto token)
+        {
+            if (_frameTokens.ContainsKey(token.Source) || _frameTokens.Count < MostSources)
+            {
+                _frameTokens[token.Source] = token.Number;
+            }
+        }
+
         // Whether the node sends those tokens at all: false for a node older than part 6, whose frames are asked for on
         // every poll, as they were. Only touched by the poll loop.
         private volatile bool _nodeSendsFrameTokens;
@@ -317,10 +336,14 @@ namespace TianWen.RemoteClient
         /// then as the latest poll found it. One rule for every view of a rig: its Home card, its Live Session and its
         /// Guider tab.
         /// </summary>
-        public NodeContact Contact => new NodeContact((NodeContactState)Volatile.Read(ref _contactState), LastContactUtc);
+        public NodeContact Contact => new NodeContact((NodeContactState)Volatile.Read(ref _contactState), LastContactUtc,
+            (NodeContactRefusal)Volatile.Read(ref _refusal));
 
         // The contact state, written by the poll loop and read by the render thread.
         private int _contactState = (int)NodeContactState.Connecting;
+
+        // Why the latest poll was refused its encrypted connection, when it was: written and read as the state is.
+        private int _refusal = (int)NodeContactRefusal.None;
 
         /// <summary>
         /// The node's notes, oldest first as its ring keeps them (P5b part 6): the ring as it stood when it was fetched, then
@@ -336,6 +359,9 @@ namespace TianWen.RemoteClient
 
         /// <summary>The most notes kept: the node's own ring holds no more.</summary>
         internal const int MaxNotes = 500;
+
+        /// <summary>The most characters of a note that are kept.</summary>
+        internal const int MaxNoteLength = 4000;
 
         // Whether the ring is to be fetched on the node's next answer: at the start, and after the socket reconnects.
         // Raised on the socket's thread, taken by the poll loop.
@@ -422,15 +448,18 @@ namespace TianWen.RemoteClient
         /// it, just up to one poll interval behind).</summary>
         public bool IsEventStreamConnected => _events.IsConnected;
 
-        /// <summary>
-        /// Opens the event socket again at once, presenting the grant as it stands now (<see cref="TianWenEventStream.Reconnect"/>):
-        /// for a client granted control after it connected, since the node counts a client as one that may answer a prompt by
-        /// what its socket's upgrade carried.
-        /// </summary>
-        public void ReconnectEvents() => _events.Reconnect();
-
         /// <summary>Tells the node this client can see a prompt; from the host's drawing loop (<see cref="TianWenEventStream.Beat"/>).</summary>
         public void Beat() => _events.Beat();
+
+        /// <summary>
+        /// For a rig whose key cannot be read (#2981), in place of <see cref="Start"/>: nothing is polled or attached, and
+        /// <see cref="Contact"/> says why.
+        /// </summary>
+        public void Withhold()
+        {
+            Volatile.Write(ref _refusal, (int)NodeContactRefusal.NoKey);
+            Volatile.Write(ref _contactState, (int)NodeContactState.NotAnswering);
+        }
 
         /// <summary>Starts polling and attaches the event stream. Idempotent.</summary>
         public void Start(CancellationToken cancellationToken)
@@ -697,6 +726,15 @@ namespace TianWen.RemoteClient
             var result = await _client.GetSessionStateAsync(Volatile.Read(ref _histories).Cursor, cancellationToken).ConfigureAwait(false);
             var answeredAt = _timeProvider.GetUtcNow();
             var contactBefore = (NodeContactState)Volatile.Read(ref _contactState);
+            var refusal = result.Refusal switch
+            {
+                LanConnectRefusal.AnotherKey => NodeContactRefusal.AnotherKey,
+                LanConnectRefusal.NotEncrypted => NodeContactRefusal.NotEncrypted,
+                // No answer is a machine that is not there, or not yet: said as any other.
+                _ => NodeContactRefusal.None,
+            };
+            // Written before the state, so a view that sees the state finds the reason already there.
+            var refusalBefore = (NodeContactRefusal)Interlocked.Exchange(ref _refusal, (int)refusal);
 
             if (result is { IsSuccess: true, Value: { } state })
             {
@@ -714,7 +752,7 @@ namespace TianWen.RemoteClient
                 _nodeSendsFrameTokens = state.Frames is not null;
                 foreach (var token in state.Frames ?? [])
                 {
-                    _frameTokens[token.Source] = token.Number;
+                    KeepToken(token);
                 }
                 // The histories first, then the snapshot: a reader that sees the new state finds its histories already there.
                 Volatile.Write(ref _histories, Histories.Continue(Volatile.Read(ref _histories), state));
@@ -757,7 +795,7 @@ namespace TianWen.RemoteClient
             IsNodeReachable = false;
             LastError = result.Error;
             Volatile.Write(ref _contactState, (int)NodeContactState.NotAnswering);
-            if (contactBefore is not NodeContactState.NotAnswering)
+            if (contactBefore is not NodeContactState.NotAnswering || refusalBefore != refusal)
             {
                 RaiseChanged();
             }
@@ -847,8 +885,16 @@ namespace TianWen.RemoteClient
             }
 
             List<NotificationDto>? fresh = null;
-            foreach (var note in incoming)
+            foreach (var sent in incoming)
             {
+                // Cut before it is compared, so a long note read twice is one note.
+                var note = sent.Message is not { Length: > MaxNoteLength } message ? sent : new NotificationDto
+                {
+                    Severity = sent.Severity,
+                    Kind = sent.Kind,
+                    Message = NodeAnswer.Cut(message, MaxNoteLength),
+                    TimestampUtc = sent.TimestampUtc,
+                };
                 if (seen.Add((note.TimestampUtc, note.Severity, note.Message)))
                 {
                     (fresh ??= []).Add(note);
@@ -931,6 +977,10 @@ namespace TianWen.RemoteClient
                 {
                     continue;
                 }
+                if (SamplesOf(images ?? held, except: i) >= MostPreviewSamples)
+                {
+                    continue;
+                }
                 if (await FetchFrameAsync(source, heldNumber, token, cancellationToken).ConfigureAwait(false) is not { } frame)
                 {
                     continue;
@@ -1009,6 +1059,26 @@ namespace TianWen.RemoteClient
 
             _frameTokens.TryUpdate(source, held ?? 0, token);
             return null;
+        }
+
+        /// <summary>
+        /// Once the frames of the other telescopes hold this many samples together, as many as the largest frame there is, none
+        /// is asked for a further one: the node says how many telescopes it has. A test sets it lower.
+        /// </summary>
+        internal long MostPreviewSamples { get; init; } = FrameWire.MostSamples;
+
+        // What the slots hold, leaving out the one whose next frame takes its place.
+        private static long SamplesOf(Image?[] images, int except)
+        {
+            var samples = 0L;
+            for (var i = 0; i < images.Length; i++)
+            {
+                if (i != except && images[i] is { } image)
+                {
+                    samples += (long)image.Width * image.Height * image.ChannelCount;
+                }
+            }
+            return samples;
         }
 
         private static IEnumerable<Image> Held(Image?[] images)
@@ -1278,7 +1348,7 @@ namespace TianWen.RemoteClient
                 case NodeWire.FrameAvailableEvent:
                     if (FrameAvailableDto.TryFromEvent(dto, out var frame))
                     {
-                        _frameTokens[frame.Source] = frame.Number;
+                        KeepToken(frame);
                         // Only a node that keeps tokens pushes them, and an idle one never answers a state to say so.
                         _nodeSendsFrameTokens = true;
                         Wake(state: false);

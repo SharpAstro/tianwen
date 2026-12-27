@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Net;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.RemoteClient;
 using TianWen.UI.Abstractions;
@@ -11,7 +12,7 @@ namespace TianWen.Cli;
 /// Who may command this computer's rig over the LAN (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021),
 /// from a terminal: how a headless rig's owner, over SSH, answers a laptop that asks for control, and manages the grants
 /// and the other applications the rig's Sharing panel shows. Every verb goes to this computer's node over its socket,
-/// which needs no grant.
+/// which needs no grant, and to no other: a node under another account, on TCP, is managed from that account (#2981).
 /// </summary>
 internal class NodeSubCommand(IConsoleHost consoleHost)
 {
@@ -23,21 +24,21 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         var grants = new Command("grants", "Show who may command this rig: the clients granted control and the applications allowed");
         grants.SetAction((_, ct) => GrantsAsync(ct));
 
-        var allowAddress = new Argument<string?>("address")
+        var allowWho = new Argument<string[]>("code or address")
         {
-            Description = "An application's address to allow. Leave it out to allow the request for control that is waiting.",
-            Arity = ArgumentArity.ZeroOrOne,
+            Description = "The six digit code the asking window shows, or an application's address to allow. Leave it out to see who asks.",
+            Arity = ArgumentArity.ZeroOrMore,
         };
         var always = new Option<bool>("--always")
         {
             Description = "Allow the application's host name from now on, rather than its address until the node restarts",
         };
-        var allow = new Command("allow", "Allow the request for control waiting, or another application at an address")
+        var allow = new Command("allow", "Allow the request for control waiting by its code, or another application at an address")
         {
-            Arguments = { allowAddress },
+            Arguments = { allowWho },
             Options = { always },
         };
-        allow.SetAction((parseResult, ct) => AllowAsync(parseResult.GetValue(allowAddress), parseResult.GetValue(always), ct));
+        allow.SetAction((parseResult, ct) => AllowAsync(parseResult.GetValue(allowWho) ?? [], parseResult.GetValue(always), ct));
 
         var decline = new Command("decline", "Decline the request for control waiting");
         decline.SetAction((_, ct) => DeclineAsync(ct));
@@ -78,7 +79,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
 
         consoleHost.WriteScrollable(access.Pending is { } pending
-            ? $"{Describe(pending)} asks to control this rig: 'tianwen node allow' or 'tianwen node decline'"
+            ? $"{Describe(pending)} asks to control this rig: 'tianwen node allow <code>' with the code its screen shows, or 'tianwen node decline'"
             : "No request for control is waiting.");
         if (access.Refused.Length == 0)
         {
@@ -108,39 +109,66 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
         foreach (var grant in access.Grants)
         {
-            consoleHost.WriteScrollable($"  {grant.Label}: granted control {When(grant.GrantedAt)} (grant {grant.Id})");
+            consoleHost.WriteScrollable($"  {GrantDto.Named(grant.Label, grant.Address)}: granted control {When(grant.GrantedAt)} (grant {grant.Id}){AllowedBy(grant.AllowedBy)}");
         }
         foreach (var app in access.AppsAllowed)
         {
-            consoleHost.WriteScrollable($"  Applications at {AddressAndHost(app.Address, app.Host)}: allowed until the node restarts");
+            consoleHost.WriteScrollable($"  Applications at {AddressAndHost(app.Address, app.Host)}: allowed until the node restarts{AllowedBy(app.AllowedBy)}");
         }
         foreach (var host in access.HostsAlwaysAllowed)
         {
-            consoleHost.WriteScrollable($"  Applications on {host}: always allowed");
+            consoleHost.WriteScrollable($"  Applications on {host.Host}: always allowed{AllowedBy(host.AllowedBy)}");
         }
         return 0;
     }
 
-    private async Task<int> AllowAsync(string? address, bool always, CancellationToken cancellationToken)
+    /// <summary>
+    /// <paramref name="typed"/> as a pairing code, or null when it is none: six digits, typed as one word or with blanks or
+    /// hyphens between. Looked for BEFORE an address, since <see cref="IPAddress.TryParse(string?, out IPAddress?)"/> takes
+    /// 123456 for 0.1.226.64.
+    /// </summary>
+    internal static string? CodeIn(IReadOnlyList<string> typed)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        var joined = PairingCode.Bare(string.Concat(typed));
+        return PairingCode.IsWhole(joined) ? joined : null;
+    }
+
+    private async Task<int> AllowAsync(string[] typed, bool always, CancellationToken cancellationToken)
+    {
+        var code = CodeIn(typed);
+        if (always && (code is not null || typed.Length == 0))
+        {
+            consoleHost.WriteError("--always is for another application's address: a grant is kept until it is revoked anyway");
+            return 1;
+        }
+        if (code is null && typed.Length > 1)
+        {
+            consoleHost.WriteError("A code is six digits, and an address one word");
+            return 1;
+        }
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
 
-        if (address is null)
+        if (code is not null)
         {
-            if (always)
+            return await AnswerAsync(node, code, cancellationToken);
+        }
+
+        if (typed is not [var address])
+        {
+            if (await PendingAsync(node, cancellationToken) is not { } pending)
             {
-                consoleHost.WriteError("--always is for another application's address: a grant is kept until it is revoked anyway");
                 return 1;
             }
-            return await AnswerAsync(node, allow: true, cancellationToken);
+            consoleHost.WriteScrollable($"{Describe(pending)} asks to control this rig. Type the code its screen shows: 'tianwen node allow <code>'.");
+            return 0;
         }
 
         if (!IPAddress.TryParse(address, out _))
         {
-            consoleHost.WriteError($"'{address}' is not an address; 'tianwen node requests' lists the applications refused");
+            consoleHost.WriteError($"'{address}' is neither a six digit code nor an address; 'tianwen node requests' lists the applications refused");
             return 1;
         }
         var allowed = await node.AllowAppAsync(address, always, cancellationToken);
@@ -156,44 +184,64 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private async Task<int> DeclineAsync(CancellationToken cancellationToken) =>
-        await consoleHost.NodeAsync(cancellationToken) is { } node ? await AnswerAsync(node, allow: false, cancellationToken) : 1;
+        await consoleHost.SocketNodeAsync(cancellationToken) is { } node ? await AnswerAsync(node, code: null, cancellationToken) : 1;
 
-    /// <summary>Answers the request waiting, which is the only one: a person answers one at a time.</summary>
-    private async Task<int> AnswerAsync(TianWenNodeClient node, bool allow, CancellationToken cancellationToken)
+    /// <summary>The request waiting, or null with the reason said.</summary>
+    private async Task<PendingControlRequestDto?> PendingAsync(TianWenNodeClient node, CancellationToken cancellationToken)
     {
         var access = await node.GetAccessAsync(cancellationToken);
         if (access is not { IsSuccess: true, Value: { } read })
         {
             consoleHost.WriteError(access.Error ?? "The node did not say who asks to control it");
-            return 1;
+            return null;
         }
         if (read.Pending is not { } pending)
         {
             consoleHost.WriteError("No request for control is waiting.");
+            return null;
+        }
+        return pending;
+    }
+
+    /// <summary>Answers the request waiting, which is the only one, with its code, or declines it (null).</summary>
+    private async Task<int> AnswerAsync(TianWenNodeClient node, string? code, CancellationToken cancellationToken)
+    {
+        if (await PendingAsync(node, cancellationToken) is not { } pending)
+        {
             return 1;
         }
-        var answered = await node.AnswerControlRequestAsync(pending.Id, allow, cancellationToken);
-        if (!answered.IsSuccess)
+        var answered = await node.AnswerControlRequestAsync(pending.Id, code, cancellationToken);
+        if (answered is not { IsSuccess: true, Value: { } reply })
         {
             consoleHost.WriteError(answered.Error ?? "The request was not answered");
             return 1;
         }
-        consoleHost.WriteScrollable(allow
-            ? $"{Describe(pending)} may control this rig once its window collects the grant, which it does at its next poll."
-            : $"{Describe(pending)} was declined.");
-        return 0;
+        if (code is null)
+        {
+            consoleHost.WriteScrollable($"{Describe(pending)} was declined.");
+            return 0;
+        }
+        if (reply.SecondCode is { } second)
+        {
+            consoleHost.WriteScrollable($"That code is right. Now type {PairingCode.Spaced(second)} on {Describe(pending)}.");
+            return 0;
+        }
+        consoleHost.WriteError(reply.TriesLeft > 0
+            ? $"That is not the code {Describe(pending)} shows: {reply.TriesLeft} {(reply.TriesLeft == 1 ? "try" : "tries")} left."
+            : "That was the third wrong code, so the request is over.");
+        return 1;
     }
 
     private async Task<int> RevokeAsync(string who, CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
 
         if (IPAddress.TryParse(who, out _))
         {
-            return Said(await node.RevokeAppAsync(who, cancellationToken), $"Applications at {who} may no longer command this rig.");
+            return Said(await node.RevokeAppAsync(who, cancellationToken));
         }
 
         var access = await node.GetAccessAsync(cancellationToken);
@@ -211,17 +259,18 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         }
         if (grants.Length > 1)
         {
-            consoleHost.WriteError($"{grants.Length} grants are labelled '{who}': revoke one by its id ({string.Join(", ", grants.Select(static grant => grant.Id))})");
+            consoleHost.WriteError($"{grants.Length} grants are labelled '{who}': revoke one by its id ({string.Join(", ", grants.Select(
+                static grant => grant.Address is { } from ? $"{grant.Id} from {from}" : grant.Id))})");
             return 1;
         }
         if (grants is [var only])
         {
-            return Said(await node.RevokeGrantAsync(only.Id, cancellationToken), $"{only.Label} may no longer command this rig.");
+            return Said(await node.RevokeGrantAsync(only.Id, cancellationToken));
         }
 
-        if (read.HostsAlwaysAllowed.FirstOrDefault(host => string.Equals(host, who, StringComparison.OrdinalIgnoreCase)) is { } named)
+        if (read.HostsAlwaysAllowed.FirstOrDefault(host => string.Equals(host.Host, who, StringComparison.OrdinalIgnoreCase)) is { } named)
         {
-            return Said(await node.RevokeHostAsync(named, cancellationToken), $"Applications on {named} are no longer always allowed.");
+            return Said(await node.RevokeHostAsync(named.Host, cancellationToken));
         }
 
         consoleHost.WriteError($"Nothing called '{who}' may command this rig; 'tianwen node grants' lists who may");
@@ -229,13 +278,13 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private async Task<int> IgnoreAsync(string address, CancellationToken cancellationToken) =>
-        await consoleHost.NodeAsync(cancellationToken) is { } node
+        await consoleHost.SocketNodeAsync(cancellationToken) is { } node
             ? Said(await node.IgnoreRefusedAppAsync(address, cancellationToken), $"The refusal of {address} is forgotten.")
             : 1;
 
     private async Task<int> ShareAsync(bool shared, CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return 1;
         }
@@ -252,7 +301,7 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
 
     private async Task<NodeAccessDto?> AccessAsync(CancellationToken cancellationToken)
     {
-        if (await consoleHost.NodeAsync(cancellationToken) is not { } node)
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is not { } node)
         {
             return null;
         }
@@ -265,19 +314,19 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
         return null;
     }
 
-    private int Said(NodeResult<string> result, string done)
+    /// <summary>What the node did, in <paramref name="done"/>'s words, or in its own where none are given.</summary>
+    private int Said(NodeResult<string> result, string? done = null)
     {
         if (!result.IsSuccess)
         {
             consoleHost.WriteError(result.Error ?? "The node did not do it");
             return 1;
         }
-        consoleHost.WriteScrollable(done);
+        consoleHost.WriteScrollable(done ?? result.Value ?? "Done");
         return 0;
     }
 
-    private static string Describe(PendingControlRequestDto pending) =>
-        pending.Address is { } address ? $"'{pending.Label}' ({address})" : $"'{pending.Label}'";
+    private static string Describe(PendingControlRequestDto pending) => ControlRequestQuestion.Who(pending);
 
     private static string Describe(RefusedAppDto refused)
     {
@@ -288,6 +337,8 @@ internal class NodeSubCommand(IConsoleHost consoleHost)
     }
 
     private static string AddressAndHost(string address, string? host) => host is { } name ? $"{address} ({name})" : address;
+
+    private static string AllowedBy(string? by) => by is null ? "" : $", allowed by {by}";
 
     private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
 }

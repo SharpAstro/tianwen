@@ -18,8 +18,8 @@ namespace TianWen.Lib.Imaging;
 /// under the well-covered area's; the thin border is a median 18 percent of the covered pixels; and on eta Car 2026-02-20 a
 /// border pixel is 8 times the well-covered peak, which a training frame's unit range divides by. So a few junk pixels decide
 /// where a whole frame lands in the stretch.</para>
-/// <para><b>The area</b> is the autocrop's: the coverage plane's crop (<see cref="Image.CoverageCropRectangle"/>: every frame
-/// on a count plane, 0.95 of full weight on a drizzle plane) where the frame comes with one, else the edge walk's estimate
+/// <para><b>The area</b> is the autocrop's: the coverage plane's crop (<see cref="Image.CoverageCropRectangle"/>: the area the
+/// master states, else every frame on a count plane and 0.95 of full weight on a drizzle plane) where the frame comes with one, else the edge walk's estimate
 /// under the crop step's rule (<see cref="MasterAutoCrop.Scan"/>, <see cref="CropOperation.DefaultTrimDeclined"/>). A frame
 /// already cropped to it measures as it did. Only the STATISTICS move: every pixel is still stretched, and one under the new
 /// black point clips to it, as any pixel under a black point does.</para>

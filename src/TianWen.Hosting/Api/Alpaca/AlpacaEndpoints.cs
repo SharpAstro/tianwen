@@ -169,8 +169,9 @@ namespace TianWen.Hosting.Api.Alpaca
                         return Fault(AlpacaError.NotImplemented, $"'{member}' is read-only", http);
                     }
 
+                    // Read though the client is gone by then: only the form says that this is a stop, which is carried out all the same. Anything else goes by the request's token below.
                     var form = http.Request.HasFormContentType
-                        ? await http.Request.ReadFormAsync(cancellationToken).ConfigureAwait(false)
+                        ? await http.Request.ReadFormAsync(CancellationToken.None).ConfigureAwait(false)
                         : null;
 
                     await write(Connected(hub, entry), new AlpacaParameters(form), cancellationToken).ConfigureAwait(false);

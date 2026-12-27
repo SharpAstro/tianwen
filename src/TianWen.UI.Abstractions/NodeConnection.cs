@@ -1,3 +1,4 @@
+using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
+using TianWen.Lib.Sequencing;
 using TianWen.RemoteClient;
 
 namespace TianWen.UI.Abstractions;
@@ -59,7 +61,7 @@ public abstract class NodeConnection : IAsyncDisposable
     private ImmutableDictionary<string, DeviceStateDto> _devices = ImmutableDictionary<string, DeviceStateDto>.Empty.WithComparers(DeviceUriExtensions.DeviceKeyComparer);
     private ImmutableArray<NodeDevice> _listed = [];
 
-    private readonly NodeGrants? _grants;
+    private readonly RigKeys? _keys;
     // UTC ticks of the last read of who may command the node, 0 for none yet (or a push that asked for one now).
     private long _accessCheckedUtcTicks;
     private int _accessRefreshInFlight;
@@ -67,19 +69,22 @@ public abstract class NodeConnection : IAsyncDisposable
     private NodeAccessDto? _access;
     private ControlAsk _ask = ControlAsk.None;
     private CancellationTokenSource? _asking;
+    // The second code's entry and what it came to, while this client waits for it.
+    private SecondCodeWait? _secondCode;
+    private ControlReply? _reply;
 
     /// <summary>
     /// Connects <paramref name="context"/> to the node at <paramref name="transport"/> and starts mirroring it. No request is
     /// made here: the mirror's first poll is the first word, and <see cref="RemoteSessionMirror.Contact"/> says how it went.
     /// </summary>
     /// <param name="promptsApp">The app a prompt is brought to the front of, or null to leave it on its own view.</param>
-    /// <param name="grants">Where the control this client is granted on the node is kept, or null to keep none.</param>
-    private protected NodeConnection(ViewContext context, NodeTransport transport, GuiAppState? promptsApp, NodeGrants? grants,
+    /// <param name="keys">The rigs this client paired with and its own key, or null to keep none.</param>
+    private protected NodeConnection(ViewContext context, NodeTransport transport, GuiAppState? promptsApp, RigKeys? keys,
         ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
     {
         Context = context;
         Transport = transport;
-        _grants = grants;
+        _keys = keys;
         _timeProvider = timeProvider;
         Logger = logger;
 
@@ -102,7 +107,14 @@ public abstract class NodeConnection : IAsyncDisposable
         _prompts = LiveSessionPrompts.ShowOn(Mirror, context.LiveSession, promptsApp);
         Mirror.NodeEventNotTheSessions += OnNodeEvent;
 
-        Mirror.Start(cancellationToken);
+        if (transport.IsWithheld)
+        {
+            Mirror.Withhold();
+        }
+        else
+        {
+            Mirror.Start(cancellationToken);
+        }
     }
 
     /// <summary>
@@ -538,12 +550,17 @@ public abstract class NodeConnection : IAsyncDisposable
     // Control (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021)
     // -----------------------------------------------------------------------------------------------------------------
 
+    /// <summary>What a subclass notes when the rig's key has been kept.</summary>
+    private protected virtual void OnKeyKept()
+    {
+    }
+
     /// <summary>
-    /// Whether this client may command the node: always over its socket; over TCP once the node has said this client holds
-    /// a grant it keeps (<see cref="NodeInfoDto.CallerMayCommand"/>), which is read at first contact and after every
+    /// Whether this client may command the node: always over its socket; over TCP only over an encrypted connection, once
+    /// the node has said on it that this client's key is granted (<see cref="NodeInfoDto.CallerMayCommand"/>), which is read at first contact and after every
     /// <c>ACCESS-CHANGED</c> (<see cref="MaybeRefreshAccessAsync"/>). Until then a view of the node sees, and asks.
     /// </summary>
-    public bool MayCommand => Transport.SocketPath is not null || Volatile.Read(ref _mayCommand) == 1;
+    public bool MayCommand => Transport.SocketPath is not null || Transport.IsEncrypted && Volatile.Read(ref _mayCommand) == 1;
 
     /// <summary>
     /// Who may command the node and who was refused, as it was last read, for the Sharing panel: read only while this client
@@ -560,9 +577,9 @@ public abstract class NodeConnection : IAsyncDisposable
 
     /// <summary>
     /// Reads whether this client may command the node, and, if it may, who else may (<see cref="Access"/>). A grant the node
-    /// no longer holds (revoked, or lost with its file) is forgotten here, so the next request presents none and the view
-    /// says it sees. At most every <see cref="AccessRefreshInterval"/> unless a push asked for it, and never concurrently
-    /// with itself. Returns <see langword="true"/> when anything changed, so the caller redraws.
+    /// no longer holds (revoked) makes this view see again; the rig's key is kept, so it goes on seeing encrypted and may
+    /// ask again over that connection. At most every <see cref="AccessRefreshInterval"/> unless a push asked for it, and
+    /// never concurrently with itself. Returns <see langword="true"/> when anything changed, so the caller redraws.
     /// </summary>
     public async Task<bool> MaybeRefreshAccessAsync(CancellationToken cancellationToken)
     {
@@ -577,21 +594,19 @@ public abstract class NodeConnection : IAsyncDisposable
             var node = await Client.GetNodeAsync(cancellationToken).ConfigureAwait(false);
             if (node is not { IsSuccess: true, Value: { } info })
             {
+                // A rig that answers with another key commands nothing of this client's any more, and offers to pair again.
+                if (node.Refusal is not null && Interlocked.Exchange(ref _mayCommand, 0) == 1)
+                {
+                    Interlocked.Exchange(ref _access, null);
+                    return true;
+                }
                 // Most often the node is quiet, which the view already says: keep what was known.
                 Logger.LogDebug("Could not read who may command {Name}: {Error}", Name, node.Error);
                 return false;
             }
 
-            var mayCommand = Transport.SocketPath is not null || info.CallerMayCommand;
-            if (!mayCommand && Transport.Grant is { IsHeld: true } grant)
-            {
-                grant.Token = null;
-                if (Context.NodeId is { } nodeId)
-                {
-                    _grants?.Forget(nodeId);
-                }
-                Logger.LogInformation("{Name} no longer holds this client's grant: it sees, and asks to command", Name);
-            }
+            // Over plain HTTP anything may answer, so what it says of control counts for nothing.
+            var mayCommand = Transport.SocketPath is not null || Transport.IsEncrypted && info.CallerMayCommand;
             var changed = Interlocked.Exchange(ref _mayCommand, mayCommand ? 1 : 0) != (mayCommand ? 1 : 0);
 
             NodeAccessDto? access = null;
@@ -617,97 +632,248 @@ public abstract class NodeConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Asks the node's machine for control, as <paramref name="label"/> (P6b), and polls the request every
-    /// <see cref="NodeWire.ControlRequestPollInterval"/> until it is answered, which is also what keeps it alive: the
-    /// request lapses once this stops. Granted, the token is presented from the next request on, kept for the next start
-    /// (<see cref="NodeGrants"/>), and the event socket reopened with it, so the node counts this client as one that may
-    /// answer a prompt. <see cref="Ask"/> says where it stands; <see cref="CancelAsk"/> stops asking.
+    /// The computer's name the pairing says of the other side, in the form a computer's name has, with where it is when
+    /// it has none (<see cref="MachineNames.Shown"/>): until both codes are right this client shows nothing else of it.
     /// </summary>
-    public async Task AskForControlAsync(string label, CancellationToken cancellationToken)
+    internal virtual string PairingName => $"the node at {Transport.BaseAddress.Host}";
+
+    /// <summary>
+    /// Asks the node's machine for control and pairs with it, by two codes of six digits (#2981): this client shows the
+    /// first (<see cref="Ask"/>), which is typed on the rig; the rig then shows the second, which is typed here
+    /// (<see cref="TypeSecondCode"/>). With the right one the rig's key is kept, and this answers true: the caller
+    /// connects anew, over an encrypted connection. It ends by a decline, three wrong codes, five minutes or
+    /// <see cref="CancelAsk"/>, and never starts again by itself. <paramref name="label"/> is this computer's name.
+    /// </summary>
+    public async Task<bool> AskForControlAsync(string label, CancellationToken cancellationToken)
     {
-        if (MayCommand)
+        var anotherKey = Mirror.Contact.Refusal is NodeContactRefusal.AnotherKey or NodeContactRefusal.NoKey;
+        if (Transport.SocketPath is not null || MayCommand && !anotherKey)
         {
-            return;
+            return false;
         }
-        var grant = Transport.Grant;
         using var asking = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (Interlocked.CompareExchange(ref _asking, asking, null) is not null)
         {
-            return;
+            return false;
         }
 
+        var rig = PairingName;
         try
         {
-            SetAsk(ControlAskState.Asking, null);
-            var asked = await Client.RequestControlAsync(label, asking.Token).ConfigureAwait(false);
-            if (asked is not { IsSuccess: true, Value: { } ticket })
+            if (_keys is not { } keys || Context.NodeId is not { } nodeId)
             {
-                SetAsk(ControlAskState.Failed, asked.Error ?? "The rig did not take the request");
-                return;
+                return Ended(ControlAskState.Failed, "This computer has nowhere to keep a key, so it cannot pair");
+            }
+            SetAsk(new ControlAsk(ControlAskState.Asking, null, RigName: rig));
+            // Over a plain connection only for a rig that answered with another key, or whose key cannot be read, because a
+            // person asked to pair again;
+            // the key held stays until the new second code was right.
+            using var client = Transport.CreatePairingClient(_timeProvider, overPlain: Transport.IsEncrypted && anotherKey);
+
+            var node = await client.GetNodeAsync(asking.Token).ConfigureAwait(false);
+            if (node.Value is not { } info)
+            {
+                return Ended(ControlAskState.Failed, PairingWords.Of(node.Failure, node.Status, rig));
+            }
+            if (PairingWords.Versions(rig, info.WireVersion) is { } update)
+            {
+                return Ended(ControlAskState.Failed, update);
             }
 
-            var lastAnswered = _timeProvider.GetTimestamp();
+            // An address can go stale and another rig answer there: what would be kept is its key under this rig's binding.
+            if (!string.Equals(info.NodeId, nodeId, StringComparison.Ordinal))
+            {
+                return Ended(ControlAskState.Failed, $"Another node answers where {rig} was, so nothing was paired");
+            }
+
+            LanDeviceKey own;
+            try
+            {
+                own = await keys.OwnForPairingAsync(asking.Token).ConfigureAwait(false);
+            }
+            catch (LanDeviceKeyException ex)
+            {
+                return Ended(ControlAskState.Failed, ex.Message);
+            }
+
+            var requested = await client.RequestControlAsync(label, asking.Token).ConfigureAwait(false);
+            if (requested.Value is not { } ticket)
+            {
+                return Ended(ControlAskState.Failed, PairingWords.Of(requested.Failure, requested.Status, rig));
+            }
+            if (!IsTicket(ticket.Id) || !IsTicket(ticket.Secret))
+            {
+                return Ended(ControlAskState.Failed, PairingWords.Of(PairingFailure.Unreadable, 0, rig));
+            }
+
+            var asker = new LanPairingAsker(own, keys.Limit);
+            byte[]? key;
+            LanRefusal why;
+            try
+            {
+                if (!asker.TryShowKey(ticket.Commitment, out key, out why))
+                {
+                    return Ended(ControlAskState.Failed, PairingWords.Of(why, rig));
+                }
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                return Ended(ControlAskState.Failed, $"This computer could not count the code it would show, so it showed none: {ex.Message}");
+            }
+
+            var shown = await client.ShowKeyAsync(ticket, key, asking.Token).ConfigureAwait(false);
+            if (shown.Value is not { } revealed)
+            {
+                return Ended(ControlAskState.Failed, PairingWords.Of(shown.Failure, shown.Status, rig));
+            }
+            if (!asker.TryFinish(revealed.Reveal, out var candidate, out why))
+            {
+                return Ended(ControlAskState.Failed, PairingWords.Of(why, rig));
+            }
+            if (candidate.Peer == own.Public)
+            {
+                return Ended(ControlAskState.Failed, $"{rig} is this computer's own node");
+            }
+
+            var started = _timeProvider.GetTimestamp();
+            var wait = new SecondCodeWait(candidate.Reply);
+            SetAsk(new ControlAsk(ControlAskState.Asking, null, PairingCode.Spaced(candidate.Code), RigName: rig));
+            var lastAnswered = started;
             while (true)
             {
                 await _timeProvider.SleepAsync(NodeWire.ControlRequestPollInterval, asking.Token).ConfigureAwait(false);
-                var polled = await Client.PollControlRequestAsync(ticket, asking.Token).ConfigureAwait(false);
-                if (polled is not { IsSuccess: true, Value: { } outcome })
+                if (_timeProvider.GetElapsedTime(started) >= NodeWire.PairingLifetime)
+                {
+                    return Ended(ControlAskState.Failed, $"Nobody typed the code on {rig} in time");
+                }
+                var polled = await client.PollAsync(ticket, asking.Token).ConfigureAwait(false);
+                if (polled.Value is not { } outcome)
                 {
                     // A node that stopped answering for as long as a request lives has let it lapse.
                     if (_timeProvider.GetElapsedTime(lastAnswered) >= NodeWire.ControlRequestLapse)
                     {
-                        SetAsk(ControlAskState.Failed, "The rig stopped answering, so the request lapsed");
-                        return;
+                        return Ended(ControlAskState.Failed, $"{rig} stopped answering, so the request lapsed");
                     }
                     continue;
                 }
                 lastAnswered = _timeProvider.GetTimestamp();
-
+                if (outcome.State is ControlRequestState.Granted)
+                {
+                    break;
+                }
                 switch (outcome.State)
                 {
                     case ControlRequestState.Pending:
                         continue;
-                    case ControlRequestState.Granted when outcome.Token is { } token:
-                        grant.Token = token;
-                        if (Context.NodeId is { } nodeId)
-                        {
-                            _grants?.Keep(nodeId, token);
-                        }
-                        Logger.LogInformation("{Name} granted this client control", Name);
-                        SetAsk(ControlAskState.None, null);
-                        Mirror.ReconnectEvents();
-                        await RefreshAccessNowAsync(asking.Token).ConfigureAwait(false);
-                        return;
                     case ControlRequestState.Declined:
-                        SetAsk(ControlAskState.Declined, "Its owner declined");
-                        return;
-                    case ControlRequestState.Withdrawn:
-                        SetAsk(ControlAskState.Failed, "The request lapsed before it was answered");
-                        return;
+                        return Ended(ControlAskState.Declined, $"{rig} declined, or the code was typed wrong there three times");
                     default:
-                        SetAsk(ControlAskState.Failed, "The rig no longer knows the request");
-                        return;
+                        return Ended(ControlAskState.Failed, $"The request lapsed on {rig}: ask again");
                 }
             }
+
+            Volatile.Write(ref _secondCode, wait);
+            // The first code stays with the ask, so the card that shows it does not change its height while the second is typed.
+            SetAsk(new ControlAsk(ControlAskState.AwaitingSecondCode, null, PairingCode.Spaced(candidate.Code), RigName: rig,
+                TriesLeft: LanCodeEntry.DefaultTries));
+            var left = NodeWire.PairingLifetime - _timeProvider.GetElapsedTime(started);
+            if (left > TimeSpan.Zero)
+            {
+                using var late = CancellationTokenSource.CreateLinkedTokenSource(asking.Token);
+                var timeout = _timeProvider.SleepAsync(left, late.Token).AsTask();
+                await Task.WhenAny(wait.Right.Task, timeout).ConfigureAwait(false);
+                await late.CancelAsync().ConfigureAwait(false);
+            }
+            asking.Token.ThrowIfCancellationRequested();
+            if (!wait.Right.Task.IsCompleted)
+            {
+                return Ended(ControlAskState.Failed, $"Nobody typed the code of {rig} here in time");
+            }
+            if (!await wait.Right.Task.ConfigureAwait(false))
+            {
+                return Ended(ControlAskState.Failed, "That was the third wrong code, so the pairing is over");
+            }
+
+            keys.Keep(nodeId, candidate.Peer);
+            OnKeyKept();
+            Logger.LogInformation("Paired with {Name}", Name);
+            SetAsk(ControlAsk.None);
+            return true;
         }
         catch (OperationCanceledException) when (asking.IsCancellationRequested)
         {
             // Stopped asking, or the app is going: the request lapses on the node by itself.
-            SetAsk(ControlAskState.None, null);
+            SetAsk(ControlAsk.None);
+            return false;
         }
         finally
         {
+            Volatile.Write(ref _secondCode, null);
             Interlocked.CompareExchange(ref _asking, null, asking);
         }
+
+        bool Ended(ControlAskState state, string why)
+        {
+            SetAsk(new ControlAsk(state, why, RigName: rig));
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The second code, typed here from the rig's screen. Taken only while this client waits for it, so one typed before the
+    /// first code was right there says nothing and uses no try. Returns whether it was taken.
+    /// </summary>
+    public bool TypeSecondCode(string typed)
+    {
+        if (Volatile.Read(ref _secondCode) is not { } wait || Ask is not { State: ControlAskState.AwaitingSecondCode } ask)
+        {
+            return false;
+        }
+        if (wait.Entry.TryEnter(typed, out var left))
+        {
+            wait.Right.TrySetResult(true);
+        }
+        else if (left == 0)
+        {
+            wait.Right.TrySetResult(false);
+        }
+        else
+        {
+            SetAsk(ask with { TriesLeft = left });
+        }
+        return true;
     }
 
     /// <summary>Stops asking for control; the node lets the request lapse.</summary>
     public void CancelAsk() => Volatile.Read(ref _asking)?.Cancel();
 
-    private void SetAsk(ControlAskState state, string? message)
+    /// <summary>Where the code of a window that asks for control of this node is typed, on the node's Home card (#2981).</summary>
+    public PairingCodeField RequestCode { get; } = new PairingCodeField();
+
+    /// <summary>Where the code this node shows is typed while this client asks it for control (#2981).</summary>
+    public PairingCodeField SecondCode { get; } = new PairingCodeField();
+
+    /// <summary>What this client's last answer to a request for control of this node came to, until it is put away.</summary>
+    public ControlReply? Reply
     {
-        Volatile.Write(ref _ask, new ControlAsk(state, message));
+        get => Volatile.Read(ref _reply);
+        set => Volatile.Write(ref _reply, value);
+    }
+
+    private static bool IsTicket(string id) => id.Length is > 0 and <= 128 && System.Linq.Enumerable.All(id, char.IsAsciiHexDigit);
+
+    private void SetAsk(ControlAsk ask)
+    {
+        Volatile.Write(ref _ask, ask);
         Context.LiveSession.NeedsRedraw = true;
+    }
+
+    /// <summary>The second code's one entry, for as long as the pairing waits for it, and whether it was typed right.</summary>
+    private sealed class SecondCodeWait(string code)
+    {
+        public LanCodeEntry Entry { get; } = new LanCodeEntry(code);
+
+        public TaskCompletionSource<bool> Right { get; } = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>What the view forgets of the node as the connection goes, beyond its session: a rig's view, its profile.</summary>

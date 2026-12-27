@@ -55,9 +55,12 @@ internal static class DeviceEndpoints
                 HostingJsonContext.Default.ResponseEnvelopeDeviceStateDtoArray));
 
         // The device plane's connect and disconnect (P2 part 2, #929), each a job the node finishes on its own token, one
-        // job per device at a time. The rules and their order are the Equipment tab's: DeviceOperations.
-        group.MapPost("/devices/connect", (DeviceRequestDto request, DeviceOperations devices) =>
-            EnvelopeResults.Json(devices.Connect(request.DeviceUri), HostingJsonContext.Default.ResponseEnvelopeJobDto));
+        // job per device at a time. The rules and their order are the Equipment tab's: DeviceOperations. A client on this
+        // machine says how the device is reached; one on another names a device this node has.
+        group.MapPost("/devices/connect", async (DeviceRequestDto request, HttpContext context, DeviceOperations devices, CancellationToken ct) =>
+            EnvelopeResults.Json(
+                NodeEndpoints.CameOverTheSocket(context) ? devices.Connect(request.DeviceUri) : await devices.ConnectOwnAsync(request.DeviceUri, ct),
+                HostingJsonContext.Default.ResponseEnvelopeJobDto));
 
         // The read before a disconnect is offered: a camera's cooler and whether it is at work, and the run holding it.
         group.MapGet("/devices/disconnect-safety", async (string deviceUri, DeviceOperations devices, CancellationToken ct) =>

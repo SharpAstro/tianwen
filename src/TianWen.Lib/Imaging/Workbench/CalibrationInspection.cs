@@ -298,7 +298,7 @@ public static class CalibrationInspector
             ? Applied(CalibrationRole.Dark, "CALSTAT says the dark is already subtracted", applied)
             : choice.Dark >= 0
                 ? Chosen(CalibrationRole.Dark, library, library.Darks[choice.Dark], DarkReasons(library.Darks[choice.Dark], lightKey, start), mastersFolder)
-                : Missing(CalibrationRole.Dark, DarkMissing(library, lightKey));
+                : Missing(CalibrationRole.Dark, DarkMissing(library, lightKey, choice.DefectDark >= 0 ? library.Darks[choice.DefectDark] : null));
 
         CalibrationPick flat;
         if (applied.HasFlag(CalibrationApplied.Flat))
@@ -499,7 +499,7 @@ public static class CalibrationInspector
             $"{bias.Frames.Count} frames",
             Shot(bias.Date, start));
 
-    private static (string What, string Fix) DarkMissing(Library library, MasterGroupKey light)
+    private static (string What, string Fix) DarkMissing(Library library, MasterGroupKey light, MasterSet? hotPixelsOf)
     {
         var seconds = CaptureWords.Seconds(light.Exposure.TotalSeconds);
         var ofCamera = library.Darks.Any(set => !CalibrationResolver.CameraCompatible(set.Key, light)) ? $", of the {light.Camera}" : string.Empty;
@@ -507,7 +507,8 @@ public static class CalibrationInspector
         var present = library.Darks.Count > 0
             ? "none of the " + library.Darks.Count + " dark set(s) fits (" + string.Join("; ", library.Darks.Take(3).Select(set => NameAgainst(set.Key, light))) + (library.Darks.Count > 3 ? "; …" : string.Empty) + ")"
             : library.DarkFrames > 0 ? "the darks make no set of two frames or more" : "no darks were shot";
-        return ($"no dark: {present}, and the lights are {want}", $"Shoot darks at {want} and add them to the capture.");
+        var hot = hotPixelsOf is null ? string.Empty : $"; the hot pixels are taken out by the map of the {CaptureWords.Seconds(hotPixelsOf.Key.Exposure.TotalSeconds)} darks";
+        return ($"no dark: {present}, and the lights are {want}{hot}", $"Shoot darks at {want} and add them to the capture.");
     }
 
     private static (string What, string Fix) FlatMissing(Library library, MasterGroupKey light, FrameInfo lightFrame)

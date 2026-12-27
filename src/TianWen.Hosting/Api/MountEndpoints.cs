@@ -49,7 +49,7 @@ internal static class MountEndpoints
                 : NoMount());
 
         group.MapPost("/tracking", async (bool on, DeviceOperations devices, CancellationToken ct) =>
-            await devices.RigMountAsync(ct) is { } mount
+            await devices.RigMountAsync(on ? ct : CancellationToken.None) is { } mount // stopped though the client is gone by then
                 ? EnvelopeResults.Json(await devices.SetTrackingAsync(new MountTrackingRequestDto { DeviceUri = mount, On = on }, ct),
                     HostingJsonContext.Default.ResponseEnvelopeString)
                 : NoMount());

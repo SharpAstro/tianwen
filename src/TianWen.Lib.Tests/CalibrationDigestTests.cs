@@ -102,6 +102,32 @@ public sealed class CalibrationDigestTests : IDisposable
         Digest(session, library).ShouldNotBe(before, "a frame of the chosen dark grew");
     }
 
+    // No dark at the lights' exposure (#453): the camera's own that is about twice as hot says which photosites are, whatever another camera has nearer to it.
+    [Fact]
+    public void ASessionThatNoDarkFits_NamesTheOneItsHotPhotositesAreReadOff()
+    {
+        var (session, library) = Archive();
+        CalibrationResolver.Choose(session, CalibrationResolver.GroupCalibration(library)).DefectDark.ShouldBeNull("it has a dark of its own");
+
+        List<FrameInfo> Pair(string name, string camera, double seconds, float temperature, DateTimeOffset at)
+            => [Frame($"{name}_0.fits", FrameType.Dark, camera, seconds, temperature, at), Frame($"{name}_1.fits", FrameType.Dark, camera, seconds, temperature, at.AddMinutes(5))];
+        List<FrameInfo> others =
+        [
+            .. Pair("b_60", "Camera B", 60, -10, Night), .. Pair("a_4", "Camera A", 4, -10, Night), .. Pair("a_240", "Camera A", 240, -10, Night.AddYears(-2)), .. Pair("a_240_warm", "Camera A", 240, 20, Night),
+        ];
+        var choice = CalibrationResolver.Choose(session, CalibrationResolver.GroupCalibration(others));
+        choice.Dark.ShouldBeNull();
+        choice.DefectDark.ShouldNotBeNull().Frames.ShouldAllBe(static f => Path.GetFileName(f.Path).StartsWith("a_240_", StringComparison.Ordinal) && f.Meta.CCDTemperature < 0f);
+
+        // It is in the session's digest, and a dark it does not read is not.
+        var before = Digest(session, others);
+        Digest(session, others.Where(static f => !Path.GetFileName(f.Path).StartsWith("a_4", StringComparison.Ordinal))).ShouldBe(before);
+        File.WriteAllBytes(choice.DefectDark.Frames[0].Path, new byte[128]);
+        Digest(session, others).ShouldNotBe(before);
+
+        CalibrationResolver.Choose(session, CalibrationResolver.GroupCalibration(Pair("b_60", "Camera B", 60, -10, Night))).DefectDark.ShouldBeNull("another camera's hot photosites are not this one's");
+    }
+
     [Fact]
     public void ANewSetItWouldChoose_MakesTheSessionStale_AndOneItWouldNot_DoesNot()
     {

@@ -23,6 +23,12 @@ public interface IConsoleHost
     Task<TianWenNodeClient?> NodeAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// This computer's node on its socket, as <see cref="NodeAsync"/> finds it; null, having said why, where there is none
+    /// to reach or only one under another account answers on TCP (#2981). Who may command the rig is managed there.
+    /// </summary>
+    Task<TianWenNodeClient?> SocketNodeAsync(CancellationToken cancellationToken);
+
+    /// <summary>
     /// Writes <paramref name="profile"/> through the node's one profile writer, creating it when the node has none of that id
     /// (the node names a new profile, so use the one answered), and answers it as stored; null, having said why, when the
     /// node refused it.
@@ -38,7 +44,12 @@ public interface IConsoleHost
 
     ITimeProvider TimeProvider { get; }
 
+    /// <summary>Prints text, and text only: a control character in it is printed as a blank (<see cref="TerminalWords"/>).</summary>
     void WriteScrollable(string content, bool newLine = true);
+
+    /// <summary>Prints a Markdown document in the terminal's colours and width. What is in the document is words too: every
+    /// escape sequence in its lines is the renderer's.</summary>
+    void WriteMarkdown(string markdown);
 
     string? ReadLine();
 

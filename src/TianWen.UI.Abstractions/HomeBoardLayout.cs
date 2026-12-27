@@ -1,9 +1,11 @@
 using TianWen.Lib.Sequencing;
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using DIR.Lib;
 using SharpAstro.Raster;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 
 namespace TianWen.UI.Abstractions
@@ -279,6 +281,14 @@ namespace TianWen.UI.Abstractions
             SignalBus? bus = null,
             ListCursor? viewCursor = null)
         {
+            cards = NamedForPairing(cards);
+            // A pairing's codes are on the cards alone, so while one is being asked for the board shows its cards.
+            var asking = !cards.IsDefaultOrEmpty && cards.Any(static card => IsAsking(card));
+            if (asking)
+            {
+                view = HomeBoardView.Cards;
+            }
+
             var cardArea = width - BodyPadding * 2f;
             var columns = ColumnsFor(cardArea, cards.Length);
             var sharing = SharingPanel(cards, style, bus, out var sharingHeight);
@@ -315,6 +325,30 @@ namespace TianWen.UI.Abstractions
                 .Bg(style.ContentBg);
         }
 
+        /// <summary>
+        /// While a pairing is open, every rig's card stands beside the one with the codes, so each is named as a pairing
+        /// names a rig (#2981): its computer's name, else its address. The names come back once the pairing has ended.
+        /// </summary>
+        private static ImmutableArray<RigCard> NamedForPairing(ImmutableArray<RigCard> cards)
+        {
+            if (cards.IsDefaultOrEmpty || !cards.Any(static card => card.Sharing is { } sharing
+                    && (sharing.IsAsking || sharing.Access?.Pending is not null || sharing.ShownSecondCode is not null)))
+            {
+                return cards;
+            }
+            var taken = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            return [.. cards.Select(card =>
+            {
+                var name = card.IsLocal ? card.Title : card.PairingTitle ?? card.Sharing?.PairingName ?? card.Title;
+                var title = name;
+                for (var n = 2; !taken.Add(title); n++)
+                {
+                    title = $"{name} #{n}";
+                }
+                return card with { Title = title };
+            })];
+        }
+
         // -----------------------------------------------------------------------------------------------------------------
         // Sharing (P6b of docs/plans/hardware-in-the-server.md, decision 13, #1021)
         // -----------------------------------------------------------------------------------------------------------------
@@ -322,6 +356,8 @@ namespace TianWen.UI.Abstractions
         /// <summary>A Sharing row holds buttons, so it is at least a button tall.</summary>
         private static float SharingRowHeight => MathF.Max(20f, GuiTheme.Metrics.ButtonHeight);
         private const float SharingRowGap = 3f;
+        private const float SecondCodeRowHeight = 44f;
+        private const float CodeFieldWidth = 120f;
 
         /// <summary>At most this many entries (requests, grants, apps, hosts, refusals) in the panel; the rest are counted.</summary>
         private const int SharingEntriesShown = 10;
@@ -356,11 +392,18 @@ namespace TianWen.UI.Abstractions
             var binding = shown.BindingId;
             var font = BaseFontSize * 0.9f;
             var rows = new List<Layout.Node>();
+            var tall = 0f;
+            var second = shown.Sharing.ShownSecondCode;
+            // While a pairing is open the codes stand alone: a refused application's own words are kept off the panel.
+            var pairing = access.Pending is not null || second is not null;
+            // A row too narrow for its sentence cuts it, and the whole of it is its hover.
             void Entry(string text, params Layout.Node[] actions) =>
-                rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar(), .. actions])
+                rows.Add(Layout.Builder.HStack([Layout.Builder.Text(text, font, style.BodyText).WStar().HStar().WithTooltip(text), .. actions])
                     .WithGap(6f).RowH(SharingRowHeight));
 
-            rows.Add(Layout.Builder.Text($"Sharing: {shown.Title}", BaseFontSize, style.BodyText).RowH(SharingRowHeight));
+            // Beside a code a rig is named as the pairing names it, never by the name it announces.
+            var rigName = pairing && binding is not null ? shown.Sharing.PairingName ?? "the rig" : shown.Title;
+            rows.Add(Layout.Builder.Text($"Sharing: {rigName}", BaseFontSize, style.BodyText).RowH(SharingRowHeight));
             Entry(RigSharing.DescribeLan(access),
                 SharingButton(access.Shared ? "Stop sharing" : "Share on the LAN", $"Sharing:{shown.Title}:Share", style,
                     () => bus.Post(new SetLanShareSignal(!access.Shared, binding))));
@@ -378,19 +421,39 @@ namespace TianWen.UI.Abstractions
                 return false;
             }
 
-            if (access.Pending is { } pending && Room())
+            if (second is not null)
             {
-                Entry($"{ControlRequestQuestion.Who(pending)} asks to control this rig",
-                    SharingButton("Allow", $"Sharing:{shown.Title}:AllowRequest", style,
-                        () => bus.Post(new AnswerControlRequestSignal(pending.Id, Allow: true, binding)), warn: true),
-                    SharingButton("Decline", $"Sharing:{shown.Title}:DeclineRequest", style,
-                        () => bus.Post(new AnswerControlRequestSignal(pending.Id, Allow: false, binding))));
+                Entry("That code was right. Type this in the window that asks:",
+                    SharingButton("Close", $"Sharing:{shown.Title}:CloseSecondCode", style,
+                        () => bus.Post(new CloseSecondCodeSignal(binding))));
+                rows.Add(Layout.Builder.Text(second, BaseFontSize * 2.4f, style.BodyText, TextAlign.Center).WStar().RowH(SecondCodeRowHeight));
+                tall += SecondCodeRowHeight - SharingRowHeight;
+                entries++;
+            }
+            else if (access.Pending is { } pending && Room())
+            {
+                var reply = shown.Sharing.Reply;
+                var tries = ControlRequestQuestion.TriesLeft(reply?.RequestId == pending.Id ? reply : null);
+                rows.Add(Layout.Builder.Text($"{ControlRequestQuestion.Who(pending)} asks to control this rig", font, style.BodyText)
+                    .RowH(SharingRowHeight));
+                if (shown.Sharing.RequestCode is { } field)
+                {
+                    field.Send = code => bus.Post(new TypeControlCodeSignal(pending.Id, code, binding));
+                    field.Cancel = null;
+                    rows.Add(Layout.Builder.HStack(
+                            Layout.Builder.TextInput(field.Input, font).WFixed(CodeFieldWidth).HStar(),
+                            SharingButton("Decline", $"Sharing:{shown.Title}:DeclineRequest", style,
+                                () => bus.Post(new DeclineControlRequestSignal(pending.Id, binding))),
+                            Layout.Builder.Text(tries ?? "Type the code its screen shows", font, style.DimText).WStar().HStar())
+                        .WithGap(6f).RowH(SharingRowHeight));
+                }
             }
             foreach (var grant in access.Grants)
             {
                 if (Room())
                 {
-                    Entry($"{grant.Label} may command this rig",
+                    var name = GrantDto.Named(MachineNames.Shown(grant.Label) ?? MachineNames.Unnamed, grant.Address);
+                    Entry($"{name} may command this rig{AllowedBy(grant.AllowedBy)}",
                         SharingButton("Revoke", $"Sharing:{shown.Title}:Revoke:{grant.Id}", style,
                             () => bus.Post(new RevokeGrantSignal(grant.Id, binding))));
                 }
@@ -399,7 +462,7 @@ namespace TianWen.UI.Abstractions
             {
                 if (Room())
                 {
-                    Entry($"Applications at {AddressAndHost(app.Address, app.Host)} may command it until its node restarts",
+                    Entry($"Applications at {AddressAndHost(app.Address, app.Host)} may command it until its node restarts{AllowedBy(app.AllowedBy)}",
                         SharingButton("Revoke", $"Sharing:{shown.Title}:RevokeApp:{app.Address}", style,
                             () => bus.Post(new RevokeAppSignal(app.Address, binding))));
                 }
@@ -408,9 +471,9 @@ namespace TianWen.UI.Abstractions
             {
                 if (Room())
                 {
-                    Entry($"Applications on {host} may always command it",
-                        SharingButton("Forget", $"Sharing:{shown.Title}:RevokeHost:{host}", style,
-                            () => bus.Post(new RevokeHostSignal(host, binding))));
+                    Entry($"Applications on {host.Host} may always command it{AllowedBy(host.AllowedBy)}",
+                        SharingButton("Forget", $"Sharing:{shown.Title}:RevokeHost:{host.Host}", style,
+                            () => bus.Post(new RevokeHostSignal(host.Host, binding))));
                 }
             }
             foreach (var refused in access.Refused)
@@ -433,7 +496,9 @@ namespace TianWen.UI.Abstractions
                 }
                 actions.Add(SharingButton("Ignore", $"Sharing:{shown.Title}:Ignore:{refused.Address}", style,
                     () => bus.Post(new IgnoreRefusedAppSignal(refused.Address, binding))));
-                Entry($"{who} at {AddressAndHost(refused.Address, refused.Host)} was refused {refused.What}, {times}", [.. actions]);
+                Entry(pairing
+                        ? $"{AddressAndHost(refused.Address, refused.Host)} was refused as {(refused.Protocol is AppProtocol.Alpaca ? "an Alpaca" : "a ninaAPI")} application, {times}"
+                        : $"{who} at {AddressAndHost(refused.Address, refused.Host)} was refused {refused.What}, {times}", [.. actions]);
             }
             if (more > 0)
             {
@@ -449,7 +514,7 @@ namespace TianWen.UI.Abstractions
             }
 
             // Inset by the board's own margin, so the panel lines up with the cards above it.
-            height = rows.Count * SharingRowHeight + (rows.Count - 1) * SharingRowGap + CardPadding * 2f + BodyPadding * 2f;
+            height = rows.Count * SharingRowHeight + tall + (rows.Count - 1) * SharingRowGap + CardPadding * 2f + BodyPadding * 2f;
             var panel = Layout.Builder.VStack([.. rows])
                 .WithGap(SharingRowGap)
                 .Pad(CardPadding)
@@ -461,6 +526,9 @@ namespace TianWen.UI.Abstractions
         }
 
         private static string AddressAndHost(string address, string? host) => host is { } name ? $"{address} ({name})" : address;
+
+        // Who let it in, at the end of its row; nothing for what was allowed on the rig itself.
+        private static string AllowedBy(string? by) => by is null ? "" : $", allowed by {by}";
 
         /// <summary>A Sharing action: the engine's button sized to its word, standard where it lets someone command the rig, subtle otherwise.</summary>
         private static Layout.Node SharingButton(string label, string hit, HomeBoardStyle style, Action post, bool warn = false)
@@ -821,7 +889,8 @@ namespace TianWen.UI.Abstractions
             cells.Add(Layout.Builder.Box(DotSize, DotSize, dot).WFixed(DotSize).HFixed(DotSize));
             cells.Add(TableCell(card.Title, style.BodyText, 2f));
             cells.Add(TableCell(card.Subtitle ?? "", style.DimText, 1.5f, 90f));
-            cells.Add(TableCell(card.Status, style.BodyText, 2f));
+            // Why a rig is not talked to is a sentence (#2981): the column cuts it, so the whole of it is the hover.
+            cells.Add(TableCell(card.Status, style.BodyText, 2f).WithTooltip(card.Status));
             cells.Add(TableCell(card.Progress?.Describe() ?? "", style.DimText, 1.5f, 110f));
             cells.Add(TableCell(card.Cooling is { } cooling ? cooling.Describe() : "", style.DimText, 1.5f, 110f));
             cells.Add(tail.Item1);
@@ -912,7 +981,11 @@ namespace TianWen.UI.Abstractions
             for (var i = 0; i < cards.Length; i++)
             {
                 built[i] = CardBody(cards[i], style, now, detail, onSelect, onOpen, bus);
-                tallest = Math.Max(tallest, built[i].Height);
+                // An asking card is as tall as the engine measures it, and sizes no other card.
+                if (!IsAsking(cards[i]))
+                {
+                    tallest = Math.Max(tallest, built[i].Height);
+                }
             }
 
             var gridRows = (cards.Length + columns - 1) / Math.Max(1, columns);
@@ -925,7 +998,8 @@ namespace TianWen.UI.Abstractions
             var cardNodes = new Layout.Node[cards.Length];
             for (var i = 0; i < cards.Length; i++)
             {
-                cardNodes[i] = built[i].Node.RowH(tallest);
+                // An asking card wraps its sentences, so its height is the engine's, not the shared one.
+                cardNodes[i] = IsAsking(cards[i]) ? built[i].Node : built[i].Node.RowH(tallest);
             }
 
             return Layout.Builder.VStack(
@@ -963,7 +1037,7 @@ namespace TianWen.UI.Abstractions
             Func<RigCard, Action<InputModifier>?>? onOpen = null)
         {
             var (node, height) = CardBody(card, style, now, detail, onSelect, onOpen);
-            return node.RowH(height);
+            return IsAsking(card) ? node : node.RowH(height);
         }
 
         /// <summary>
@@ -980,6 +1054,11 @@ namespace TianWen.UI.Abstractions
             Func<RigCard, Action<InputModifier>?>? onOpen = null,
             SignalBus? bus = null)
         {
+            if (IsAsking(card))
+            {
+                return AskingCardBody(card, style, bus);
+            }
+
             var dot = !card.IsOnline ? style.OfflineDot : card.IsRunning ? style.RunningDot : style.OnlineDot;
             var cardFill = card.IsViewed ? style.ViewedCardBg : style.CardBg;
             var selectHandler = onSelect?.Invoke(card);
@@ -1012,7 +1091,8 @@ namespace TianWen.UI.Abstractions
             Row(Layout.Builder.Text(card.Subtitle ?? "profile unknown", BaseFontSize * 0.85f, words.DimText),
                 DetailRowHeight);
 
-            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, words.BodyText), StatusRowHeight);
+            // One line; the whole of it is the hover, as why a rig is not talked to is longer than a card (#2981).
+            Row(Layout.Builder.Text(card.Status, BaseFontSize * 0.9f, words.BodyText).WithTooltip(card.Status), StatusRowHeight);
 
             // A limit is the other thing that ends a night while you sleep -- and unlike a flip it may already
             // have, which is why it sits directly under the status and is not gated on the rig running.
@@ -1091,13 +1171,13 @@ namespace TianWen.UI.Abstractions
             if (card.Sharing is { } sharing)
             {
                 var line = Layout.Builder.Text(sharing.Describe(card.IsLocal), BaseFontSize * 0.85f, words.DimText).WStar().HStar();
-                Row(bus is not null && !sharing.MayCommand && card.IsOnline
-                    ? Layout.Builder.HStack(line, SharingButton(sharing.IsAsking ? "Stop asking" : "Ask to control",
-                            $"HomeAsk:{card.Title}", style, sharing.IsAsking
-                                ? () => bus.Post(new CancelControlAskSignal(card.BindingId))
-                                : () => bus.Post(new AskForControlSignal(card.BindingId))))
+                var offer = bus is not null ? sharing.Offer(card.IsOnline) : null;
+                Row(bus is not null && offer is not null
+                    ? Layout.Builder.HStack(line, SharingButton(offer, $"HomeAsk:{card.Title}", style, sharing.IsAsking
+                            ? () => bus.Post(new CancelControlAskSignal(card.BindingId))
+                            : () => bus.Post(new AskForControlSignal(card.BindingId))))
                         .WithGap(6f)
-                    : line, bus is not null && !sharing.MayCommand && card.IsOnline ? MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight) : DetailRowHeight);
+                    : line, offer is not null ? MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight) : DetailRowHeight);
             }
 
             if (card.Prompt is { } prompt)
@@ -1122,6 +1202,56 @@ namespace TianWen.UI.Abstractions
             node = WithOpenOnDoubleClick(node, card, onOpen);
 
             return (node, Math.Max(CardHeight, contentHeight + gaps + CardPadding * 2f));
+        }
+
+        private static bool IsAsking(RigCard card) => card.Sharing is { IsAsking: true };
+
+        /// <summary>
+        /// A card while this client asks its rig for control (#2981): the name the pairing uses, the first code with where it is typed, the
+        /// field of the second code with Cancel, and where the pairing stands. Nothing else of the rig is on it: what the
+        /// rig says over the network is not to stand beside a code. It takes no press, and the field stays where it is
+        /// while the sentences under it change.
+        /// </summary>
+        private static (Layout.Node Node, float Height) AskingCardBody(RigCard card, HomeBoardStyle style, SignalBus? bus)
+        {
+            var sharing = card.Sharing ?? throw new InvalidOperationException("Only a card with sharing asks.");
+            var fill = style.CardBg;
+            var body = GuiTheme.ReadableInk(fill, style.BodyText);
+            var font = BaseFontSize * 0.85f;
+            var buttons = MathF.Max(DetailRowHeight, GuiTheme.Metrics.ButtonHeight);
+
+            var rows = new List<Layout.Node>
+            {
+                // Not the card's title, which is what the rig calls itself. It wraps: a name with its address is wider
+                // than a narrow card.
+                FormRowLayout.Paragraph(sharing.Ask.RigName ?? "the rig", BaseFontSize * 1.05f, body),
+                FormRowLayout.Paragraph(sharing.AskInstruction(), font, body),
+            };
+            var actions = new List<Layout.Node>(2);
+            if (sharing.SecondCode is { } field)
+            {
+                // Sent only once the rig has shown its code; typed before that, the digits stay in the field.
+                field.Send = bus is not null && sharing.Ask.State is ControlAskState.AwaitingSecondCode
+                    ? code => bus.Post(new TypeSecondCodeSignal(code, card.BindingId))
+                    : null;
+                field.Cancel = null;
+                actions.Add(Layout.Builder.TextInput(field.Input, font, focusOnOpen: true).WStar().HStar());
+            }
+            if (bus is not null)
+            {
+                actions.Add(SharingButton("Cancel", $"HomeAsk:{card.Title}", style,
+                    () => bus.Post(new CancelControlAskSignal(card.BindingId))));
+            }
+            rows.Add(Layout.Builder.HStack([.. actions]).WithGap(6f).RowH(buttons));
+            rows.Add(FormRowLayout.Paragraph(sharing.AskStatus(), font, body));
+
+            var node = Layout.Builder.VStack([.. rows])
+                .WithGap(RowGap)
+                .Pad(CardPadding)
+                .Bg(fill)
+                .Radius(CardRadius);
+            // No height of its own: an asking board is always the card grid, which measures it.
+            return (node, CardHeight);
         }
 
         /// <summary>

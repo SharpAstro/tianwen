@@ -97,7 +97,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
     private double _decStepFrac;
 
     // Guide speed
-    private int _guideSpeedIndex = 2; // 0-4
+    private readonly int[] _guideSpeedIndices = [2, 2]; // 0-4, RA and Dec
 
     // Wire transcript seam for tests: the most recent commands received (terminator
     // stripped), oldest first, capped so multi-hour fake sessions don't grow unbounded.
@@ -124,6 +124,42 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
             lock (_lockObj)
             {
                 return (_posRa, _posDec);
+            }
+        }
+    }
+
+    /// <summary>Whether the snap port's line is on, for tests.</summary>
+    internal bool SnapActive
+    {
+        get
+        {
+            lock (_lockObj)
+            {
+                return _snapActive;
+            }
+        }
+    }
+
+    /// <summary>The ST-4 guide speed each axis was told with <c>:P</c>, 0 to 4, for tests.</summary>
+    internal (int Ra, int Dec) GuideSpeedIndices
+    {
+        get
+        {
+            lock (_lockObj)
+            {
+                return (_guideSpeedIndices[0], _guideSpeedIndices[1]);
+            }
+        }
+    }
+
+    /// <summary>How many times the snap port's line has gone on, for tests.</summary>
+    internal int SnapsTaken
+    {
+        get
+        {
+            lock (_lockObj)
+            {
+                return _snapsTaken;
             }
         }
     }
@@ -178,6 +214,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
     // Snap port
     private bool _snapActive;
+    private int _snapsTaken;
 
     // Tracking simulation
     private long _lastTrackingTicks;
@@ -558,6 +595,13 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
                 case 'E': // Set position (sync)
                 {
+                    // "Motor must be full stopped", as for :G (Sky-Watcher's motor controller command set). Taken on a running axis, a sync of a
+                    // tracking mount works here where a real board is to refuse it.
+                    if (axis == '1' ? _raRunning : _decRunning)
+                    {
+                        _responseBuffer.Append("!2\r");
+                        break;
+                    }
                     if (payload.Length >= 6)
                     {
                         var pos = SkywatcherProtocol.DecodePosition(payload.AsSpan(0, 6));
@@ -640,6 +684,16 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                         else _targetDecSteps = targetPos;
                     }
                     _responseBuffer.Append("=\r");
+                    break;
+                }
+
+                case 'i': // What :I last set
+                {
+                    _responseBuffer.Append('=');
+                    _responseBuffer.Append(SkywatcherProtocol.EncodeUInt24(axis == '1'
+                        ? SkywatcherProtocol.ComputeT1Preset(DEFAULT_TMR_FREQ, DEFAULT_CPR, _raSlewDegPerSec, _raHighSpeed, DEFAULT_HIGH_SPEED_RATIO)
+                        : SkywatcherProtocol.ComputeT1Preset(DEFAULT_TMR_FREQ, DEFAULT_CPR, _decSlewDegPerSec, _decHighSpeed, DEFAULT_HIGH_SPEED_RATIO)));
+                    _responseBuffer.Append('\r');
                     break;
                 }
 
@@ -733,7 +787,7 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
                 {
                     if (payload.Length >= 1 && int.TryParse(payload.AsSpan(0, 1), CultureInfo.InvariantCulture, out var speedIdx) && speedIdx is >= 0 and <= 4)
                     {
-                        _guideSpeedIndex = speedIdx;
+                        _guideSpeedIndices[axis == '2' ? 1 : 0] = speedIdx;
                     }
                     _responseBuffer.Append("=\r");
                     break;
@@ -741,7 +795,12 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
 
                 case 'O': // Snap port (aux on/off)
                 {
-                    _snapActive = payload.Length >= 1 && payload[0] == '1';
+                    var on = payload.Length >= 1 && payload[0] == '1';
+                    if (on && !_snapActive)
+                    {
+                        _snapsTaken++;
+                    }
+                    _snapActive = on;
                     _responseBuffer.Append("=\r");
                     break;
                 }
@@ -779,6 +838,16 @@ internal class FakeSkywatcherSerialDevice : ISerialConnection
             }
         }
         return ValueTask.FromResult(true);
+    }
+
+    /// <inheritdoc/>
+    public void DiscardInBuffer()
+    {
+        lock (_lockObj)
+        {
+            _responseBuffer.Clear();
+            _responsePointer = 0;
+        }
     }
 
     public ValueTask<string?> TryReadTerminatedAsync(ReadOnlyMemory<byte> terminators, CancellationToken cancellationToken)

@@ -484,7 +484,7 @@ internal sealed partial class DeviceOperations
             }
             await mount.SetTrackingSpeedAsync(speed, cancellationToken);
         }
-        await mount.SetTrackingAsync(request.On, cancellationToken);
+        await mount.SetTrackingAsync(request.On, request.On ? cancellationToken : CancellationToken.None); // stopped though the client is gone by then
         return ResponseEnvelope<string>.Ok(request.On
             ? $"{name}: tracking{(request.Speed is { } at ? $" at the {at} rate" : "")}"
             : $"{name}: tracking stopped");
@@ -499,7 +499,7 @@ internal sealed partial class DeviceOperations
         }
 
         CancelTheJobOn(uri);
-        await mount.AbortSlewAsync(cancellationToken);
+        await mount.AbortSlewAsync(CancellationToken.None); // though the client is gone by then
         return ResponseEnvelope<string>.Ok($"{NameOf(uri)}: stopped");
     }
 

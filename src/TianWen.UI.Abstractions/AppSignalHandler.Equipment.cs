@@ -223,7 +223,7 @@ namespace TianWen.UI.Abstractions
                 eqState.IsEditingBlindSolveKey = false;
                 eqState.BlindSolveKeyInput.Text = "";
                 bus.Post(new DeactivateTextInputSignal());
-                if (LocalNodeOrSay() is not { } node)
+                if (LocalNodeOrSay() is not { } node || !MaySendSecret(node, $"The {BlindSolveService.Name} key"))
                 {
                     return;
                 }
@@ -283,7 +283,7 @@ namespace TianWen.UI.Abstractions
 
                 var value = eqState.StringSettingInput.Text;
                 eqState.EditingStringSettingKey = null;
-                if (LocalNodeOrSay() is not { } node)
+                if (LocalNodeOrSay() is not { } node || !MaySendSecret(node, $"The setting '{key}'"))
                 {
                     return;
                 }
@@ -314,6 +314,18 @@ namespace TianWen.UI.Abstractions
                     eqState.BeginEditingDeviceSettings(newUri);
                 }
             };
+        }
+
+        // What is typed for this computer's node may be a key or a password, so it goes only where it cannot be read (#2981).
+        private bool MaySendSecret(LocalNodeConnection node, string what)
+        {
+            if (node.CarriesSecrets)
+            {
+                return true;
+            }
+            Notify(NotificationSeverity.Warning,
+                $"{what} was not sent: this computer's node runs under another account and this window has not paired with it, so it is reached over plain HTTP");
+            return false;
         }
 
         /// <summary>Wires the DI-dependent equipment action signals (discover, connect/disconnect, cooler, assignments).</summary>
@@ -471,14 +483,22 @@ namespace TianWen.UI.Abstractions
                 // running underneath with its hardware untouched. ProfileSwitchGate must never apply.
                 // The tab switches here, on the UI thread, not after the bind: the tab renders the rig
                 // as soon as its mirror has anything, and a continuation must not write UI state.
+                // A rig being asked for control is seen as its asking card alone, until the pairing has ended (#2981).
+                if (_rigs.Connections.Values.Any(rig => rig.Ask.IsOpen
+                        && (sig.BindingId == rig.Binding.BindingId || string.Equals(rig.Binding.NodeId, sig.NodeId, StringComparison.OrdinalIgnoreCase))))
+                {
+                    appState.ActiveTab = GuiTab.Home;
+                    appState.NeedsRedraw = true;
+                    return;
+                }
                 if (sig.OpenTab is { } openTab)
                 {
                     appState.ActiveTab = openTab;
                 }
-                RunTracked($"BindRig {sig.DisplayName}", "Could not connect to the rig", async ct =>
+                RunTracked($"BindRig {sig.BindingId?.ToString() ?? sig.NodeId}", "Could not connect to the rig", async ct =>
                 {
                     var outcome = await RemoteRigActions.SelectAsync(
-                        sig.DisplayName, _rigs, _contexts, appState, external, _timeProvider, logger, ct);
+                        sig.BindingId, sig.NodeId, _rigs, _contexts, appState, external, _timeProvider, logger, ct);
 
                     Notify(outcome.Severity, outcome.Message);
                     appState.NeedsRedraw = true;

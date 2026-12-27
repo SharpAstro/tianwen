@@ -289,7 +289,8 @@ Full rules: `docs/architecture/session-invariants.md`, `docs/architecture/driver
   connect moves nothing: a goto that was under way is forgotten, and whoever sent it sends it again.
 - **A run ends through `Session.EndIn`, after its finaliser**: one that leaves its mount for a person to look after did not complete, and says so beside its own reason.
 - **A run commands its guider only through `Session.Guiding.cs`**: one that is gone is waited for before a slew, and is never the end of the night by itself.
-- **A command that fails backward needs verified retry** (`SendCommandVerifiedAsync`); do not widen it to every command.
+- **A command is done when the device says so.** The SkyWatcher driver sends each up to three times, then throws (`SendCommandVerifiedAsync`): a hiccup is
+  made good, a loss is heard of. The start of a goto is never repeated blindly (`docs/architecture/skywatcher-protocol.md`, "A command that is lost").
 - Canon: every announced object goes through one queue; mirror lockup is per exposure.
 - Backlash is inferred from each autofocus (`BacklashEstimator`). Polar alignment is one routine, `PolarAlignmentRun`,
   ended by cancellation (`docs/plans/polar-alignment.md`).
@@ -307,7 +308,10 @@ the planetary stacker.
 - **Never take a whole-frame statistic over a CFA mosaic.** A NaN in a rejection column disables rejection
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
-  star (`FrameRegistration.DetectAsync(knownBad:)`). The flat recipe is in `InputSetFingerprint`.
+  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
+  A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
+- **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; above 0.4 a mosaic is not
+  drizzled unasked, for a masked photosite would leave a hole.
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
@@ -436,7 +440,8 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
   cooling ramp, `CameraCoolingRamp`.
 - A device is read through `DeviceHubReadingExtensions`; the node never reads a device a run holds.
 - The node writes and reads a profile through `NodeProfiles` (a stale revision is a 412).
-- **Over TCP, seeing is free and a command needs control** (`NodeAccessGate`); a new route goes in its surface's group.
+- **Over TCP, seeing is free and a command needs control** (`NodeAccessGate`); a new route goes in its surface's group. A `Host` that is no address, `localhost` or this computer's name is a 421
+  and a browser `Origin` outside the node's network a 403 (`NodeHostRule`); a revoke ends what the grant made (`NodeGrantOrigins`).
 - The node keeps the computer awake while it holds hardware (`NodeKeepsAwake`, a power request object).
 - **Local-only is one decision per process, `LocalOnlyMode`**; a new network bind asks it (`LocalOnlyModeSourceTests`).
 - **Remote rigs:** selecting a rig changes what you look at, never what this node owns. One `LiveSessionState` per view
@@ -445,8 +450,9 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
   0 or a non-finite double; a serialised property with a default is `set`, never `init`.
 - Polling is authoritative, the WebSocket a hint; every broadcast event is one the mirror handles; every request has a
   time budget, filtered on the ORIGINAL token. A member added to `LiveSessionState` goes into `MirrorParityTests`.
-- Control of a rig is its connection's (`NodeGrants`, the credential store). A run's notes are worded once
-  (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
+- **Control of a rig is a key its window holds** (`RigKeys`, by node id; paired by two typed codes), never a token; a window that holds a rig's key never goes on over plain HTTP, and one that paired but cannot read it opens nothing.
+- **A rig is chosen by its binding, never by a name**, and commanded only over the connection to its key; this computer's own node is the one behind its socket or one it paired with, and `tianwen node` talks to the socket only.
+- A run's notes are worded once (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
 
 ### Images and files
 
@@ -490,7 +496,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   `LiveStackPreviewSource` (video rate) are not interchangeable.
 - **GPU lifetime:** never call `UploadDocumentTextures` outside `PrepareFrame`; never destroy a bound Vulkan object
   (`VulkanContext.DeferDestroy`). Run under `SDLVK_VALIDATION=1 SDLVK_SYNC_VALIDATION=1` when touching this.
-- Auto-crop prefers the master's coverage plane; a crop is a clip every draw path owes. Absence is border-reachable;
+- Auto-crop goes by the area the master states (`STACKSEC`, #2952), else its coverage plane; a crop is a clip every draw path owes. Absence is border-reachable;
   `Image.FillInteriorHolesInPlace` is the only hole filler.
 - Read the catalogue through `ImageRendererBase.LoadedCatalog`. **The docked info strip reports; settings live in
   toolbar popovers.** A popover is a `Layout.Builder.Popover` node plus a `PopoverState`.

@@ -72,7 +72,8 @@ using (held)
         kestrel.ListenOnNodeSocket(held);
         if (listening.LanPort is { } lanPort)
         {
-            kestrel.ListenAnyIP(lanPort);
+            // Takes encrypted connections beside plain ones (#2981), as the socket above does not need to.
+            kestrel.ListenAnyIP(lanPort, static listen => listen.UseNodeEncryption());
         }
     });
 

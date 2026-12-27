@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -282,8 +283,6 @@ internal partial class OnStepDeviceSource(
     /// </summary>
     private static async Task<IReadOnlyList<(string InstanceName, string IpAddr)>> ScanTelescopeMdnsAsync(TimeSpan timeout, ITimeProvider timeProvider, CancellationToken ct)
     {
-        var results = new List<(string, string)>();
-
         using var udp = new UdpClient();
         udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         try
@@ -295,7 +294,7 @@ internal partial class OnStepDeviceSource(
         {
             // mDNS port already in use (Bonjour/Avahi running); fall back to ephemeral port.
             // The query still goes out, but multicast responses won't reach us. Return empty.
-            return results;
+            return [];
         }
 
         await udp.SendAsync(TelescopeMdnsQuery, new IPEndPoint(MdnsMulticast, MdnsPort), ct);
@@ -303,20 +302,12 @@ internal partial class OnStepDeviceSource(
         using var window = timeProvider.CancelAfter(timeout);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, window.Token);
 
-        var seen = new HashSet<string>();
+        var answers = new TelescopeAnswers();
         try
         {
             while (!cts.Token.IsCancellationRequested)
             {
-                var result = await udp.ReceiveAsync(cts.Token);
-                var parsed = ParseMdnsResponse(result.Buffer);
-                foreach (var entry in parsed)
-                {
-                    if (seen.Add(entry.IpAddr))
-                    {
-                        results.Add(entry);
-                    }
-                }
+                answers.Take((await udp.ReceiveAsync(cts.Token)).Buffer);
             }
         }
         catch (OperationCanceledException)
@@ -324,16 +315,56 @@ internal partial class OnStepDeviceSource(
             // Expected: collection window elapsed
         }
 
-        return results;
+        return answers.Found;
     }
 
-    /// <summary>Parses a DNS response packet, extracting PTR (instance name) and A (IPv4) records.</summary>
-    private static List<(string InstanceName, string IpAddr)> ParseMdnsResponse(byte[] data)
+    /// <summary>
+    /// The hosts that answered a search, those that say they are a telescope first. Whatever else is announced on the shared mDNS port
+    /// meanwhile is kept behind them, as a mount need not name the service in the packet that has its address. Each kind is kept up to the
+    /// limit, so a busy network takes no place from a mount that names it.
+    /// </summary>
+    internal sealed class TelescopeAnswers
     {
-        var results = new List<(string, string)>();
+        private readonly Dictionary<string, string> _telescopes = new Dictionary<string, string>();
+        private readonly HashSet<string> _others = new HashSet<string>();
+
+        /// <summary>The hosts to ask, <see cref="MdnsPacket.MostFound"/> in all.</summary>
+        public IReadOnlyList<(string InstanceName, string IpAddr)> Found =>
+        [
+            .. _telescopes.Select(static host => (host.Value, host.Key))
+                .Concat(_others.Where(host => !_telescopes.ContainsKey(host)).Select(static host => ("", host)))
+                .Take(MdnsPacket.MostFound),
+        ];
+
+        public void Take(byte[] packet)
+        {
+            if (ParseMdnsResponse(packet) is not var (instanceName, ipAddr))
+            {
+                return;
+            }
+            if (instanceName is null)
+            {
+                if (_others.Count < MdnsPacket.MostFound)
+                {
+                    _others.Add(ipAddr);
+                }
+            }
+            else if (_telescopes.Count < MdnsPacket.MostFound)
+            {
+                _telescopes.TryAdd(ipAddr, instanceName);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The address in a DNS response packet, with the instance name of the telescope it answers for; null for a packet with none, and for
+    /// the name where it is no answer to <c>_telescope._tcp.local</c>.
+    /// </summary>
+    private static (string? InstanceName, string IpAddr)? ParseMdnsResponse(byte[] data)
+    {
         if (data.Length < 12)
         {
-            return results;
+            return null;
         }
 
         var answerCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(6));
@@ -344,7 +375,7 @@ internal partial class OnStepDeviceSource(
         var questionCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
         for (var i = 0; i < questionCount && offset < data.Length; i++)
         {
-            SkipDnsName(data, ref offset);
+            MdnsPacket.SkipName(data, ref offset);
             offset += 4; // QTYPE + QCLASS
         }
 
@@ -353,7 +384,7 @@ internal partial class OnStepDeviceSource(
 
         for (var i = 0; i < totalRecords && offset < data.Length; i++)
         {
-            SkipDnsName(data, ref offset);
+            MdnsPacket.SkipName(data, ref offset);
             if (offset + 10 > data.Length)
             {
                 break;
@@ -374,9 +405,12 @@ internal partial class OnStepDeviceSource(
                 case 12: // PTR; instance name
                 {
                     var nameOffset = offset;
-                    var name = ReadDnsName(data, ref nameOffset);
+                    var name = MdnsPacket.ReadName(data, ref nameOffset);
                     var suffixIdx = name.IndexOf("._telescope._tcp.local", StringComparison.OrdinalIgnoreCase);
-                    instanceName = suffixIdx > 0 ? name[..suffixIdx] : name;
+                    if (suffixIdx > 0)
+                    {
+                        instanceName = name[..suffixIdx];
+                    }
                     break;
                 }
 
@@ -390,59 +424,6 @@ internal partial class OnStepDeviceSource(
             offset += rdLength;
         }
 
-        if (ipAddr is not null)
-        {
-            results.Add((instanceName ?? "", ipAddr));
-        }
-
-        return results;
-    }
-
-    /// <summary>Reads a DNS name (handles label compression pointers).</summary>
-    private static string ReadDnsName(byte[] data, ref int offset)
-    {
-        var sb = new StringBuilder(64);
-        var maxJumps = 10;
-        var jumped = false;
-        var savedOffset = 0;
-
-        while (offset < data.Length && maxJumps-- > 0)
-        {
-            var len = data[offset];
-            if (len == 0)
-            {
-                if (!jumped) offset++;
-                break;
-            }
-
-            // Compression pointer (top 2 bits = 11)
-            if ((len & 0xC0) == 0xC0)
-            {
-                if (!jumped) savedOffset = offset + 2;
-                jumped = true;
-                offset = ((len & 0x3F) << 8) | data[offset + 1];
-                continue;
-            }
-
-            offset++;
-            if (sb.Length > 0) sb.Append('.');
-            sb.Append(Encoding.ASCII.GetString(data, offset, len));
-            offset += len;
-        }
-
-        if (jumped) offset = savedOffset;
-        return sb.ToString();
-    }
-
-    /// <summary>Skips past a DNS name in the packet without parsing it.</summary>
-    private static void SkipDnsName(byte[] data, ref int offset)
-    {
-        while (offset < data.Length)
-        {
-            var len = data[offset];
-            if (len == 0) { offset++; break; }
-            if ((len & 0xC0) == 0xC0) { offset += 2; break; }
-            offset += 1 + len;
-        }
+        return ipAddr is null ? null : (instanceName, ipAddr);
     }
 }

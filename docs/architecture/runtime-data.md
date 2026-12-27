@@ -20,11 +20,15 @@ TianWen/
 ├── Mounts/             # <deviceId>.last-position.json: where a mount's encoders last stood, written by its driver, so a mount that lost power can be put back (MountPositionMemory, #1954)
 ├── Planetary/          # telescopes.json: the telescope each camera was last said to be on, which AUTO reads (PlanetaryTelescopeMemory, #1391)
 ├── models/             # AI ONNX models (ModelResolver; also finds GraXpert's model in GraXpert's own cache)
-├── Secrets/            # 0600 file per device secret, non-Windows or a TIANWEN_DATA_ROOT tree (else Credential Manager)
+├── Secrets/            # 0600 file per device secret, non-Windows or a TIANWEN_DATA_ROOT tree (else Credential Manager). The credential store holds as well what a pairing keeps (#2981): this machine's key (`device/key`, one per user and data root), each paired rig's public key by its node id (`tianwen-node-<id>/grant`, RigKeys) and the id of the node under another account this computer paired with (`tianwen-local-node/id`)
 ├── Images/             # Only in a TIANWEN_DATA_ROOT tree (else Pictures/TianWen): lights, flats, darks, bias, planetary SERs (External.ResolveImageOutputFolder); kept under the root as Secrets/ is, so a node on it touches none of the user's data (hosting-api.md's --fake-devices promise)
 ├── node.sock           # The machine's node's socket (NodeSocket), owner-only on Unix
 ├── node.lock           # One node per socket: held for the node's life, never deleted (NodeLock)
 ├── node-settings.json  # The node's own state: "Share this rig on the LAN" and its active profile (NodeSettings)
+├── node-grants.json    # Who may command this node over TCP: each grant's public key, label and when (LanGrants); a copy grants nothing
+├── node-grant-origins.json  # Which grant made each grant and each allowed application, so a revoke ends what it made (NodeGrantOrigins)
+├── device-key.json     # LAN.Lib's note that this machine has a key, with its public half; with the note and without the key, the person is told
+├── pairing-codes.txt   # The pairing codes this computer's windows gave out, shared by the GUI and the TUI (LanPairingLimit, RigKeys); the node counts its own in memory
 ├── node.journal        # The node's crash journal: what it holds, gone once it holds nothing (NodeJournal)
 ├── lan-node-id.txt     # tianwen-server's stable LAN NodeId, the key remote-rig bindings persist against
 └── machine-paths.json  # Where this development machine keeps scratch, datasets and archives (training/ scripts only, nothing under src/ reads it; training/denoise/machine-paths.example.json)

@@ -124,9 +124,10 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>). Version 7 (2026-12-24, #2815): each frame's sky is
     /// levelled place by place before it is drizzled or clipped, as in <see cref="StackOperation"/>'s version 4. Version 8 (2026-12-24, #2916): a colour that
     /// the lens draws larger than green is made as small as green, and red and blue are read off all stars together, as in its version 5. Version 9
-    /// (2026-12-24, #2922): a camera's two greens are brought to one level, as in its version 6.</remarks>
+    /// (2026-12-24, #2922): a camera's two greens are brought to one level, as in its version 6. Version 10 (2026-12-27, #453): the sensor's known defects are
+    /// repaired before the demosaic, as in its version 7.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 9, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 10, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

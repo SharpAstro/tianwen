@@ -11,9 +11,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpAstro.AppShell;
 using Shouldly;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -123,7 +125,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
 
     /// <param name="withFilterWheel">Gives the rig's OTA the fake wheel (L, R, G, B; focus offsets 0, +20, 0, -15), as a mono camera's.</param>
     public static async Task<GuiNodeHarness> StartAsync(ITestOutputHelper output, CancellationToken ct, bool remoteOnScreen = false,
-        bool withFilterWheel = false)
+        bool withFilterWheel = false, IPeerTable? peers = null)
     {
         // First, so the node's own start-up is watched as well: a stall there (8 to 16 s, measured) spends the test's time
         // before its first wait begins, and nothing else in the output would say so (#2023).
@@ -165,7 +167,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
                 await hub.ConnectAsync(wheel, ct);
             }
 
-            var gui = ComposeClient(output);
+            var gui = ComposeClient(output, peers);
             var (services, cts, appState, contexts, skyMap, bus, tracker, equipment, planner, session, handler) = gui;
 
             // In the mode of the harness's node (not local-only), whatever the test process's environment says.
@@ -191,7 +193,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     /// The GUI's client half as a window composes it, connected to no node yet: its signal handler and the states it
     /// writes, over an empty sky, no comets and no plate solver. This harness's, and a probe's on a real tianwen-server.
     /// </summary>
-    internal static GuiClient ComposeClient(ITestOutputHelper output)
+    internal static GuiClient ComposeClient(ITestOutputHelper output, IPeerTable? peers = null)
     {
         // An empty sky for the planner: a full recompute walks every visible cell of the catalogue's grid.
         var catalog = Substitute.For<ICelestialObjectDB>();
@@ -215,7 +217,7 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             .AddSingleton(Substitute.For<IPlateSolverFactory>())
             .BuildServiceProvider();
 
-        var appState = new GuiAppState();
+        var appState = new GuiAppState { PeerTable = peers };
         var contexts = new ViewContexts();
         var skyMap = new SkyMapState();
         var bus = new SignalBus();
@@ -307,12 +309,16 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
     /// A real rig on the LAN (P6b): a node of its own over loopback TCP, which it treats as the LAN, holding a mount, a camera
     /// and a focuser of its own under an active profile with a site; connected as <see cref="RemoteRigActions"/> connects a
     /// bound rig (through the handler's grants, into its registry) and put on screen, its profile and access read once.
-    /// This client holds no grant on it until the test gives one (<see cref="GrantAsync"/>).
+    /// This client holds no grant on it until the test gives one (<see cref="GrantAsync"/>), or, not <paramref name="paired"/>,
+    /// neither a grant nor the rig's key.
     /// </summary>
+    /// <param name="withItsOwnSocket">The rig's node listens on its socket as well, so a window can be composed on the rig
+    /// itself (<see cref="ConnectRigWindowAsync"/>).</param>
+    /// <param name="configure">Registers services last on the rig's node.</param>
     public async Task<(NodeHarness Node, RemoteRigConnection Connection, Profile Profile)> ConnectRigAsync(ITestOutputHelper output,
-        CancellationToken ct)
+        CancellationToken ct, bool paired = true, bool withItsOwnSocket = false, Action<IServiceCollection>? configure = null)
     {
-        var node = await NodeHarness.StartAsync(output, ct);
+        var node = await NodeHarness.StartAsync(output, ct, configure, onItsSocket: withItsOwnSocket, lanAsWell: withItsOwnSocket);
         _rigs.Add(node);
         var mount = new FakeDevice(DeviceType.Mount, 2);
         var camera = new FakeDevice(DeviceType.Camera, 2);
@@ -336,9 +342,20 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
             BindingId = Guid.NewGuid(),
             NodeId = nodeId,
             Alias = "Observatory",
-            LastAddress = node.Transport.BaseAddress.ToString(),
+            LastAddress = (node.LanAddress ?? node.Transport.BaseAddress).ToString(),
+            Paired = paired,
         };
-        var rig = RemoteRigConnection.TryConnect(binding, Contexts, peers: null, AppState.NodeGrants, SystemTimeProvider.Instance,
+        // As after a pairing: this window holds the rig's key, so its connection is encrypted from the first request on. The
+        // node grants the window's own key only when the test says so (GrantAsync).
+        var external = _services.GetRequiredService<IExternal>();
+        AppState.RigKeys = new RigKeys(new FileCredentialStore(Path.Combine(external.AppDataFolder.FullName, "Secrets")),
+            external.AppDataFolder, SystemTimeProvider.Instance, NullLogger.Instance);
+        if (paired)
+        {
+            await AppState.RigKeys.OwnForPairingAsync(ct);
+            AppState.RigKeys.Keep(nodeId, (await node.App.Services.GetRequiredService<LanDeviceKeys>().ReadOrMakeAsync(ct)).Public);
+        }
+        var rig = RemoteRigConnection.TryConnect(binding, Contexts, peers: null, AppState.RigKeys, SystemTimeProvider.Instance,
             NullLogger.Instance, _cts.Token).ShouldNotBeNull();
         _rigs.Add(rig);
         Handler.Rigs.Upsert(binding);
@@ -349,11 +366,40 @@ internal sealed class GuiNodeHarness : IAsyncDisposable
         return (node, rig, profile);
     }
 
-    /// <summary>Grants this client control of <paramref name="rig"/>, as the rig's owner would, and has its view learn it.</summary>
-    public static async Task GrantAsync(NodeHarness node, RemoteRigConnection rig, CancellationToken ct)
+    /// <summary>
+    /// The window on the rig's own computer: a second GUI client with a data folder of its own, connected to the rig's node
+    /// on its socket as that computer's window connects at start. The node must have been started with one
+    /// (<c>withItsOwnSocket</c>). Gone before the rig's node is.
+    /// </summary>
+    public async Task<GuiClient> ConnectRigWindowAsync(ITestOutputHelper output, NodeHarness node, CancellationToken ct)
     {
-        var issued = await node.App.Services.GetRequiredService<TianWen.Hosting.NodeAccess>().GrantAsync("This computer", ct);
-        rig.Transport.Grant.Token = issued.Token;
+        var socketPath = node.SocketPath ?? throw new InvalidOperationException("The rig's node has no socket of its own");
+        var window = ComposeClient(output);
+        _rigs.Add(new GuiClientEnd(window));
+        await window.ConnectAsync(socketPath, LocalOnlyMode.Off, includeFake: true, ct);
+        return window;
+    }
+
+    private sealed class GuiClientEnd(GuiClient window) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await window.Cts.CancelAsync();
+            await window.Tracker.DrainAsync();
+            if (window.AppState.LocalNode is { } local)
+            {
+                await local.DisposeAsync();
+            }
+            await window.Services.DisposeAsync();
+            window.Cts.Dispose();
+        }
+    }
+
+    /// <summary>Grants this client control of <paramref name="rig"/>, as a pairing would, and has its view learn it.</summary>
+    public async Task GrantAsync(NodeHarness node, RemoteRigConnection rig, CancellationToken ct)
+    {
+        var own = await AppState.RigKeys.ShouldNotBeNull().OwnForPairingAsync(ct);
+        await node.App.Services.GetRequiredService<TianWen.Hosting.NodeAccess>().GrantAsync("this-computer", own.Public, ct);
         await rig.RefreshAccessNowAsync(ct);
         rig.MayCommand.ShouldBeTrue();
     }

@@ -71,6 +71,12 @@ namespace TianWen.UI.Abstractions
         /// </para>
         /// </summary>
         public DateTimeOffset? LastSeenUtc { get; init; }
+
+        /// <summary>
+        /// Whether this computer is paired with the rig (#2981): set when its key is kept, and gone only when a person removes
+        /// the rig. With it set and no key to be read the window opens no connection to the rig.
+        /// </summary>
+        public bool Paired { get; set; }
     }
 
     /// <summary>
@@ -127,7 +133,10 @@ namespace TianWen.UI.Abstractions
 
                 if (binding is not null)
                 {
-                    loaded.Add(binding);
+                    // The alias is a name that came over the network once: shown only as such a name may be (#2981).
+                    loaded.Add(RigNames.Shown(binding.Alias) is null
+                        ? binding with { Alias = Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var at) ? at.Host : "a rig" }
+                        : binding);
                 }
             }
 

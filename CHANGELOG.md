@@ -33,6 +33,23 @@ other commit hash from before 2026-04-22 no longer resolves anywhere.
 
 ## 12.0
 
+**A window and a rig pair by two typed codes** (#2981). Instead of a token sent with each request over plain HTTP, the
+window shows a code of six digits that is typed on the rig (on its screen, in its terminal, or `tianwen node allow
+<code>`), the rig then shows a second one that is typed on the window, and from then on everything between them is encrypted
+and each proves its key. **Every window pairs once again**: a grant from before ends at the node's first start, and a kept
+token is dropped. The node's wire is version 5, so **both computers need the update** to pair; seeing goes on.
+A paired rig is taken only by its key: over plain HTTP a window only watches, a rig is chosen by its binding and never
+by a name, one whose key cannot be read is said so and sent nothing until it is paired again, and no request to a rig
+follows a redirect or asks a proxy. Every grant and every application allowed says which grant made it, and a revoke
+ends the grant with all it made and names each. The node's TCP port answers only a `Host` that is an address, `localhost`
+or the computer's name (anything else is a 421), so an app that reaches a rig by another DNS name now has to use one of
+these. A browser page asks the node only from an origin of its own network (another is a 403), and a page outside it
+commands nothing as an allowed application. `tianwen node` talks to this computer's own node on its socket only.
+
+**The window listens for rigs and announces nothing** (SharpAstro.LAN 3.3). It had announced itself with port 0, which 3.3 takes for no announce, and
+nothing looked for it. `tianwen-server` announces its port as before, so a window or a server from before sees the other. Off Windows the file of a
+stored secret, and the `Secrets` folder where there is none yet, are the owner's alone from the moment they are made (SharpAstro.AppShell 1.9.541).
+
 **`SharpAstro.TianWen` no longer references DIR.Lib** (#2826 part 1). Its two drawings, the plate-solve
 annotation's marks and the focus V-curve chart, now draw on `SharpAstro.Raster`'s `RgbaImage`, so a consumer that took
 DIR.Lib only through TianWen.Lib stops restoring it. The pixels moved with Raster 4.4's ellipses, which follow the
@@ -65,6 +82,15 @@ by nearly three times its grain. Each frame's sky is now levelled place by place
 tree or a thick cloud before part of its sky has no part in the stack there, so the stars behind it keep their light. `dataset build` prints
 how far each stack's rows, columns and checkerboard stand apart and warns of a striped one, and `dataset check-training` fails data cut from one. A
 store's sessions stay as they are; `--rebuild-session` stacks one again.
+
+**No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
+themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the sky
+hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known
+defects repaired from the pixels beside them before its colours are worked out, and a star that lies on such a pixel keeps its colour. A camera without a cooler
+was worse off: so many of its pixels are warm that its map came out empty, for Bayer drizzle too. It now holds the hottest hundredth. A night without a fitting
+dark takes the map from another dark of the same camera, whatever its settings; that dark is not subtracted. The map that is read off the photos themselves no longer
+takes the edges of bright stars and the grain of a bright nebula for defects. And a night on which the telescope hardly moved between the photos is no longer drizzled by
+itself, which left pixels without data inside the picture; `--strategy BayerDrizzle` still does it.
 
 **No fine rows in green from a camera whose two greens differ** (#2922). A colour camera has two green pixels in every cell, and some sensors read one of them a
 little brighter; on the ASI462MC they are a fifth of the noise apart. The demosaic drew that into the photo as faint rows, which stacking brought
@@ -378,6 +404,17 @@ out again once a limit has stopped it, whatever it was waiting for just then.
 left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
 correction lost the target, and an OnStep tracked on after a run that ended in one. The stop now waits for the correction to end, two or three seconds at most.
 
+**The last word counts for an LX200 and an OnStep.** A goto, a move and the way home take several commands, and a stop or a park that came while they were going out was overtaken by
+the rest of them: the mount set off behind it. An abort came too early for a goto that was just being sent, and then it was not even passed on, nor was it for a move whose button
+was held. Now nothing sets out behind what ended it, and an abort is always sent. With it:
+- a sync that came in the middle of a goto no longer sends the mount to where the sync said that it was;
+- a second goto that comes while the first is being sent is refused. The mount got both, and an OnStep halts then and goes nowhere;
+- tracking that is turned off again at once stays off;
+- a park, or the way home, that is aborted says so at once. An OnStep's was waited for, for four minutes.
+
+**A stop is carried out though the app that asked for it is gone by then**, with every mount. Over Alpaca and N.I.N.A.'s API it was given up on with its request: an app that hung up too
+early had one axis stopped and the other slew on, or nothing stopped at all.
+
 **A run outlasts a guider that is gone for a while.** A PHD2 that was closed when a run was about to slew, dither, refocus, flip, or pause for cloud ended the
 night with "Unexpected error". The run waits up to five minutes for it now, connects it as soon as it is back and guides on; where it stays away
 the run ends and says so. A mount that stops answering on its way to where the run focuses, to where the guider calibrates, or over the meridian
@@ -399,6 +436,37 @@ parked and a run may not unpark it say so now; they blamed a device that would n
 ended as "Flats complete". Such a run has failed now, and says why and what to do: "It is too late for evening sky flats. They are taken until the Sun is 14°
 below the horizon, and it is 20° below the horizon now." Where only some filters got theirs, the others are named, and `tianwen flats` answers with exit code 2.
 
+**A SkyWatcher that misses a command is told again.** On a loose cable or a weak Wi-Fi a command gets lost now and then. TianWen wrote that in its log and went on
+as though the mount had heard it: one that was told to stop, at its limit too, went on turning, a move at 8x ran at half the speed of the stars, and a mount
+that had not said how many steps it turns came up connected and then neither slewed nor tracked. A command is given up to three times now, and if the mount
+takes none of them you are told that it did not. With it:
+- a sync of a mount that tracks stops it for a moment first. Sky-Watcher's own document says that a mount takes a sync only while it stands, and TianWen
+  counted it as done without looking;
+- a slew that the mount did not take is said to have failed, and is over. TianWen took it for finished, with the mount where it had been, or sent it after all the
+  next time it asked where the mount is;
+- a guide pulse is as long as it was asked for, also where the answer to its start gets lost;
+- an eastward guide pulse at a guide rate of 1.0x holds RA all but still, as it is meant to. Where a mount's clock is fast for its gearing, RA turned on at some
+  other speed;
+- an answer that comes late, over a slow line, is no longer taken for the answer to the next question;
+- a mount that lost its power is noticed the next time it is asked, where it could take a minute after a guide pulse;
+- a camera on the mount's shutter port has its shutter closed when the exposure is cancelled.
+
+**Letting go of a direction button no longer stops a SkyWatcher's tracking.** It did so every time: both axes are told to stop then, and RA, which only
+tracked, stood still from there on. A SkyWatcher gives the same answer when it tracks as when a button turns it in RA, and TianWen mixed the two up elsewhere as well. A button
+held while a safety limit parked the mount set it tracking again as it was let go of, out of its park. On a mount that did not track, so did one whose speed was changed while
+it was held. And a mount that lost its power while one was held tracked by itself after the next sync.
+
+**The last word counts for a SkyWatcher.** What it is told takes several commands, and a stop that came while they were going out was overtaken by the rest of them. After a
+quick tap on a button, given by an app over Alpaca or N.I.N.A.'s API, the mount ran on with nobody holding it. It tracked on though tracking had been turned off again at once, or
+though a sync had been aborted. Now it ends up as if it had been told one thing after the other, however quickly they follow. A direction button also ends going home, as it
+ends a park, and a guide pulse no longer ends what is given while it runs, such as tracking or a button in Dec. A stop is carried out to its end, too: where the app that asked
+for it was gone by then, RA could stand and Dec slew on. What an app asks for and gives up on before the mount was told any of it leaves the mount as it was. And after a slew the
+mount tracks, also where the app that watched it is gone at that very moment: it could stand still at its target. Nor does a sync fail any more, or leave the mount standing, where
+a guide pulse sets out at the same moment. And an axis stops at the end of a guide pulse, or as its button is let go of, also where something that was asked for meanwhile has
+failed, such as a slew or a park. It could go on turning.
+
+**This has run against a simulated mount only**, so a report from a real one is welcome.
+
 **A SkyWatcher is parked when it is there.** TianWen said "parked" as the mount set out, up to a minute early, which is too early for a roof that closes on that
 word. A run let go of the mount then, and the next evening it was asked about as a mount that had lost its power, or the run ended at that question with nobody
 there. A mount that tracks on by itself after a slew turned away from its park position all day. It says so once it stands there now, as ASCOM asks, and slews
@@ -409,6 +477,13 @@ another program gives a SkyWatcher ends its way home too, where the mount was se
 **PHD2 guides with the profile chosen in the Equipment tab.** It guided with whichever one stood in PHD2, since TianWen compared the chosen name with itself.
 A chosen profile that PHD2 does not have ends the start of a run, which says so. A profile with `#`, `?` or `%` in its name has to be chosen once more: its
 name was cut or changed in the guider's address.
+
+**An external plate solver gets the photo's name as one word, whatever is in it.** ASTAP and `solve-field`, also in WSL and in Cygwin, are given their
+arguments one by one and no shell reads them. Their numbers have a decimal point on every computer, also where Windows writes a comma. For who extends
+`ExternalProcessPlateSolverBase`: its three `Format...` methods and `StartRedirectedProcess` take and return a list of words instead of one text.
+
+**A search for devices passes over an answer it cannot read.** WiFi cameras, OnStep and SkyWatcher mounts and Alpaca devices are looked for by asking the network, where anything
+may answer: a packet that is cut short, or is no answer, no longer ends the search. It goes on to ask 64 devices at most.
 
 ## 11.0
 

@@ -76,8 +76,17 @@ Proven from a plane on 2026-10-29: a Debug `tianwen-fits` started local-only was
 **`TianWen.UI.Web` is IN the solution as of 2026-08-31.** Its exclusion rested on the *deploy* being
 heavy -- `pages.yml` is a mono AOT publish, far too heavy for the per-push loop -- but that is an
 argument about `publish`, not about `build`. A plain solution build compiles it interpreted, with no
-AOT and no relink, so it needs no `wasm-tools` workload; measured cost is **+4 s on a no-op
-incremental build** (5.1 s -> 9.1 s).
+AOT. Where the `wasm-tools` workload is not installed, as in CI, it does not relink either and needs no
+workload; measured cost is **+4 s on a no-op incremental build** (5.1 s -> 9.1 s).
+
+**Where `wasm-tools` is installed, a plain build links with emcc too**, because the project sets
+`InvariantGlobalization`. The emscripten packs bring their own Node, which refuses options meant for the
+machine's Node: a machine that sets `NODE_OPTIONS=--use-system-ca` failed there, with node returning 9
+and then `MSB3073` from `BrowserWasmApp.targets` (#2906). The web project therefore blanks
+`NODE_OPTIONS` for the emscripten steps only, with an `EmscriptenEnvVars` item; the machine's variable is
+left as it is. CI has no workload, so no build there would see that item go, and
+`EmscriptenNodeOptionsTests` guards it. A second build skips the link as up to date, so a check of it
+needs `--no-incremental -p:BuildProjectReferences=false`.
 
 What that buys is the failure it now catches. The web host consumes `TianWen.UI.Abstractions` from
 `.razor` files, and those sit in exactly the blind spot of both local checks: a rename sweep filtered
@@ -94,7 +103,7 @@ consumes it.
 
 **Being outside the solution is not a reason to be outside CI, and for a while it was treated as one.**
 `dotnet.yml`'s `build` job now compiles both projects explicitly, after its artifact uploads, the QUICK
-way: interpreted, no AOT, no relink (so no `wasm-tools` workload), reusing the libraries the job just
+way: interpreted, no AOT, no relink (the runner has no `wasm-tools` workload), reusing the libraries the job just
 built, and passing the same `-p:Version` so nothing rebuilds. That closes the hole where a change to
 `TianWen.UI.Abstractions` -- or a sibling pin bump moving `WebGl.Renderer` -- broke the web host and no
 PR check could say so; it surfaced only in `pages.yml`, after merge, as a broken deploy of main. It
@@ -136,11 +145,11 @@ graph.
 
 It was seven hand-edited places until then. `<VersionMajorMinor>` lives in `src/Directory.Build.props`
 and everything derives: `VersionPrefix` for every project (guarded on empty so CI's `-p:Version` wins),
-`AssemblyVersion` in `TianWen.Lib.csproj` as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
+`AssemblyVersion` for every project as `$(VersionMajorMinor).0.0`, and CI's `VERSION_PREFIX`.
 `/bump-version` edits the one line. **A version literal in a csproj or the workflow is a regression**;
 delete it and let it derive.
 
-Three things specific to this repo:
+Four things specific to this repo:
 
 - **The read-back writes BOTH `$GITHUB_ENV` and a `build` job output**, because `$GITHUB_ENV` is
   **per-job** and five jobs here consume `VERSION_PREFIX` (`build`, `test-unit`, `test-functional`,
@@ -156,6 +165,12 @@ Three things specific to this repo:
   its own, so a local `dotnet build` packed it at the SDK default **1.0.0** while its `AssemblyVersion`
   read 6.1; there was a 43 MB `TianWen.Lib.1.0.0.nupkg` sitting in `bin/Release` to prove it. The
   shared `VersionPrefix` now covers every project.
+- **The assembly version is `Major.Minor.0.0` in every project, never made from the package version.** A part of an
+  assembly version ends at 65534, and the patch CI stamps is `<run><attempt>`. Until 2026-12-26 only `TianWen.Lib` and
+  `TianWen.Devices.Native` set their own; the SDK made the others' from `-p:Version`, so from run 6554 on (12.0.65541) every
+  build failed with CS7034, on every PR, in the merge queue and on main. The package version and the informational version
+  have no such limit. What is left at 65535 is the run number alone, in the file version (`<run>.<attempt>`) and in the Store
+  package's version.
 - **A push to main does not test a tree its PR already tested** (#1287). `build`'s "Was this tree
   already tested on its PR" step exports `tested-on-pr`, and `test-unit` and `test-functional` skip on
   it. It is true only when the pushed tree is the tree of the merged PR's head and that PR's own CI/CD

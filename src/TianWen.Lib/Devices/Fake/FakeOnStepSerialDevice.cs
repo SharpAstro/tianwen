@@ -33,6 +33,13 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
     private bool _atHome;
 
     private ITimer? _homeTimer;
+    private bool _isGoingHome;
+
+    /// <summary>On a goto, to the park or on its way home, which is all the same to the mount and to whoever asks it (<c>TrackingMoveTo</c> in firmware 4.24).</summary>
+    private bool IsOnItsWay => _isSlewing || _isGoingHome || CurrentParkState is ParkState.Parking;
+
+    /// <summary>A pulse, or a direction that is held.</summary>
+    private bool IsGuiding => IsPulseGuiding || !Moving.IsEmpty;
 
     /// <summary>What <c>:hC#</c> comes to: <see cref="HomeReached"/>, <see cref="HomeFails"/> or <see cref="HomeNever"/>; see <see cref="DeviceQueryKey.HomeOutcome"/>.</summary>
     private readonly string _homeOutcome;
@@ -118,18 +125,27 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
                 _responseBuffer.Append(GetPierSideChar()).Append('#');
                 return true;
 
-            // Firmware 4.24 refuses a park and a goto while a guide pulse runs (validateGoto in its Goto.ino); OnStepX ends the pulse first.
-            case ":hP#" when IsPulseGuiding:
+            // Firmware 4.24 refuses a park, a goto and the way home while a guide pulse runs or a direction is held (validateGoto in its Goto.ino); OnStepX ends the pulse first.
+            // And while it moves, be it on a goto or on its way to the park already (park() in its Park.ino). OnStepX takes the second park.
+            case ":hP#" when IsGuiding || IsOnItsWay:
                 _responseBuffer.Append('0');
                 return true;
 
-            // And a park while it moves, be it on a goto or on its way to the park already (park() in its Park.ino). OnStepX takes the second one.
-            case ":hP#" when _isSlewing || CurrentParkState is ParkState.Parking:
-                _responseBuffer.Append('0');
+            case ":MS#" when IsGuiding || IsOnItsWay:
+                _responseBuffer.Append(IsOnItsWay ? '5' : '8');
                 return true;
 
-            case ":MS#" when IsPulseGuiding:
-                _responseBuffer.Append('8');
+            // Says nothing of it, and ends a direction that is held (Command.ino).
+            case ":hC#" when IsGuiding || IsOnItsWay:
+                Moving = [];
+                return true;
+
+            // Nor of a direction that it does not take (startGuideAxis1 in its Guide.ino).
+            case ":Me#" or ":Mw#" or ":Mn#" or ":Ms#" when IsOnItsWay || CurrentParkState is ParkState.Parked:
+                return true;
+
+            case ":Te#" or ":Td#" when IsOnItsWay || (dataStr is ":Te#" && CurrentParkState is ParkState.Parked):
+                _responseBuffer.Append('0');
                 return true;
 
             case ":hP#":
@@ -183,13 +199,26 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
                 return true;
 
             case ":Me#" or ":Mw#" or ":Mn#" or ":Ms#":
-                // Recorded, not modelled: the fake's axes do not move under a move-axis.
-                Moving = Moving.Add(dataStr[2]);
+                // Recorded, not modelled: the fake's axes do not move under a move-axis. An axis goes one way: the new direction takes the place of the old one
+                // (startGuideAxis1 in firmware 4.24's Guide.ino).
+                Moving = Moving.Except(DirectionsOf(dataStr[2])).Add(dataStr[2]);
                 return true;
 
             case ":Qe#" or ":Qw#" or ":Qn#" or ":Qs#":
-                Moving = Moving.Remove(dataStr[2]);
+                // Either one stops its axis, whichever way that goes (stopGuideAxis1).
+                Moving = Moving.Except(DirectionsOf(dataStr[2]));
                 return true;
+
+            case ":Q#":
+                // Ends whatever moves, a park and the way home too, and leaves the tracking alone (stopSlewingAndTracking(SS_ALL_FAST)). An aborted park is none (MoveTo.ino).
+                Moving = [];
+                _isGoingHome = false;
+                Interlocked.Exchange(ref _homeTimer, null)?.Dispose();
+                if (CurrentParkState is ParkState.Parking)
+                {
+                    Unpark();
+                }
+                return false; // and the base halts the goto
 
             // The clock, acknowledged as the Meade document has it (1 valid, 0 invalid) and with no "Updating Planetary
             // Data" lines after :SC. The fake's clock is the time provider's, so what is set does not change what it reads back.
@@ -242,6 +271,8 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
                 return false;
         }
     }
+
+    private static string DirectionsOf(char direction) => direction is 'e' or 'w' ? "ew" : "ns";
 
     private static bool TryParseOnStepUtcOffset(string argument, out TimeSpan offset)
     {
@@ -296,8 +327,8 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
             _responseBuffer.Append('n');
         }
 
-        // Goto: 'N' = no goto in progress, omit while slewing. The way to the park is one.
-        if (!_isSlewing && CurrentParkState is not ParkState.Parking)
+        // Goto: 'N' = no goto in progress, omit while slewing. The way to the park is one, and the way home.
+        if (!IsOnItsWay)
         {
             _responseBuffer.Append('N');
         }
@@ -357,7 +388,7 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
 
     private void BeginHome()
     {
-        _isSlewing = false;
+        _isGoingHome = true;
         _atHome = false;
         if (_homeOutcome is HomeNever)
         {
@@ -369,6 +400,7 @@ internal sealed class FakeOnStepSerialDevice : FakeMeadeLX200SerialDevice
             {
                 lock (_lockObj)
                 {
+                    _isGoingHome = false;
                     if (_homeOutcome is HomeFails)
                     {
                         SetParkState(ParkState.Failed);
