@@ -65,7 +65,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         for (var c = 0; c < level.Length; c++)
         {
             var channel = c;
-            level[c] = LevelOf([.. readings.Select(frame => frame[channel])], grid.Blocks);
+            level[c] = LevelOfChannel([.. readings.Select(frame => frame[channel])], grid.Blocks);
             grid.Hold(level[c]);
         }
         return level;
@@ -80,7 +80,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by a thousandth of a pixel's noise.</summary>
     private const int Rounds = 6;
 
-    private static float[] LevelOf(float[][] frames, int blocks)
+    private static float[] LevelOfChannel(float[][] frames, int blocks)
     {
         var shape = new float[blocks];
         var height = HeightsOver(shape, frames);
