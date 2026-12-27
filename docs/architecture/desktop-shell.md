@@ -73,7 +73,7 @@ certificate recipe and the free-versus-paid table; what belongs here is the deci
   as does moving the data to `Contents/Resources` (Apple's own layout, and the thing that breaks
   `AppContext.BaseDirectory`); dropping `--deep` from the verify fixes nothing, because the failure
   is not in the verify. A non-Mach-O file's signature lives in an extended attribute, which survives
-  the `cp -R` into the image staging and `hdiutil`, verified on the mounted `.dmg`.
+  the `cp -R` into the image and `hdiutil convert`, verified on the mounted `.dmg`.
 - **Debug artefacts are stripped before signing** (`*.pdb`, and the `*.dSYM` the AOT publish leaves
   beside the binary). They would sign fine now; they are dropped because symbolication uses the raw
   `publish/` artifact and never the `.app`, and the `.dSYM` alone is 34.8 MB of a 177 MB tree.

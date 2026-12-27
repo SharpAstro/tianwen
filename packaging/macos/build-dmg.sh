@@ -258,10 +258,6 @@ log "signed $signed_code Mach-O files, $signed_data data files, the executable a
 # Disk image: the .app beside an /Applications link, compressed, then signed like the app.
 # ---------------------------------------------------------------------------------------------
 have hdiutil || die "hdiutil is required to build the image"
-staging="$work/dmg-root"
-mkdir -p "$staging"
-cp -R "$bundle" "$staging/"
-ln -s /Applications "$staging/Applications"
 mkdir -p "$(dirname "$out")"
 rm -f "$out"
 # The image is sized here, never left to hdiutil's -srcfolder estimate: from 10.0 (the ONNX models
@@ -269,10 +265,28 @@ rm -f "$out"
 # all five tries of a retry on the FITS x64 image with "hdiutil: create failed - No space left on
 # device" inside /Volumes/Astro Photo Viewer. Release 10.0.3404 had lost the same step three times
 # with no message at all, because -quiet hid it; it stays off, so a failure says what it is.
-# Size: what the staged tree occupies, plus a quarter and 64 MB for the filesystem's own overhead.
-staged_mb=$(du -sm "$staging" | cut -f1)
-image_mb=$((staged_mb + staged_mb / 4 + 64))
-hdiutil create -volname "$display" -srcfolder "$staging" -size "${image_mb}m" -ov -format UDZO "$out"
+# Size: what the app occupies, plus a quarter and 64 MB for the filesystem's own overhead.
+app_mb=$(du -sm "$bundle" | cut -f1)
+image_mb=$((app_mb + app_mb / 4 + 64))
+# The volume is filled and ejected here, not by hdiutil create -srcfolder. That gives up with "create
+# failed - Resource busy" when something still reads the volume ten seconds after it was filled, as
+# macOS's own malware scanner may: one image of release build 6635. Here the eject waits until the
+# volume is let go, for two minutes at most.
+image="$work/image.dmg"
+volume="$work/volume"
+mkdir "$volume"
+hdiutil create -volname "$display" -fs APFS -size "${image_mb}m" "$image"
+hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen
+trap 'hdiutil detach "$volume" -force; rm -rf "$work"' EXIT
+cp -R "$bundle" "$volume/"
+ln -s /Applications "$volume/Applications"
+eject_by=$((SECONDS + 120))
+until hdiutil detach "$volume"; do
+  [ "$SECONDS" -lt "$eject_by" ] || die "the volume of $out is still in use after two minutes"
+  sleep 2
+done
+trap 'rm -rf "$work"' EXIT
+hdiutil convert "$image" -format UDZO -o "$out"
 if [ "$identity" != "-" ]; then
   codesign --force --sign "$identity" --timestamp "$out"
 fi
