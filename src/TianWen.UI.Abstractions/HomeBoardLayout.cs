@@ -1230,14 +1230,14 @@ namespace TianWen.UI.Abstractions
             rows.Add(Layout.Builder.HStack([.. actions]).WithGap(6f).RowH(buttons));
             rows.Add(FormRowLayout.Paragraph(sharing.AskStatus(), font, body));
 
-            // No height of its own beyond the floor: an asking board is always the card grid, which measures it.
+            // No height of its own, not even the floor: it is as tall as its rows, and an asking board is always the card
+            // grid, which measures it.
             return Layout.Builder.VStack([.. rows])
                 .WithGap(RowGap)
                 .Pad(CardPadding)
                 .Bg(fill)
                 .Radius(CardRadius)
-                .WStar()
-                .HClamp(CardHeight);
+                .WStar();
         }
 
         /// <summary>

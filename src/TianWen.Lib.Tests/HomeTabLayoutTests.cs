@@ -534,6 +534,67 @@ namespace TianWen.Lib.Tests
             card.Height.ShouldBe(8);
         }
 
+        // #2997: an asking card sizes itself, with no floor under it, so one alone in its grid row is no taller than its
+        // rows. It has no code yet, which is where it is shortest: well under CardHeight.
+        private static ImmutableArray<RigCard> TwoQuietAndAnAsking() =>
+        [
+            Card("This computer"),
+            Card("Backyard"),
+            Card("Observatory") with
+            {
+                Sharing = new RigSharing(false, new ControlAsk(ControlAskState.Asking, null), null),
+            },
+        ];
+
+        /// <summary>
+        /// The asking card, which takes no press, so it is found as the box two levels above its Cancel button.
+        /// </summary>
+        private static (Rect<T> Card, T LastRowBottom) AskingCardAndLastRow<T>(IReadOnlyList<Layout.ArrangedNode<T>> nodes)
+            where T : INumber<T>
+        {
+            var button = Enumerable.Range(0, nodes.Count)
+                .First(i => nodes[i].Node.Hit is HitResult.ButtonHit { Action: "HomeAsk:Observatory" });
+            var at = Enumerable.Range(0, button).Last(i => nodes[i].Depth == nodes[button].Depth - 2);
+            var card = nodes[at];
+            var bottom = nodes.Skip(at + 1).TakeWhile(n => n.Depth > card.Depth).Where(n => n.Depth == card.Depth + 1)
+                .Select(n => n.Bounds.Y + n.Bounds.Height).Max();
+            return (card.Bounds, bottom ?? T.Zero);
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
+        public void AnAskingCardAloneInItsRowEndsOnePaddingUnderItsLastRowOnAWindow(float scale)
+        {
+            using var renderer = new RgbaImageRenderer((uint)(620 * scale), (uint)(900 * scale));
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+            tab.Render(new GuiAppState { HomeCards = TwoQuietAndAnAsking(), HomeBoardView = HomeBoardView.Cards },
+                new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+            HomeSharingTests.Keep(renderer, $"home-cards-asking-alone-620-{scale:0.0}");
+
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            tab.CollectPaintedNodes(nodes);
+            var (card, lastRow) = AskingCardAndLastRow(nodes);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            card.Y.ShouldBeGreaterThan(quiet.Y, "the asking card is alone in the second row");
+            (card.Y + card.Height - lastRow).ShouldBe(10f * scale, 0.5f);
+        }
+
+        [Fact]
+        public void AnAskingCardAloneInItsRowEndsWithItsLastRowOnATerminal()
+        {
+            var tree = HomeBoardLayout.Build(TwoQuietAndAnAsking(), HomeBoardStyle.Default, width: 60 * 8f, Now,
+                TerminalMeasure, bus: new SignalBus());
+            var nodes = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 60, 60), CellMeasureContext.PixelAuthored);
+
+            var (card, lastRow) = AskingCardAndLastRow(nodes);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            card.Y.ShouldBeGreaterThan(quiet.Y, "the asking card is alone in the second row");
+            (card.Y + card.Height).ShouldBe(lastRow);
+        }
+
         // #2997: the tallest card is as tall as the engine measures it, so it ends one padding under its last row, and
         // every card that is not asking shares its box. The capture is kept to PILOT_TEST_CAPTURE when set, to be looked at.
         [Theory]
