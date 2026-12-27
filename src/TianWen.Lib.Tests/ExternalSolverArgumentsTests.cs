@@ -1,6 +1,7 @@
 using Shouldly;
 using System;
 using System.Globalization;
+using System.Text;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
@@ -30,6 +31,8 @@ public class ExternalSolverArgumentsTests
         start.Arguments.ShouldBeEmpty();
         start.ArgumentList.ShouldBe([.. before, AnyName, "--no-plots"]);
         start.UseShellExecute.ShouldBeFalse();
+        // WSL's print UTF-8; one of the system's own prints as the system does.
+        start.StandardOutputEncoding.ShouldBe(fromWindows is PlatformID.Unix ? Encoding.UTF8 : null);
     }
 
     /// <summary>
@@ -47,6 +50,9 @@ public class ExternalSolverArgumentsTests
         start.ArgumentList.ShouldBeEmpty();
         start.Arguments.ShouldBe(line.Trim());
         start.UseShellExecute.ShouldBeFalse();
+        start.StandardOutputEncoding.ShouldBe(Encoding.UTF8);
+        // Without it an old Cygwin takes the quotes round a word with a letter outside ASCII for a part of the word. CI has none that old.
+        start.Environment["LC_ALL"].ShouldBe("en_US.UTF-8");
     }
 
     [Fact]

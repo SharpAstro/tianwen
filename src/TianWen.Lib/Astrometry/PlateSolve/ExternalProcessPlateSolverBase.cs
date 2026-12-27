@@ -281,6 +281,17 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
         start.CreateNoWindow = true;
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
+        if (fromWindows is not (null or PlatformID.Win32NT))
+        {
+            // These print UTF-8, where .NET would read the console's code page.
+            start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;
+        }
+        if (fromWindows is CygwinPlatformId or CygwinProgramPlatformId)
+        {
+            // The charset that Cygwin's runtime reads the line in: before a letter that its locale does not have, an old one (2.11) takes
+            // the quotes for a part of the word, and knows C.UTF-8 no better. This one goes before LANG and LC_CTYPE, whoever set them.
+            start.Environment["LC_ALL"] = "en_US.UTF-8";
+        }
         return start;
     }
 

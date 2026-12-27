@@ -88,11 +88,13 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
     [InlineData(ExternalProcessPlateSolverBase.CygwinProgramPlatformId)]
     public async Task AProgramOfCygwinsGetsTheWordsAsTheyAre(PlatformID way)
     {
-        string[] folders = OperatingSystem.IsWindows()
-            ? [.. new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cygwin_ansvr", "bin"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "usr", "bin") }.Where(Directory.Exists)]
-            : [""];
+        string[] folders = OperatingSystem.IsWindows() ? CygwinFolders() : [""];
         Assert.SkipWhen(folders.Length == 0, "neither Git nor a Cygwin is installed where they usually are");
-        string[] words = ["/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits", "C:\\Users\\O'Brien\\a.fits", "M31_{1,2}.fits", "*.fits", "@words", "~", "a\\\\\"b\\", "", "last"];
+        string[] words =
+        [
+            "/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits", "C:\\data\\O'Brien\\a.fits", "M31_{1,2}.fits", "*.fits", "@words", "~", "a\\\\\"b\\", "",
+            "C:\\data\\M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", "last",
+        ];
         var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
 
         foreach (var folder in folders)
@@ -105,6 +107,56 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
 
             printed.ReplaceLineEndings("\n").ShouldBe(string.Concat(words.Select(static word => $"[{word}]\n")), folder);
         }
+    }
+
+    /// <summary>
+    /// A solver of Cygwin's is given a file's path as Cygwin writes it, which <c>cygpath</c> says: the file's own name comes back from a
+    /// real one, whatever letters are in it.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task APathInCygwinsWritingHasTheFilesOwnName()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && CygwinFolders().Length > 0, "neither Git nor a Cygwin is installed where they usually are");
+
+        foreach (var folder in CygwinFolders())
+        {
+            var path = await new CygwinSolver(folder).PathAsync("C:\\data\\M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", TestContext.Current.CancellationToken);
+
+            path.ShouldStartWith("/", customMessage: folder);
+            path.ShouldEndWith("/data/M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", customMessage: folder);
+        }
+    }
+
+    // Where a Cygwin with a solver for Windows usually is, and Git, whose programs run on Cygwin's runtime.
+    private static string[] CygwinFolders() =>
+    [
+        .. new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cygwin_ansvr", "bin"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "usr", "bin"),
+        }.Where(Directory.Exists),
+    ];
+
+    /// <summary>A solver whose tool would be one of Cygwin's in <paramref name="folder"/>, for the path that it is given.</summary>
+    private sealed class CygwinSolver(string folder) : ExternalProcessPlateSolverBase(SystemTimeProvider.Instance)
+    {
+        public Task<string> PathAsync(string file, CancellationToken cancellationToken) => NormaliseFilePathAsync(file, cancellationToken);
+
+        public override string Name => "a solver of Cygwin's";
+
+        public override float Priority => 0f;
+
+        protected override PlatformID CommandPlatform => CygwinPlatformId;
+
+        protected override string? CommandFolder => folder;
+
+        protected override string CommandFile => "solve-field";
+
+        protected override ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range) => [];
+
+        protected override ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => [];
+
+        protected override ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition) => [];
     }
 
     /// <summary>
