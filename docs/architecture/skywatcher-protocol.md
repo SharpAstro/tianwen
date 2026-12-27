@@ -493,8 +493,8 @@ newer is not sent, and leaves that park alone.
 
 **Going home has a turn for each of its slews**, and none while the mount is on its way, which can take minutes. What ends a park ends it too, and it says so by throwing. It
 looks before each slew, since a mount that an abort stopped on its way reads as one whose slew is over. `IsSlewingAsync` says that the mount slews until it is over (`_goingHome`), also
-where both axes stand between two of its slews. Where it fails, or its caller gives up on it, both axes are told to stop: nobody else knows of that slew. A mount whose power went on
-its way reads home as well, so it asks the board for that before it says that it is there.
+where both axes stand between two of its slews. Where it fails, or its caller gives up on it, both axes are told to stop: nobody else knows of that slew. That has a turn, too, since
+something newer may be setting out by then, which ends the slew as well. A mount whose power went on its way reads home, so it asks the board for that before it says that it is there.
 
 *Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
 driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run

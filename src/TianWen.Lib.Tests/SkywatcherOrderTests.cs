@@ -633,6 +633,53 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         wrongs.Take(5).ShouldBeEmpty($"at {wrongs.Count} of {places} places");
     }
 
+    /// <summary>
+    /// Something newer may be setting out as the way home is given up on. That has the mount then, and is told no stop by the one that went home. Where it fails before it has begun, the
+    /// way home ends after all.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a jog in Dec", "RA stands, Dec 2.0 deg/s, then RA stands, Dec stands")]
+    [InlineData("a goto", "RA 1x, Dec stands, then RA 1x, Dec stands, at its target")]
+    [InlineData("tracking on", "RA 1x, Dec stands, then RA 1x, Dec stands")]
+    public async Task AWayHomeThatIsGivenUpOnLeavesTheMountToWhatIsNewer(string newer, string outcome)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await Task.Run(() =>
+        {
+            using var thread = new OneThread();
+            for (var steps = 0; steps < 5; steps++)
+            {
+                foreach (var isLost in new[] { false, true })
+                {
+                    using var caller = new CancellationTokenSource();
+                    // It has set out, the other one makes its first steps, and then it hears that it is given up on, and goes on at once.
+                    var (actual, _, trace) = TakeTurns(thread, "tracks", looks: 2, (rig, _) => rig.Mount.FindHomeAsync(caller.Token), Orders[newer],
+                        (isNewer, _) => isNewer && isLost ? LinkFault.CommandLost : LinkFault.None, isStoppedBeforeAnswers: false, turns: 3, (turn, step, last) =>
+                        {
+                            if (turn is 2)
+                            {
+                                caller.Cancel();
+                            }
+                            return turn is 0 ? last is not ":J2" : step < (turn is 1 ? steps : 4);
+                        }, ct);
+
+                    var when = $"given up on after {steps} steps of the other: {trace}";
+                    var stops = trace.Split(' ').Count(static command => command is ":K1" or ":K2");
+                    if (isLost)
+                    {
+                        actual.ShouldStartWith("RA stands, Dec stands, then RA stands, Dec stands", customMessage: when);
+                        stops.ShouldBe(4, $"those that it began with, and those of its end, {when}");
+                    }
+                    else
+                    {
+                        actual.ShouldStartWith(outcome, customMessage: when);
+                        stops.ShouldBe(2, $"those that it began with, {when}");
+                    }
+                }
+            }
+        }, ct);
+    }
+
     /// <summary>An abort ends the way home for whoever looks next, though the one who waits for that has not noticed yet.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AMountThatWasStoppedOnItsWayHomeDoesNotSlew()
@@ -655,6 +702,56 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         (await Should.ThrowAsync<InvalidOperationException>(async () => await rig.Mount.FindHomeAsync(ct))).Message.ShouldEndWith("was aborted");
 
         slews.ShouldBe(false);
+    }
+
+    /// <summary>A mount that is sent home twice goes there for the newer of the two, whatever becomes of the older. A button ends that still, and stops both axes.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task TheEndOfAWayHomeLeavesANewerOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct, looksUntilItStands: 0); // so that nobody waits before the mount is on its way
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var isOver = new TaskCompletionSource();
+        rig.Waits.HoldTheNextWait(isOver.Task);
+        var older = rig.Mount.FindHomeAsync(caller.Token).AsTask();
+        rig.Waits.HoldTheNextWait(isOver.Task);
+        var newer = rig.Mount.FindHomeAsync(ct).AsTask();
+
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(older);
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, Fast, ct);
+
+        (await OutcomeAsync(rig, ct)).ShouldBe("RA stands, Dec 2.0 deg/s, then RA stands, Dec stands");
+        isOver.SetResult();
+        (await Should.ThrowAsync<InvalidOperationException>(newer)).Message.ShouldEndWith("was aborted");
+    }
+
+    /// <summary>
+    /// A poll that goes on with a park lets whoever waits go first. A park that is asked for sets out all the same: the one that waits may give up on that, and nobody else would have
+    /// the mount set out where none polls it.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AParkSetsOutThoughSomebodyWaitsBehindIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var waits = Task.CompletedTask;
+        rig.Link.Watch();
+        rig.Link.DoBeforeTheNext(() =>
+        {
+            rig.Waits.HoldTheNextWait(new TaskCompletionSource().Task); // for its turn, until it is given up on
+            waits = rig.Mount.SetTrackingAsync(true, caller.Token).AsTask();
+            return Task.CompletedTask;
+        });
+
+        await rig.Mount.ParkAsync(ct);
+
+        rig.Link.Sent.Where(static sent => sent[1] is 'J').ShouldBe([":J1", ":J2"]);
+        waits.IsCompleted.ShouldBeFalse("premise");
+        await caller.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(waits);
+        (await OutcomeAsync(rig, ct)).ShouldEndWith(", parked");
     }
 
     /// <summary>

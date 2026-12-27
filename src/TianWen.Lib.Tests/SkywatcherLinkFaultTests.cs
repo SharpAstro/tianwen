@@ -237,6 +237,32 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             AwayFromHomeAsync,
             (rig, ct) => rig.Mount.FindHomeAsync(ct).AsTask(),
             (rig, _) => Task.FromResult(NotAtHome(rig))),
+        // What ends a slew stops both axes, and the one that it does not move itself has to have heard that.
+        ["jog in Dec during a goto"] = new(
+            async (rig, ct) =>
+            {
+                await FarFromHomeAsync(rig, ct);
+                await BeginGotoAsync(rig, degreesAway: 60, ct);
+                rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            },
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, JogDegPerSec, ct).AsTask(),
+            async (rig, ct) => await NotMovingAtAsync(rig, '2', JogDegPerSec, ct) ?? NotTracking(rig)),
+        ["jog in Dec during a park"] = new(
+            ParkingAsync,
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Seconary, JogDegPerSec, ct).AsTask(),
+            async (rig, ct) => await NotMovingAtAsync(rig, '2', JogDegPerSec, ct) ?? await StillRunningAsync(rig, "1", ct)),
+        ["jog in RA during a park"] = new(
+            ParkingAsync,
+            (rig, ct) => rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct).AsTask(),
+            async (rig, ct) => await NotMovingAtAsync(rig, '1', 8 * SiderealDegPerSec, ct) ?? await StillRunningAsync(rig, "2", ct)),
+        ["tracking on during a park"] = new(
+            ParkingAsync,
+            (rig, ct) => rig.Mount.SetTrackingAsync(true, ct).AsTask(),
+            async (rig, ct) => NotTracking(rig) ?? await StillRunningAsync(rig, "2", ct)),
+        ["unpark during a park"] = new(
+            ParkingAsync,
+            (rig, ct) => rig.Mount.UnparkAsync(ct).AsTask(),
+            (rig, ct) => StillRunningAsync(rig, "12", ct)),
         ["sync of a mount that lost its position"] = new(
             PositionLostAsync,
             (rig, ct) => rig.Mount.SyncRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct).AsTask(),
@@ -439,6 +465,18 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
         await AwayFromHomeAsync(rig, cancellationToken);
         await rig.Mount.SetTrackingAsync(true, cancellationToken);
         NotTracking(rig).ShouldBeNull("premise: it tracks");
+    }
+
+    /// <summary>Neither axis gets home by itself while something is lost.</summary>
+    private static async Task FarFromHomeAsync(Rig rig, CancellationToken cancellationToken)
+        => await rig.Mount.SyncRaDecAsync(await RaAtHourAngleAsync(rig, 1, cancellationToken), 10, cancellationToken);
+
+    private static async Task ParkingAsync(Rig rig, CancellationToken cancellationToken)
+    {
+        await FarFromHomeAsync(rig, cancellationToken);
+        await rig.Mount.ParkAsync(cancellationToken);
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        (await rig.Mount.IsSlewingAsync(cancellationToken)).ShouldBeTrue("premise: the park is under way");
     }
 
     private static async Task PositionLostAsync(Rig rig, CancellationToken cancellationToken)

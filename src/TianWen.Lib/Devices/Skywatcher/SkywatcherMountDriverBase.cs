@@ -1279,7 +1279,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
     }
 
-    /// <summary>Stops a slew that failed, or whose end did, and writes it off. An abort or another slew that came meanwhile has the mount now.</summary>
+    /// <summary>
+    /// Stops a slew that failed, or whose end did, and writes it off. For one that has its turn, so that nothing sets out beside it. What came before that has the mount now: an abort,
+    /// another slew, or what ended this one.
+    /// </summary>
     private async ValueTask StopFailedSlewAsync(Order order)
     {
         bool isStillOurs;
@@ -2568,19 +2571,27 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
                         $"{Name} did not reach home: its encoders read {_posRa} and {_posDec} steps from it after {MaxSlewsHome} slews");
                 }
                 await SlewHomeAsync(mustBeTaken: false, pass);
-                // It is out, and may be on its way for minutes. What is left after that waits for its turn again.
+                // It is out, and may be on its way for minutes. What is left after that waits for its turn again, and so does the end of one that fails.
                 turn.Dispose();
-                if (!await SlewHomeEndsWithinAsync(HomeSlewTimeout, cancellationToken))
+                try
                 {
-                    throw new TimeoutException($"{Name} was still slewing home after {HomeSlewTimeout.TotalMinutes:0} minutes");
+                    if (!await SlewHomeEndsWithinAsync(HomeSlewTimeout, cancellationToken))
+                    {
+                        throw new TimeoutException($"{Name} was still slewing home after {HomeSlewTimeout.TotalMinutes:0} minutes");
+                    }
                 }
-                turn = QueueStart();
+                finally
+                {
+                    turn = QueueStart();
+                }
             }
         }
         catch when (Volatile.Read(ref _goingHome) == order.Number)
         {
-            // It has begun, and failed, or its caller has given up on it: nobody would know any more of a mount that slews.
-            await StopAsync(() => StopFailedSlewAsync(order));
+            // It has begun, and failed, or its caller has given up on it: nobody would know any more of a mount that slews. Something newer that is setting out goes first, and ends it as
+            // well. A stop beside that could come late, and be for an axis which is that one's by then.
+            await WaitForTurnAsync(turn, CancellationToken.None);
+            await StopFailedSlewAsync(order);
             throw;
         }
         finally
