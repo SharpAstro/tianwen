@@ -144,22 +144,25 @@ public class DiscoveryDeadlineTests
         host.Notifications.ShouldContain(n => n.Kind == nameof(NoteKind.DeviceSearchCut));
     }
 
-    [Fact(Timeout = Limit)]
-    public async Task AListingOfProfilesIsNotEndedByTheScanBudget()
+    [Theory(Timeout = Limit)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AListingOfProfilesIsNotEndedByTheScanBudget(bool inAWholeScan)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runsUnder = CancellationToken.None;
+        var asked = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var profiles = Substitute.For<IDeviceSource<DeviceBase>>();
         profiles.RegisteredDeviceTypes.Returns([DeviceType.Profile]);
         profiles.CheckSupportAsync(Arg.Any<CancellationToken>()).Returns(ValueTask.FromResult(true));
         profiles.DiscoverAsync(Arg.Any<CancellationToken>()).Returns(call =>
         {
-            runsUnder = call.Arg<CancellationToken>();
+            asked.TrySetResult(call.Arg<CancellationToken>());
             return new ValueTask(release.Task);
         });
         var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles], Substitute.For<ISerialProbeService>(), _clock);
 
-        var listing = discovery.DiscoverOnlyDeviceType(DeviceType.Profile, Token).AsTask();
+        var listing = (inAWholeScan ? discovery.DiscoverAsync(Token) : discovery.DiscoverOnlyDeviceType(DeviceType.Profile, Token)).AsTask();
+        var runsUnder = await asked.Task.WaitAsync(Token);
         _clock.Advance(IDeviceDiscovery.ScanBudget);
 
         listing.IsCompleted.ShouldBeFalse("it ends when the files are read");
