@@ -4,7 +4,8 @@ name: Heavy tests
 # measurements that stack, sharpen or fit whole synthetic captures. dotnet.yml's PR legs filter them out (the owner,
 # 2026-10-10: 28 of them were 46 % of the suite's summed time and held the x64 leg at 21 to 28 minutes), so they run
 # here, every night against main and on demand against any ref, and locally in a plain `dotnet test`. A failure here is
-# a regression the PR path did not see: the night's run names the commit range.
+# a regression the PR path did not see: the night's run names the commit range. The native programs of a release are
+# compiled here as well, for the same reason.
 #   gh workflow run heavy-tests.yml -f ref=<branch-or-sha>
 
 on:
@@ -72,3 +73,47 @@ jobs:
             /tmp/coredump-*.dmp
           if-no-files-found: ignore
           retention-days: 14
+
+  # The four programs of a release for Linux x64, compiled natively as dotnet.yml's publish-apps does it. That job runs for
+  # a release only, so nothing else shows a native compile that broke: from 2 to 27 December 2026 no release could have
+  # been built (#2626, mended by #3001). Nothing is published or kept, so no version is passed either.
+  native-programs:
+    timeout-minutes: 45   # 13 on the release's linux-x64 leg
+    runs-on: ubuntu-24.04   # as that leg: a program starts on no older Ubuntu than the one it was linked on
+    env:
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || 'main' }}
+          submodules: false
+          lfs: false
+      # The set is APP_LFS_INCLUDE of dotnet.yml, whose build job fills this entry on every push to main. Any other list has
+      # another key, so a list that drifted fails here.
+      - name: Take the LFS objects from the cache, never from the LFS budget
+        uses: SharpAstro/tianwen/.github/actions/lfs-pull@main
+        with:
+          include: '*.lz,*.ttf,*.bin.gz,*.onnx'
+          cache-prefix: lfs-build
+          cached-only: 'true'
+      - name: Restore the preprocessed catalogs
+        uses: SharpAstro/tianwen/.github/actions/catalog-cache@main
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Publish the four programs
+        run: |
+          for app in TianWen.Cli TianWen.UI.FitsViewer TianWen.UI.Gui TianWen.Server; do
+            dotnet publish "src/$app/$app.csproj" -r linux-x64 -c Release -p:GeneratePackageOnBuild=false
+          done
+      - name: Verify they ask for nothing newer than Ubuntu 24.04 has
+        run: bash packaging/linux/check-glibc.sh linux-x64
+      # The command line starts the tianwen-server beside it, and the profile goes through that.
+      - name: Start tianwen and its server
+        env:
+          TIANWEN_LOCAL_ONLY: 1
+          TIANWEN_DATA_ROOT: ${{ runner.temp }}/tianwen
+        run: |
+          ./tianwen profile create Nightly
+          ./tianwen profile list | grep Nightly
+        working-directory: src/TianWen.Cli/bin/Release/net10.0/linux-x64/publish

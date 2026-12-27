@@ -9,9 +9,11 @@ Usage: `/release-tianwen` (no arguments).
 
 The TianWen CI workflow (`.github/workflows/dotnet.yml`) gates `publish-apps`
 and `release` on `github.event_name == 'workflow_dispatch'`. Pushes to main
-only run build + tests + nuget publish; binary releases are manual to keep
-LFS bandwidth under the 1 GB/month free tier (six AOT publishes pull LFS
-once each; on every push to main that adds up fast).
+only run build + tests + nuget publish; binary releases are manual, since six
+native legs are too much for every push. They cost no LFS bandwidth: the build
+job takes the objects from the Actions cache and hands them to the legs. The
+Linux x64 programs are also compiled every night (`heavy-tests.yml`,
+`native-programs`): look at its last run before a release.
 
 This skill triggers a manual workflow run, polls until it completes, and
 reports the resulting GitHub Release URL.
@@ -79,10 +81,11 @@ reports the resulting GitHub Release URL.
    ```
    Capture that ID into `RUN_ID`.
 
-6. **Watch the run.** AOT publish takes 15-25 minutes across the six RIDs.
-   Use `gh run watch` to stream status:
+6. **Watch the run.** About an hour (53 minutes on 2026-12-27), much of it
+   waiting for a Mac. Use `gh run watch`, slowly: it asks every 3 seconds
+   otherwise, and the API limit is shared.
    ```bash
-   gh run watch $RUN_ID --exit-status
+   gh run watch $RUN_ID --exit-status --interval 180
    ```
    `--exit-status` makes the command exit non-zero if the run failed -- so
    the skill can branch on success/failure cleanly.
