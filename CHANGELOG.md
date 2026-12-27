@@ -80,6 +80,11 @@ cluster are still left to the remover.
 beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
 so a galaxy's protected core keeps them, and the training's truth plates do too.
 
+**No training tile holds a pixel a sub does not reach** (#2980). Where the frames of a night are turned against each other, the dataset's tiles were
+laid out in the box around the sky every frame shares, so a tile at a corner could hold pixels some frame never saw, written as black. The tiles are
+now laid out in the rectangle every frame reaches. A store's sessions stay as they are; `--rebuild-session` makes one again. A session baked again replaces its stored master and tiles,
+and `dataset degrade` refuses a cell list naming cells the store does not have, and `--force` into a folder cut from an earlier bake of a session.
+
 **A colour stack has no stripes from one pixel row to the next** (#2815). Where the sky changed over a night in one part of the photo (haze, a
 cloud, a gradient that turns), a stack could have every second row of red and blue pixels at another level than the rows between, in the worst photo
 by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled, and a frame with a roof, a

@@ -281,9 +281,11 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                           "when its tiles are still on disk AND the session ledger (stats/sessions.jsonl) says it " +
                           "was built from the same inputs and recipe -- every light's path, size and mtime, the " +
                           "calibration library, the output-shaping options, a recipe version that is still kept -- and its " +
-                          "retained master carries the plane the recipe now writes. So a session of recipes 5 to 7 is " +
-                          "kept under recipe 8 and not stacked again for the row stripe, the green row fix or the known-defect repair; " +
-                          "--rebuild-session makes it again. One with no dark of its own whose camera has another dark is made again, " +
+                          "retained master carries the plane the recipe now writes. So a session of " +
+                          // The numbers are the ledger's own, so a merge that moves the recipe cannot leave them behind.
+                          $"recipes {DatasetSessionLedger.OldestKeptRecipe} to {DatasetSessionLedger.RecipeVersion - 1} is kept under recipe {DatasetSessionLedger.RecipeVersion} and not made again for " +
+                          "the row stripe, the green row fix, the known-defect repair or the tile grid laid out in the rectangle every sub " +
+                          "reaches (its tiles stay where they are); --rebuild-session makes it again. One with no dark of its own whose camera has another dark is made again, " +
                           "for that dark now counts in its calibration. A session whose fingerprint moved is re-done from nothing (tiles, manifest " +
                           "rows, master and sidecars replaced), and so is a kept session of an older recipe that " +
                           "would have to be registered again; one the ledger has never seen is kept only " +

@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.Onnx;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
@@ -47,13 +48,13 @@ namespace TianWen.Lib.Tests
         }
 
         private async Task<SessionRegistrar.RegisteredSession> RegisterFixtureAsync(
-            CancellationToken ct, int minSubsForHalfMasters = int.MaxValue)
+            CancellationToken ct, int minSubsForHalfMasters = int.MaxValue, Action<string>? writeLights = null)
         {
             var lightsDir = Path.Combine(_dir, "LIGHT");
             var darksDir = Path.Combine(_dir, "DARK");
             Directory.CreateDirectory(lightsDir);
             Directory.CreateDirectory(darksDir);
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir);
+            (writeLights ?? RgbBayerSyntheticFixture.WriteSyntheticLights)(lightsDir);
             RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
 
             var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(ReadFrames(darksDir, "dark_*.fits"), ct));
@@ -587,6 +588,102 @@ namespace TianWen.Lib.Tests
                     subsPerCell: SubsPerCell, logger: new XunitLogger(output), cancellationToken: ct));
 
             ex.Message.ShouldContain("entirely zero");
+        }
+
+        /// <summary>Whether any channel of <paramref name="image"/> holds a NaN inside <paramref name="rect"/>.</summary>
+        private static bool HoldsNaN(Image image, PixelRect rect)
+        {
+            for (var c = 0; c < image.ChannelCount; c++)
+            {
+                var span = image.GetChannelSpan(c);
+                for (var y = rect.Y; y < rect.Bottom; y++)
+                {
+                    foreach (var v in span.Slice((y * image.Width) + rect.X, rect.Width))
+                    {
+                        if (float.IsNaN(v))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Exports every cell with every sub and reads the SOURCE pixels of each row at its cell, the master's and each
+        /// warped sub's. The tile bytes cannot show a gap, since a NaN is written as 0.
+        /// </summary>
+        private async Task EveryTileSourceIsFiniteAsync(SessionRegistrar.RegisteredSession session, string outDir, CancellationToken ct)
+        {
+            var result = await DatasetTileExporter.ExportAsync(
+                session, outDir, tileSize: TileSize, cellsPerSession: int.MaxValue, subsPerCell: int.MaxValue,
+                logger: new XunitLogger(output), cancellationToken: ct);
+            result.Cells.ShouldBeGreaterThan(0);
+            result.SubTiles.ShouldBe(result.Cells * session.Subs.Length);
+
+            var warpedSubs = session.WarpedSubs.ShouldNotBeNull();
+            foreach (var group in result.Rows.GroupBy(r => r.Frame == DatasetTileExporter.FrameSub ? r.SourceFile : r.Frame))
+            {
+                var row = group.First();
+                var source = row.Frame switch
+                {
+                    DatasetTileExporter.FrameSub => await warpedSubs.LoadAsync(
+                        session.Subs.Single(s => Path.GetFileName(s.Source.Path) == row.SourceFile), ct),
+                    DatasetTileExporter.FrameMaster => session.Master,
+                    _ => throw new InvalidOperationException($"unexpected frame {row.Frame}"),
+                };
+                foreach (var tile in group)
+                {
+                    HoldsNaN(source, new PixelRect(tile.CellX, tile.CellY, tile.TileSize, tile.TileSize))
+                        .ShouldBeFalse($"{tile.Tile} of {tile.SourceFile}: a source pixel of the cell is NaN (reached {session.ReachedRect}, box {session.StatsRect})");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Subs turned against each other leave corners of the stats rectangle (the box around what they share) that
+        /// some sub does not reach. The tiles are laid out in the rectangle every sub reaches, so no tile holds such a
+        /// pixel (#2980).
+        /// </summary>
+        [Fact]
+        public async Task Export_OfTurnedSubs_HoldsNoPixelASubDoesNotReach()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var registered = await RegisterFixtureAsync(ct, writeLights: static dir =>
+                RgbBayerSyntheticFixture.WriteSyntheticLightsTurned(dir, RgbBayerSyntheticFixture.LightCount, turnFrom: 4, turnDegrees: 2.0));
+            registered.Subs.Length.ShouldBe(RgbBayerSyntheticFixture.LightCount);
+
+            // The precondition: the box does hold a gap of some sub, so tiling it would have shown.
+            var warpedSubs = registered.WarpedSubs.ShouldNotBeNull();
+            var gapInBox = false;
+            foreach (var sub in registered.Subs)
+            {
+                gapInBox |= HoldsNaN(await warpedSubs.LoadAsync(sub, ct), registered.StatsRect);
+            }
+            gapInBox.ShouldBeTrue($"no sub leaves a gap in the box {registered.StatsRect}, so this test shows nothing");
+
+            await EveryTileSourceIsFiniteAsync(registered, Path.Combine(_dir, "out-turned"), ct);
+        }
+
+        /// <summary>
+        /// The same reading over a meridian flip, a half turn: the warp samples source positions from 0 up to but not
+        /// including the width, so an off-by-one of the reached rectangle would show here, in the combined session and
+        /// in each side's own.
+        /// </summary>
+        [Fact]
+        public async Task Export_OfAFlippedSession_HoldsNoPixelASubDoesNotReach()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var registered = await RegisterFixtureAsync(ct, writeLights: static dir =>
+                RgbBayerSyntheticFixture.WriteSyntheticLights(dir, 16, flipFrom: 8));
+            registered.FlipSides.Length.ShouldBe(2);
+
+            await EveryTileSourceIsFiniteAsync(registered, Path.Combine(_dir, "out-flip"), ct);
+            foreach (var (side, i) in registered.FlipSides.Select((s, i) => (s, i)))
+            {
+                await EveryTileSourceIsFiniteAsync(side, Path.Combine(_dir, $"out-flip-{i}"), ct);
+            }
         }
 
         /// <summary>
