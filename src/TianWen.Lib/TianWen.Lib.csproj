@@ -79,6 +79,8 @@
          EmbedCatalogOutputs target below so they get picked up deterministically
          regardless of disk state at evaluation time. -->
     <EmbeddedResource Include="Astrometry/Catalogs/filter_curves.gs.gz" WithCulture="false" />
+    <!-- Other galaxies' own sources in Gaia, which are no stars of ours, baked by tools/bake-galaxy-sources. -->
+    <EmbeddedResource Include="Astrometry/Catalogs/galaxy_sources.gz" WithCulture="false" />
     <EmbeddedResource Include="Astrometry/Catalogs/hd_hip_cross.bin.gz" WithCulture="false" />
     <!-- Verified Wikipedia articles and lead-image credits, baked by tools/bake-object-imagery. -->
     <EmbeddedResource Include="Astrometry/Catalogs/object_articles.gs.gz" WithCulture="false" />

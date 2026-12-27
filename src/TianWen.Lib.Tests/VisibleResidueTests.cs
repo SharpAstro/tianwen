@@ -422,6 +422,31 @@ public class VisibleResidueTests(ITestOutputHelper output)
         spot.Hue.ShouldBe(ResidueHue.None);
     }
 
+    /// <summary>A galaxy's clouds of gas are as narrow as a star, and the list need not go deeper than they are bright to say that they are none.</summary>
+    [Theory]
+    [InlineData(true, SourceKind.NoStar)]
+    [InlineData(false, SourceKind.Unsettled)]
+    public async Task WhatTheListHasNoStarForOnAGalaxyHasToStay(bool isOnAGalaxy, SourceKind expected)
+    {
+        var stars = StarsOfThePhoto();
+        var photo = Picture(3, seed: 1);
+        foreach (var star in stars)
+        {
+            Add(photo, (star.X, star.Y), [star.Peak, star.Peak, star.Peak]);
+        }
+        // One of middling height, on the dark sky, that the list lacks; and nothing is in the list but what the photo shows.
+        var cloud = stars.Where(static s => s.X < 300).MinBy(static s => Math.Abs(s.Peak - 0.06));
+        var others = stars.Where(s => s != cloud).ToList();
+        var scene = CatalogueScene.Unsolved with
+        {
+            Solved = true, PixelScaleArcsec = 2.0, Galaxies = [new GalaxyNuclei.Ellipse("a galaxy", cloud.X + (isOnAGalaxy ? 0 : 200), cloud.Y, 40, 30, 0.0, true)],
+        };
+
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), Listed(others)[..others.Count], scene, cancellationToken: TestContext.Current.CancellationToken);
+
+        residue.ShouldNotBeNull(why).Sources[IndexAt(residue, (cloud.X, cloud.Y))].Kind.ShouldBe(expected);
+    }
+
     [Fact]
     public async Task APictureOfAnotherSizeOrWithoutThePhotosColoursIsRefused()
     {

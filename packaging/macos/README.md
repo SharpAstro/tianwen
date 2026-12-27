@@ -88,7 +88,7 @@ Store lane is a second step, after the folder-access question is decided; it wou
    data to `Contents/Resources`, which is Apple's own layout and the thing item 1 rules out;
    dropping `--deep` from the verify fixes nothing, because the failure is not in the verify. A
    non-Mach-O file's signature lives in an extended attribute, which survives the `cp -R` into the
-   image staging and `hdiutil` (verified on the mounted `.dmg`).
+   image and `hdiutil convert` (verified on the mounted `.dmg`).
    The Mach-Os are still found by magic number rather than by name, so SDL3, MoltenVK, ONNX Runtime
    and the camera SDKs are covered whatever the publish contains; that split is now only what the
    script's closing log line reports. Library validation stays ON: `entitlements.plist`
@@ -99,7 +99,11 @@ Store lane is a second step, after the folder-access question is decided; it wou
 5. **The image is `hdiutil` UDZO** with an `/Applications` link beside the app, signed with the
    same identity, then submitted with `notarytool --wait`, stapled, and assessed with `spctl` the
    way Gatekeeper would assess it on a download -- so a failure there fails the job rather than the
-   user.
+   user. The script fills the volume and ejects it itself, and waits up to two minutes for whatever
+   still reads it. `hdiutil create -srcfolder` does both in one command, but gives up after ten
+   seconds with `Resource busy`, which cost release build 6635 its last image. `hdiutil makehybrid`
+   mounts nothing and is the fastest, but drops the extended attributes of item 4, and with them the
+   signature of every data file.
 
 ## The five secrets, and how to mint them
 

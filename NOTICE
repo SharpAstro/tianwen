@@ -178,6 +178,12 @@ Embedded data
   without the Hipparcos and Tycho stars; its Gaia DR2 data: ESA/Gaia/DPAC.
   https://svs.gsfc.nasa.gov/4851 -- converted by `tools/import_svs_milkyway.cs`.
 
+  Other galaxies' own sources (`TianWen.Lib/Astrometry/Catalogs/galaxy_sources.gz`), baked by
+  `tools/bake-galaxy-sources` from Gaia DR3: this work has made use of data from the
+  European Space Agency (ESA) mission Gaia (https://www.cosmos.esa.int/gaia), processed by
+  the Gaia Data Processing and Analysis Consortium (DPAC). Read through the VizieR
+  catalogue access tool (CDS, Strasbourg), catalogue I/355.
+
   Planet texture atlas of the sky map and the orrery
   (`TianWen.UI.Abstractions/Resources/planet-textures.png`, and the browser's copy of
   it), baked by `tools/bake-planet-textures`, whose README states each source. Each
