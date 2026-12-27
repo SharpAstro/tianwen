@@ -109,6 +109,21 @@ is_macho() {
   esac
 }
 
+# Attach an image at a folder and leave its disk in $disk, which attach names first. Anything else
+# there ends the build here: a word that is no device does not exist as a file either, so the eject's
+# wait would take it for a disk that is gone and convert an image that is still attached.
+attach_image() {
+  local image="$1" volume="$2"
+  disk="$(hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen | awk 'NR == 1 { print $1 }')"
+  case "$disk" in
+    /dev/disk*) ;;
+    *)
+      hdiutil detach "$volume" -force || true
+      die "hdiutil attach did not name the image's disk first (got '$disk')"
+      ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------------------------
 # --validate-only: what CI checks on every push, on ubuntu, in about a second.
 # ---------------------------------------------------------------------------------------------
@@ -132,6 +147,26 @@ if d.get('com.apple.security.cs.allow-jit'):
     raise SystemExit('entitlements: allow-jit is granted; a NativeAOT binary must not ask for it')
 print(f'ok: entitlements parse ({len(d)} granted)')
 EOF
+  # attach_image against a stand-in for hdiutil: it takes a disk, and for anything else it ejects the
+  # volume by its folder and stops the build.
+  (
+    hdiutil() { printf '/dev/disk7\tGUID_partition_scheme\n'; }
+    attach_image image volume
+    [ "$disk" = /dev/disk7 ]
+  ) || die "attach_image did not take the disk attach names first"
+  for said in 'Checksumming' ''; do
+    : > "$tmp/detached"
+    if (
+      hdiutil() {
+        if [ "$1" = attach ]; then printf '%s\n' "$said"; else echo "$2" >> "$tmp/detached"; fi
+      }
+      attach_image image volume
+    ) 2>/dev/null; then
+      die "attach_image took '$said' for a disk"
+    fi
+    [ "$(cat "$tmp/detached")" = volume ] || die "attach_image left the volume attached after '$said'"
+  done
+  log "ok: an attach that names no disk stops the build"
   log "ok: packaging/macos validates"
   exit 0
 fi
@@ -280,7 +315,7 @@ image="$work/image.dmg"
 volume="$work/volume"
 mkdir "$volume"
 hdiutil create -volname "$display" -fs APFS -size "${image_mb}m" "$image"
-disk="$(hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen | awk 'NR == 1 { print $1 }')"
+attach_image "$image" "$volume"
 trap 'hdiutil detach "$disk" -force || true; rm -rf "$work"' EXIT
 cp -R "$bundle" "$volume/"
 ln -s /Applications "$volume/Applications"
