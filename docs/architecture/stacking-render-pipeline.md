@@ -207,7 +207,7 @@ no sky. The first form of this took the middle of each block's own values. It ro
 up to half of the light at one side of its brightest stars while every ordinary star kept all of its own. `AGiantStarKeepsItsLight` draws
 that star. **The block takes it before the frames are compared**: some of them read a block there and others do not, and the usual sky of those
 that do is not the night's, which the blocks beside it go by (`AFallingSkyLeavesNoPatchBesideAGiantStar`). What
-the levelling itself still moves beside such a star is some 2 percent of its light in a tile of 6 px at the most; the clip alone moves 6 to 11.
+the levelling itself still moves beside such a star is some 0.6 percent of its light in a tile of 6 px at the most; the clip alone moves 6 to 11.
 
 **A drizzle leaves a giant star's blocks out as well** (`LocalSky.SteepBlocks`): those whose photosites spread over five times as far about
 their plane as in the frame's usual block, which on a raw light is 33 of some 9000 blocks at most. **The first frame that reaches a block says
@@ -215,9 +215,24 @@ for all of them**, since a block that some frames read and others did not would 
 that back. With those blocks read a photo stood 11 to 14 of its grain off the truth 42 to 50 px from a drawn giant whose seeing changes by 12
 percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsItsLightInADrizzle`).
 
-**What goes back is a robust mean of the frames' skies**, block by block (`BlockSurface.LevelOf`, `StatisticsHelper.BiweightMean`). Their
-plain mean would leave the cloud of a few frames in the master as a patch, now that the clip no longer sees it, and a clip of the readings
-would put a step between two blocks. It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
+**What goes back is a mean of the frames' skies in which each frame has one weight for the whole picture** (`BlockSurface.LevelOf`). A frame's sky is
+one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
+whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
+It has to: what the frames are levelled by holds the light of a giant star too, which changes with the seeing, and weights that fell off at once took 3.7
+percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. **Sets of frames
+that share under half of their blocks can still leave an edge** where either ends, since a frame's height is the middle one of all the blocks it read. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
+frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
+
+| night | frames | each block's own robust mean | the plain mean | one weight a frame |
+|---|---|---|---|---|
+| Orion Nebula, 2021-11-28 | 56, the sky falling by 6,750 counts | steps of 0.83 noises, up to 10 noises off | 0.05, 1.8 | 0.05, 1.1 |
+| Centaurus A, 2022-03-12 | 110, by 1,900 | 0.13, 0.7 | 0.07, 0.7 | 0.06, 0.4 |
+| Large Magellanic Cloud, 2021-12-29 | 22, by 1,700 | 0.05, 0.3 | 0.04, 0.3 | 0.04, 0.3 |
+| eta Carinae, 2025-01-14 | 125, 69 through cloud | 0.88, 17 | 0.20, 6.9 | 0.04, 0.7 |
+
+In noises of a pixel of the stack: how unlike a block is to those beside it, and how far the level stands off what the night's clear frames say (the 99th
+percentile). It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
 with the level in it the ring round a stack would pass for sky. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes,
 and the live view's running mean (`LiveAccumulatorStrategy`) is not levelled.
 

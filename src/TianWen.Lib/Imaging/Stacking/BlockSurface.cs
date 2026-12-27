@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
@@ -40,39 +41,170 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     }
 
     /// <summary>
-    /// What the frames' skies come to, for a master made of frames that were each levelled by their own: block by block the
-    /// <see cref="StatisticsHelper.BiweightMean"/> of the frames that read it (<paramref name="readings"/> is <c>[frame][channel][block]</c>, NaN
-    /// where a frame did not). A channel no frame read a block of comes back as NaN throughout, and every other one whole.
+    /// What the frames' skies come to, for a master made of frames that were each levelled by their own: in every block the mean of the frames that
+    /// read it (<paramref name="readings"/> is <c>[frame][channel][block]</c>, NaN where a frame did not), each with the one weight it has for all of
+    /// the channel. A channel no frame read a block of comes back as NaN throughout, and every other one whole.
     /// </summary>
     /// <remarks>
-    /// Not their plain mean, which leaves a cloud that passed in a few frames in the master as a patch, where the stack's clip took it out before
-    /// the frames were levelled. And no clip of these readings either: a frame dropped in one block and kept in the next is a step between the two.
-    /// On the 125 frames of eta Carinae 2025-01-14, the last third of them through cloud, the plain mean stood 1.1 to 2.7 of the stack's grain off
-    /// what the 58 clear frames say (rms over the photo), a clip at 3 and 5 sigma 0.9 to 2.5, and this 0.5 to 1.2, with the smallest steps of the three.
+    /// <para>A frame's sky is a height, one for the whole picture, and a shape about it. Its weight says how near that shape lies to the one all of them
+    /// have together, and nearly every frame of a clear night has all of it. The height given back is the <see cref="StatisticsHelper.BiweightMean"/> of those of
+    /// the frames that have a part. A cloud that passed in a part of the night has no part in the level then, which the plain mean leaves in the master as a
+    /// patch.</para>
+    /// <para><b>One weight for a frame, not one in every block</b> (#3012). It was the <see cref="StatisticsHelper.BiweightMean"/> of each block for itself. Where
+    /// the frames are not scaled to one level, as in the training build, their skies lie hundreds of counts apart and in groups, and from one block to the
+    /// next another group tipped that balance: the master got borders and mottles. On a night of the Orion Nebula it stood up to 10 noises of a pixel off what
+    /// the night's clear frames say (99th percentile), the plain mean 1.8 and this one 1.1; on 125 frames of eta Carinae, 69 of them through cloud, 17, 6.9
+    /// and 0.7.</para>
+    /// <para><b>Sets of frames that share under half of their blocks can leave an edge</b> where either ends. A frame's height over the shape is the middle one
+    /// of all the blocks it read. Where most of them are reached only by frames framed like it, the shape there came from those same frames, so the middle one
+    /// is the height the frame had already and no round moves it. It can happen on a union canvas with a night framed far off the others.</para>
     /// </remarks>
     public static float[][] LevelOf(IReadOnlyList<float[][]> readings, BlockGrid grid)
     {
         var level = new float[readings[0].Length][];
-        var column = new float[readings.Count];
-        var scratch = new float[readings.Count];
         for (var c = 0; c < level.Length; c++)
         {
-            level[c] = new float[grid.Blocks];
-            for (var i = 0; i < grid.Blocks; i++)
-            {
-                var n = 0;
-                foreach (var frame in readings)
-                {
-                    var v = frame[c][i];
-                    if (!float.IsNaN(v))
-                    {
-                        column[n++] = v;
-                    }
-                }
-                level[c][i] = StatisticsHelper.BiweightMean(column.AsSpan(0, n), scratch);
-            }
+            var channel = c;
+            level[c] = LevelOfChannel([.. readings.Select(frame => frame[channel])], grid.Blocks);
             grid.Hold(level[c]);
         }
         return level;
+    }
+
+    /// <summary>
+    /// How many times as far as in the better quarter of the frames a sky's shape may lie off the common one before the frame has less of a part, and from where on it has none. Nearly every frame of a clear
+    /// night has the same one that way: what the frames were levelled by holds a giant star's light too, which changes with the seeing, and a mean that left the frames of poor seeing out would take some of it.
+    /// </summary>
+    private const double BetterPart = 0.25, AllOfIt = 3.0, NoneOfIt = 6.0;
+
+    /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by a thousandth of a pixel's noise.</summary>
+    private const int Rounds = 6;
+
+    private static float[] LevelOfChannel(float[][] frames, int blocks)
+    {
+        var shape = new float[blocks];
+        var height = HeightsOver(shape, frames);
+        // The middle one of the shapes to begin with, so that no cloud has a part in the first one.
+        MiddleOf(frames, height, shape, isDistance: false);
+
+        var usual = new float[blocks];
+        var weight = new double[frames.Length];
+        for (var round = 0; round < Rounds; round++)
+        {
+            height = HeightsOver(shape, frames);
+            shape.CopyTo(usual, 0);
+            MiddleOf(frames, height, usual, isDistance: true);
+            var distance = DistancesFrom(shape, frames, height, usual);
+            var ordinary = StatisticsHelper.PercentileFast(FiniteOf(distance), BetterPart);
+            for (var f = 0; f < frames.Length; f++)
+            {
+                weight[f] = WeightOf(distance[f], ordinary);
+            }
+            for (var i = 0; i < blocks; i++)
+            {
+                double sum = 0, total = 0;
+                for (var f = 0; f < frames.Length; f++)
+                {
+                    var v = frames[f][i] - height[f];
+                    if (!float.IsNaN(v))
+                    {
+                        sum += weight[f] * v;
+                        total += weight[f];
+                    }
+                }
+                shape[i] = (float)(sum / total);
+            }
+        }
+
+        // Of the frames that have a part: the others are there for the shape of a block nothing else reached.
+        float[] taken = [.. height.Where((_, f) => weight[f] > Least)];
+        var at = StatisticsHelper.BiweightMean(FiniteOf(taken), new float[taken.Length]);
+        for (var i = 0; i < blocks; i++)
+        {
+            shape[i] += at;
+        }
+        return shape;
+    }
+
+    private static Span<float> FiniteOf(float[] values)
+    {
+        var finite = new float[values.Length];
+        return finite.AsSpan(0, StatisticsHelper.CompactFinite(values, finite));
+    }
+
+    // Each frame's height over the shape: the middle one of the blocks it read. NaN for one that read none.
+    private static float[] HeightsOver(float[] shape, float[][] frames)
+    {
+        var height = new float[frames.Length];
+        Parallel.For(0, frames.Length, () => new float[shape.Length], (f, _, buffer) =>
+        {
+            var n = 0;
+            for (var i = 0; i < shape.Length; i++)
+            {
+                if (frames[f][i] - shape[i] is var off && !float.IsNaN(off))
+                {
+                    buffer[n++] = off;
+                }
+            }
+            height[f] = StatisticsHelper.MedianFast(buffer.AsSpan(0, n));
+            return buffer;
+        }, static _ => { });
+        return height;
+    }
+
+    // In every block the middle one of the frames' values less their heights, or of how far these lie off the value that `into` has there.
+    private static void MiddleOf(float[][] frames, float[] height, float[] into, bool isDistance)
+        => Parallel.For(0, into.Length, () => new float[frames.Length], (i, _, buffer) =>
+        {
+            var n = 0;
+            for (var f = 0; f < frames.Length; f++)
+            {
+                if (frames[f][i] - height[f] is var v && !float.IsNaN(v))
+                {
+                    buffer[n++] = isDistance ? MathF.Abs(v - into[i]) : v;
+                }
+            }
+            into[i] = StatisticsHelper.MedianFast(buffer.AsSpan(0, n));
+            return buffer;
+        }, static _ => { });
+
+    // How far each frame's own shape lies off the common one, each block counted in what is usual there: beside a giant star that is much in every frame. NaN for one that read no block.
+    private static float[] DistancesFrom(float[] shape, float[][] frames, float[] height, float[] usual)
+    {
+        // The usual distance of few frames may come out as next to nothing.
+        var least = Math.Max(0.25f * StatisticsHelper.MedianFast(FiniteOf(usual)), float.Epsilon);
+        var distance = new float[frames.Length];
+        Parallel.For(0, frames.Length, f =>
+        {
+            var (sum, n) = (0.0, 0);
+            for (var i = 0; i < shape.Length; i++)
+            {
+                if (frames[f][i] - height[f] - shape[i] is var off && !float.IsNaN(off))
+                {
+                    var times = (double)off / Math.Max(usual[i], least);
+                    sum += times * times;
+                    n++;
+                }
+            }
+            distance[f] = n > 0 ? (float)Math.Sqrt(sum / n) : float.NaN;
+        });
+        return distance;
+    }
+
+    // The weight of a frame that has no part. Never quite none, or a block that only such frames reached would have no level.
+    private const double Least = 1e-6;
+
+    private static double WeightOf(double distance, double ordinary)
+    {
+        if (double.IsNaN(distance))
+        {
+            return 0.0;
+        }
+        if (distance <= AllOfIt * ordinary)
+        {
+            return 1.0;
+        }
+        var far = ordinary > 0.0 ? ((distance / ordinary) - AllOfIt) / (NoneOfIt - AllOfIt) : 1.0;
+        return far < 1.0 ? Math.Max(Least, (1.0 - (far * far)) * (1.0 - (far * far))) : Least;
     }
 }

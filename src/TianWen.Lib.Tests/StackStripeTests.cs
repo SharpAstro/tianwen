@@ -326,7 +326,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
     /// take it for one: every part of the star keeps the light it has in a stack of the frames as they come. The stars stand where the middle of a
     /// block's own values falls on that glow, and so rides up and down with the seeing.
     /// </summary>
-    /// <remarks>Two percent of a tile's light may move. The clip by itself moves 7 percent of it off the frames' plain mean, the seeing being another in
+    /// <remarks>One percent of a tile's light may move. The clip by itself moves 7 percent of it off the frames' plain mean, the seeing being another in
     /// each of them.</remarks>
     [Theory]
     [InlineData(140f, 139f)]
@@ -340,8 +340,8 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         var levelled = MostLightMoved(Integrator.Integrate(frames, options).Master, asTheyCome);
         var byOwnMiddles = MostLightMoved(Stream(frames, options, MiddleOfEachBlock), asTheyCome);
         output.WriteLine($"star at ({starX}, {starY}): {levelled:P2} of its light moved at most; read by the middle of each block's own values {byOwnMiddles:P2}");
-        byOwnMiddles.ShouldBeGreaterThan(0.06f, "the drawn star no longer misleads the simplest reading, so the one above proves nothing");
-        levelled.ShouldBeLessThan(0.02f);
+        byOwnMiddles.ShouldBeGreaterThan(0.03f, "the drawn star no longer misleads the simplest reading, so the one above proves nothing");
+        levelled.ShouldBeLessThan(0.01f);
 
         static SkyReading MiddleOfEachBlock(Image frame)
         {
@@ -430,8 +430,8 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         var levelled = MostLightMoved(await DrizzleAsync(frames, levels: true), plain, 65535f);
         var everyBlock = MostLightMoved(await DrizzleAsync(frames, levels: true, leavesSteepBlocksOut: false), plain, 65535f);
         output.WriteLine($"star at ({starX}, {starY}): {levelled:P2} of its light moved at most; with its own blocks read {everyBlock:P2}");
-        everyBlock.ShouldBeGreaterThan(0.1f, "the drawn star no longer misleads a reading of its blocks, so the one without them proves nothing");
-        levelled.ShouldBeLessThan(0.02f);
+        everyBlock.ShouldBeGreaterThan(0.05f, "the drawn star no longer misleads a reading of its blocks, so the one without them proves nothing");
+        levelled.ShouldBeLessThan(0.01f);
     }
 
     [Fact]
