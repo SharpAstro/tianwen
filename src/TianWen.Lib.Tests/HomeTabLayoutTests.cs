@@ -4,8 +4,10 @@ using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using TianWen.Lib.Sequencing;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -487,21 +489,82 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>The one card of an 80 column terminal, and where the last of its rows ends.</summary>
+        private static (Rect<int> Card, int LastRowBottom) TerminalCard(RigCard rig)
+        {
+            var tree = HomeBoardLayout.Build(ImmutableArray.Create(rig), HomeBoardStyle.Default, width: 80 * 8f, Now);
+
+            return CardAndLastRow(Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 80, 60), CellMeasureContext.PixelAuthored),
+                $"HomeRig:{rig.Title}");
+        }
+
+        /// <summary>A card as arranged, and where the last of its rows (its children) ends.</summary>
+        private static (Rect<T> Card, T LastRowBottom) CardAndLastRow<T>(IReadOnlyList<Layout.ArrangedNode<T>> nodes, string hit)
+            where T : INumber<T>
+        {
+            var at = Enumerable.Range(0, nodes.Count).Single(i => nodes[i].Node.Hit is HitResult.ButtonHit { Action: var a } && a == hit);
+            var card = nodes[at];
+            var bottom = nodes.Skip(at + 1).TakeWhile(n => n.Depth > card.Depth).Where(n => n.Depth == card.Depth + 1)
+                .Select(n => n.Bounds.Y + n.Bounds.Height).Max();
+            return (card.Bounds, bottom ?? T.Zero);
+        }
+
         [Fact]
         public void AFullCardCostsAKnownNumberOfTerminalRows()
         {
-            // A cell row is indivisible, so a 14-design-unit row costs a whole one: the card that is ~9.6
-            // rows' worth of pixels is 13 rows in a terminal. Pinned because it is the number that decides
-            // how many rigs fit an 80x24 window, and it is not obvious from the design units.
-            var tree = HomeBoardLayout.Build(
-                ImmutableArray.Create(FullCard("This computer")), HomeBoardStyle.Default, width: 80 * 8f, Now);
+            // A cell row is indivisible, so each of the card's eleven lines costs a whole one, and a terminal rounds the
+            // gaps and paddings between them to nothing: eleven rows, which the engine measures. Pinned because it is the
+            // number that decides how many rigs fit an 80x24 window, and it is not obvious from the design units.
+            var (card, lastRow) = TerminalCard(FullCard("This computer"));
 
-            var card = Layout.Engine.Arrange(tree, new Rect<int>(0, 0, 80, 60), CellMeasureContext.PixelAuthored)
-                .Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeRig:"))
-                .Select(a => a.Bounds)
-                .ShouldHaveSingleItem();
+            card.Height.ShouldBe(11);
+            (card.Y + card.Height).ShouldBe(lastRow, "the card ends where its last row does");
+        }
 
-            card.Height.ShouldBe(13);
+        [Fact]
+        public void AQuietCardKeepsTheFloorOnATerminal()
+        {
+            // CardHeight, 132 units, is 8 rows: three lines alone would leave a quiet rig looking like a label.
+            var (card, _) = TerminalCard(Card("This computer"));
+
+            card.Height.ShouldBe(8);
+        }
+
+        // #2997: the tallest card is as tall as the engine measures it, so it ends one padding under its last row, and
+        // every card that is not asking shares its box. The capture is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+        [Theory]
+        [InlineData(800, 1f, false)]
+        [InlineData(800, 1.5f, false)]
+        [InlineData(1600, 1f, false)]
+        [InlineData(1600, 1.5f, false)]
+        [InlineData(800, 1f, true)]
+        [InlineData(800, 1.5f, true)]
+        [InlineData(1600, 1f, true)]
+        public void TheTallestCardEndsOnePaddingUnderItsLastRowOnAWindow(int width, float scale, bool asking)
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, (uint)(900 * scale));
+            ImmutableArray<RigCard> cards = [FullCard("This computer"), Card("Backyard"), Card("Roof")];
+            if (asking)
+            {
+                cards = cards.Add(Card("Observatory") with
+                {
+                    Sharing = new RigSharing(false, new ControlAsk(ControlAskState.AwaitingSecondCode, null, "482 915", 3, "OBSERVATORY-PC"),
+                        null, SecondCode: new PairingCodeField()),
+                });
+            }
+            var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+            tab.Render(new GuiAppState { HomeCards = cards, HomeBoardView = HomeBoardView.Cards },
+                new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+            HomeSharingTests.Keep(renderer, $"home-cards-{(asking ? "asking-" : "")}{width}-{scale:0.0}");
+
+            var nodes = new List<Layout.ArrangedNode<float>>();
+            tab.CollectPaintedNodes(nodes);
+            var (card, lastRow) = CardAndLastRow(nodes, "HomeRig:This computer");
+
+            // The padding is the card's own, 10 design units; rows and gaps add up to a hair off at 1.5.
+            (card.Y + card.Height - lastRow).ShouldBe(10f * scale, 0.5f);
+            var (quiet, _) = CardAndLastRow(nodes, "HomeRig:Backyard");
+            quiet.Height.ShouldBe(card.Height, 0.5f);
         }
 
         [Fact]
@@ -592,11 +655,32 @@ namespace TianWen.Lib.Tests
             roomy.Texts.ShouldContain(t => t.Contains("Guide star lost"), "a wide board shows the full card");
             roomy.Texts.ShouldNotContain("Rig", "the table's column headings are not drawn in card mode");
 
-            // Cramped: four 13-row cards in two columns need 27 rows and there are 20. The table is the
+            // Cramped: four 11-row cards in three columns need two rows of them, 24 with the header, and there are 20. The table is the
             // answer, and every rig keeps a row -- nothing is hidden behind anything.
             var cramped = Board(rigs, cols: 100, rows: 20);
             cramped.Texts.ShouldContain("Rig");
             cramped.RigRows.ShouldBe(4);
+        }
+
+        [Fact]
+        public void AutoKeepsTheCardsInTheSmallestTerminalThatHoldsThem()
+        {
+            var rigs = ImmutableArray.Create(FullCard("A"), FullCard("B"), FullCard("C"), FullCard("D"));
+
+            // What the cards take, read off the board arranged with room to spare.
+            var roomy = Layout.Engine.Arrange(
+                HomeBoardLayout.Build(rigs, HomeBoardStyle.Default, 100 * 8f, Now, view: HomeBoardView.Cards),
+                new Rect<int>(0, 0, 100, 60), CellMeasureContext.PixelAuthored);
+            var rows = roomy.Where(a => a.Node.Hit is HitResult.ButtonHit { Action: var action } && action.StartsWith("HomeRig:"))
+                .Max(a => a.Bounds.Y + a.Bounds.Height);
+
+            var fits = Board(rigs, cols: 100, rows: rows);
+            fits.Texts.ShouldNotContain("Rig", $"the cards fit {rows} rows");
+            fits.RigRows.ShouldBe(4);
+
+            var short1 = Board(rigs, cols: 100, rows: rows - 1);
+            short1.Texts.ShouldContain("Rig", $"one row fewer than {rows} does not hold them");
+            short1.RigRows.ShouldBe(4);
         }
 
         [Fact]
