@@ -1,11 +1,13 @@
 ﻿using LAN.Lib;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.RemoteClient;
@@ -32,21 +34,24 @@ namespace TianWen.UI.Abstractions
         private int _firstContactClaimed;
 
         private RemoteRigConnection(RemoteRigBinding binding, ViewContext context, Uri address, NodeTransport transport,
-            NodeGrants? grants, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
+            RigKeys? keys, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
             // A rig's question waits where the rig is shown: its prompts are not brought to the front.
-            : base(context, transport, promptsApp: null, grants, timeProvider, logger, cancellationToken)
+            : base(context, transport, promptsApp: null, keys, timeProvider, logger, cancellationToken)
         {
             Binding = binding;
-            Address = address;
         }
 
         /// <summary>The binding this connection serves.</summary>
-        public RemoteRigBinding Binding { get; }
+        public RemoteRigBinding Binding { get; private set; }
 
-        /// <summary>The node root actually connected to.</summary>
-        public Uri Address { get; }
+        /// <summary>The node root connected to.</summary>
+        public Uri Address => Transport.Address;
+
+        private protected override void OnKeyKept() => Binding = Binding with { Paired = true, LastAddress = Address.ToString() };
 
         private protected override string Name => $"rig '{Binding.Alias}'";
+
+        internal override string PairingName => MachineNames.Shown(Binding.Alias) ?? $"the rig at {Address.Host}";
 
         /// <summary>The binding's own choice of profile, else the one the rig runs (P5b part 8).</summary>
         private protected override Guid? ProfileToPlanWith(Guid? running) => Binding.RemoteProfileId ?? running;
@@ -61,13 +66,13 @@ namespace TianWen.UI.Abstractions
         /// Resolves <paramref name="binding"/> to an address and starts mirroring it, returning null when
         /// the rig is neither discoverable nor has a usable address hint (i.e. it is offline).
         /// </summary>
-        /// <param name="grants">Where this client keeps the control it was granted on the rig (P6b): a kept grant is
-        /// presented from the first request on, and one the rig grants later is kept there. Null keeps none.</param>
+        /// <param name="keys">The rigs this client paired with (#2981): one whose key is held is reached encrypted to that key
+        /// from the first request on. Null keeps none.</param>
         public static RemoteRigConnection? TryConnect(
             RemoteRigBinding binding,
             ViewContexts contexts,
             IPeerTable? peers,
-            NodeGrants? grants,
+            RigKeys? keys,
             ITimeProvider timeProvider,
             ILogger logger,
             CancellationToken cancellationToken)
@@ -81,26 +86,36 @@ namespace TianWen.UI.Abstractions
 
             // A rig that is switched off does not refuse the connection (that fails instantly), it black-holes the packets,
             // so NodeTransport's explicit backstop, not the 100 s default, is what notices it has gone.
+            // A rig this computer is paired with whose key cannot be read gets no connection at all, not even to watch.
+            var transport = binding.Paired && keys?.KeyOf(binding.NodeId) is null ? NodeTransport.Withheld(address)
+                : keys?.TransportFor(binding.NodeId, address, () => KnownAddresses(binding, peers)) ?? NodeTransport.OverTcp(address);
             var connection = new RemoteRigConnection(binding, contexts.GetOrAddRemote(binding.NodeId, binding.Alias), address,
-                NodeTransport.OverTcp(address, grants?.For(binding.NodeId)), grants, timeProvider, logger, cancellationToken);
+                transport, keys, timeProvider, logger, cancellationToken);
             logger.LogInformation("Mirroring rig '{Alias}' at {Address}", binding.Alias, address);
             return connection;
         }
 
         /// <summary>
-        /// The rig's current endpoint: the live peer table first, then the binding's last-known address.
+        /// The rig's current endpoint: the live peer table first, then the binding's last-known address. For a rig this
+        /// computer is paired with the other way round, since an announcement proves nothing and the last address did.
         /// </summary>
         internal static Uri? ResolveAddress(RemoteRigBinding binding, IPeerTable? peers)
         {
-            if (peers?.PeersOf(NodeServiceName)
-                    .FirstOrDefault(p => string.Equals(p.NodeId, binding.NodeId, StringComparison.OrdinalIgnoreCase))
-                is { } peer)
-            {
-                return new Uri($"http://{peer.EndPoint.Address}:{peer.EndPoint.Port}/");
-            }
-
-            return Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var hint) ? hint : null;
+            var hint = Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var last) ? last : null;
+            var announced = Announced(binding, peers).FirstOrDefault();
+            return binding.Paired ? hint ?? announced : announced ?? hint;
         }
+
+        // Where the rig is announced: each announcement of its node id.
+        private static IEnumerable<Uri> Announced(RemoteRigBinding binding, IPeerTable? peers) =>
+            peers?.PeersOf(NodeServiceName)
+                .Where(p => string.Equals(p.NodeId, binding.NodeId, StringComparison.OrdinalIgnoreCase))
+                .Select(p => new Uri($"http://{p.EndPoint.Address}:{p.EndPoint.Port}/"))
+            ?? [];
+
+        // The addresses a rig with a key is looked for at: the last that proved it, then every one announced.
+        private static IEnumerable<Uri> KnownAddresses(RemoteRigBinding binding, IPeerTable? peers) =>
+            (Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var last) ? [last] : Array.Empty<Uri>()).Concat(Announced(binding, peers));
 
         /// <summary>
         /// The binding updated with wherever the rig was actually reached and when it last answered, so
@@ -118,7 +133,8 @@ namespace TianWen.UI.Abstractions
         public RemoteRigBinding BindingAsReached() =>
             Binding with
             {
-                LastAddress = Address.ToString(),
+                // A paired rig's address is remembered only once it proved the key there.
+                LastAddress = Binding.Paired ? Transport.ProvenAddress?.ToString() ?? Binding.LastAddress : Address.ToString(),
                 LastSeenUtc = Mirror.LastContactUtc ?? Binding.LastSeenUtc,
             };
 

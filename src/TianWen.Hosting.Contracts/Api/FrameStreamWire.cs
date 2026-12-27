@@ -37,6 +37,9 @@ public static class FrameStreamWire
     // Only ever read, by every send and every comparison.
     private static readonly byte[] NextBytes = Encoding.UTF8.GetBytes(Next);
 
+    // The most bytes of a slot's message: a path and four numbers.
+    private const int MostSlotBytes = 16 * 1024;
+
     /// <summary>Where <paramref name="source"/> (a <see cref="Dto.FrameSources"/> name) streams from.</summary>
     public static string PathOf(string source) => $"/api/v1/frames/{source}/stream";
 
@@ -122,10 +125,18 @@ public static class FrameStreamWire
 
         if (message.MessageType is WebSocketMessageType.Text)
         {
-            // A slot: small JSON, read whole.
+            // A slot: small JSON, read whole and no further than one goes.
             using var text = new MemoryStream();
             text.Write(head, 0, read);
-            await message.CopyToAsync(text, cancellationToken);
+            var piece = new byte[1024];
+            while (await message.ReadAsync(piece, cancellationToken) is > 0 and var got)
+            {
+                if (text.Length + got > MostSlotBytes)
+                {
+                    throw new InvalidDataException("A slot message longer than a slot's");
+                }
+                text.Write(piece, 0, got);
+            }
             var slot = JsonSerializer.Deserialize(text.GetBuffer().AsSpan(0, (int)text.Length), HostingJsonContext.Default.FrameSlotDto)
                 ?? throw new InvalidDataException("A slot message with nothing in it");
             return new FrameAnswer(slot.Number, null, slot);

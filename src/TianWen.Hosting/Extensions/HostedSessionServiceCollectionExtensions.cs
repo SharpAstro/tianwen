@@ -88,6 +88,8 @@ public static class HostedSessionServiceCollectionExtensions
         // registers its own first.
         services.TryAddSingleton<LAN.Lib.IHostNameResolver, LAN.Lib.DnsHostNameResolver>();
         services.AddSingleton<NodeAccess>();
+        // Ends a grant from before pairing at the node's start (#2981), not at whoever happens to ask first.
+        services.AddHostedService<NodeAccessStart>();
         // The crash journal (P1 of docs/plans/hardware-in-the-server.md): kept only by a node that says where, which
         // tianwen-server does beside its socket. Registered FIRST of the hosted services so it stops LAST, after the
         // run and the hub's cameras have come down, and writes what is left of them.
@@ -125,8 +127,12 @@ public static class HostedSessionServiceCollectionExtensions
         // The node's one profile writer (P3 part 1, #930): every profile write, whoever asked, pushes PROFILE-CHANGED.
         services.AddSingleton<NodeProfiles>();
         // Where a masked device setting goes (P3 part 4). A host that composes AddExternal has chosen one already; any
-        // other keeps its secrets in a file under its own data folder.
-        services.TryAddSingleton<ICredentialStore>(sp => new FileCredentialStore(sp.GetRequiredService<IExternal>().CreateSubDirectoryInAppDataFolder("Secrets").FullName));
+        // other keeps its secrets in a file under its own data folder, in one that the store makes for its owner alone.
+        services.TryAddSingleton<ICredentialStore>(sp => new FileCredentialStore(System.IO.Path.Combine(sp.GetRequiredService<IExternal>().AppDataFolder.FullName, "Secrets")));
+        // The machine's key and the encrypted connections of the TCP port (#2981), for the host that listens with
+        // UseNodeEncryption. A key is made by a pairing, never at a start.
+        services.AddDeviceKeys();
+        services.AddSingleton<EncryptedConnections>();
         // What a run writes back into its profile as it ends (the backlash mirror, P3 part 3). Registered before the host
         // of the runs, so it stops after it and a run's last write is awaited.
         services.AddHostedService<NodeRunProfileWrites>();
@@ -196,6 +202,7 @@ public static class HostedSessionServiceCollectionExtensions
     {
         // Who may command the node over TCP (P6b, decision 13, #1021), the one place a command is let through or refused.
         // It reads which surface a route belongs to from the metadata each group below puts on it.
+        app.Use(NodeHostRule.ApplyAsync);
         app.Use(NodeAccessGate.GateAsync);
 
         // Native TianWen multi-OTA API (v1)

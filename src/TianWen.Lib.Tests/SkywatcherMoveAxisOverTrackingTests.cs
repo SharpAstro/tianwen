@@ -4,6 +4,7 @@ using System;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
@@ -165,6 +166,126 @@ public class SkywatcherMoveAxisOverTrackingTests(ITestOutputHelper output)
         await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
         Stops(serial).ShouldBeGreaterThan(0);
         (await driver.IsTrackingAsync(ct)).ShouldBeFalse("a mount not tracking is not started by a move");
+    }
+
+    /// <summary>
+    /// The board says the same of RA moved at a constant speed as of RA tracking. So a held button whose speed changes is not to be taken for one on a tracking mount: the second
+    /// speed would come out one sidereal faster, and its release start tracking.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task OnAMountNotTrackingAMoveThatChangesItsRateStillRidesOnNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, tracking: false, ct);
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 2 * Sidereal, ct);
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 8 * Sidereal, ct);
+        serial.RaMotion.DegPerSec.ShouldBe(8 * Sidereal, Sidereal * 0.05, "the rate as given");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+        serial.RaMotion.Running.ShouldBeFalse();
+    }
+
+    /// <summary>A sync stops both axes, which ends a move, and starts tracking again only where the mount tracked.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASyncDuringAMoveLeavesTrackingAsItWas(bool isTracking)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, isTracking, ct);
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 2 * Sidereal, ct);
+
+        await driver.SyncRaDecAsync(3, 41, ct);
+        ShouldTrackOrStand("after the sync");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+        ShouldTrackOrStand("after the release");
+
+        void ShouldTrackOrStand(string when)
+        {
+            serial.RaMotion.Running.ShouldBe(isTracking, when);
+            if (isTracking)
+            {
+                serial.RaMotion.DegPerSec.ShouldBe(Sidereal, Sidereal * 0.01, when);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The node stops both axes whichever button is let go of (<c>DeviceOperations.StopAxesAsync</c>), and so does the NINA API's stop. After a move in Dec that is a stop of an RA
+    /// axis which only tracks, and each one ended the tracking.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(48.2)]
+    [InlineData(-33.9)]
+    public async Task TheStopOfBothAxesAfterAMoveInDecLeavesTheMountTracking(double latitude)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(latitude, tracking: true, ct);
+        var tracking = serial.RaMotion;
+        await driver.MoveAxisAsync(TelescopeAxis.Seconary, 8 * Sidereal, ct);
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+        await driver.MoveAxisAsync(TelescopeAxis.Seconary, 0, ct);
+
+        serial.RaMotion.ShouldBe(tracking);
+        serial.CommandLogSnapshot.ShouldContain(":K2");
+    }
+
+    /// <summary>An abort stops RA and so does tracking turned off. The button that is held meanwhile has no tracking to return to when it is let go of.</summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(nameof(IMountDriver.AbortSlewAsync))]
+    [InlineData(nameof(IMountDriver.SetTrackingAsync))]
+    public async Task AButtonThatIsLetGoOfAfterAStopStartsNoTracking(string stop)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, tracking: true, ct);
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 8 * Sidereal, ct);
+
+        await (stop is nameof(IMountDriver.AbortSlewAsync) ? driver.AbortSlewAsync(ct) : driver.SetTrackingAsync(false, ct));
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+        serial.RaMotion.Running.ShouldBeFalse();
+    }
+
+    /// <summary>A handset may have a parked mount track. A button that is pressed then only changes the rate of RA, and ends the park all the same.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AMoveOverTheTrackingOfAHandsetEndsAPark()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, tracking: true, ct);
+        string[] tracking = [.. serial.CommandLogSnapshot.TakeLast(3)];
+        tracking.ShouldAllBe(static command => command[1] == 'G' || command[1] == 'I' || command[1] == 'J', "premise: how it is set tracking");
+        await driver.ParkAsync(ct);
+        (await driver.AtParkAsync(ct)).ShouldBeTrue("premise: it stands at home");
+        foreach (var command in tracking)
+        {
+            await serial.TryWriteAsync(Encoding.ASCII.GetBytes(command + "\r"), ct);
+            (await serial.TryReadTerminatedAsync("\r"u8.ToArray(), ct)).ShouldBe("=", command);
+        }
+        (await driver.IsTrackingAsync(ct)).ShouldBeTrue("premise: its handset has it track");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 2 * Sidereal, ct);
+
+        (await driver.AtParkAsync(ct)).ShouldBeFalse();
+    }
+
+    /// <summary>Tracking that is turned on while the button is held is not the button's to end, nor a sync's.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task TrackingTurnedOnDuringAMoveOutlastsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (driver, serial) = await ConnectAsync(48.2, tracking: false, ct);
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 2 * Sidereal, ct);
+
+        await driver.SetTrackingAsync(true, ct);
+        await driver.SyncRaDecAsync(3, 41, ct);
+        serial.RaMotion.Running.ShouldBeTrue("after the sync");
+
+        await driver.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+        serial.RaMotion.Running.ShouldBeTrue("after the release");
+        serial.RaMotion.DegPerSec.ShouldBe(Sidereal, Sidereal * 0.01);
     }
 
     [Theory]

@@ -692,6 +692,13 @@ public sealed partial class StackingPipeline(
         var pedestalAlreadyOut = choice.PedestalAlreadyOut;
         var (bias, biasKey) = Picked(biasMasters, choice.Bias);
         logger.LogInformation("  dark master: {Dark}", darkKey is null ? "NONE" : darkKey.Slug());
+        // A group that no dark can be subtracted from still has its camera's hot photosites, and another dark of that camera says which they are (#453).
+        var (defectDark, defectDarkKey) = Picked(darkMasters, choice.DefectDark);
+        if (defectDarkKey is not null)
+        {
+            logger.LogInformation("  no dark to subtract; which photosites are hot is read off {Dark}", defectDarkKey.Slug());
+        }
+        var hotDark = dark ?? defectDark;
         logger.LogInformation("  flat master: {Flat}", flatKey is null ? "NONE" : flatKey.Slug());
         if (dark is null && !pedestalAlreadyOut)
         {
@@ -705,32 +712,17 @@ public sealed partial class StackingPipeline(
             }
         }
         var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f);
-        // Build hot-pixel mask from the dark master only when drizzle is
-        // forced -- mask consumption lives entirely in DrizzleStrategy
-        // because applying it upstream (in Calibrator) would NaN-poison
-        // the registration pass: Debayer spreads NaN through its kernel,
-        // FindStars sees the NaN-bordered holes as degenerate geometry,
-        // and StarQuadList trips on coincident-point divisions. Drizzle
-        // is also the only strategy that benefits -- the standard path's
-        // MeanCombiner sigma-clips hot-pixel outliers across N frames
-        // already, so the mask is a net loss there. One-time cost per
-        // group; ~tens of ms even on full-frame.
-        // Build the per-channel hot-pixel mask whenever a dark + sigma are
-        // available. Strategy selection happens later and an auto-picked
-        // drizzle would otherwise miss the mask entirely (the previous
-        // ForcedStrategy==BayerDrizzle gate was a bug: TilePipelinedDrizzle
-        // and auto-picked drizzle both consume the mask but neither path
-        // satisfied the gate, so they ran with NO hot-pixel rejection and
-        // visible hot-pixel clusters survived into the master). Non-drizzle
-        // strategies ignore IntegrationJob.BadPixelMask anyway -- their
-        // MeanCombiner sigma-clip handles outliers across N frames -- so
-        // unconditional construction costs ~tens of ms and is free for
-        // them.
+        // The defective photosites the dark knows, whatever the strategy turns out to be. A drizzle leaves them out of its
+        // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.WarpToCanvasAsync, and
+        // TilePipelinedStrategy for its own frames; #453). Never written into the calibrated frame as NaN: a demosaic spreads
+        // it through its kernel, and detection reads the holes as geometry. Until #453 only the drizzle read the mask, on
+        // the ground that a clip across the frames takes a hot photosite out. It cannot where the sky hardly moves between
+        // them: the same photosite lands on the same stars every time, and no frame disagrees.
         //
         // The FLAT's defects join it (BadPixelDetection.BuildMaskFromMasters, the one call the dataset registrar
         // makes too): a photosite far off its own colour's neighbours in the flat is something that was on the
         // sensor while the flats were taken, and dividing by it writes its inverse into every light.
-        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(dark, flat, options.HotPixelSigma, logger);
+        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(hotDark, flat, options.HotPixelSigma, logger);
         if (badPixelMask is not null)
         {
             logger.LogInformation("  calibration bad-pixel mask (dark + flat): {Count} px flagged at sigma={Sigma:F1}",
@@ -744,18 +736,13 @@ public sealed partial class StackingPipeline(
         // persistence across the lights during the measure pass, so BuildMask (after registration,
         // when the transforms can prove the session moved) can flag the defects the dark never
         // showed -- the measured A/B left 35 of 52 residual clusters standing on dark-derived
-        // masking alone, six of them byte-identical to the unmasked run. Only built when drizzle is
-        // in play (only the drizzle strategies consume IntegrationJob.BadPixelMask; the standard
-        // path's sigma-clip handles outliers across frames) and masking is enabled at all. The
-        // per-frame outlier sigma shares options.HotPixelSigma with the dark detector, so one knob
-        // (and zero) governs both producers.
+        // masking alone, six of them byte-identical to the unmasked run. For every group with masking
+        // enabled, drizzled or not. The per-frame outlier sigma shares options.HotPixelSigma with the
+        // dark detector, so one knob (and zero) governs both producers.
         var drizzleMinFrames = options.DrizzleOptions?.MinFrameCount ?? DrizzleStrategy.AutoSelectMinFrameCount;
-        var drizzlePlausible = key.CalibrationKey.SensorType == SensorType.RGGB
-            && (options.ForcedStrategy is IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle
-                || (!options.DisableBayerDrizzle && lightList.Count >= drizzleMinFrames));
         // One map per NIGHT, their union taken below: persistence is a share of the frames voting, so over several
         // nights a photosite warm on one of them only would fall under both votes (BadPixelAccumulator.Nights).
-        var nightOf = drizzlePlausible && options.HotPixelSigma > 0f
+        var nightOf = options.HotPixelSigma > 0f
             ? BadPixelAccumulator.Nights(lightList, static f => f.Meta.ExposureStartTime)
             : null;
         var badPixelAccumulators = nightOf?.Values.Distinct().ToDictionary(static n => n, _ => new BadPixelAccumulator(options.HotPixelSigma));
@@ -844,7 +831,7 @@ public sealed partial class StackingPipeline(
         // strategy that debayers can run (a forced drizzle never does).
         // A drizzle never debayers, so the read is skipped only when drizzle is CERTAIN (one is forced). Anything else reads it: an
         // auto-pick that is not drizzle (cost, memory, a comet layer's mask) and a forced debayering strategy both warp debayered
-        // planes, and "the selector will probably pick drizzle" (drizzlePlausible) is not a reason to leave them uncorrected.
+        // planes, and "the selector will probably pick drizzle" is not a reason to leave them uncorrected.
         var demosaicedShifts = colourShifts is not null
             && options.ForcedStrategy is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle)
             ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase)
@@ -1935,7 +1922,7 @@ public sealed partial class StackingPipeline(
         if (nightsMask is { } registrationMask)
         {
             if (badPixelMask is { Length: > 0 } darkMask
-                && (dark ?? flat) is { } master && master.Width == referenceRaw.Width && master.Height == referenceRaw.Height)
+                && (hotDark ?? flat) is { } master && master.Width == referenceRaw.Width && master.Height == referenceRaw.Height)
             {
                 var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
                     registrationMask[0], darkMask[0], referenceRaw.Width, referenceRaw.Height);
@@ -1955,7 +1942,7 @@ public sealed partial class StackingPipeline(
         string? layerSkipReason = null;
         async Task<(string MasterPath, MasterWriteResult Post, int MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
-                    PixelRect StatsRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
+                    PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
             IReadOnlyList<Matrix3x2> layerTransforms,
             CometMask? layerMask,
             CometModel? layerModel,
@@ -1985,7 +1972,7 @@ public sealed partial class StackingPipeline(
                 footprintMargin = Math.Max(footprintMargin,
                     Math.Max(ColourShiftsOf(matched[fi].Light.Path).HaloPx, DemosaicedColourShiftsOf(matched[fi].Light.Path).HaloPx));
             }
-            var (frameFootprints, statsRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+            var (frameFootprints, statsRect, reachedRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
                 layerTransforms, canvasShift, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, footprintMargin);
 
             // One preparation for BOTH producers: load, calibrate for this layer, and take the body
@@ -2077,7 +2064,7 @@ public sealed partial class StackingPipeline(
                     // three lines the dataset registrar runs, so the two paths cannot drift here.
                     var (warped, _) = await FrameRegistration.WarpToCanvasAsync(
                         calibrated, transformOrig, canvasShift, options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation,
-                        DemosaicedColourShiftsOf(matched[fi].Light.Path), token);
+                        DemosaicedColourShiftsOf(matched[fi].Light.Path), badPixelMask, token);
                     yield return warped;
                 }
             }
@@ -2115,7 +2102,8 @@ public sealed partial class StackingPipeline(
                 sensorType: key.CalibrationKey.SensorType,
                 stagingDiskKind: DiskKind.Ssd,
                 interpolation: options.WarpInterpolation,
-                debayer: options.StackDebayerAlg);
+                debayer: options.StackDebayerAlg,
+                inOnePlace: BadPixelAccumulator.InOnePlace(transforms, referenceRaw.Width, referenceRaw.Height));
             // Build the strategy pool. Two reasons to deviate from the default:
             //   1) --no-bayer-drizzle: filter both drizzle variants out so
             //      auto-pick falls back to the standard path.
@@ -2284,10 +2272,10 @@ public sealed partial class StackingPipeline(
                 Intermediates: intermediates,
                 RawBayerFrames: isStreamingDrizzle ? RawBayerFramesProducer : null,
                 DrizzleOptions: isDrizzle ? (options.DrizzleOptions ?? new DrizzleOptions()) : null,
-                // Handed over whoever integrates, as the dataset path already does. Only the
-                // drizzle strategies read it (a staged path's sigma-clip washes outliers out across
-                // N frames), so this changes nothing about what is integrated -- but the mask is
-                // now also PROVENANCE, written beside the master, and gating provenance on which
+                // Handed over whoever integrates, as the dataset path already does. A drizzle leaves
+                // its photosites out of the deposit and TilePipelined repairs them before its
+                // demosaic; the other strategies' frames were repaired by their producer (#453). The
+                // mask is also PROVENANCE, written beside the master, and gating provenance on which
                 // strategy happened to run is how a fact about the sensor goes missing.
                 BadPixelMask: badPixelMask,
                 Logger: logger);
@@ -2367,7 +2355,7 @@ public sealed partial class StackingPipeline(
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
             var postStart = StageTimings.Start();
             var postResult = await postProcessor.WriteMasterAsync(
-                intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, statsRect, selection.Chosen.Kind,
+                intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, reachedRect, selection.Chosen.Kind,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
                 enhanceOptions: options.EnhanceOptions ?? Enhancement.EnhanceOptions.Default,
                 outputs: options.RenderOutputs, previewBoost: options.PreviewBoost,
@@ -2398,7 +2386,7 @@ public sealed partial class StackingPipeline(
                     modelScaleCount, matched.Count,
                     string.Join("/", Array.ConvertAll(sums, s => (s / modelScaleCount).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))));
             }
-            return (masterPath, postResult, maskedFramePixels, intResult, canvasShift, statsRect, selection.Chosen.Kind);
+            return (masterPath, postResult, maskedFramePixels, intResult, canvasShift, reachedRect, selection.Chosen.Kind);
         }
 
         // The finished image of a comet run: the star layer plus the body, added back once. Written
@@ -2412,7 +2400,7 @@ public sealed partial class StackingPipeline(
         // the day an assumed 1.0 adds a comet 34x too faint and nobody notices.
         async Task<string?> WriteCompositeAsync(
             IntegrationResult starLayer, Image cometMaster, CometModel bodyModel, Vector2 bodyOnStarCanvas,
-            PixelRect layerStatsRect, IntegrationStrategyKind layerStrategy, AlignmentProvenance cometAlignment,
+            PixelRect layerReachedRect, IntegrationStrategyKind layerStrategy, AlignmentProvenance cometAlignment,
             CancellationToken token)
         {
             var compositeStart = StageTimings.Start();
@@ -2451,7 +2439,7 @@ public sealed partial class StackingPipeline(
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
             await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
-                layerStatsRect, layerStrategy,
+                layerReachedRect, layerStrategy,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
                 enhanceOptions: options.EnhanceOptions ?? Enhancement.EnhanceOptions.Default,
                 outputs: options.RenderOutputs, previewBoost: options.PreviewBoost,
@@ -2673,7 +2661,7 @@ public sealed partial class StackingPipeline(
                         compositePath = await WriteCompositeAsync(
                             star.Integration, primary.Integration.Master, bodyModel,
                             Vector2.Transform(cometOnGrid, star.CanvasShift),
-                            star.StatsRect, star.Strategy, primaryAlignment, ct);
+                            star.ReachedRect, star.Strategy, primaryAlignment, ct);
                     }
                 }
             }

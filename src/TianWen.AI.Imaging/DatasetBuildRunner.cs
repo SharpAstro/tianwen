@@ -593,7 +593,13 @@ public static class DatasetBuildRunner
                             cancellationToken: cancellationToken);
                         // Always stamped: an empty provenance records that no master was applied, which a
                         // null (a record older than the field) cannot say.
-                        remeasured = remeasured with { Calibration = subsCalibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session) };
+                        remeasured = remeasured with
+                        {
+                            Calibration = (subsCalibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session)) with
+                            {
+                                DefectDark = CalibrationResolver.Choose(session, calGroups, options.RequireGainMatch, options.MaxDarkTemperatureDelta).DefectDark?.Key.Slug(),
+                            },
+                        };
                         subsTimings.Record(StageNames.Measure, subsStart, items: session.Lights.Length);
 
                         await DatasetPsfStore.AppendAsync(psfStorePath, remeasured, cancellationToken);
@@ -640,7 +646,7 @@ public static class DatasetBuildRunner
 
                         // Strategy and train label come from the record, never guessed: the retained
                         // file IS whatever integrator produced it, and relabelling a drizzled master as
-                        // AHD would corrupt exactly the per-channel comparison this report exists for.
+                        // demosaiced would corrupt exactly the per-channel comparison this report exists for.
                         var remeasured = await DatasetPsfNoiseReport.MeasureMasterAsync(
                             session.Id, priorPsf.OpticalTrain, retainedMaster,
                             retainedWidth, retainedHeight,
@@ -684,6 +690,9 @@ public static class DatasetBuildRunner
                 var calibrateStart = StageTimings.Start();
                 var calibrator = await CalibrationResolver.ResolveAsync(
                     session, calGroups, masterCache, options.RequireGainMatch, options.MaxDarkTemperatureDelta, logger, cancellationToken);
+                var defectDark = await CalibrationResolver.DefectDarkAsync(
+                    session, calGroups, masterCache, options.RequireGainMatch, options.MaxDarkTemperatureDelta, logger, cancellationToken);
+                var provenance = (calibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session)) with { DefectDark = defectDark?.Slug };
                 // Time only, no items: the masters cache means the first session to need a given
                 // master pays to build it and every later one pays a read, so a per-session item
                 // count would divide a shared cost by whichever session happened to come first. The
@@ -724,6 +733,7 @@ public static class DatasetBuildRunner
                     warpInterpolation: options.WarpInterpolation,
                     drizzleMinFrames: options.DrizzleMinFrames,
                     hotPixelSigma: options.HotPixelSigma,
+                    defectDark: defectDark?.Master,
                     skipStorePath: skipStorePath,
                     timings: timings,
                     logger: logger, cancellationToken: cancellationToken);
@@ -773,7 +783,8 @@ public static class DatasetBuildRunner
                             rejectionMap: reg.RejectionMap,
                             coverage: reg.Coverage,
                             badPixelMask: reg.BadPixelMask,
-                            standardError: reg.StandardError))
+                            standardError: reg.StandardError,
+                            stackSection: reg.ReachedRect))
                         {
                             mastersRetained++;
                             timings.Record(RetainStage, retainStart, items: 1,
@@ -840,7 +851,7 @@ public static class DatasetBuildRunner
                 // and the record is the only place it survives the run. Always stamped: an empty provenance
                 // records that NO master was applied, which a null (a record older than the field) cannot say.
                 var psf = await DatasetPsfNoiseReport.MeasureSessionAsync(reg, logger: logger, fallbackSite: options.FallbackSite, cancellationToken: cancellationToken)
-                    with { Calibration = calibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session) };
+                    with { Calibration = provenance };
                 // Persisting the measurement must not be able to fail the SESSION. By the time we get
                 // here the tiles are written and their manifest rows are appended, so the session IS
                 // part of the dataset; letting an I/O fault fall to the per-session catch marked a
@@ -901,7 +912,8 @@ public static class DatasetBuildRunner
                             rejectionMap: side.RejectionMap,
                             coverage: side.Coverage,
                             badPixelMask: side.BadPixelMask,
-                            standardError: side.StandardError))
+                            standardError: side.StandardError,
+                            stackSection: side.ReachedRect))
                         {
                             mastersRetained++;
                         }
@@ -915,7 +927,7 @@ public static class DatasetBuildRunner
                         }
                         var sidePsf = await DatasetPsfNoiseReport.MeasureSessionAsync(
                             side, logger: logger, fallbackSite: options.FallbackSite, cancellationToken: cancellationToken);
-                        sidePsf = sidePsf with { Calibration = calibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session) };
+                        sidePsf = sidePsf with { Calibration = provenance };
                         await DatasetPsfStore.AppendAsync(psfStorePath, sidePsf, cancellationToken);
                         psfBySession[side.Session.Id] = sidePsf;
                         sessionIds.Add(side.Session.Id);

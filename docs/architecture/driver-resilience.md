@@ -29,7 +29,7 @@ flowchart TD
     Slew -->|SlewNotPossible| Spare{Spare target?}
     Spare -->|yes| Slew
     Spare -->|no| Advance[AdvanceObservation]
-    Slew -->|Slewing| WaitSlew[WaitForSlewCompleteAsync<br/>IdempotentRead]
+    Slew -->|Slewing| WaitSlew[WaitWhileSlewingAsync<br/>IdempotentRead]
     WaitSlew --> Center[CenterOnTarget: plate-solve + sync + reslew]
     Center --> Scout[RunObstructionScoutAsync ✦<br/>scout + nudge + clear-time]
     Scout -->|Proceed| Guide[StartGuidingLoop<br/>NonIdempotent]
@@ -94,7 +94,7 @@ stateDiagram-v2
 
 | Preset | Attempts | Backoff | Use case |
 |--------|---------:|---------|----------|
-| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, `WaitForSlewCompleteAsync`; and those of everybody else, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper |
+| `IdempotentRead` | 3 | 250 ms × 3.0 | A run's status and position reads, its wait for a slew; and those of everybody else, through `driver.ReadStatusAsync(driver.XAsync, ct)`: a job of the node, a preview, the limit watcher, a device helper |
 | `PolledRead` | 1 | none | One ask of a loop that asks again within the second whatever the answer: a picture that is waited for (`TryGetImageAsync`) |
 | `NonIdempotentAction` | 1 | none | Slew issue, exposure start, dither, guider start (retry would double-issue) |
 | `AbsoluteMove` | 2 | 500 ms × 1.0 | Focuser / filter-wheel moves: target is an absolute coordinate, retry lands on the same position |
@@ -223,7 +223,7 @@ A caller must not take it for the state it is waiting for, nor for one that stop
 
 | Who asks | A read that failed on every try |
 |---|---|
-| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew |
+| A slew's wait (`WaitForSlewCompleteAsync`) | Fails the wait; it is never the end of the slew. A `WaitForSlewCompleteAsync` that is cancelled aborts the slew; a run's own wait (`WaitWhileSlewingAsync`) sends nothing, and the run's end stops the goto or lets a limit's park run on |
 | A goto or home, "is it parked?" (`MountGoto.IsParkedAsync`) | Refuses, and says that the mount does not say. A mount that can neither park nor unpark is not asked |
 | The start of a run, "is it parked?" | Ends the run with those words; a mount that can neither park nor unpark counts as not parked |
 | The run's clock (`GetMountUtcNowAsync`) | Goes on by this computer's clock and the last difference to the mount's, said once |
@@ -755,6 +755,10 @@ All driver calls reachable from the session hot path go through `Session.Resilie
   `duration + 15 s + 10%` (and on an SDK `Failed`), and resets a `CanResetDevice` body before the
   next exposure after two in a row, restoring its settings. Measured cause and the hardware probe:
   the lost-exposure section of this document.
+
+*Revised 2026-12-26: every command of the Skywatcher driver is verified now, since the ones that were held to fail forward did
+not ([`skywatcher-protocol.md`](skywatcher-protocol.md), "A command that is lost"). What a new driver has to ask of each
+of its commands stays: what does the mount do, and what is the caller told, where this one is lost?*
 
 **A command that fails BACKWARD (returns hardware to a state the driver believes it already reached,
 e.g. Skywatcher's `:I1` sidereal-rate restore and `:K1`/`:K2` pulse stop) needs verified retry, not

@@ -237,7 +237,7 @@ are features; `tools/start-app.ps1` turns it on for every app it launches unless
 | Skywatcher WiFi discovery | a broadcast to UDP 11880 | skipped; the serial matches kept |
 | Alpaca discovery | a broadcast to UDP 32227 | asks `127.0.0.1:32227` from a socket bound to loopback, so a simulator on this machine is still found, named `127.0.0.1` in its URI and never reverse-resolved (`AlpacaDeviceSource.HostOfAsync`; the host is in the query, not the device's key) |
 | A WiFi Skywatcher mount (the one device reached over UDP) | a UDP socket to the mount | the connect fails, saying why |
-| The GUI's LAN discovery | the UDP discovery port on every interface | not registered: no LAN rig is listed; a bound rig is still reached by its last address |
+| The GUI's LAN discovery | the UDP discovery port on every interface | not registered: no LAN rig is discovered; a rig bound earlier is still listed, as offline until its last address answers |
 
 - A device reached as a TCP CLIENT (OnStep or Canon over WiFi, an Alpaca server, PHD2) opens no listener and is kept.
 - **"Share this rig on the LAN" is refused**: a local-only node answers sharing ON with a 409 ("a local-only node
@@ -295,31 +295,61 @@ needs a grant. **One middleware decides it, `NodeAccessGate`**, installed first 
 every test's host go through it and a route added later is gated without remembering to be. It reads which surface a
 route is on from the metadata its group puts on it (`NodeProtocolMetadata`), and what is a command there:
 
-- **Native**: anything but GET, HEAD and OPTIONS, except the two routes by which control is asked for (`.OpenToAsk()`).
+- **Native**: anything but GET, HEAD and OPTIONS, except the three routes by which control is asked for (`.OpenToAsk()`: asking, showing the key, polling).
 - **Alpaca**: a PUT, `Connected = true` included, since it connects the hardware through the hub.
 - **ninaAPI**: every route, since its commands are GETs, unless it says it only reads (`.ReadsOnly()`). Deny by default.
 
 A route mapped outside the three groups would escape the gate, which `NodeAccessTests` fails on. **A new ninaAPI read
 owes `.ReadsOnly()`**, and a native route a client without control must be able to use owes `.OpenToAsk()`, which only
-asking and polling carry.
+asking, showing the key and polling carry.
 
-**A command passes** when it came over the socket (`NodeEndpoints.CameOverTheSocket`), carries a grant the node holds
-(`Authorization: Bearer`), or, on the Alpaca and ninaAPI surfaces only, comes from an address allowed until the node
-restarts or from a host name always allowed. **A refusal is in each surface's own form**: the native API answers 401
-with `WWW-Authenticate: Bearer`, the Alpaca plane its error envelope with `InvalidOperation` (0x40B) inside a 200, the
-ninaAPI shim its envelope with status 403 inside a 200, and the last two say where the rig's owner allows them. A
-socket-only route (a profile's writes, a device's setting, decision 4) still refuses a granted client with its 403, so a
-client can tell "ask for control" from "do this on the rig's machine": a grant is control over TCP, never the socket.
+**The TCP port answers only its own names** (`NodeHostRule`, before the gate and every route, on all three surfaces and
+the event sockets). A request whose `Host` is not an IP address, `localhost`, or this computer's name is a 421. The name
+stands alone or is the first label of a longer one whose rest is a DNS suffix of this computer (its domain name and each
+interface's suffix, read as they are needed and kept ten seconds) or `local`, `localdomain`, `lan`, `home`, `home.arpa`
+or `internal`. The port is not looked at, and a request without a `Host` is a 400. **A request with an `Origin` is let
+through only when that origin is of the network**: its host is the request's own `Host`, `localhost`, a loopback or
+private address (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10), a name of one label, or a name
+under one of those suffixes; any other, `null` included, is a 403. **A command on Alpaca or ninaAPI is not an allowed
+application's** when its `Referer` fails that rule or it says `Sec-Fetch-Site: cross-site`: it is refused, and nothing is
+recorded for the address. A request with none of these headers is judged by its `Host` alone. The socket is not asked.
 
-**A TianWen client asks** (`POST /api/v1/node/control/requests` with a label: 202 and a ticket, an id and a secret; 409
-while another request waits, since a person answers one at a time; 400 over the socket) and **polls**
-(`POST .../requests/{id}/poll` with the secret, every `NodeWire.ControlRequestPollInterval`), which keeps its request
-alive: one not polled for `ControlRequestLapse` is withdrawn (`LanInvites`, LAN.Lib 2.1). A poll without the right
-secret learns nothing. **The rig's machine, or a client granted control, answers** (`POST .../requests/{id}/answer`).
-After an Allow **the grant is minted at the asker's next poll** and its token handed over on that poll alone, so an
-asker gone by then leaves no grant behind. **A grant is remembered until revoked** (`LanGrants`, `node-grants.json` in
-the data root, through the atomic writer): only the token's SHA-256 is kept, so a copy of the file grants nothing, and
-a revoked token is refused from the next request on.
+**A command passes** when it came over the socket (`NodeEndpoints.CameOverTheSocket`), came over an encrypted
+connection whose key holds a grant, or, on the Alpaca and ninaAPI surfaces only, comes from an address allowed until the
+node restarts or from a host name always allowed. No token is taken: an `Authorization` header counts for nothing.
+**A refusal is in each surface's own form**: the native API answers 401 with `WWW-Authenticate: TianWen-Pairing`, the
+Alpaca plane its error envelope with `InvalidOperation` (0x40B) inside a 200, the ninaAPI shim its envelope with status
+403 inside a 200, and the last two say where the rig's owner allows them. A socket-only route (a profile's writes, a
+device's setting, decision 4) still refuses a granted client with its 403, so a client can tell "ask for control" from
+"do this on the rig's machine": a grant is control over TCP, never the socket.
+
+**A TianWen window asks and pairs** (#2981, LAN.Lib's `LanPairingAsker` and `LanPairingAnswerer`). Each end shows a code
+of six digits and the person types each on the other screen.
+
+1. `POST /api/v1/node/control/requests` with the asker's computer name and its `NodeWire.Version`: 202 with a ticket (an
+   id, a secret and the rig's commitment). 409 while another request waits, since a person answers one at a time; 426 to
+   an asker of an older wire; 500 when the rig cannot use its own key; 400 over the socket.
+2. `POST .../requests/{id}/key` with the secret and the asker's key: the rig's reveal comes back, and only now is the
+   request shown as waiting. 410 once it is gone, 429 when the rig has given out as many codes as it may
+   (`LanPairingLimit`: five in a row, then one a minute, one limit for as long as the node runs).
+3. `POST .../requests/{id}/answer`, from the rig's machine or a client granted control, with the code the asking window
+   shows, or none to decline. With the right one the grant is made then and there for the asker's key, and only this
+   reply carries the second code. A wrong one answers the tries left; the third ends the request (`LanCodeEntry`).
+4. The window polls (`POST .../requests/{id}/poll` with the secret, every `NodeWire.ControlRequestPollInterval`), and once
+   granted takes the second code from its person, three tries again. Only then does it keep the rig's key, and it connects
+   anew, encrypted.
+
+A request ends after five minutes (`NodeWire.PairingLifetime`, on both sides) or when its asker stops polling
+(`ControlRequestLapse`, `LanInvites`). Neither the access read nor a log line says a code. Until both codes are right each
+side shows of the other only its computer name, in the form one has (`MachineNames.Shown`, else "a window" and the
+address), and its address; why a step was refused is worded by the asking side from the HTTP status or the kind of
+failure (`PairingWords`), and its requests follow no redirect, use no proxy, read 64 KB of an answer at most and end after
+30 seconds (`PairingClient`).
+
+**A grant is remembered until revoked** (`LanGrants`, `node-grants.json` in the data root, through the atomic writer). It
+is to a public key, so a copy of the file grants nothing. A grant without a key, from when a client held a token, ends at
+the first start, with one line in the log. A grant says when its key first came over an encrypted connection since the
+node started (`ConnectedAt`), which is pushed, so the rig's screen knows the window has the second code.
 
 **Another application cannot ask, so its refused command is its request**: one record per address (`RefusedAppDto`:
 its user agent, an Alpaca `ClientID`, what it tried, when, and how often), a retry updating it, and its
@@ -329,38 +359,104 @@ From it, **Allow** lets the address command until the node restarts; **Always al
 **Ignore** drops the record, and the next refusal records it again. The node does not answer Alpaca's UDP discovery,
 so an app finds a rig by its address.
 
+**Who allowed what is kept** (`node-grant-origins.json`, beside the grants, through the atomic writer). Each grant and
+each application allowed says which grant made it; what was allowed at the rig itself (the socket) has none. The Sharing
+panel and `tianwen node grants` say "allowed by <label>". **A revoke ends the grant and all it made, and what those
+made**, and the reply names each. A key paired again keeps what it made, and one paired again by itself or by a grant it
+made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
+grant says of one that is gone goes with it. A name is the asker's own word, not part of what the codes prove, so a grant
+whose label another has is listed with the address it was asked from. **Always allow** keeps an address until the restart
+and a host name for good; taking either away takes both, and says so.
+
 **Managing it is for the socket or a grant**: `GET /api/v1/node/access` (everything the Sharing panel shows, a 401 to
 anyone else although it is a GET), revoking a grant, allowing or revoking an app or a host, and `PUT /api/v1/node/share`,
 which only the socket could set before. `ACCESS-CHANGED` is pushed on every change as a hint with no content, so a
 watcher learns nothing from it, and the read is authoritative. `GET /api/v1/node` answers whether the caller may
 command (`CallerMayCommand`). **A terminal does the same over the socket** (`tianwen node requests`, `grants`, `allow
-[<address> [--always]]`, `decline`, `revoke <grant id, label, address or host>`, `ignore <address>`, `share on|off`), which
-is how a headless rig's owner answers a laptop over SSH. **Loopback TCP is the LAN too**, deliberately: a web page in a
+<code>`, `allow <address> [--always]`, `decline`, `revoke <grant id, label, address or host>`, `ignore <address>`, `share on|off`), which
+is how a headless rig's owner answers a laptop over SSH. The `tianwen node` verbs talk to the node on its socket and to no
+other: where only a node under another account answers on TCP, they say so and that they are to be run under that account. **Loopback TCP is the LAN too**, deliberately: a web page in a
 browser on the rig's machine can reach `localhost:1888`, and a bodiless POST (`/session/abort`) needs no preflight. So a
 client that reaches a node under another account (a service) on loopback (`LocalNodeLauncher`'s `AnotherAccount`) asks
 for control like a laptop, and is answered by `tianwen node allow` run as that account, over its socket.
 
-**Who counts on the event socket**: whether a client may command is asked at every count (the socket, or the grant its
-upgrade carried while the node still holds it: `EventHub.AddClient`'s `mayCommand`), so a grant revoked while its
+**This computer's own node is the one behind its socket, or one this window has paired with.** A node under another
+account is watched like any rig until paired (`NodeConnection.CarriesSecrets`: what is typed as a secret goes only over the
+socket or an encrypted connection). The pairing keeps that node's id (`RigKeys.TryReadPairedLocalNode`), and from then on only
+that node is this computer's: another one answering on the port is said to be another, and a paired one whose key cannot be
+read is sent nothing. So is a node found there while the kept id itself cannot be read and no key is held for it.
+
+**Who counts on the event socket**: whether a client may command is asked at every count (the socket, or the key its
+upgrade proved while that key still holds a grant: `EventHub.AddClient`'s `mayCommand`), so a grant revoked while its
 socket is open stops counting at once. A prompt waits only for a client present AND able to command
 (`AnsweringClientCount`), and the quit question's "last client" counts only clients able to command (`ClientsAttached`,
 `CommandingClientCount`): a watcher could answer neither. An interactive run's detach grace (`NodeRunWatch`) counts every
 client present, since a run someone watches is watched.
 
-**What it does not stop: plain HTTP.** A token can be read off the wire and an address or a host name spoofed. It
-closes "anyone who can reach the port", not a hostile LAN, which is TLS's job. The wire version moved to 3.
+**The TCP port takes encrypted connections beside plain ones** (#2981, LAN.Lib's `LanSessionStream`). A connection
+middleware on that endpoint only (`EncryptedConnections`, `UseNodeEncryption`), never the socket, reads the first byte
+without consuming it: an encrypted connection starts with a zero, an HTTP request with a letter. The peer proves a key,
+which is put on the connection as a feature, and **a grant can be to a key**: `NodeAccess` looks it up on every request,
+and an event socket asks by the key at every look, so a revoke counts at once and pairing again (which replaces the
+grant of a key) does not drop a socket. A key without a grant is as a caller over plain HTTP. A node that was never
+paired answers with an empty frame, so a window holding its old key is told it holds another; one whose key cannot be
+read closes the connection; both say so in the log at most once a minute. **A client that holds a rig's key**
+(`NodeTransport.OverTcp(address, own, rig)`) talks to it encrypted and in no other way, with no proxy, and a machine
+that does not prove the key gets no request: its card says whether the key is another one or the server does not talk
+encrypted (`NodeContact.Refusal`). The machine's key is one per user and data root, in the credential store
+(`DeviceKeyStore`, `AddDeviceKeys`).
 
-**The clients** (P6b part 3). A connection over TCP keeps its token in the credential store by the node's id
-(`NodeGrants`) and presents it from its first request; it reads whether it may command (`CallerMayCommand`) and, when it
-may, the Sharing panel's read, at first contact, on `ACCESS-CHANGED` and every 30 s, and forgets a token the node no
-longer holds. It asks with `AskForControlAsync`, which polls the request alive and, granted, keeps the token and reopens
-the event socket with it (`TianWenEventStream.Reconnect`). A view's runs and device actions go to the node on show
-through `CommandTargetOrSay`: this computer's, or a rig's once granted, never a rig only watched. A request to this
-computer's rig is drawn over its Live Session view, and the Home board shows who may command each rig, with the Sharing
-panel of the rig on show under it.
+**What it does not stop.** Encryption covers a window that has paired, what it watches and what it commands alike.
+Everything else on the port is plain HTTP:
 
-Pinned by `NodeAccessTests` (the gate on each surface, asking and answering, a grant across a restart and revoked, the
-Alpaca and ninaAPI refusals, Allow and Always allow, the counts), `NodeShareTests` and `EventHubTests`.
+- **What a window only watches** (one that has not paired with the rig), and **what Alpaca and ninaAPI say**, commands
+  included, can be read and changed on the LAN. So can the LAN announcement.
+- **An address or a host name, which is all another application is allowed by, can be spoofed.**
+- **The two codes stop whoever is between the two computers.** That machine must end with the same codes on both sides
+  having chosen blind towards each (the rig is held to its key before it sees the window's), one chance in a million a
+  pairing, and each side gives out five codes in a row and then one a minute, so about one in 100,000 for as long as one
+  side waits (LAN.Lib's `docs/paired-encryption.md`).
+- **They do not stop** a person who types the code of a request they did not expect (it hands the rig to whoever asked,
+  and the question names only a computer's name and address), or whoever controls either computer or its user account,
+  which holds the key.
+- **They do not stop a nuisance.** One request waits at a time and the codes are rationed, so whoever can reach the rig can
+  keep anybody from pairing with it. Windows already paired do not notice. The codes hide nothing: the pairing's messages
+  go in the clear, and they only confirm that both sides saw the same ones.
+
+The wire version is 5.
+
+**Pinned by** `NodeAccessTests` (the gate and what each refusal says), `EncryptedConnectionTests`
+(the port takes both kinds, a grant to a key), `PairingTests` (the routes and their limits), `PairedRigByKeyTests` (a
+window takes a paired rig by its key alone), `PairedRigWholeWayTests` (two windows type the codes through their signals,
+then the window starts, answers, watches and aborts a run, and the rig's host saw each request encrypted),
+`GrantsEndTogetherTests` (a revoke, and the Host and Origin rule), `ControlRequestOnThisComputerTests` (the rig's question)
+and `RigControlTests`.
+
+**The clients** (P6b part 3, #2981). A window holds each rig's key in the credential store by the node's id (`RigKeys`),
+and a connection to such a rig is encrypted from its first request. A key the store would not take is held for as long as
+the program runs; only an entry in the form of the token from before pairing is dropped, and one in any other form stays
+and is a key that cannot be read. **A rig's binding says that it is paired** (`RemoteRigBinding.Paired`, set where the key
+is kept, gone when a person removes the rig). With it set and no key to read, the window opens no connection to the rig,
+not even to watch (`NodeTransport.Withheld`), its card says so and offers to pair again, and only that press goes over a
+plain connection. **A window counts itself as allowed to command only over the socket or an encrypted connection**,
+whatever an answer over plain HTTP says, and takes a second code only as six digits that came that way. No request to a
+rig follows a redirect or asks a proxy, and an answer that would redirect is a failed one. **A paired rig is looked for
+at each address it may have**: the last that proved its key, then each announced for its node id. A connection that does
+not prove the key, or gets no answer, moves to the next at the pace of the reconnects, and an announcement alone moves
+nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
+share one are titled apart (`RigNames.Titles`), and while a pairing is open every rig on the Home board is named as a
+pairing names it. It reads whether it may command (`CallerMayCommand`)
+and, when it may, the Sharing panel's read, at first contact, on `ACCESS-CHANGED` and every 30 s. It pairs with
+`NodeConnection.AskForControlAsync`, and, paired, the old connection is disposed and a new one takes the same view. A
+revoked window keeps the rig's key, goes on seeing encrypted and may ask again. Only where the rig answers with another
+key, and only when a person presses to pair again, does the ask go over a plain connection of its own, and the old key
+stays until the new second code was right. A view's runs and device actions go to the node on show through
+`CommandTargetOrSay`: this computer's, or a rig's once granted, never a rig only watched. A request to this computer's
+rig is drawn over its Live Session view with a field for the code the asking window shows (Decline, or Later), and then
+shows the second code until that window has connected or it is closed; the TUI asks it on its status bar, and
+`tianwen node allow <code>` answers it from a terminal. A rig's own Sharing panel takes the code and Decline too. The
+asking window shows its code on the rig's Home card, with a field for the second one, which is sent only once the rig
+has shown it. The Home board shows who may command each rig, with the Sharing panel of the rig on show under it.
 
 ## Six invariants on the session plane
 
@@ -640,7 +736,10 @@ that switches over at the cut (P6) meets the same answers; each route takes the 
 settings ride on the query, and a URI's left part cannot be a path segment).
 
 - **`POST /api/v1/devices/connect`** (`DeviceRequestDto`): the node builds the device from its URI through the source
-  its host names (`IDeviceHub.TryGetDeviceFromUri`; 404 when none does) and connects it as a job.
+  its host names (`IDeviceHub.TryGetDeviceFromUri`; 404 when none does) and connects it as a job. **Over TCP the URI only
+  names the device** (`DeviceOperations.ConnectOwnAsync`): what is connected is the one the node has, as its active profile has
+  it, else as its sources list it, else as another of its profiles does, and 404 when it has none. How a device is reached
+  (its port, its host, its settings) is said on the node's own machine, like the rest of a profile.
 - **`GET /api/v1/devices/disconnect-safety?deviceUri=`** (`DisconnectCheckDto`): the read BEFORE a disconnect is
   offered, a camera's cooler and whether it is at work (`GetDisconnectSafetyAsync`) and the run holding the device.
 - **`POST /api/v1/devices/disconnect`** (`DisconnectRequestDto`): refused with a 409 naming the run while one holds
@@ -999,7 +1098,9 @@ save) needs it LINEAR, in floats, which the preview JPEG is not: it is stretched
   (`ChannelBuffer`'s `onRelease`), and the next frame of the same shape is read into them, so a client showing frame
   after frame allocates no plane after the first; a 26 MP float plane is 104 MB, large-object-heap garbage otherwise. It
   reads through a pooled 1 MB band, never a frame-sized buffer. It keeps released planes BY SHAPE, so one reader can
-  serve several sources.
+  serve several sources, and lets them go once more wait than the largest frame holds.
+- **A header is held to what a frame can be** (`FrameWire.ReadHeader`), since the reader allocates by it: 268 megapixels a
+  plane, twice that a frame, 1 MB of header. Anything else is an `InvalidDataException` before a plane is made.
 
 Pinned by `FrameWireTests`, including a frame from the fake camera itself coming back bit for bit with its metadata.
 
@@ -1049,6 +1150,11 @@ unchanged, with the network behind the mirror.
   screen for its OTA and guide frames and every other rig for none, since N bound rigs each pulling full frames is the
   load the opt-in exists to prevent (the Home board's rule). Set per poll, so a rig connected while on screen needs no
   second step. Until this, nothing asked a rig for frames and a remote rig's panes stayed empty.
+- **What a node sends has a length here** (`NodeAnswer`): 64 MB of one answer, counted as it comes out of its compression,
+  and a failure's words as one line of 1000 characters at most, as they go into the log, a note and the terminal. A mirror
+  keeps so much of a node and no more: its notes and their length, the entries of a history, the sources of frame tokens;
+  and it asks for no further telescope's frame once the others' hold as much as the largest frame there is. Only a stream
+  over the socket opens the shared memory a node names. Pinned by `StrangeAnswersTests`, `NodeAnswerTests` and `RemoteSessionMirrorTests`.
 - **A saved sub is its FITS file, on this machine only.** `SavedFramePathOnThisMachine` hands the node's
   `LastFramePath` only to a mirror that reaches its node over the local socket (`IsOnThisMachine`, set from the
   transport), to read with `Image.TryReadFitsFile`; over TCP the path names a file on another machine, which a file of
@@ -1104,7 +1210,7 @@ out-of-order and could clobber the terminal status).
 
 - `POST /api/v1/image/enhance` -- path-in/path-out via `EnhanceRequestDto`, mirroring `image sharpen`
   rather than uploading pixels. Returns `Enhance started` / `409 already running` / `404` /
-  parse-error.
+  parse-error. **Only over the socket** (403 over TCP), since the paths are the node's machine's.
 - `GET /api/v1/image/enhance/status` -- returns the concrete `EnhanceStatusDto`.
 - `ENHANCE-PROGRESS` + `ENHANCE-COMPLETED` push through `EventBroadcaster` -> `EventHub` on the same
   `WebSocketEventDto` + `Dictionary<string,object?>` path as the session events.
@@ -1200,13 +1306,18 @@ USB.Lib U3 (#1755), and the warnings with it.
 13. **Over TCP, seeing is free and a command needs control** (#1021), decided in ONE middleware,
    `NodeAccessGate`, by the surface a route's GROUP declares (`NodeProtocolMetadata`): a native route that is
    not a GET, an Alpaca PUT (`Connected = true` included) and any ninaAPI route not `.ReadsOnly()` is a
-   command, passing over the socket, with a grant (`Authorization: Bearer`, `LanGrants`) or, for another
+   command, passing over the socket, over an encrypted connection from a key with a grant (`LanGrants`) or, for another
    app, from an allowed address or host. **A new route goes in its surface's group** (a new ninaAPI read owes
    `.ReadsOnly()`, only asking for control is `.OpenToAsk()`); `NodeAccessTests` fails on a route outside
    the groups. Refusals are each surface's own (a native 401, never the 403 a socket-only route keeps).
-   Control is asked through `LanInvites`; managing who may is socket-or-grant, and prompts and the quit
-   question count only clients that may command. Plain HTTP still: `docs/architecture/hosting-api.md`,
-   "Who may command the node over TCP".
+   A window and a rig pair by two typed codes (`LanPairingAsker`, `LanPairingAnswerer`; a request waits in
+   `LanInvites`), no token is taken, and a window that holds a rig's key talks to it encrypted and in no other way
+   (`NodeTransport.OverTcp`). Managing who may is socket-or-grant, a revoke ends what the grant made
+   (`NodeGrantOrigins`), a `Host` or `Origin` outside the node's own is refused before the gate (`NodeHostRule`), and
+   prompts and the quit question count only clients that may command. What stays plain:
+   `docs/architecture/hosting-api.md`, "Who may command the node over TCP". Pinned by `NodeAccessTests`,
+   `EncryptedConnectionTests`, `PairingTests`, `PairedRigByKeyTests`, `PairedRigWholeWayTests` and
+   `GrantsEndTogetherTests`.
 
 ## Moved from CLAUDE.md, 2026-11-15
 

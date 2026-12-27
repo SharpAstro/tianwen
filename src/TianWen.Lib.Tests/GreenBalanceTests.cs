@@ -151,7 +151,7 @@ public class GreenBalanceTests(ITestOutputHelper output)
         var path = Path.Combine(folder.FullName, "light.fits");
         Light(Seen).WriteToFitsFile(path);
         var source = new FrameInfo(path, Width, Height, 1, BitDepth.Float32, Light(Seen).ImageMeta);
-        var subs = new WarpedSubSource(null, DebayerAlgorithm.VNG, WarpInterpolation.Bilinear, Width, Height);
+        var subs = new WarpedSubSource(null, DebayerAlgorithm.VNG, WarpInterpolation.Bilinear, Width, Height, knownBad: null);
 
         var sub = await subs.LoadAsync(new SessionRegistrar.RegisteredSub(source, null, Matrix3x2.Identity, default), cancellationToken);
 

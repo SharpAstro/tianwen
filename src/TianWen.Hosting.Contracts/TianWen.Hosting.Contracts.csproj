@@ -17,6 +17,12 @@
     <ProjectReference Include="..\TianWen.Lib\TianWen.Lib.csproj" />
   </ItemGroup>
 
+  <!-- LAN.Lib: the machine's key for the encrypted connection (LanDeviceKeys), kept over the credential store for both
+       ends. Sibling repo's csproj lives at ../LAN.Lib/src/LAN.Lib/LAN.Lib.csproj. -->
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
+  </ItemGroup>
+
   <!-- Node.Lib (the node's socket location and lock): a sibling clone under UseLocalSiblings, the package otherwise, so a
        plane restores the package as CI does. No .Debug twin: nuget.org carries none and Node.Lib has no #if DEBUG surface.
        Sibling repo's csproj lives at ../Node.Lib/src/Node.Lib/Node.Lib.csproj. -->

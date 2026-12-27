@@ -50,7 +50,7 @@ public class NodeClientRoundTripTests(ITestOutputHelper outputHelper) : IAsyncLi
     public async ValueTask InitializeAsync()
     {
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ListenOnLoopbackAsANode();
         builder.Logging.ClearProviders();
 
         var fakeExternal = new FakeExternal(outputHelper, _folders.Create("twrc_"));
@@ -72,9 +72,7 @@ public class NodeClientRoundTripTests(ITestOutputHelper outputHelper) : IAsyncLi
         await _app.StartAsync(TestContext.Current.CancellationToken);
 
         // Over TCP a node refuses a command without a grant (P6b, #1021): the test's client holds one.
-        var grant = await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken);
-        _http = new HttpClient { BaseAddress = new Uri(_app.Urls.First()) };
-        _http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", grant.Token);
+        _http = (await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken)).CreateHttpClient();
         _client = NodeTestClients.ClientOf(_http);
     }
 

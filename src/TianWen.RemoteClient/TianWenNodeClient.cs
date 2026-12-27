@@ -11,6 +11,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using LAN.Lib;
 using TianWen.DAL;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
@@ -31,6 +32,12 @@ namespace TianWen.RemoteClient
     /// </summary>
     public readonly record struct NodeResult<T>(T? Value, string? Error, int StatusCode)
     {
+        /// <summary>
+        /// Why the encrypted connection to a rig whose key this client holds did not come about (#2981), when that is why the
+        /// request failed; null for every other failure.
+        /// </summary>
+        public LanConnectRefusal? Refusal { get; init; }
+
         /// <summary>True when the server returned a payload.</summary>
         public bool IsSuccess => Error is null;
 
@@ -40,7 +47,7 @@ namespace TianWen.RemoteClient
         public bool IsNotFound => StatusCode == 404;
 
         internal static NodeResult<T> Ok(T value) => new NodeResult<T>(value, null, 200);
-        internal static NodeResult<T> Fail(string error, int statusCode) => new NodeResult<T>(default, error, statusCode);
+        internal static NodeResult<T> Fail(string error, int statusCode) => new NodeResult<T>(default, NodeAnswer.Words(error), statusCode);
     }
 
     /// <summary>
@@ -60,7 +67,7 @@ namespace TianWen.RemoteClient
         public static PreviewResult None => new PreviewResult(null, null, false, null);
 
         /// <summary>The fetch failed.</summary>
-        public static PreviewResult Fail(string error) => new PreviewResult(null, null, false, error);
+        public static PreviewResult Fail(string error) => new PreviewResult(null, null, false, NodeAnswer.Words(error));
 
         /// <summary>True when <see cref="Jpeg"/> holds a frame to decode.</summary>
         [MemberNotNullWhen(true, nameof(Jpeg))]
@@ -87,13 +94,13 @@ namespace TianWen.RemoteClient
         /// The 404 with the reason the node gave in its envelope (no frame yet, or replaced while it was read). Kept apart from
         /// <see cref="Error"/>, which a mirror treats as a fault: a 404 is still the ordinary "no frame" answer.
         /// </summary>
-        public static FrameResult NoneBecause(string? reason) => new FrameResult(null, null, false, null) { NotFoundReason = reason };
+        public static FrameResult NoneBecause(string? reason) => new FrameResult(null, null, false, null) { NotFoundReason = reason is null ? null : NodeAnswer.Words(reason) };
 
         /// <summary>Why the node answered 404, when it said; null for any other answer.</summary>
         public string? NotFoundReason { get; init; }
 
         /// <summary>The fetch failed.</summary>
-        public static FrameResult Fail(string error) => new FrameResult(null, null, false, error);
+        public static FrameResult Fail(string error) => new FrameResult(null, null, false, NodeAnswer.Words(error));
 
         /// <summary>True when <see cref="Image"/> holds a frame.</summary>
         [MemberNotNullWhen(true, nameof(Image))]
@@ -278,26 +285,13 @@ namespace TianWen.RemoteClient
         // ---------------------------------------------------------------------------------
 
         /// <summary>
-        /// <c>POST /node/control/requests</c>: asks the rig's machine for control, as <paramref name="label"/>. A 202 carries
-        /// the request's id and the secret to poll it with (<see cref="PollControlRequestAsync"/>); a 409 says another request
-        /// is being answered.
+        /// <c>POST /node/control/requests/{id}/answer</c>, from the rig's machine or a client granted control: the code the
+        /// asking window shows, or null to decline. With the right code the answer carries the second code, to be typed on
+        /// that window, and with a wrong one the tries left. Asking itself is <see cref="PairingClient"/>'s.
         /// </summary>
-        public Task<NodeResult<ControlRequestTicketDto>> RequestControlAsync(string label, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, "api/v1/node/control/requests", new ControlRequestDto { Label = label },
-                HostingJsonContext.Default.ControlRequestDto, HostingJsonContext.Default.ResponseEnvelopeControlRequestTicketDto, _timeouts.Control, cancellationToken);
-
-        /// <summary>
-        /// <c>POST /node/control/requests/{id}/poll</c>: where the request stands, which also keeps it alive; poll it every
-        /// <see cref="NodeWire.ControlRequestPollInterval"/>. Once granted, the first answer after carries the token.
-        /// </summary>
-        public Task<NodeResult<ControlRequestOutcomeDto>> PollControlRequestAsync(ControlRequestTicketDto ticket, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(ticket.Id)}/poll", new ControlRequestPollDto { Secret = ticket.Secret },
-                HostingJsonContext.Default.ControlRequestPollDto, HostingJsonContext.Default.ResponseEnvelopeControlRequestOutcomeDto, _timeouts.Control, cancellationToken);
-
-        /// <summary><c>POST /node/control/requests/{id}/answer</c>: allows or declines a request, from the rig's machine or a client granted control.</summary>
-        public Task<NodeResult<string>> AnswerControlRequestAsync(string id, bool allow, CancellationToken cancellationToken) =>
-            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(id)}/answer", new ControlAnswerDto { Allow = allow },
-                HostingJsonContext.Default.ControlAnswerDto, HostingJsonContext.Default.ResponseEnvelopeString, _timeouts.Control, cancellationToken);
+        public Task<NodeResult<ControlAnswerReplyDto>> AnswerControlRequestAsync(string id, string? code, CancellationToken cancellationToken) =>
+            SendJsonAsync(HttpMethod.Post, $"api/v1/node/control/requests/{Uri.EscapeDataString(id)}/answer", new ControlAnswerDto { Code = code },
+                HostingJsonContext.Default.ControlAnswerDto, HostingJsonContext.Default.ResponseEnvelopeControlAnswerReplyDto, _timeouts.Control, cancellationToken);
 
         /// <summary><c>GET /node/access</c>: who may command the node and who was refused, for the Sharing panel.</summary>
         public Task<NodeResult<NodeAccessDto>> GetAccessAsync(CancellationToken cancellationToken) =>
@@ -960,6 +954,7 @@ namespace TianWen.RemoteClient
                 byte[] bytes;
                 try
                 {
+                    await response.Content.LoadIntoBufferAsync(NodeAnswer.MostBytes, budgeted.Token).ConfigureAwait(false);
                     bytes = await response.Content.ReadAsByteArrayAsync(budgeted.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1035,7 +1030,7 @@ namespace TianWen.RemoteClient
 
                     if (sharedMemory is not null && response.Content.Headers.ContentType?.MediaType == FrameStreamWire.SlotContentType)
                     {
-                        var slot = await response.Content.ReadFromJsonAsync(HostingJsonContext.Default.FrameSlotDto, budgeted.Token).ConfigureAwait(false)
+                        var slot = await NodeAnswer.ReadJsonAsync(response.Content, HostingJsonContext.Default.FrameSlotDto, budgeted.Token).ConfigureAwait(false)
                             ?? throw new InvalidDataException("A frame slot answer with nothing in it");
                         Image? copied;
                         try
@@ -1078,7 +1073,7 @@ namespace TianWen.RemoteClient
         {
             try
             {
-                var envelope = await response.Content.ReadFromJsonAsync(HostingJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
+                var envelope = await NodeAnswer.ReadJsonAsync(response.Content, HostingJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
                 return string.IsNullOrEmpty(envelope?.Error) ? null : envelope.Error;
             }
             catch (System.Text.Json.JsonException)
@@ -1257,17 +1252,25 @@ namespace TianWen.RemoteClient
                 // Unreachable host, DNS failure, or the request outrunning its budget. All mean "no
                 // answer", and the UI surfaces this text verbatim, so name the timeout rather than
                 // passing on OperationCanceledException's contentless message.
+                // HTTP wraps what ended the connection, a rig that did not prove its key included.
+                var refused = LanConnectRefusedException.In(ex);
                 return NodeResult<T>.Fail(
-                    ex is OperationCanceledException ? TimedOut(budget) : ex.Message,
-                    (int)HttpStatusCode.ServiceUnavailable);
+                    ex is OperationCanceledException ? TimedOut(budget) : refused?.Message ?? ex.Message,
+                    (int)HttpStatusCode.ServiceUnavailable) with { Refusal = refused?.Why };
             }
 
             using (response)
             {
+                // A redirect is never followed (NodeTransport), and whatever it says beside it counts for nothing.
+                if ((int)response.StatusCode is >= 300 and < 400)
+                {
+                    return NodeResult<T>.Fail($"{(int)response.StatusCode} redirect, which is not followed", (int)response.StatusCode);
+                }
+
                 ResponseEnvelope<T>? envelope;
                 try
                 {
-                    envelope = await response.Content.ReadFromJsonAsync(typeInfo, budgeted.Token).ConfigureAwait(false);
+                    envelope = await NodeAnswer.ReadJsonAsync(response.Content, typeInfo, budgeted.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {

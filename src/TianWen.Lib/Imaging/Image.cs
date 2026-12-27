@@ -664,6 +664,22 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image's planes (shared, not copied) stating <paramref name="reached"/> as the area every frame of the stack reaches
+    /// (<see cref="ImageMeta.StackSection"/>, #2952), or none where it is empty: for the two places that write a stack's masters, whose
+    /// registration knows it.
+    /// </summary>
+    public Image WithStackSection(PixelRect reached)
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { StackSection = reached.IsEmpty ? null : reached }, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
     /// This image's planes (shared, not copied, and not turned over) labelled with <paramref name="rowOrder"/>; this image where it
     /// says so already. The label is what a FITS file's <c>ROWORDER</c> card says: which way up the rows in memory are meant, never
     /// an instruction to move them.

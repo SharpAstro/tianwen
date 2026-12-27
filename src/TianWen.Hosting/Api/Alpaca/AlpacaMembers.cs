@@ -99,7 +99,7 @@ namespace TianWen.Hosting.Api.Alpaca
 
             new("tracking", AlpacaMember.GetSet(
                 Bool<IMountDriver>((m, ct) => m.IsTrackingAsync(ct)),
-                Do<IMountDriver>((m, p, ct) => m.SetTrackingAsync(p.Bool("Tracking"), ct)))),
+                Do<IMountDriver>((m, p, ct) => p.Bool("Tracking") ? m.SetTrackingAsync(true, ct) : m.SetTrackingAsync(false, StopsAnyway)))),
             // The wire speaks ASCOM DriveRates (Sidereal = 0), not TrackingSpeed (Sidereal = 1): both
             // directions go through DriveRates, never a cast.
             new("trackingrate", AlpacaMember.GetSet(
@@ -139,7 +139,7 @@ namespace TianWen.Hosting.Api.Alpaca
             new("park", AlpacaMember.Action(Do<IMountDriver>((m, _, ct) => m.ParkAsync(ct)))),
             new("unpark", AlpacaMember.Action(Do<IMountDriver>((m, _, ct) => m.UnparkAsync(ct)))),
             new("setpark", AlpacaMember.Action(Do<IMountDriver>((m, _, ct) => m.SetParkAsync(ct)))),
-            new("abortslew", AlpacaMember.Action(Do<IMountDriver>((m, _, ct) => m.AbortSlewAsync(ct)))),
+            new("abortslew", AlpacaMember.Action(Do<IMountDriver>((m, _, _) => m.AbortSlewAsync(StopsAnyway)))),
             new("slewtocoordinatesasync", AlpacaMember.Action(Do<IMountDriver>((m, p, ct) =>
                 m.BeginSlewRaDecAsync(p.Double("RightAscension"), p.Double("Declination"), ct)))),
             new("synctocoordinates", AlpacaMember.Action(Do<IMountDriver>((m, p, ct) =>
@@ -147,8 +147,14 @@ namespace TianWen.Hosting.Api.Alpaca
             new("pulseguide", AlpacaMember.Action(Do<IMountDriver>((m, p, ct) =>
                 m.StartPulseGuideAsync((GuideDirection)p.Int("Direction"), TimeSpan.FromMilliseconds(p.Int("Duration")), ct)))),
             new("moveaxis", AlpacaMember.Action(Do<IMountDriver>((m, p, ct) =>
-                m.MoveAxisAsync((TelescopeAxis)p.Int("Axis"), p.Double("Rate"), ct)))),
+                m.MoveAxisAsync((TelescopeAxis)p.Int("Axis"), p.Double("Rate"), p.Double("Rate") == 0 ? StopsAnyway : ct)))),
         ]);
+
+        /// <summary>
+        /// The token of what stops a mount, in place of the request's: a client that is gone by then has asked for it all the same. With the request's, one that hung up in the middle
+        /// of an abort left the second axis slewing, or had nothing stopped at all.
+        /// </summary>
+        private static CancellationToken StopsAnyway => CancellationToken.None;
 
         // A driver reporting None (e.g. an LX200 at an unrecognised frequency) has no DriveRates value to
         // publish, and an unknown value from a client names no speed: both are refused, never guessed.

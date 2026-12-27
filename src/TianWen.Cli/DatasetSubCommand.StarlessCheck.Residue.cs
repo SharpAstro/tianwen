@@ -127,7 +127,7 @@ internal sealed partial class DatasetSubCommand
         return
         [
             string.Create(CultureInfo.InvariantCulture,
-                $"{label,-12} {count} of {stars.Length} listed stars still seen, {100.0 * count / Math.Max(1, stars.Length):F2} % (places without a source read so: {100.0 * reading.EmptyShare:F2} %): "
+                $"{label,-12} {count} of {stars.Length} listed stars still seen, {100.0 * count / Math.Max(1, stars.Length):F2} % (a clean picture would read about {stars.Sum(i => reading.Chance[i]):F1} of them so): "
                 + $"{Of("burnt out", stars, static s => s.IsBurntOut)}, {Of("to magnitude 12", stars, static s => !s.IsBurntOut && s.Magnitude < 12)}, {Of("12 to 14", stars, static s => !s.IsBurntOut && s.Magnitude is >= 12 and < 14)}, "
                 + $"{Of("14 to 16", stars, static s => !s.IsBurntOut && s.Magnitude is >= 14 and < 16)}, {Of("fainter", stars, static s => !s.IsBurntOut && s.Magnitude >= 16)}; "
                 + $"{Of("on bright ground", stars, static s => s.IsOnBrightGround)}; by their colour {Hues(stars)}"),

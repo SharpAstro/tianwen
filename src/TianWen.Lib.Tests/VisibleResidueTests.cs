@@ -92,7 +92,9 @@ public class VisibleResidueTests(ITestOutputHelper output)
 
     private static double GalaxyLight(int x, int y) => 0.08 * Form(x - Galaxy.X, y - Galaxy.Y, 2.0 * Fwhm);
 
-    private static void Add(float[][,] planes, (double X, double Y) at, params double[] peaks)
+    private static void Add(float[][,] planes, (double X, double Y) at, params double[] peaks) => Add(planes, at, Fwhm, peaks);
+
+    private static void Add(float[][,] planes, (double X, double Y) at, double fwhm, double[] peaks)
     {
         for (var c = 0; c < planes.Length; c++)
         {
@@ -100,21 +102,28 @@ public class VisibleResidueTests(ITestOutputHelper output)
             {
                 for (var x = (int)at.X - 14; x <= (int)at.X + 14; x++)
                 {
-                    planes[c][y, x] += (float)(peaks[c] * Form(x - at.X, y - at.Y));
+                    planes[c][y, x] += (float)(peaks[c] * Form(x - at.X, y - at.Y, fwhm));
                 }
             }
         }
     }
 
-    private static async Task<VisibleResidue> OpenAsync(int channels = 3)
+    // The photo with its stars and the galaxy on it, and the list's stars.
+    private static (float[][,] Photo, FrameStar[] Listed) PhotoWithStars(int channels, double fwhm = Fwhm)
     {
         var stars = StarsOfThePhoto();
         var photo = Picture(channels, seed: 1, static (_, x, y) => GalaxyLight(x, y));
         foreach (var star in stars)
         {
-            Add(photo, (star.X, star.Y), [.. Enumerable.Repeat(star.Peak, channels)]);
+            Add(photo, (star.X, star.Y), fwhm, [.. Enumerable.Repeat(star.Peak, channels)]);
         }
-        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
+        return (photo, Listed(stars));
+    }
+
+    private static async Task<VisibleResidue> OpenAsync(int channels = 3)
+    {
+        var (photo, stars) = PhotoWithStars(channels);
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(photo), stars, cancellationToken: TestContext.Current.CancellationToken);
         return residue.ShouldNotBeNull(why);
     }
 
@@ -176,6 +185,46 @@ public class VisibleResidueTests(ITestOutputHelper output)
         At(residue, reading, Second).ShouldNotBeNull().Brightness.ShouldBeLessThan(-VisibleResidue.LeastContrast);
     }
 
+    /// <summary>
+    /// Sharpless 2-297 on a photo of the Seagull Nebula (2026-12-26): a bright cloud 30 pixels wide round its star. The curve through a ring on its flanks runs on upward, so
+    /// its flat top read as a hole of 33 percent, and a fill from its flanks cut the cloud down to half its light. A hole that is one lies under the ring itself.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, false)]
+    [InlineData(0.6, true)]
+    public async Task ASmallBrightCloudWithAFlatTopHasNoHoleAndADugOneHas(double dug, bool isSeen)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var star = StarsOfThePhoto().Where(static s => s.X is > 100 and < 300 && s.Y is > 100 and < 300).MaxBy(static s => s.Peak);
+        double Cloud(int x, int y) => 0.016 * Math.Exp(-Math.Pow(Math.Max(0.0, Distance(x, y) - 6.0) / 7.0, 2));
+        double Distance(int x, int y) => Math.Sqrt(Math.Pow(x - star.X, 2) + Math.Pow(y - star.Y, 2));
+        float[][,] With(float[][,] planes, Func<int, int, double> light)
+        {
+            foreach (var plane in planes)
+            {
+                for (var y = (int)star.Y - 50; y <= star.Y + 50; y++)
+                {
+                    for (var x = (int)star.X - 50; x <= star.X + 50; x++)
+                    {
+                        plane[y, x] += (float)light(x, y);
+                    }
+                }
+            }
+            return planes;
+        }
+        var (photo, stars) = PhotoWithStars(3, fwhm: 1.7);
+        var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(With(photo, Cloud)), stars, cancellationToken: ct);
+
+        var starless = With(Starless(), (x, y) => Cloud(x, y) * (1.0 - (dug * Math.Exp(-Math.Pow(Distance(x, y) / 4.0, 4)))));
+        var spot = At(residue.ShouldNotBeNull(why), Read(residue, starless), (star.X, star.Y));
+
+        (spot is not null).ShouldBe(isSeen);
+        if (spot is { } hole)
+        {
+            hole.Brightness.ShouldBeLessThan(-VisibleResidue.LeastContrast);
+        }
+    }
+
     [Theory]
     [InlineData(3)]
     [InlineData(1)]
@@ -185,10 +234,66 @@ public class VisibleResidueTests(ITestOutputHelper output)
 
         var reading = Read(residue, Starless(channels));
 
-        output.WriteLine($"{residue.Sources.Length} sources, seen {reading.Seen.Count(static s => s is not null)}, empty places {100 * reading.EmptyShare:F2} %");
+        var byChance = reading.Chance.Sum();
+        output.WriteLine($"{residue.Sources.Length} sources, seen {reading.Seen.Count(static s => s is not null)}, by chance {byChance:F2}");
         residue.Sources.Count(static s => s.Kind is SourceKind.Star).ShouldBeGreaterThan(130);
         reading.Seen.Count(static s => s is not null).ShouldBeLessThanOrEqualTo(2);
-        reading.EmptyShare.ShouldBeLessThan(0.01);
+        byChance.ShouldBeLessThan(0.01 * reading.Asked.Count(static a => a));
+    }
+
+    // The share of the places without a source that pass is counted from the picture itself, so a picture with something at such places raises it.
+    [Fact]
+    public async Task BumpsWhereThePhotoHasNoSourceRaiseWhatIsSeenByChance()
+    {
+        var residue = await OpenAsync();
+        var stars = StarsOfThePhoto();
+        var random = new Random(3);
+        var starless = Starless();
+        var bumps = 0;
+        for (var y = 30; y < Size - 30; y += 36)
+        {
+            for (var x = 30; x < Size - 30; x += 36)
+            {
+                var (atX, atY) = (x + (12.0 * random.NextDouble()), y + (12.0 * random.NextDouble()));
+                if (stars.All(s => Math.Pow(s.X - atX, 2) + Math.Pow(s.Y - atY, 2) > 14 * 14)
+                    && Math.Pow(Galaxy.X - atX, 2) + Math.Pow(Galaxy.Y - atY, 2) > 30 * 30)
+                {
+                    Add(starless, (atX, atY), 2.0 * Fwhm, [0.008, 0.008, 0.008]);
+                    bumps++;
+                }
+            }
+        }
+
+        var clean = Read(residue, Starless()).Chance.Sum();
+        var bumped = Read(residue, starless).Chance.Sum();
+
+        output.WriteLine($"{bumps} bumps, by chance {bumped:F2} with them and {clean:F2} without");
+        bumped.ShouldBeGreaterThan(0.0);
+        bumped.ShouldBeGreaterThan(2.0 * clean);
+    }
+
+    [Fact]
+    public void APlaceThatPassesAtSeveralSizesIsCountedOnceAndOnlyOverTheSizesTried()
+    {
+        // A place passes at the sizes of its bits: the smallest, the middle one, both, none.
+        var places = new VisibleResidue.CleanPlaces([new(0b001, false, 0.0), new(0b010, false, 0.0), new(0b011, false, 0.0), new(0, false, 0.0)]);
+
+        places.Chance(0b001, null).ShouldBe(0.5);
+        places.Chance(0b010, null).ShouldBe(0.5);
+        places.Chance(0b011, null).ShouldBe(0.75, "the place passing at both counts once");
+        places.Chance(0b111, null).ShouldBe(0.75);
+        places.Chance(0, null).ShouldBe(0.0);
+    }
+
+    [Fact]
+    public void APlaceAlsoPassesByTheLowerLimitWhereItReadsOverHalfTheStarsLightAtTheSmallestSize()
+    {
+        var places = new VisibleResidue.CleanPlaces([new(0, true, 0.2), new(0, true, 0.6), new(0, false, 0.9), new(0b001, true, 0.9)]);
+
+        places.Chance(0b001, null).ShouldBe(0.25);
+        places.Chance(0b001, 1.0).ShouldBe(0.5, "0.6 is over half of 1, 0.2 is not, and a place that already passes counts once");
+        places.Chance(0b001, 0.3).ShouldBe(0.75);
+        places.Chance(0b010, 0.3).ShouldBe(0.0, "the lower limit is the smallest size's");
     }
 
     [Fact]
@@ -224,8 +329,10 @@ public class VisibleResidueTests(ITestOutputHelper output)
     [Fact]
     public async Task BesidePixelsWithoutDataAPlaceIsReadOnlyWhereItsRingHasDataAllRound()
     {
-        // The star is bright enough to be looked for at the largest size, whose ring of 20 px reaches into the six rows without data.
-        (double X, double Y) atTheEdge = (586, 17);
+        // The star is bright enough to be looked for at all three sizes. The rings of the two larger ones reach from it into the 60 rows without data,
+        // the largest by 21 px, while the smallest stays clear. It lies well inside the frame, so only the data missing there takes those sizes away.
+        // The starless pictures hold values in those rows, dark and bright, as a ring that read them would find a ground that is not the sky's.
+        (double X, double Y) atTheEdge = (586, 69);
         var stars = StarsOfThePhoto();
         stars.Add((atTheEdge.X, atTheEdge.Y, 0.25));
         var photo = Picture(3, seed: 1);
@@ -236,12 +343,18 @@ public class VisibleResidueTests(ITestOutputHelper output)
         var (residue, why) = await VisibleResidue.OpenAsync(ImageOf(WithoutItsFirstRows(photo)), Listed(stars), cancellationToken: TestContext.Current.CancellationToken);
         residue.ShouldNotBeNull(why);
 
-        var clean = Read(residue, WithoutItsFirstRows(Starless(withGalaxy: false)));
-        var purple = Read(residue, WithoutItsFirstRows(Starless(withGalaxy: false, left: (atTheEdge, [0.45 * 0.25, 0.0, 0.28 * 0.25]))));
+        foreach (var there in (float[])[0f, 1f])
+        {
+            var clean = Read(residue, WithItsFirstRowsAt(Starless(withGalaxy: false), there));
+            var purple = Read(residue, WithItsFirstRowsAt(Starless(withGalaxy: false, left: (atTheEdge, [0.45 * 0.25, 0.0, 0.28 * 0.25])), there));
 
-        clean.Asked[IndexAt(residue, atTheEdge)].ShouldBeTrue();
-        At(residue, clean, atTheEdge).ShouldBeNull();
-        At(residue, purple, atTheEdge).ShouldNotBeNull().Hue.ShouldBe(ResidueHue.Purple);
+            clean.Asked[IndexAt(residue, atTheEdge)].ShouldBeTrue();
+            At(residue, clean, atTheEdge).ShouldBeNull($"with {there} where the photo has no data");
+            var spot = At(residue, purple, atTheEdge).ShouldNotBeNull();
+            spot.Hue.ShouldBe(ResidueHue.Purple);
+            // The smallest size is one star's width, and the larger ones are not read however bright the spot looks on them.
+            spot.SizePx.ShouldBe(residue.Fwhm, 0.01, $"with {there} where the photo has no data");
+        }
     }
 
     // Fewer of a photo's frames reach its last rows, and their noise is as much higher. Read by the noise further in, one star in three that went cleanly there was seen.
@@ -282,13 +395,17 @@ public class VisibleResidueTests(ITestOutputHelper output)
         return planes;
     }
 
-    private static float[][,] WithoutItsFirstRows(float[][,] planes)
+    private const int RowsWithoutData = 60;
+
+    private static float[][,] WithoutItsFirstRows(float[][,] planes) => WithItsFirstRowsAt(planes, float.NaN);
+
+    private static float[][,] WithItsFirstRowsAt(float[][,] planes, float value)
     {
         foreach (var plane in planes)
         {
-            for (var i = 0; i < 6 * Size; i++)
+            for (var i = 0; i < RowsWithoutData * Size; i++)
             {
-                plane[i / Size, i % Size] = float.NaN;
+                plane[i / Size, i % Size] = value;
             }
         }
         return planes;

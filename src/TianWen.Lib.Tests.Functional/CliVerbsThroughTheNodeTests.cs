@@ -3,6 +3,7 @@ using System.CommandLine;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Console.Lib;
@@ -34,11 +35,52 @@ namespace TianWen.Lib.Tests.Functional;
 [Collection("NodeProcesses")]
 public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 {
+    /// <summary>What a verb writes, to be read while the verb still runs, on a thread of its own. A StringWriter is for one thread only.</summary>
+    private sealed class SharedWriter : TextWriter
+    {
+        private readonly StringBuilder _text = new StringBuilder();
+        private readonly Lock _gate = new Lock();
+
+        public override Encoding Encoding => Encoding.Unicode;
+
+        public override void Write(char value)
+        {
+            lock (_gate)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public override void Write(char[] buffer, int index, int count)
+        {
+            lock (_gate)
+            {
+                _text.Append(buffer, index, count);
+            }
+        }
+
+        public override void Write(string? value)
+        {
+            lock (_gate)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_gate)
+            {
+                return _text.ToString();
+            }
+        }
+    }
+
     private sealed class Cli : IAsyncDisposable
     {
         private readonly ILoggerFactory _logs;
 
-        private Cli(NodeHarness node, ConsoleHost host, StringWriter written, StringWriter errors, ILoggerFactory logs)
+        private Cli(NodeHarness node, ConsoleHost host, SharedWriter written, SharedWriter errors, ILoggerFactory logs)
         {
             _logs = logs;
             Node = node;
@@ -50,8 +92,8 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 
         public NodeHarness Node { get; }
         public ConsoleHost Host { get; }
-        public StringWriter Written { get; }
-        public StringWriter Errors { get; }
+        public SharedWriter Written { get; }
+        public SharedWriter Errors { get; }
 
         /// <summary>Another client of the same node, for what the verbs do not say.</summary>
         public TianWenNodeClient Client { get; }
@@ -64,8 +106,8 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
             var socket = node.SocketPath ?? throw new InvalidOperationException("A node started on its own socket has one.");
             node.Factory.OnCreated = static controlled => RemoteSessionMirrorTests.Observing(controlled.Session);
             node.Factory.Initialised.TrySetResult();
-            var written = new StringWriter();
-            var errors = new StringWriter();
+            var written = new SharedWriter();
+            var errors = new SharedWriter();
             // The CLI's own log goes to the test's output beside the node's: how its launcher found the node (or why it did
             // not) is what a hung verb leaves nowhere else (#2000: a flat run silent for 60 s with nothing logged on either side).
             var logs = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Debug).AddProvider(new XUnitLoggerProvider(output, false)));
@@ -438,24 +480,33 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
         var access = cli.Node.App.Services.GetRequiredService<NodeAccess>();
 
         (await cli.RunAsync(ct, "node", "allow")).ShouldBe(1, "nothing is waiting");
-        var ticket = access.Request("Laptop, TianWen", IPAddress.Parse("192.168.1.20")).ShouldNotBeNull();
+        using var laptop = await AskingWindow.AskAsync(access, "laptop", IPAddress.Parse("192.168.1.20"), ct);
         (await cli.RunAsync(ct, "node", "requests")).ShouldBe(0, cli.Errors.ToString());
-        cli.Written.ToString().ShouldContain("'Laptop, TianWen' (192.168.1.20) asks to control this rig");
+        cli.Written.ToString().ShouldContain("'laptop' (192.168.1.20) asks to control this rig");
+        cli.Written.ToString().ShouldNotContain(laptop.Code, Case.Sensitive, "the code is the asking window's to show");
 
-        (await cli.RunAsync(ct, "node", "allow")).ShouldBe(0, cli.Errors.ToString());
-        var granted = await access.PollAsync(ticket.Id, ticket.Secret, ct);
-        granted.State.ShouldBe(ControlRequestState.Granted);
-        granted.Token.ShouldNotBeNull();
+        (await cli.RunAsync(ct, "node", "allow")).ShouldBe(0, "with no code it says who waits");
+        access.Poll(laptop.Ticket.Id, laptop.Ticket.Secret).State.ShouldBe(ControlRequestState.Pending, "nothing is allowed without the code");
+        (await cli.RunAsync(ct, "node", "allow", laptop.WrongCode)).ShouldBe(1);
+        cli.Errors.ToString().ShouldContain("2");
+        cli.Written.ToString().ShouldNotContain(Spaced(laptop.SecondCode), Case.Sensitive, "no second code before the first was right");
+
+        // As the screen shows it, so two arguments.
+        (await cli.RunAsync(ct, "node", "allow", laptop.Code[..3], laptop.Code[3..])).ShouldBe(0, cli.Errors.ToString());
+        cli.Written.ToString().ShouldContain($"Now type {Spaced(laptop.SecondCode)}");
+        access.Poll(laptop.Ticket.Id, laptop.Ticket.Secret).State.ShouldBe(ControlRequestState.Granted);
 
         (await cli.RunAsync(ct, "node", "grants")).ShouldBe(0, cli.Errors.ToString());
-        cli.Written.ToString().ShouldContain("Laptop, TianWen: granted control");
-        (await cli.RunAsync(ct, "node", "revoke", "laptop, tianwen")).ShouldBe(0, cli.Errors.ToString());
+        cli.Written.ToString().ShouldContain("laptop: granted control");
+        (await cli.RunAsync(ct, "node", "revoke", "LAPTOP")).ShouldBe(0, cli.Errors.ToString());
         (await cli.Client.GetAccessAsync(ct)).Value.ShouldNotBeNull().Grants.ShouldBeEmpty("a grant is revoked by its label, as 'grants' shows it");
 
-        var second = access.Request("Tablet", IPAddress.Parse("192.168.1.21")).ShouldNotBeNull();
+        using var second = await AskingWindow.AskAsync(access, "tablet", IPAddress.Parse("192.168.1.21"), ct);
         (await cli.RunAsync(ct, "node", "decline")).ShouldBe(0, cli.Errors.ToString());
-        (await access.PollAsync(second.Id, second.Secret, ct)).State.ShouldBe(ControlRequestState.Declined);
+        access.Poll(second.Ticket.Id, second.Ticket.Secret).State.ShouldBe(ControlRequestState.Declined);
     }
+
+    private static string Spaced(string code) => TianWen.Hosting.Api.PairingCode.Spaced(code);
 
     [Fact(Timeout = 60_000)]
     public async Task AnApplicationTheRigRefusedIsAllowedAndRevokedFromATerminal()

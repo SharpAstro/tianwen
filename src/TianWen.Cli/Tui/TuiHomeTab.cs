@@ -1,3 +1,4 @@
+﻿using System.Collections.Immutable;
 using Console.Lib;
 using DIR.Lib;
 using TianWen.Lib.Devices;
@@ -45,8 +46,18 @@ internal sealed class TuiHomeTab(
     protected override void RenderContent()
     {
         // Pure projection over live state -- see the class remarks for why this is not read from appState.
-        appState.HomeCards = HomeBoard.BuildCards(contexts, rigs, appState, timeProvider.GetUtcNow());
+        appState.HomeCards = Cards?.Invoke() ?? HomeBoard.BuildCards(contexts, rigs, appState, timeProvider.GetUtcNow());
     }
+
+    /// <summary>The cards a test puts on the board, in place of the ones built from live state.</summary>
+    internal Func<ImmutableArray<RigCard>>? Cards { get; init; }
+
+    // The keyboard of the board's code fields (#2981), which a click on one takes, and a field that says so as it appears.
+    private readonly TextInputFocus _fields = new TextInputFocus();
+    private readonly BackgroundTaskTracker _tasks = new BackgroundTaskTracker();
+
+    // The fields of the last frame that take the keyboard as they appear, so each takes it once.
+    private ImmutableArray<TextInputState> _opened = [];
 
     // The keyboard's place in the board's view selector.
     private readonly ListCursor _viewCursor = new();
@@ -71,6 +82,23 @@ internal sealed class TuiHomeTab(
 
     /// <inheritdoc cref="PixelAuthoredCellWidth"/>
     private const float PixelAuthoredCellHeight = 16f;
+
+    protected override void OnArranged()
+    {
+        ImmutableArray<TextInputState> opening =
+        [
+            .. Arranged
+                .Select(static node => node.Node is Layout.Node.Leaf { Content: Layout.Content.TextInput { FocusOnOpen: true } field }
+                    ? field.State
+                    : null)
+                .OfType<TextInputState>(),
+        ];
+        if (opening.FirstOrDefault(state => !_opened.Contains(state)) is { } appeared)
+        {
+            _fields.Focus(appeared);
+        }
+        _opened = opening;
+    }
 
     protected override void PaintHost(string key, Rect<int> rect, bool geometryChanged)
     {
@@ -104,11 +132,41 @@ internal sealed class TuiHomeTab(
         }
         else
         {
-            bus.Post(new SelectRemoteRigSignal(card.Title));
+            bus.Post(new SelectRemoteRigSignal(card.BindingId));
         }
         NeedsRedraw = true;
     };
 
-    // No input override: every card is a Clickable node in the tree, and TuiTabBase dispatches tree hits
-    // before delegating -- so the whole screen works with no per-tab wiring.
+    // Every card is a Clickable node in the tree, which TuiTabBase dispatches before this, so what is left to wire is the
+    // code fields: a click gives one the keyboard, and its keys go to it (a terminal's key brings its character).
+    protected override void HandleTabInput(InputEvent evt)
+    {
+        switch (evt)
+        {
+            case InputEvent.MouseUp(var x, var y, MouseButton.Left) when TextInputAt(x, y) is { } clicked:
+                _fields.Focus(clicked);
+                NeedsRedraw = true;
+                break;
+            // Ctrl+C stays the app's quit, with a field holding the keyboard or not.
+            case InputEvent.KeyDown(var key, var modifiers) when _fields.Current is { } field
+                && !(key is InputKey.C && modifiers is InputModifier.Ctrl):
+                // A field that is off the board by now holds no keyboard.
+                if (!CellLayout.TextInputs(Arranged).Contains(field))
+                {
+                    _fields.Blur();
+                    break;
+                }
+                if (key.ToTextInputKey(modifiers) is null && key.ToChar(modifiers) is { } ch)
+                {
+                    TextInputInteraction.HandleText(field, ch.ToString());
+                }
+                else
+                {
+                    TextInputInteraction.HandleKey(key, modifiers,
+                        new TextInputInteraction.KeyContext(_tasks, _fields, () => NeedsRedraw = true));
+                }
+                NeedsRedraw = true;
+                break;
+        }
+    }
 }

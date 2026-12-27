@@ -6,6 +6,7 @@ using System.Collections.Immutable;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Devices;
@@ -16,7 +17,10 @@ namespace TianWen.Lib.Astrometry.PlateSolve;
 /// <param name="timeProvider">The clock every probe and path-translation timeout runs on, so a test's fake clock ends one when advanced past it.</param>
 public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider) : IPlateSolver
 {
-    protected const PlatformID CygwinPlatformId = (PlatformID)('C' << 14 | 'y' << 7 | 'g');
+    protected internal const PlatformID CygwinPlatformId = (PlatformID)('C' << 14 | 'y' << 7 | 'g');
+
+    /// <summary>A program of Cygwin's that Windows starts by itself, with no shell of Cygwin's before it.</summary>
+    protected internal const PlatformID CygwinProgramPlatformId = (PlatformID)('C' << 14 | 'y' << 7 | 'p');
 
     public abstract string Name { get; }
 
@@ -46,7 +50,7 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
     {
         try
         {
-            using var proc = StartRedirectedProcess(CommandFile, "-h");
+            using var proc = StartRedirectedProcess(CommandFile, ["-h"]);
             if (proc is null)
             {
                 return false;
@@ -78,6 +82,8 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
     )
     {
         var sw = Stopwatch.StartNew();
+        // From the root on, so no name reads as one of the tool's options.
+        fitsFile = Path.GetFullPath(fitsFile);
         if (imageDim is { } dim)
         {
             if (dim.PixelScale <= 0)
@@ -120,8 +126,7 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
             // reference frame quietly solved to the wrong sky.
             DeleteSidecars(solveFilePath);
 
-            var solveFieldArgs = FormatSolveProcessArgs(normalisedFilePath, FormatImageDimenstions(imageDim, range), FormatSearchPosition(searchOrigin, searchRadius));
-            using var solveFieldProc = StartRedirectedProcess(CommandFile, solveFieldArgs);
+            using var solveFieldProc = StartRedirectedProcess(CommandFile, SolveArguments(normalisedFilePath, imageDim, range, searchOrigin, searchRadius));
             if (solveFieldProc is null)
             {
                 return new PlateSolveResult(null, sw.Elapsed);
@@ -243,50 +248,80 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
         return (converted, true);
     }
 
-    protected abstract string FormatImageDimenstions(ImageDim? imageDim, float range);
+    protected abstract ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range);
 
-    protected abstract string FormatSearchPosition(WCS? searchOrigin, double? searchRadius);
+    protected abstract ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius);
 
-    protected abstract string FormatSolveProcessArgs(string normalisedFilePath, string pixelScaleFmt, string searchPosFmt);
+    protected abstract ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition);
 
-    protected virtual Process? StartRedirectedProcess(string proc, string arguments, PlatformID? executionPlatform = default)
+    /// <summary>The tool's arguments for one solve, a word each.</summary>
+    internal ImmutableArray<string> SolveArguments(string normalisedFilePath, ImageDim? imageDim, float range, WCS? searchOrigin, double? searchRadius)
+        => FormatSolveProcessArgs(normalisedFilePath, FormatImageDimenstions(imageDim, range), FormatSearchPosition(searchOrigin, searchRadius));
+
+    protected virtual Process? StartRedirectedProcess(string proc, ImmutableArray<string> arguments, PlatformID? executionPlatform = default)
+        => Process.Start(StartInfoOf(proc, arguments, Environment.OSVersion.Platform == PlatformID.Win32NT ? executionPlatform ?? CommandPlatform : null));
+
+    /// <summary>
+    /// How <paramref name="proc"/> is started with <paramref name="arguments"/>. Each is handed over as it is, on every way there:
+    /// a file has the name that somebody gave it, so it is a word of its own and never part of a line that a shell reads.
+    /// </summary>
+    /// <param name="fromWindows">What Windows starts: a tool of its own, one of Cygwin's (over its login shell, or by itself), or one in WSL. Null on any other system, whose own tool it is.</param>
+    internal ProcessStartInfo StartInfoOf(string proc, ImmutableArray<string> arguments, PlatformID? fromWindows)
     {
-        var startInfo = Environment.OSVersion.Platform switch
+        var start = fromWindows switch
         {
-            PlatformID.Win32NT => (executionPlatform ?? CommandPlatform) switch
-            {
-                PlatformID.Win32NT => NativeRedirectedProcessStartInfo(proc, arguments),
-
-                CygwinPlatformId => new ProcessStartInfo(FullNativeCmdPath("bash"), string.Concat("-l -c \"", CommandFile, " ", arguments, "\""))
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                },
-
-                _ => new ProcessStartInfo("wsl", string.Concat(proc, " ", arguments))
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                }
-            },
-
-            _ => NativeRedirectedProcessStartInfo(proc, arguments)
+            null or PlatformID.Win32NT => new ProcessStartInfo(FullNativeCmdPath(proc), arguments),
+            // A login shell, which knows Cygwin's folders. It runs the words after its script and reads none of them.
+            CygwinPlatformId => new ProcessStartInfo(FullNativeCmdPath("bash"), CygwinCommandLine(["-l", "-c", "exec \"$0\" \"$@\"", proc, .. arguments])),
+            CygwinProgramPlatformId => new ProcessStartInfo(FullNativeCmdPath(proc), CygwinCommandLine(arguments)),
+            // The program itself, with no shell of the distribution's in between.
+            _ => new ProcessStartInfo("wsl", ["--exec", proc, .. arguments]),
         };
-
-        return Process.Start(startInfo);
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        if (fromWindows is not (null or PlatformID.Win32NT))
+        {
+            // These print UTF-8, where .NET would read the console's code page.
+            start.StandardOutputEncoding = start.StandardErrorEncoding = Encoding.UTF8;
+        }
+        if (fromWindows is CygwinPlatformId or CygwinProgramPlatformId)
+        {
+            // The charset that Cygwin's runtime reads the line in: before a letter that its locale does not have, an old one (2.11) takes
+            // the quotes for a part of the word, and knows C.UTF-8 no better. This one goes before LANG and LC_CTYPE, whoever set them.
+            start.Environment["LC_ALL"] = "en_US.UTF-8";
+        }
+        return start;
     }
 
-    ProcessStartInfo NativeRedirectedProcessStartInfo(string proc, string arguments) => new(FullNativeCmdPath(proc), arguments)
+    /// <summary>
+    /// The command line of a program of Cygwin's. Windows hands a program one line, and Cygwin's take their words out of it by rules of
+    /// their own: outside double quotes an apostrophe opens a quote, braces and wildcards are filled in, and <c>@</c> names a file with
+    /// more words. A list of .NET's has quotes only round what holds a blank or a quote. So here every word stands in double quotes, a
+    /// quote in it escaped, and the backslashes before one, which both read alike.
+    /// </summary>
+    private static string CygwinCommandLine(ImmutableArray<string> words)
     {
-        UseShellExecute = false,
-        CreateNoWindow = true,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true
-    };
+        var line = new StringBuilder();
+        foreach (var word in words)
+        {
+            line.Append(line.Length > 0 ? " \"" : "\"");
+            var backslashes = 0;
+            foreach (var c in word)
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                    continue;
+                }
+                line.Append('\\', c == '"' ? 2 * backslashes + 1 : backslashes).Append(c);
+                backslashes = 0;
+            }
+            line.Append('\\', 2 * backslashes).Append('"');
+        }
+        return line.ToString();
+    }
 
     protected virtual async Task<string> NormaliseFilePathAsync(string fitsFile, CancellationToken cancellationToken = default)
     {
@@ -298,8 +333,8 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
 
         using var pathTranslateProc = (
             CommandPlatform == CygwinPlatformId
-                ? StartRedirectedProcess("cygpath", $"\"{fitsFile}\"", executionPlatform: PlatformID.Win32NT)
-                : StartRedirectedProcess("wslpath", $"\"{fitsFile}\"")
+                ? StartRedirectedProcess("cygpath", [fitsFile], executionPlatform: CygwinProgramPlatformId)
+                : StartRedirectedProcess("wslpath", [fitsFile])
             )
             ?? throw new PlateSolverException($"Failed to start process for {fitsFile}");
 

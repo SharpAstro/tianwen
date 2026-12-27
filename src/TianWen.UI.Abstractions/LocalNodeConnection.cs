@@ -18,12 +18,16 @@ namespace TianWen.UI.Abstractions;
 public sealed class LocalNodeConnection : NodeConnection
 {
     private readonly GuiAppState _app;
+    private readonly RigKeys? _keys;
+    private readonly ITimeProvider _timeProvider;
 
     private LocalNodeConnection(ViewContext local, NodeTransport transport, NodeInfoDto node, LocalNodeOutcome outcome, string? modeNote,
-        GuiAppState app, NodeGrants? grants, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
-        : base(local, transport, promptsApp: app, grants, timeProvider, logger, cancellationToken)
+        GuiAppState app, RigKeys? keys, ITimeProvider timeProvider, ILogger logger, CancellationToken cancellationToken)
+        : base(local, transport, promptsApp: app, keys, timeProvider, logger, cancellationToken)
     {
         _app = app;
+        _keys = keys;
+        _timeProvider = timeProvider;
         Node = node;
         Outcome = outcome;
         ModeNote = modeNote;
@@ -44,7 +48,42 @@ public sealed class LocalNodeConnection : NodeConnection
     /// </summary>
     public string? ModeNote { get; }
 
+    /// <summary>
+    /// Set when the node reached on loopback is not the one this computer paired with there (#2981), so the app says it:
+    /// it is a rig like any other until paired.
+    /// </summary>
+    public string? AnotherNodeNote { get; private init; }
+
+    /// <summary>
+    /// Whether what is typed as a secret may go to the node: over its socket, or over an encrypted connection to the key
+    /// this window paired with (#2981), never over plain HTTP.
+    /// </summary>
+    public bool CarriesSecrets => Transport.SocketPath is not null || Transport.IsEncrypted;
+
+    private protected override void OnKeyKept()
+    {
+        if (Transport.SocketPath is null)
+        {
+            _keys?.KeepPairedLocalNode(Node.NodeId);
+        }
+    }
+
     private protected override string Name => "this computer's node";
+
+    internal override string PairingName => "this computer's node";
+
+    /// <summary>
+    /// The node, under another account on loopback, connected to anew once this client paired with it: this connection is
+    /// let go first, since the new one takes over the local view, and the node is found again by its node id, encrypted to
+    /// the key kept for it.
+    /// </summary>
+    public async Task<LocalNodeConnection> ReconnectPairedAsync(ViewContexts contexts, CancellationToken cancellationToken)
+    {
+        var address = Transport.BaseAddress;
+        await DisposeAsync().ConfigureAwait(false);
+        var transport = _keys?.TransportFor(Node.NodeId, address) ?? NodeTransport.OverTcp(address);
+        return new LocalNodeConnection(contexts.Local, transport, Node, Outcome, ModeNote, _app, _keys, _timeProvider, Logger, cancellationToken);
+    }
 
     private protected override void OnProfileRead(Profile profile) => _app.ActiveProfile = profile;
 
@@ -56,10 +95,10 @@ public sealed class LocalNodeConnection : NodeConnection
     /// the launcher's reason, in words a user can act on, when there is no node to reach (a broken install, a node that
     /// did not come up).
     /// </summary>
-    /// <param name="grants">Where this client keeps the control it was granted on a node it reaches over TCP: a node
-    /// under another account, on loopback, which is the LAN to it (P6b). Null keeps none.</param>
+    /// <param name="keys">The keys of the nodes this client paired with, for one it reaches over TCP: a node under another
+    /// account, on loopback, which is the LAN to it (P6b). Null keeps none.</param>
     public static async Task<(LocalNodeConnection? Connection, string Message)> FindOrStartAsync(
-        ViewContexts contexts, GuiAppState app, LocalNodeOptions options, NodeGrants? grants, ITimeProvider timeProvider,
+        ViewContexts contexts, GuiAppState app, LocalNodeOptions options, RigKeys? keys, ITimeProvider timeProvider,
         ILogger logger, CancellationToken cancellationToken)
     {
         var found = await new LocalNodeLauncher(options, timeProvider, logger).FindOrStartAsync(cancellationToken).ConfigureAwait(false);
@@ -70,12 +109,25 @@ public sealed class LocalNodeConnection : NodeConnection
         }
 
         contexts.Local.NodeId = node.NodeId;
-        if (transport.SocketPath is null && grants?.TokenOf(node.NodeId) is { } token)
+        string? another = null;
+        if (transport.SocketPath is null && keys is not null)
         {
-            transport.Grant.Token = token;
+            // Over TCP the node is a rig like any other: what says it is this computer's is a pairing with it (#2981).
+            // Where that cannot be read, this may be the paired node, so nothing goes to it over plain HTTP.
+            var read = keys.TryReadPairedLocalNode(out var paired);
+            if (paired is not null && !string.Equals(paired, node.NodeId, StringComparison.Ordinal))
+            {
+                another = $"The node answering at {transport.BaseAddress} is not the one this computer paired with: it is another";
+                logger.LogWarning("{Note} (node {NodeId}, paired with {Paired})", another, node.NodeId, paired);
+            }
+            transport = (!read || string.Equals(paired, node.NodeId, StringComparison.Ordinal)) && keys.KeyOf(node.NodeId) is null
+                ? NodeTransport.Withheld(transport.BaseAddress)
+                : keys.TransportFor(node.NodeId, transport.BaseAddress);
         }
         logger.LogInformation("This computer's node {NodeId} ({Outcome}): {Message}", node.NodeId, found.Outcome, found.Message);
-        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, grants, timeProvider, logger, cancellationToken),
-            found.Message);
+        return (new LocalNodeConnection(contexts.Local, transport, node, found.Outcome, found.ModeNote, app, keys, timeProvider, logger, cancellationToken)
+        {
+            AnotherNodeNote = another,
+        }, found.Message);
     }
 }

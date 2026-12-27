@@ -18,9 +18,10 @@ public static class ExternalServiceCollectionExtensions
         .AddLocalOnlyMode(LocalOnlyMode.OfThisProcess())
         // OS credential vault on Windows; owner-restricted file elsewhere, and under a data root kept apart from the
         // user's (TIANWEN_DATA_ROOT, a test's node), whose secrets must not reach the user's vault. Behind ICredentialStore.
+        // The store makes its folder itself, with the first secret and for its owner alone: it is not created here.
         .AddSingleton<ICredentialStore>(sp => OperatingSystem.IsWindows() && !TianWenDataRoot.IsOverridden
             ? new WindowsCredentialStore("TianWen")
-            : new FileCredentialStore(sp.GetRequiredService<IExternal>().CreateSubDirectoryInAppDataFolder("Secrets").FullName))
+            : new FileCredentialStore(System.IO.Path.Combine(sp.GetRequiredService<IExternal>().AppDataFolder.FullName, "Secrets")))
         // Keeps the computer awake while the node holds hardware (#1957): a power request on Windows, a child on macOS/Linux.
         .AddSingleton<TianWen.Lib.IO.IPowerRequest>(TianWen.Lib.IO.PowerRequests.ForThisOs);
 

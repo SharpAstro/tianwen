@@ -44,7 +44,7 @@ public class RigCommandRoutingTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         var (rigNode, rig, profile) = await h.ConnectRigAsync(output, ct);
-        await GuiNodeHarness.GrantAsync(rigNode, rig, ct);
+        await h.GrantAsync(rigNode, rig, ct);
 
         // A goto the rig's fake mount lands in seconds: beside where it points, near the pole.
         var rigHub = rigNode.App.Services.GetRequiredService<IDeviceHub>();
@@ -65,7 +65,7 @@ public class RigCommandRoutingTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         var (rigNode, rig, profile) = await h.ConnectRigAsync(output, ct);
-        await GuiNodeHarness.GrantAsync(rigNode, rig, ct);
+        await h.GrantAsync(rigNode, rig, ct);
         var rigFocuser = profile.Data.ShouldNotBeNull().OTAs[0].Focuser.ShouldNotBeNull();
         var rigHub = rigNode.App.Services.GetRequiredService<IDeviceHub>();
         rigHub.TryGetConnectedDriver<IFocuserDriver>(rigFocuser, out var focuser).ShouldBeTrue();

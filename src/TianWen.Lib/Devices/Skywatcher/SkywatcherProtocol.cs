@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Globalization;
 
 namespace TianWen.Lib.Devices.Skywatcher;
@@ -94,6 +95,8 @@ internal static class SkywatcherProtocol
     internal const int DEFAULT_USB_BAUD = 115200;
     internal const int WIFI_PORT = 11880;
 
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789ABCDEFabcdef");
+
     /// <summary>
     /// Encode a 24-bit unsigned value to 6-char hex string in little-endian byte order.
     /// Example: 0x800000 → "000080"
@@ -184,6 +187,10 @@ internal static class SkywatcherProtocol
     /// T1_Preset = [N ×] TMR_Freq × 360 / SpeedDegPerSec / CPR
     /// When highSpeed is true, multiply by highSpeedRatio (N).
     /// </summary>
+    /// <remarks>
+    /// No longer than the 24 bits it is sent in, which is as slow as a board turns. A longer one lost its upper bits on the way and turned the axis at any rate: the
+    /// thousandth of sidereal that is to hold RA still, on a board whose timer is fast for its steps per turn.
+    /// </remarks>
     internal static uint ComputeT1Preset(uint tmrFreq, uint cpr, double speedDegPerSec, bool highSpeed, uint highSpeedRatio)
     {
         var preset = (double)tmrFreq * 360.0 / speedDegPerSec / cpr;
@@ -191,7 +198,7 @@ internal static class SkywatcherProtocol
         {
             preset *= highSpeedRatio;
         }
-        return (uint)Math.Round(preset);
+        return (uint)Math.Min(Math.Round(preset), 0xFFFFFF);
     }
 
     /// <summary>
@@ -244,7 +251,8 @@ internal static class SkywatcherProtocol
     /// </summary>
     internal static bool TryParseFirmwareResponse(string responseData, out SkywatcherFirmwareInfo info)
     {
-        if (responseData.Length >= 6)
+        // Six hex digits, or it is no mount's answer: a search of the network is told whatever somebody sends there.
+        if (responseData.Length >= 6 && responseData.AsSpan(0, 6).IndexOfAnyExcept(HexDigits) < 0)
         {
             var raw = DecodeUInt24(responseData.AsSpan(0, 6));
             // raw bytes in wire order (little-endian decode): b0 = major, b1 = minor, b2 = the mount code

@@ -169,6 +169,11 @@ public class SkywatcherProtocolTests
         highSpeed.ShouldBe(360u * 16);
     }
 
+    /// <summary>The thousandth of sidereal that is to hold RA still, of a timer ten times as fast as the EQ6's: 143 million ticks a step, of which 24 bits were sent.</summary>
+    [Fact]
+    public void ComputeT1Preset_SlowerThanABoardTurns_IsTheLongestThatCanBeSent()
+        => SkywatcherProtocol.ComputeT1Preset(15_000_000, 9_024_000, 15.0417 / 3600.0 * 1e-3, false, 16).ShouldBe(0xFFFFFFu);
+
     #endregion
 
     #region Firmware Parsing
@@ -201,6 +206,17 @@ public class SkywatcherProtocolTests
     public void TryParseFirmwareResponse_TooShort_ReturnsFalse()
     {
         SkywatcherProtocol.TryParseFirmwareResponse("0027", out _).ShouldBeFalse();
+    }
+
+    /// <summary>The WiFi search asks the whole network, so what comes back may be anybody's.</summary>
+    [Theory]
+    [InlineData("zzzzzz")]
+    [InlineData("03 7 0")]
+    [InlineData("+3-7+0")]
+    [InlineData("0327\u00B2\u00B2")]
+    public void TryParseFirmwareResponse_NoHex_ReturnsFalse(string answer)
+    {
+        SkywatcherProtocol.TryParseFirmwareResponse(answer, out _).ShouldBeFalse();
     }
 
     #endregion

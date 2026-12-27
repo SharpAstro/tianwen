@@ -57,6 +57,8 @@ public class DeviceOperationTests(ITestOutputHelper outputHelper) : IAsyncLifeti
     {
         var ct = TestContext.Current.CancellationToken;
         var device = new FakeDevice(DeviceType.Focuser, 1);
+        // Over the network a node connects a device it has (NamedFromElsewhereTests), and its sources list theirs once they have looked.
+        await _node.App.Services.GetRequiredService<IDeviceDiscovery>().DiscoverAsync(ct);
 
         var started = await Client.ConnectDeviceAsync(device.DeviceUri, ct);
 

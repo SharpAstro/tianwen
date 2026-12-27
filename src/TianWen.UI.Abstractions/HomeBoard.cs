@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Immutable;
+using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Sequencing;
@@ -208,6 +209,8 @@ namespace TianWen.UI.Abstractions
     /// <param name="BindingId">The rig's binding, or null for this computer's card: what the card's Sharing actions
     /// name, so a signal reaches the rig the card is of.</param>
     /// <param name="Sharing">Who may command the rig (P6b), or null for a rig with no connection this run.</param>
+    /// <param name="PairingTitle">The name a pairing gives a rig's card (#2981), which it takes while a pairing is open
+    /// anywhere on the board; null for this computer's card.</param>
     public readonly record struct RigCard(
         string Title,
         string? Subtitle,
@@ -228,7 +231,8 @@ namespace TianWen.UI.Abstractions
         RigCardNote? LastNote = null,
         MountLimitVerdict? MountLimit = null,
         Guid? BindingId = null,
-        RigSharing? Sharing = null)
+        RigSharing? Sharing = null,
+        string? PairingTitle = null)
     {
         /// <summary>
         /// How long until the flip, against <paramref name="now"/>, or <see langword="null"/> when no flip is
@@ -283,7 +287,10 @@ namespace TianWen.UI.Abstractions
         {
             var active = contexts.Active;
             var cards = ImmutableArray.CreateBuilder<RigCard>(rigs.Bindings.Length + 1);
-            cards.Add(LocalCard(contexts.Local, appState, now, isViewed: active.IsLocal));
+            var local = LocalCard(contexts.Local, appState, now, isViewed: active.IsLocal);
+            cards.Add(local);
+            // No two cards under one title, however rigs name themselves.
+            var titles = RigNames.Titles(rigs.Bindings, RemoteRigActions.RigPeers(appState), local.Title).Bound;
 
             foreach (var binding in BoardOrder(rigs))
             {
@@ -294,13 +301,23 @@ namespace TianWen.UI.Abstractions
                 }
 
                 var isViewed = IsViewed(active, binding);
-                cards.Add(rigs.Find(binding.BindingId) is { } connection
+                var card = rigs.Find(binding.BindingId) is { } connection
                     ? RemoteCard(connection, now, isViewed)
-                    : OfflineCard(binding, now, isViewed));
+                    : OfflineCard(binding, now, isViewed);
+                cards.Add(card with
+                {
+                    Title = titles[binding.BindingId],
+                    PairingTitle = rigs.Find(binding.BindingId)?.PairingName ?? PairingNameOf(binding),
+                });
             }
 
             return cards.ToImmutable();
         }
+
+        // How a pairing names a rig with no connection to say its address by.
+        private static string PairingNameOf(RemoteRigBinding binding) =>
+            MachineNames.Shown(binding.Alias)
+            ?? (Uri.TryCreate(binding.LastAddress, UriKind.Absolute, out var at) ? $"the rig at {at.Host}" : "a rig");
 
         /// <summary>
         /// The profile the card on show names (its <see cref="RigCard.Subtitle"/>), without building the board: the window title
