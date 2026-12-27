@@ -136,8 +136,13 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
 
         Hub(node).CommandingClientCount.ShouldBe(0, "its socket's key is no longer granted");
         await ended.Task.WaitAsync(ct);
-        (await laptop.AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
-        (await laptop.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeFalse();
+
+        // Over a connection made after the revoke. The one from before is being closed just now, and a request sent into it
+        // is lost and answered by nobody (a 503): one of 300 was, on Windows, and the leg of release run 6674.
+        using var httpAfter = transport.CreateHttpClient();
+        var laptopAfter = NodeTestClients.ClientOf(httpAfter);
+        (await laptopAfter.AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
+        (await laptopAfter.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeFalse();
     }
 
     [Fact(Timeout = 60_000)]
