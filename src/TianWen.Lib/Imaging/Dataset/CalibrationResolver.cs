@@ -317,7 +317,23 @@ public static class CalibrationResolver
     /// <param name="FlatPedestal">What takes the flat's own offset out.</param>
     /// <param name="DarkBias">What the dark is scaled about where its exposure is not the lights'.</param>
     /// <param name="DefectDark">Where no dark can be subtracted, the one that says which photosites are hot (<see cref="BestDefectDark"/>). It is never subtracted.</param>
-    public sealed record CalibrationChoice(CalGroup? Dark, CalGroup? Flat, CalGroup? FlatPedestal, CalGroup? DarkBias, CalGroup? DefectDark = null);
+    /// <param name="DefectDarkAcross">The one from the other side of the night (<see cref="LiesAcross"/>), for the photosites that went bad between the dark above and the lights. It is never subtracted either.</param>
+    public sealed record CalibrationChoice(CalGroup? Dark, CalGroup? Flat, CalGroup? FlatPedestal, CalGroup? DarkBias, CalGroup? DefectDark = null, CalGroup? DefectDarkAcross = null)
+    {
+        /// <summary>The slugs of the darks that only say which photosites are hot; null for none.</summary>
+        public string? DefectDarkSlugs => SlugsOf(DefectDark?.Key.Slug(), DefectDarkAcross?.Key.Slug());
+
+        /// <summary>Several darks' slugs as one text; null for none.</summary>
+        public static string? SlugsOf(params IEnumerable<string?> slugs)
+        {
+            string? all = null;
+            foreach (var slug in slugs)
+            {
+                all = slug is null ? all : all is null ? slug : $"{all} + {slug}";
+            }
+            return all;
+        }
+    }
 
     /// <summary>
     /// Chooses a session's calibration groups without reading a pixel or building a master: the
@@ -358,8 +374,10 @@ public static class CalibrationResolver
                 darkBiasGroup = BestDarkBias(calGroups.GetValueOrDefault(FrameType.Bias), darkGroup);
             }
         }
-        return new CalibrationChoice(darkGroup, flatGroup, flatPedestalGroup, darkBiasGroup,
-            darkGroup is null ? BestDefectDark(calGroups.GetValueOrDefault(FrameType.Dark), light, lightKey) : null);
+        var darks = calGroups.GetValueOrDefault(FrameType.Dark);
+        var defectDark = darkGroup is null ? BestDefectDark(darks, light, lightKey) : null;
+        return new CalibrationChoice(darkGroup, flatGroup, flatPedestalGroup, darkBiasGroup, defectDark,
+            (darkGroup ?? defectDark) is { } known ? BestDefectDark(darks, light, lightKey, known) : null);
     }
 
     /// <summary>
@@ -376,10 +394,10 @@ public static class CalibrationResolver
     }
 
     /// <summary>
-    /// The master of the dark that says which photosites of a session's sensor are hot where none can be subtracted from it, and its slug; null where the session has
-    /// its own dark, or the archive none of its camera (<see cref="BestDefectDark"/>).
+    /// The masters of the darks that only say which photosites of a session's sensor are hot, and their slugs: where none can be subtracted from it the one that stands in
+    /// (<see cref="BestDefectDark"/>), and the one from the other side of the night (<see cref="LiesAcross"/>). Empty where the archive has none to add.
     /// </summary>
-    public static async Task<(Image Master, string Slug)?> DefectDarkAsync(
+    public static async Task<ImmutableArray<(Image Master, string Slug)>> DefectDarksAsync(
         ImagingSession session,
         IReadOnlyDictionary<FrameType, List<CalGroup>> calGroups,
         MasterCache masterCache,
@@ -388,18 +406,19 @@ public static class CalibrationResolver
         ILogger? logger = null,
         CancellationToken cancellationToken = default)
     {
-        if (Choose(session, calGroups, requireGainMatch, maxDarkTemperatureDelta).DefectDark is not { } group)
-        {
-            return null;
-        }
+        var choice = Choose(session, calGroups, requireGainMatch, maxDarkTemperatureDelta);
         var scale = session.Lights[0].BitDepth.UnsignedFullScale is { } fullScale ? (float)fullScale : (float?)null;
-        var master = await masterCache.GetOrBuildAsync(group.Key, group.Train, group.Frames, group.IsMaster, scale, epochSuffix: group.EpochSuffix, cancellationToken: cancellationToken);
-        if (master is null)
+        var masters = ImmutableArray.CreateBuilder<(Image Master, string Slug)>(2);
+        foreach (var (group, why) in new[] { (choice.DefectDark, "no dark to subtract; which photosites are hot"), (choice.DefectDarkAcross, "which photosites went bad between the dark and the lights") })
         {
-            return null;
+            if (group is not null
+                && await masterCache.GetOrBuildAsync(group.Key, group.Train, group.Frames, group.IsMaster, scale, epochSuffix: group.EpochSuffix, cancellationToken: cancellationToken) is { } master)
+            {
+                logger?.LogInformation("  [{Session}] {Why} is read off {Dark}{Epoch}", session.Id, why, group.Key.Slug(), group.EpochSuffix);
+                masters.Add((master, group.Key.Slug()));
+            }
         }
-        logger?.LogInformation("  [{Session}] no dark to subtract; which photosites are hot is read off {Dark}", session.Id, group.Key.Slug());
-        return (master, group.Key.Slug());
+        return masters.ToImmutable();
     }
 
     /// <summary>
@@ -785,14 +804,19 @@ public static class CalibrationResolver
     /// Of the darks of a light's own camera the one whose hot photosites stand in for a dark's that it has not (#453): any exposure, gain and temperature will do, since a
     /// photosite that is hot in one is hot in the others, but none is subtracted. Null where the archive has no dark of that camera.
     /// </summary>
-    internal static CalGroup? BestDefectDark(List<CalGroup>? darks, FrameInfo light, MasterGroupKey? lightKey = null)
+    /// <param name="darks">The archive's darks.</param>
+    /// <param name="light">A light of the session.</param>
+    /// <param name="lightKey">The session's key, or null for the light's.</param>
+    /// <param name="across">Only of the darks from the other side of the night than this one (<see cref="LiesAcross"/>); null for all.</param>
+    internal static CalGroup? BestDefectDark(List<CalGroup>? darks, FrameInfo light, MasterGroupKey? lightKey = null, CalGroup? across = null)
     {
         lightKey ??= MasterGroupKey.FromFrame(light);
         CalGroup? best = null;
         var bestScore = double.PositiveInfinity;
         foreach (var g in darks ?? [])
         {
-            if (Buildable(g) && DefectDarkPenalty(g.Key, g.EpochStart, lightKey, light.Meta.ExposureStartTime) is { } score
+            if (Buildable(g) && (across is null || (LiesAcross(g.EpochStart, across.EpochStart, light.Meta.ExposureStartTime) && HeatOff(g.Key, lightKey) <= DefectDarkAcrossHeatOff))
+                && DefectDarkPenalty(g.Key, g.EpochStart, lightKey, light.Meta.ExposureStartTime) is { } score
                 && (score < bestScore || (score == bestScore && SlugBefore(g, best))))
             {
                 (best, bestScore) = (g, score);
@@ -816,14 +840,37 @@ public static class CalibrationResolver
         {
             return null;
         }
+        return HeatOff(dark, light) + (DefectDarkYear * TimePenalty(darkDate, lightDate));
+    }
+
+    // How far a dark's heat, its exposure and its temperature together, lies from twice the light's, in doublings.
+    private static double HeatOff(MasterGroupKey dark, MasterGroupKey light)
+    {
         var heat = dark.Exposure > TimeSpan.Zero && light.Exposure > TimeSpan.Zero
             ? Math.Log2(dark.Exposure / light.Exposure) + (dark.TemperatureC is { } own && light.TemperatureC is { } theirs ? (own - theirs) / DarkCurrentDoublingC : 0.0)
             : DefectDarkUnknownHeat;
-        return Math.Abs(heat - 1.0) + (DefectDarkYear * TimePenalty(darkDate, lightDate));
+        return Math.Abs(heat - 1.0);
     }
+
+    // The dark from the other side of the night is asked beside another one, so one of a quarter of the light's heat to sixteen times it, or none: a shorter one holds too few of them, and a warmer one has its own.
+    private const double DefectDarkAcrossHeatOff = 3.0;
+
+    /// <summary>
+    /// Whether a dark of <paramref name="date"/> can know of photosites that went bad between one of <paramref name="known"/> and the lights of <paramref name="night"/>: it lies on the other side of the
+    /// night. Not asked where the known one is of those days itself, nor where a date is missing.
+    /// </summary>
+    /// <remarks>
+    /// A photosite goes bad from one day to the next and stays so. The Lobster, Prawn and Rim Nebula of 24 and 29 May 2022 have no dark of their own; the camera's darks of January and March hold
+    /// nothing at some fifty places where each of their stacks has a dot, up to 1,400 noises high, and the one of July holds 147 of those 153 (#453).
+    /// </remarks>
+    internal static bool LiesAcross(DateTimeOffset date, DateTimeOffset known, DateTimeOffset night)
+        => date != default && known != default && night != default && Math.Abs((known - night).TotalDays) > DefectDarkSameDays && (date < night) != (known < night);
 
     // A dark that does not state its exposure is taken after every one that does; a year between it and the lights costs a fifth of a doubling.
     private const double DefectDarkUnknownHeat = -16.0, DefectDarkYear = 0.2;
+
+    // A dark this many days from the lights or fewer knows the sensor as they saw it.
+    private const double DefectDarkSameDays = 3.0;
 
     /// <summary>Best flat for a light: same OPTICAL TRAIN (camera + telescope + focal length -- a
     /// flat encodes this train's vignetting + dust, so a different scope / body / focal length flat

@@ -498,8 +498,8 @@ public static class SessionRegistrar
     /// CosmeticCorrection runs in addition to dark subtraction rather than instead of it.</param>
     /// <param name="drizzleMinFrames">The fewest registered subs a colour session with a matched dark is drizzled from
     /// (<see cref="DatasetBuildOptions.DrizzleMinFrames"/>).</param>
-    /// <param name="defectDark">Where <paramref name="calibrator"/> has no dark: the master that says which photosites are hot
-    /// (<see cref="CalibrationResolver.DefectDarkAsync"/>). Nothing is subtracted, and a session is not drizzled for it.</param>
+    /// <param name="defectDarks">The masters that only say which photosites are hot, beside <paramref name="calibrator"/>'s dark or in its place
+    /// (<see cref="CalibrationResolver.DefectDarksAsync"/>). Nothing is subtracted, and a session is not drizzled for them.</param>
     /// <param name="skipStorePath">Optional <see cref="DatasetSkipStore"/> path. Every way this
     /// method drops a session without throwing appends a record there, so a bake-to-bake comparison
     /// of WHICH sessions failed is a diff rather than a log grep. Null disables it.</param>
@@ -522,7 +522,7 @@ public static class SessionRegistrar
         WarpInterpolation warpInterpolation = WarpInterpolation.Lanczos3Clamped,
         float hotPixelSigma = 8f,
         int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount,
-        Image? defectDark = null,
+        IReadOnlyList<Image>? defectDarks = null,
         string? skipStorePath = null,
         StageTimings? timings = null,
         ILogger? logger = null,
@@ -538,9 +538,9 @@ public static class SessionRegistrar
         // The masters' own defects (the dark's hot photosites, the flat's: BadPixelDetection.BuildMaskFromMasters)
         // are known before a light is read, and detection reads them as their neighbours: a defect sits where it sits
         // in every sub, so as a star it registers a sub at the identity.
-        // A session that no dark can be subtracted from takes them from another of its camera's (#453).
-        var hotDark = calibrator?.Dark ?? defectDark;
-        var calibrationMask = BadPixelDetection.BuildMaskFromMasters(hotDark, calibrator?.Flat, hotPixelSigma, logger);
+        // A session that no dark can be subtracted from takes them from another of its camera's, and any session from one of the other side of its night too (#453).
+        IReadOnlyList<Image> hotDarks = calibrator?.Dark is { } subtracted ? [subtracted, .. defectDarks ?? []] : defectDarks ?? [];
+        var calibrationMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, calibrator?.Flat, hotPixelSigma, logger);
         var analyzed = new List<SessionFrameAnalyzer.AnalyzedFrame>(session.Lights.Length);
         var measuredPixels = 0L;
         foreach (var light in session.Lights)
@@ -796,7 +796,7 @@ public static class SessionRegistrar
         // sky hardly moves from frame to frame: the same photosite lands on the same stars every time.
         // The masters' mask, built before the measure pass (the dark's hot photosites and the flat's defects).
         var badPixelMask = calibrationMask;
-        if (badPixelMask is not null && (hotDark ?? calibrator?.Flat) is { } masterShape)
+        if (badPixelMask is not null && (hotDarks.FirstOrDefault() ?? calibrator?.Flat) is { } masterShape)
         {
             // The sigma passed in is a STARTING CEILING, not the threshold that ends up being used
             // (BadPixelDetection walks it down to the defect budget), so this line reports the
@@ -820,7 +820,7 @@ public static class SessionRegistrar
         if (badPixelAccumulator?.BuildMask(transforms, logger, session.Id) is { } registrationMask)
         {
             if (badPixelMask is { Length: > 0 } darkMask
-                && (hotDark ?? calibrator?.Flat) is { } dm && dm.Width == refW && dm.Height == refH)
+                && (hotDarks.FirstOrDefault() ?? calibrator?.Flat) is { } dm && dm.Width == refW && dm.Height == refH)
             {
                 var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
                     registrationMask[0], darkMask[0], refW, refH);

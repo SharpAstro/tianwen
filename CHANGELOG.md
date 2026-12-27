@@ -88,7 +88,8 @@ themselves, and until now used that only for Bayer drizzle. A stack of under 60 
 hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known
 defects repaired from the pixels beside them before its colours are worked out, and a star that lies on such a pixel keeps its colour. A camera without a cooler
 was worse off: so many of its pixels are warm that its map came out empty, for Bayer drizzle too. It now holds the hottest hundredth. A night without a fitting
-dark takes the map from another dark of the same camera, whatever its settings; that dark is not subtracted. The map that is read off the photos themselves no longer
+dark takes the map from another dark of the same camera, whatever its settings; that dark is not subtracted. Pixels go bad over the years, so the map also asks a dark
+from the other side of the night: one taken before it does not know what went bad since, one taken after it does. The map that is read off the photos themselves no longer
 takes the edges of bright stars and the grain of a bright nebula for defects. And a night on which the telescope hardly moved between the photos is no longer drizzled by
 itself, which left pixels without data inside the picture; `--strategy BayerDrizzle` still does it.
 

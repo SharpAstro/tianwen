@@ -597,7 +597,7 @@ public static class DatasetBuildRunner
                         {
                             Calibration = (subsCalibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session)) with
                             {
-                                DefectDark = CalibrationResolver.Choose(session, calGroups, options.RequireGainMatch, options.MaxDarkTemperatureDelta).DefectDark?.Key.Slug(),
+                                DefectDark = CalibrationResolver.Choose(session, calGroups, options.RequireGainMatch, options.MaxDarkTemperatureDelta).DefectDarkSlugs,
                             },
                         };
                         subsTimings.Record(StageNames.Measure, subsStart, items: session.Lights.Length);
@@ -690,9 +690,12 @@ public static class DatasetBuildRunner
                 var calibrateStart = StageTimings.Start();
                 var calibrator = await CalibrationResolver.ResolveAsync(
                     session, calGroups, masterCache, options.RequireGainMatch, options.MaxDarkTemperatureDelta, logger, cancellationToken);
-                var defectDark = await CalibrationResolver.DefectDarkAsync(
+                var defectDarks = await CalibrationResolver.DefectDarksAsync(
                     session, calGroups, masterCache, options.RequireGainMatch, options.MaxDarkTemperatureDelta, logger, cancellationToken);
-                var provenance = (calibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session)) with { DefectDark = defectDark?.Slug };
+                var provenance = (calibrator?.Provenance ?? CalibrationResolver.ProvenanceWithoutMasters(session)) with
+                {
+                    DefectDark = CalibrationResolver.CalibrationChoice.SlugsOf(defectDarks.Select(static d => d.Slug)),
+                };
                 // Time only, no items: the masters cache means the first session to need a given
                 // master pays to build it and every later one pays a read, so a per-session item
                 // count would divide a shared cost by whichever session happened to come first. The
@@ -733,7 +736,7 @@ public static class DatasetBuildRunner
                     warpInterpolation: options.WarpInterpolation,
                     drizzleMinFrames: options.DrizzleMinFrames,
                     hotPixelSigma: options.HotPixelSigma,
-                    defectDark: defectDark?.Master,
+                    defectDarks: [.. defectDarks.Select(static d => d.Master)],
                     skipStorePath: skipStorePath,
                     timings: timings,
                     logger: logger, cancellationToken: cancellationToken);

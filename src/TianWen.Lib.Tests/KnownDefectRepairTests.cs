@@ -114,6 +114,24 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         static float Sky(Image stack) => StatisticsHelper.MedianFast([.. stack.GetChannelSpan(1).ToArray().Where(float.IsFinite)]);
     }
 
+    /// <summary>
+    /// The Lobster of 2022-05-29: the camera's dark was twelve weeks old, and some fifty photosites had gone bad since. The sky hardly moved, so nothing but the dark of two months later could tell them
+    /// from stars.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APhotositeThatWentBadSinceTheDarkIsKnownFromOneTakenAfterTheNight()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var plain = PlainPlaces((await RegisterAsync([], Still, 8, withDark: true, 8f, ct)).Master);
+
+        var unaware = await RegisterAsync(plain, Still, 8, withDark: true, 8f, ct, wentBadSinceTheDark: true);
+        var night = await RegisterAsync(plain, Still, 8, withDark: true, 8f, ct, withAnotherDark: true, wentBadSinceTheDark: true);
+
+        output.WriteLine($"{plain.Length} photosites went bad; dots with the dark before the night: {DotsOf(unaware, plain)}, with the one after it too: {DotsOf(night, plain)}");
+        DotsOf(unaware, plain).ShouldBe(plain.Length, "the dark before the night cannot know them, or this night shows nothing");
+        DotsOf(night, plain).ShouldBe(0);
+    }
+
     /// <summary>The same in the stacker a person runs: darks four times as long as the lights are not subtracted, and say which photosites are hot.</summary>
     [Fact(Timeout = 120_000)]
     public async Task AStackThatNoDarkFitsHasItsHotPhotositesFromTheDarksThatAreThere()
@@ -313,7 +331,7 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
 
     private async Task<SessionRegistrar.RegisteredSession> RegisterAsync(
         ImmutableArray<(int X, int Y)> hot, Func<int, (double, double)> offsetOf, int count, bool withDark, float hotPixelSigma, CancellationToken ct, bool withAnotherDark = false,
-        int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount)
+        int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount, bool wentBadSinceTheDark = false)
     {
         var root = _folders.Create("defects").FullName;
         var (lights, darks) = (Directory.CreateDirectory(Path.Combine(root, "LIGHT")).FullName, Directory.CreateDirectory(Path.Combine(root, "DARK")).FullName);
@@ -321,12 +339,19 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         Image? dark = null;
         if (withDark || withAnotherDark)
         {
-            RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, Hot(hot, DarkCurrent));
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, wentBadSinceTheDark ? static _ => { } : Hot(hot, DarkCurrent));
             dark = await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(darks, "dark_*.fits"), ct);
+        }
+        Image? darkAcross = null;
+        if (wentBadSinceTheDark && withAnotherDark)
+        {
+            var later = Directory.CreateDirectory(Path.Combine(root, "LATER")).FullName;
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(later, Hot(hot, DarkCurrent));
+            darkAcross = await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(later, "dark_*.fits"), ct);
         }
         var calibrator = withDark ? new Calibrator(Dark: dark) : null;
         var session = new ImagingSession(lights, "synth/defects", "SynthBayer", "SynthRgb", "", [.. DatasetSyntheticFixtures.ReadFrames(lights, "light_*.fits")]);
-        var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4, hotPixelSigma: hotPixelSigma, defectDark: withDark ? null : dark,
+        var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4, hotPixelSigma: hotPixelSigma, defectDarks: darkAcross is null ? withDark || dark is null ? [] : [dark] : [darkAcross],
             drizzleMinFrames: drizzleMinFrames, logger: new XunitLogger(output), cancellationToken: ct);
         return registered.ShouldNotBeNull();
     }

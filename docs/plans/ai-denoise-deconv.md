@@ -136,7 +136,7 @@ session produces is added to `RecipeKey`, or a resume keeps the old outputs. A b
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
 recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both;
 recipe 8, #453, keeps all three, except a session with no dark of its own whose camera has another: that dark is now part of its
-calibration digest, so a resume makes it again).
+calibration digest, so a resume makes it again; so is the camera's dark from the other side of the night, which knows the photosites that went bad in between).
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
