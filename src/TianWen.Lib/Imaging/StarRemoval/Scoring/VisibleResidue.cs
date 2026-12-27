@@ -68,8 +68,10 @@ public readonly record struct PhotoSource(double X, double Y, SourceKind Kind, d
 /// unsettled source's light or more (<see cref="TakenOutShare"/>), since what is left there is a leftover whatever it was. Never for what is no
 /// star: that is lost, not left over.</param>
 /// <param name="Seen">What is still seen there; null where nothing is, or nothing is asked.</param>
-/// <param name="EmptyShare">The share of the places without a source that the same test calls seen: what a clean picture reads.</param>
-public sealed record ResidueReading(ImmutableArray<double> Left, ImmutableArray<bool> Asked, ImmutableArray<SeenSpot?> Seen, double EmptyShare)
+/// <param name="Chance">How often a clean picture would read the source seen: the share of the places without a source that pass the test the source gets,
+/// a place counted once over every size it is tried at. 0 where nothing is asked. The sum over a group of sources is how many of it would be seen by
+/// chance.</param>
+public sealed record ResidueReading(ImmutableArray<double> Left, ImmutableArray<bool> Asked, ImmutableArray<SeenSpot?> Seen, ImmutableArray<double> Chance)
 {
     /// <summary>A source that is no star and keeps less than this is lost.</summary>
     public const double LostShare = 0.2;
@@ -94,10 +96,11 @@ public sealed record ResidueReading(ImmutableArray<double> Left, ImmutableArray<
 /// the same whatever stretch shows it. A spot is the mean of a disc less what the curved ground of the ring round it says there, at
 /// three sizes: the star's own core, 2.5 times and 5 times that. It is seen where its brightness, or the cast of its colours, stands
 /// <see cref="LeastSpreads"/> spreads over the same reading at places without a star within <see cref="NearPx"/>, and
-/// <see cref="LeastContrast"/> off its surroundings. The curve through a ring on the flanks of a small bright cloud runs on upward, so a cloud with a flat top reads as
+/// <see cref="LeastContrast"/> off its surroundings. A star the photo shows clearly, over half of whose light is left, is also seen at the smallest size from
+/// <see cref="HalfLeftSpreads"/> spreads, brighter than its surroundings. The curve through a ring on the flanks of a small bright cloud runs on upward, so a cloud with a flat top reads as
 /// a hole in it; a spot therefore has to stand out from the ring's plain mean as well, the same way and by <see cref="LeastPlain"/>. A nebula full of structure has a
 /// wide spread there, so its knots are not counted; and
-/// <see cref="ResidueReading.EmptyShare"/> says how often the test speaks up where nothing ever stood. Beside the photo's edge or pixels
+/// <see cref="ResidueReading.Chance"/> says how often the test a source gets speaks up where nothing ever stood. Beside the photo's edge or pixels
 /// without data a place is read only at the sizes whose ring has data all round, and where fewer of its frames reach by its own coarser grain.</para>
 /// <para><b>Every place a source was taken from is asked about, listed or not.</b> A database of so many stars to the square degree ends early in a crowded
 /// field (#2964), and what a remover leaves of a star it does not hold is a leftover all the same.</para>
@@ -124,7 +127,10 @@ public sealed class VisibleResidue
     private const double LeastOfAStar = 0.12, LeastOfAWing = 0.25;
 
     // A star the photo shows clearly, half of whose light is left, is seen from fewer spreads: a crowd's ground varies by its own stars.
-    private const double HalfLeft = 0.5, HalfLeftSpreads = 2.5;
+    private const double HalfLeft = 0.5;
+
+    /// <summary>The spreads a clearly shown star's spot is seen from, at the smallest size, where over half of its light is left.</summary>
+    public const double HalfLeftSpreads = 2.5;
 
     // The scale's knee, in noises; and the photo's ceiling, as a share of its highest pixels.
     private const double KneeNoises = 4.0, CeilingShare = 0.6;
@@ -132,9 +138,6 @@ public sealed class VisibleResidue
     // One place without a source to so many pixels, 127 within NearPx: with 29 of them (2026-12-26) a spot of 7.7 spreads read 13.9 in another draw of the places,
     // and of two draws' finds on one plate under half were the same.
     private const int PixelsToAnEmptyPlace = 50;
-
-    // Every so many of them is asked itself, for how often the test speaks up where nothing ever stood.
-    private const int ToAnEmptyAsked = 4;
 
     private const int LeastNear = 12, EdgePx = 14;
 
@@ -247,7 +250,12 @@ public sealed class VisibleResidue
         });
 
         var seen = new SeenSpot?[places.Length];
-        var (falselySeen, empties) = (0L, 0L);
+        // The sizes each source is tried at, a bit to a size; and, where the lower limit is open to it, the light it had.
+        var (tried, halfOpen) = (new int[places.Length], new double?[places.Length]);
+        // How often the test speaks up is asked of one set of places for every size, those clear of a source and whole at the largest, so that
+        // a place counts once however many sizes a source is tried at.
+        var clean = EmptyPlaces(places, Probe.Of(Sizes[^1], Fwhm));
+        var (passes, mayBeHalf, light) = (new int[clean.Count], new bool[clean.Count], new double[clean.Count]);
         using var read = new ScaledPicture(starless, this, cancellationToken);
         for (var z = 0; z < Sizes.Length; z++)
         {
@@ -274,12 +282,19 @@ public sealed class VisibleResidue
                 {
                     would = Math.Max(would, Math.Asinh(ground[c] + (peak[i][c] * probe.ShareOfAPeak)) - Math.Asinh(ground[c]));
                 }
-                var shows = would > (size == 0 ? LeastOfAStar : LeastOfAWing);
+                if (would <= (size == 0 ? LeastOfAStar : LeastOfAWing))
+                {
+                    return;
+                }
+                tried[i] |= 1 << size;
                 var (brightness, spreads, cast) = (spot.Brightness - spread.Middle, (spot.Brightness - spread.Middle) / spread.Brightness, spot.Cast / spread.Cast);
-                var byBrightness = shows && Math.Abs(spreads) > LeastSpreads && Math.Abs(brightness) > LeastContrast && spot.IsPlainToSee(brightness);
-                byBrightness |= size == 0 && shows && left[i] > HalfLeft && on[i] > Math.Max(3.0 * spread.Brightness, 2.0 * LeastContrast)
-                    && spreads > HalfLeftSpreads && brightness > LeastContrast && spot.IsPlainToSee(brightness);
-                var byColour = shows && cast > LeastSpreads && spot.Cast > LeastContrast && spot.PlainCast > LeastPlain;
+                var clear = size == 0 && on[i] > Math.Max(3.0 * spread.Brightness, 2.0 * LeastContrast);
+                if (clear)
+                {
+                    halfOpen[i] = peak[i].Average();
+                }
+                var byBrightness = SeenByBrightness(spot, spread, LeastSpreads) || (clear && left[i] > HalfLeft && brightness > 0.0 && SeenByBrightness(spot, spread, HalfLeftSpreads));
+                var byColour = SeenByColour(spot, spread);
                 if (!byBrightness && !byColour)
                 {
                     return;
@@ -291,24 +306,75 @@ public sealed class VisibleResidue
                 }
                 seen[i] = new SeenSpot(2.0 * probe.CorePx, brightness, spreads, spot.Cast, cast, byColour ? spot.Hue : ResidueHue.None) { IsSeenByBrightness = byBrightness };
             });
-            var falsely = 0;
-            var some = (spots.Length + ToAnEmptyAsked - 1) / ToAnEmptyAsked;
-            Over(some, cancellationToken, k =>
+            Over(clean.Count, cancellationToken, k =>
             {
-                var i = k * ToAnEmptyAsked;
-                var spread = Spread.Near(spots, near, (empty[i].X, empty[i].Y), all).AtGrain(spots[i].Grain);
-                var brightness = spots[i].Brightness - spread.Middle;
-                if ((Math.Abs(brightness) > Math.Max(LeastContrast, LeastSpreads * spread.Brightness) && spots[i].IsPlainToSee(brightness))
-                    || (spots[i].Cast > Math.Max(LeastContrast, LeastSpreads * spread.Cast) && spots[i].PlainCast > LeastPlain))
+                var (x, y) = clean[k];
+                var spot = probe.At(read, x, y);
+                var spread = Spread.Near(spots, near, (x, y), all).AtGrain(spot.Grain);
+                if (SeenByBrightness(spot, spread, LeastSpreads) || SeenByColour(spot, spread))
                 {
-                    Interlocked.Increment(ref falsely);
+                    passes[k] |= 1 << size;
+                }
+                if (size == 0)
+                {
+                    mayBeHalf[k] = spot.Brightness > spread.Middle && SeenByBrightness(spot, spread, HalfLeftSpreads);
+                    light[k] = probe.Read(starless, x, y, Linear).Average() / probe.ShareOfAPeak;
                 }
             });
-            falselySeen += falsely;
-            empties += some;
         }
 
-        return new ResidueReading([.. left], [.. asked], [.. seen], empties > 0 ? (double)falselySeen / empties : 0.0);
+        var chances = new CleanPlaces([.. Enumerable.Range(0, clean.Count).Select(k => new CleanPlace(passes[k], mayBeHalf[k], light[k]))]);
+        var chance = Enumerable.Range(0, places.Length).Select(i => asked[i] ? chances.Chance(tried[i], halfOpen[i]) : 0.0);
+        return new ResidueReading([.. left], [.. asked], [.. seen], [.. chance]);
+    }
+
+    // The test of a spot's brightness, and of its colour: the one a source gets, and a place without a source.
+    private static bool SeenByBrightness(in Spot spot, in Spread spread, double leastSpreads)
+    {
+        var brightness = spot.Brightness - spread.Middle;
+        return Math.Abs(brightness) > Math.Max(LeastContrast, leastSpreads * spread.Brightness) && spot.IsPlainToSee(brightness);
+    }
+
+    private static bool SeenByColour(in Spot spot, in Spread spread)
+        => spot.Cast > Math.Max(LeastContrast, LeastSpreads * spread.Cast) && spot.PlainCast > LeastPlain;
+
+    /// <summary>What the test says of a place without a source: the sizes it passes at, a bit to a size; whether it passes the lower limit of
+    /// <see cref="HalfLeftSpreads"/> at the smallest; and the light the picture has there over its ground.</summary>
+    internal readonly record struct CleanPlace(int Passes, bool MayBeHalf, double Light);
+
+    /// <summary>How often the places without a source pass the test a source gets.</summary>
+    internal sealed class CleanPlaces(ImmutableArray<CleanPlace> places)
+    {
+        private readonly Dictionary<int, (int Passing, double[] Lights)> _bySizes = [];
+
+        /// <summary>
+        /// The share of the places that pass at any of the sizes <paramref name="tried"/>, each counted once. Where the lower limit is open to the
+        /// source, which had the light <paramref name="had"/>, a place also passes by it when what it reads is over half of that.
+        /// </summary>
+        public double Chance(int tried, double? had)
+        {
+            if (places.Length == 0)
+            {
+                return 0.0;
+            }
+            if (!_bySizes.TryGetValue(tried, out var at))
+            {
+                var rest = places.Where(p => (p.Passes & tried) == 0 && (tried & 1) != 0 && p.MayBeHalf).Select(static p => p.Light).Order().ToArray();
+                _bySizes[tried] = at = (places.Count(p => (p.Passes & tried) != 0), rest);
+            }
+            var more = 0;
+            if (had is > 0.0 and var light)
+            {
+                var found = Array.BinarySearch(at.Lights, HalfLeft * light);
+                var over = found < 0 ? ~found : found;
+                while (over < at.Lights.Length && at.Lights[over] <= HalfLeft * light)
+                {
+                    over++;
+                }
+                more = at.Lights.Length - over;
+            }
+            return (double)(at.Passing + more) / places.Length;
+        }
     }
 
     // The scale a spot is read on: the light over the sky, in units of the knee, linear below it and logarithmic above.

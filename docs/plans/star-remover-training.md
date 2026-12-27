@@ -1133,9 +1133,11 @@ plate-solved photo:
 4. It is seen from 4.5 spreads of the same reading at the places without a source within 45 px (some 127 of them, one to every 50 square
    pixels), and from 12 percent off its surroundings. So a nebula full of structure needs a stronger spot. It also has to stand out from the ring's
    plain mean, the same way and by half as much: the curve through a ring on the flanks of a small bright cloud runs on upward, and the cloud's flat top read
-   as a hole in it (Sharpless 2-297 on a photo of the Seagull Nebula). How often places without a source pass the same test is printed
-   beside every count, from every fourth of them: a count at that share says nothing.
-5. It asks about every listed star, and about every unsettled source that lost half its light: in a crowded field the list ends early
+   as a hole in it (Sharpless 2-297 on a photo of the Seagull Nebula). A star the photo shows clearly, over half of whose light is left, is also seen
+   from 2.5 spreads, at the smallest size and only brighter than its surroundings. How many of a group a clean picture would read so is printed beside
+   the count: places without a source are put to the test each source gets, one place counted once over the sizes the source is tried at. A count
+   about that size says nothing.
+5. It asks about every listed star among the sources of step 1, and about every unsettled one that lost half its light: in a crowded field the list ends early
    (#2964), and what is left of a star the list lacks is a leftover all the same.
 6. The other side: how many of the sources that are no stars keep four fifths of their light, and how many lost more than four fifths.
 
@@ -1187,6 +1189,8 @@ What to do about each has an issue: they are set aside before the model runs (#2
 surroundings (#2973). On a galaxy the check itself still calls too little "no star": the knots of M83 that are as narrow as a star (#2974).
 
 **What it does not say.** It judges places where the photo has a source, so it is blind to a streak, a spike or a ghost away from one.
+A listed star the finder misses (in a bright nebula's core, on the flank of a brighter star) is never asked about, nor one within 14 pixels of the
+photo's edge; `N of M listed stars` counts the sources it did ask.
 Beside the photo's edge or pixels without data a place is read only at the sizes whose ring has data all round. It needs a plate solution
 and lone stars to read a brightness scale off, and says so where it has none.
 
