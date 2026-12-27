@@ -317,7 +317,7 @@ public static class CalibrationResolver
     /// <param name="FlatPedestal">What takes the flat's own offset out.</param>
     /// <param name="DarkBias">What the dark is scaled about where its exposure is not the lights'.</param>
     /// <param name="DefectDark">Where no dark can be subtracted, the one that says which photosites are hot (<see cref="BestDefectDark"/>). It is never subtracted.</param>
-    /// <param name="DefectDarkAcross">The one from the other side of the night (<see cref="LiesAcross"/>), for the photosites that went bad between the dark above and the lights. It is never subtracted either.</param>
+    /// <param name="DefectDarkAcross">The one taken after the night (<see cref="IsAskedAcross"/>), for the photosites that went bad between the dark above and the lights. It is never subtracted either.</param>
     public sealed record CalibrationChoice(CalGroup? Dark, CalGroup? Flat, CalGroup? FlatPedestal, CalGroup? DarkBias, CalGroup? DefectDark = null, CalGroup? DefectDarkAcross = null)
     {
         /// <summary>The slugs of the darks that only say which photosites are hot; null for none.</summary>
@@ -395,7 +395,7 @@ public static class CalibrationResolver
 
     /// <summary>
     /// The masters of the darks that only say which photosites of a session's sensor are hot, and their slugs: where none can be subtracted from it the one that stands in
-    /// (<see cref="BestDefectDark"/>), and the one from the other side of the night (<see cref="LiesAcross"/>). Empty where the archive has none to add.
+    /// (<see cref="BestDefectDark"/>), and the one taken after the night (<see cref="IsAskedAcross"/>). Empty where the archive has none to add.
     /// </summary>
     public static async Task<ImmutableArray<(Image Master, string Slug)>> DefectDarksAsync(
         ImagingSession session,
@@ -807,7 +807,7 @@ public static class CalibrationResolver
     /// <param name="darks">The archive's darks.</param>
     /// <param name="light">A light of the session.</param>
     /// <param name="lightKey">The session's key, or null for the light's.</param>
-    /// <param name="across">Only of the darks from the other side of the night than this one (<see cref="LiesAcross"/>); null for all.</param>
+    /// <param name="across">The dark already known: only of those asked beside it (<see cref="IsAskedAcross"/>); null for all.</param>
     internal static CalGroup? BestDefectDark(List<CalGroup>? darks, FrameInfo light, MasterGroupKey? lightKey = null, CalGroup? across = null)
     {
         lightKey ??= MasterGroupKey.FromFrame(light);
@@ -815,7 +815,7 @@ public static class CalibrationResolver
         var bestScore = double.PositiveInfinity;
         foreach (var g in darks ?? [])
         {
-            if (Buildable(g) && (across is null || (LiesAcross(g.EpochStart, across.EpochStart, light.Meta.ExposureStartTime) && HeatOff(g.Key, lightKey) <= DefectDarkAcrossHeatOff))
+            if (Buildable(g) && (across is null || IsAskedAcross(g.Key, g.EpochStart, across.EpochStart, lightKey, light.Meta.ExposureStartTime))
                 && DefectDarkPenalty(g.Key, g.EpochStart, lightKey, light.Meta.ExposureStartTime) is { } score
                 && (score < bestScore || (score == bestScore && SlugBefore(g, best))))
             {
@@ -852,19 +852,22 @@ public static class CalibrationResolver
         return Math.Abs(heat - 1.0);
     }
 
-    // The dark from the other side of the night is asked beside another one, so one of a quarter of the light's heat to sixteen times it, or none: a shorter one holds too few of them, and a warmer one has its own.
+    // The dark taken after the night is asked beside another one, so one of a quarter of the light's heat to sixteen times it, or none: a shorter one holds too few of them, and a warmer one has its own.
     private const double DefectDarkAcrossHeatOff = 3.0;
 
     /// <summary>
-    /// Whether a dark of <paramref name="date"/> can know of photosites that went bad between one of <paramref name="known"/> and the lights of <paramref name="night"/>: it lies on the other side of the
-    /// night. Not asked where the known one is of those days itself, nor where a date is missing.
+    /// Whether a dark is asked beside the one of <paramref name="known"/> for the photosites that went bad between it and the lights of <paramref name="night"/>: the known one is from before the night
+    /// and this one from after it, and its heat is near enough the lights'. Not asked where the known one is of those days itself or later, nor where a date is missing. The one rule for the dataset
+    /// build and <c>tianwen stack</c>.
     /// </summary>
     /// <remarks>
-    /// A photosite goes bad from one day to the next and stays so. The Lobster, Prawn and Rim Nebula of 24 and 29 May 2022 have no dark of their own; the camera's darks of January and March hold
-    /// nothing at some fifty places where each of their stacks has a dot, up to 1,400 noises high, and the one of July holds 147 of those 153 (#453).
+    /// A photosite goes bad from one day to the next and stays so, which is why a dark from before the night adds nothing to one from after it. The Lobster, Prawn and Rim Nebula of 24 and
+    /// 29 May 2022 have no dark of their own; the camera's darks of January and March hold nothing at some fifty places where each of their stacks has a dot, up to 1,400 noises high, and the one
+    /// of July holds 147 of those 153 (#453).
     /// </remarks>
-    internal static bool LiesAcross(DateTimeOffset date, DateTimeOffset known, DateTimeOffset night)
-        => date != default && known != default && night != default && Math.Abs((known - night).TotalDays) > DefectDarkSameDays && (date < night) != (known < night);
+    internal static bool IsAskedAcross(MasterGroupKey dark, DateTimeOffset date, DateTimeOffset known, MasterGroupKey light, DateTimeOffset night)
+        => date != default && known != default && night != default && (night - known).TotalDays > DefectDarkSameDays && date >= night
+            && HeatOff(dark, light) <= DefectDarkAcrossHeatOff;
 
     // A dark that does not state its exposure is taken after every one that does; a year between it and the lights costs a fifth of a doubling.
     private const double DefectDarkUnknownHeat = -16.0, DefectDarkYear = 0.2;

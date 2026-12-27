@@ -131,7 +131,7 @@ public sealed class CalibrationDigestTests : IDisposable
 
     // A photosite goes bad from one day to the next (#453): the dark before the lights cannot know it, the next one does.
     [Fact]
-    public void TheMapOfHotPhotosites_AlsoAsksADarkFromTheOtherSideOfTheNight()
+    public void TheMapOfHotPhotosites_AlsoAsksADarkTakenAfterTheNight()
     {
         var (session, library) = Archive();
         List<FrameInfo> Pair(string name, string camera, DateTimeOffset at, double seconds = 60, float temperature = -10)
@@ -143,6 +143,15 @@ public sealed class CalibrationDigestTests : IDisposable
         var alone = CalibrationResolver.Choose(session, CalibrationResolver.GroupCalibration(old));
         IsOf(alone.Dark.ShouldNotBeNull(), "a_before").ShouldBeTrue();
         alone.DefectDarkAcross.ShouldBeNull("a dark older still knows no more, another camera's photosites are not this one's, and one of a sixtieth of the heat or of far more is no map of these lights");
+        // The stack a person runs refuses them too.
+        ChooseForStack(session, CalibrationResolver.GroupCalibration(old)).DefectDarkAcross.ShouldBe(-1);
+
+        // Beside a dark taken after the night, one from before it holds nothing the later one lacks.
+        var reversed = CalibrationResolver.GroupCalibration([.. Pair("a_after", "Camera A", Night.AddDays(10)), .. Pair("a_before", "Camera A", Night.AddDays(-400))]);
+        var afterwards = CalibrationResolver.Choose(session, reversed);
+        IsOf(afterwards.Dark.ShouldNotBeNull(), "a_after").ShouldBeTrue();
+        afterwards.DefectDarkAcross.ShouldBeNull();
+        ChooseForStack(session, reversed).DefectDarkAcross.ShouldBe(-1);
 
         List<FrameInfo> later = [.. Pair("a_after", "Camera A", Night.AddDays(120)), .. Pair("a_long_after", "Camera A", Night.AddDays(900))];
         List<FrameInfo> both = [.. old, .. later];
@@ -155,7 +164,7 @@ public sealed class CalibrationDigestTests : IDisposable
 
         // The stack a person runs chooses the same.
         var darks = groups[FrameType.Dark];
-        var stack = StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]), darks, [], [], static g => g.Key, static g => g.EpochStart, requireGainMatch: true);
+        var stack = ChooseForStack(session, groups);
         darks[stack.Dark].ShouldBeSameAs(choice.Dark);
         stack.DefectDark.ShouldBe(-1);
         darks[stack.DefectDarkAcross].ShouldBeSameAs(choice.DefectDarkAcross);
@@ -168,6 +177,9 @@ public sealed class CalibrationDigestTests : IDisposable
         File.WriteAllBytes(choice.DefectDarkAcross.Frames[0].Path, new byte[128]);
         Digest(session, both).ShouldNotBe(before);
     }
+
+    private static GroupCalibrationChoice ChooseForStack(ImagingSession session, IReadOnlyDictionary<FrameType, List<CalibrationResolver.CalGroup>> groups)
+        => StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]), groups[FrameType.Dark], [], [], static g => g.Key, static g => g.EpochStart, requireGainMatch: true);
 
     [Fact]
     public void ANewSetItWouldChoose_MakesTheSessionStale_AndOneItWouldNot_DoesNot()

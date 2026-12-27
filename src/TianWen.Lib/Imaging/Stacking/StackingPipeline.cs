@@ -698,7 +698,7 @@ public sealed partial class StackingPipeline(
         {
             logger.LogInformation("  no dark to subtract; which photosites are hot is read off {Dark}", defectDarkKey.Slug());
         }
-        // And a photosite can have gone bad between that dark and the lights: one from the other side of the night knows it.
+        // And a photosite can have gone bad between that dark and the lights: one taken after the night knows it.
         var (acrossDark, acrossDarkKey) = Picked(darkMasters, choice.DefectDarkAcross);
         if (acrossDarkKey is not null)
         {

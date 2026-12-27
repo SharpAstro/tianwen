@@ -24,7 +24,7 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// they carried none. A session calibrated before it reached the archive is calibrated, and this is the
 /// record that says so where the master slugs are empty.</param>
 /// <param name="DefectDark">Slugs of the darks that only said which photosites are hot: where none could be subtracted the one that stood in for it
-/// (<see cref="Dataset.CalibrationResolver.BestDefectDark"/>), and the one from the other side of the night; null for none.</param>
+/// (<see cref="Dataset.CalibrationResolver.BestDefectDark"/>), and the one taken after the night; null for none.</param>
 public sealed record CalibrationProvenance(
     string? Dark = null,
     string? Flat = null,

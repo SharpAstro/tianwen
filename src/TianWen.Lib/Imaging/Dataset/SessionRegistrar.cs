@@ -539,7 +539,7 @@ public static class SessionRegistrar
         // The masters' own defects (the dark's hot photosites, the flat's: BadPixelDetection.BuildMaskFromMasters)
         // are known before a light is read, and detection reads them as their neighbours: a defect sits where it sits
         // in every sub, so as a star it registers a sub at the identity.
-        // A session that no dark can be subtracted from takes them from another of its camera's, and any session from one of the other side of its night too (#453).
+        // A session that no dark can be subtracted from takes them from another of its camera's, and any session from one taken after its night too (#453).
         IReadOnlyList<Image> hotDarks = calibrator?.Dark is { } subtracted ? [subtracted, .. defectDarks ?? []] : defectDarks ?? [];
         var calibrationMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, calibrator?.Flat, hotPixelSigma, logger);
         var analyzed = new List<SessionFrameAnalyzer.AnalyzedFrame>(session.Lights.Length);
