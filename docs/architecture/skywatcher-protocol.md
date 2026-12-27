@@ -411,7 +411,8 @@ off, aborts, or presses the next button, and a safety limit parks.
   answer what it asks first, or its caller give up on it, and what it had ended would have nothing in its place: a goto whose client was gone by then stopped the mount, and a
   parked mount was not parked any more.
 - **An order looks before each of its commands whether something newer has ended it** (`Order`), with the port in its hand. Orders are numbered, and what stops an axis writes
-  its number down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included.
+  its number down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included. A start has the number of its turn
+  (`StartTurn`), so it ends nothing that was given while it waited for that.
 - **What a start goes by has to hold until its first command.** Between its turn and that it asks the board how the axes turn, and what takes no turn goes on meanwhile: the
   release of a button, or a guide pulse that was past its wait as the start queued. Where one of them sent the axis something behind the look, the start looks again
   (`StartByLookAsync`, `AxisStatus.AsOf`): tracking turned on only set a new rate then, on an axis that had just been told to stop. And its first command ends what is left of
@@ -458,7 +459,8 @@ ones are those of `OlderOrders`, some with a command of theirs lost; a poll, goi
 And it has the caller of a start give up on it while it waits, and at each of the questions that the start asks first: the mount is as if that had never been given.
 In all of these the two go on in one way from where the newer one is given. `WhoeverHasThePortNextTheyEndUpAsOneAfterTheOther` has them take turns at the port instead, in every way
 that has up to three, for the pairs that this matters to. `WhatIsGivenBeforeTheAnswerIsThereComesOutTheSame` gives the newer one while a command of the older one is out and not
-answered yet, or its answer is lost, or it never gets to the board. And `AButtonEndsASlew` presses or taps a button at each step of a goto, a park and a going home.
+answered yet, or its answer is lost, or it never gets to the board. `AButtonEndsASlew` presses or taps a button at each step of a goto, a park and a going home. And
+`AStartThatHasWaitedEndsNothingNewer` has a third one given while the second still waits for its turn.
 
 ## Park / home
 

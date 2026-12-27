@@ -328,7 +328,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         var alone = await MountAsync(mount, ct);
         await Orders[older](alone, ct);
         var expected = await OutcomeAsync(alone, ct);
-        foreach (var newer in Starts)
+        foreach (var newer in WaitForTheirTurn)
         {
             var (hasWaited, placesItWaitedAt) = (false, 0);
             await AtEachPlaceAsync(mount, Orders[older], isLost, async (rig, ct) =>
@@ -354,6 +354,85 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
             }, ct, isAwaited: true);
             placesItWaitedAt.ShouldBeGreaterThan(0, $"premise: {newer} waits for its turn");
         }
+    }
+
+    /// <summary>
+    /// While a start waits for its turn, something else may be given. That is the newer of the two, however late the other one begins, and is not ended by it: an unpark that had waited
+    /// ended the goto behind it.
+    /// </summary>
+    /// <param name="first">What has its turn meanwhile.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData("short of its park", "a poll")]
+    [InlineData("tracks", "a park")]
+    [InlineData("tracks", "a goto")]
+    public async Task AStartThatHasWaitedEndsNothingNewer(string mount, string first)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var wrongs = new List<string>();
+        foreach (var second in WaitForTheirTurn)
+        {
+            foreach (var third in WaitForTheirTurn)
+            {
+                if (second.Contains(" jog ", StringComparison.Ordinal) && third.Contains(" jog ", StringComparison.Ordinal) && second[^3..] == third[^3..])
+                {
+                    continue; // it lets the newer one of its axis go first (AMoveLetsANewerOneOfItsAxisGoFirst)
+                }
+
+                var oneAfterTheOther = await MountAsync(mount, ct, looksUntilItStands: 0);
+                foreach (var order in (string[])[first, second, third])
+                {
+                    await Orders[order](oneAfterTheOther, ct);
+                }
+                var expected = await OutcomeAsync(oneAfterTheOther, ct);
+
+                var rig = await MountAsync(mount, ct, looksUntilItStands: 0); // so that nobody waits for an axis, but for a turn
+                var (isFirstOver, isSecondOver) = (new TaskCompletionSource(), new TaskCompletionSource());
+                var (isSecondGiven, theSecond, theThird) = (false, Task.CompletedTask, Task.CompletedTask);
+                rig.Link.Watch();
+                rig.Link.BeforeEach = () =>
+                {
+                    if (!isSecondGiven && !rig.Link.Sent.All(IsQuestion)) // the first one has begun
+                    {
+                        isSecondGiven = true;
+                        theSecond = GiveAsync(second, isFirstOver.Task, asItWaits: () => theThird = GiveAsync(third, isSecondOver.Task));
+                    }
+                    return Task.CompletedTask;
+                };
+
+                await Orders[first](rig, ct);
+                rig.Link.BeforeEach = null;
+                (theSecond.IsCompleted, theThird.IsCompleted).ShouldBe((false, false), $"premise: {second} waits, and {third} behind it");
+                isFirstOver.SetResult();
+                var failure = await Record.ExceptionAsync(() => theSecond);
+                isSecondOver.SetResult();
+                failure ??= await Record.ExceptionAsync(() => theThird);
+
+                var actual = failure?.Message ?? await OutcomeAsync(rig, ct);
+                if (WithoutOneAxisAtHome(actual) != WithoutOneAxisAtHome(expected))
+                {
+                    wrongs.Add($"{second}, then {third}: {actual}, and not: {expected}");
+                }
+
+                // Whether an axis has left home by the time that its slew is ended is a matter of milliseconds.
+                static string WithoutOneAxisAtHome(string outcome)
+                    => outcome.Replace(", RA at home", "", StringComparison.Ordinal).Replace(", Dec at home", "", StringComparison.Ordinal);
+
+                // Its first wait is for its turn, and lasts until what is before it is over.
+                async Task GiveAsync(string order, Task isItsTurn, Action? asItWaits = null)
+                {
+                    rig.Waits.BeforeEach = () =>
+                    {
+                        rig.Waits.BeforeEach = null;
+                        asItWaits?.Invoke();
+                        rig.Waits.HoldTheNextWait(isItsTurn);
+                        return Task.CompletedTask;
+                    };
+                    await Orders[order](rig, ct);
+                }
+            }
+        }
+
+        wrongs.ShouldBeEmpty();
     }
 
     /// <summary>Nor does one that is given up on while it asks the board what it goes by: it ends what is older with its first command.</summary>
@@ -446,6 +525,9 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
 
     /// <summary>What sets an axis going, or needs both to stand.</summary>
     private static readonly string[] Starts = ["a fast jog in RA", "a jog back in RA", "a jog in Dec", "tracking on", "a goto", "a flip", "a park", "going home", "a sync"];
+
+    /// <summary>What waits for its turn. Unparking stops a mount that is on its way to its park, and tells any other nothing.</summary>
+    private static readonly string[] WaitForTheirTurn = [.. Starts, "unparking"];
 
     private static bool IsQuestion(string sent) => sent[1] is 'f' or 'g' or 'i' or 'j';
 
@@ -601,11 +683,16 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
     }
 
     /// <summary>
-    /// Whoever has the mount go home may give up on that, too. Before its first command that leaves no trace. From then on both axes stop, since they slewed on with nobody who knew
+    /// Whoever has the mount slew may give up on that, too. Before its first command that leaves no trace. From then on both axes stop, or they would slew on with nobody who knows
     /// of it.
     /// </summary>
-    [Fact(Timeout = 60_000)]
-    public async Task AWayHomeThatIsGivenUpOnIsOver()
+    /// <param name="exchanges">How many it takes at least.</param>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a goto", 15)]
+    [InlineData("a flip", 15)]
+    [InlineData("a park", 15)]
+    [InlineData("going home", 100)]
+    public async Task ASlewThatIsGivenUpOnIsOver(string slew, int exchanges)
     {
         var ct = TestContext.Current.CancellationToken;
         var untouched = await OutcomeAsync(await MountAsync("tracks", ct), ct);
@@ -614,10 +701,10 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         for (; ; places++)
         {
             var rig = await MountAsync("tracks", ct);
-            var failure = await GiveUpAtAsync(rig, places, LinkFault.None, Orders["going home"], ct);
+            var failure = await GiveUpAtAsync(rig, places, LinkFault.None, Orders[slew], ct);
             if (failure is null)
             {
-                break; // it was home before that place
+                break; // it was over before that place
             }
             var stoodAt = rig.Board.Steps;
             var expected = rig.Link.Sent.All(IsQuestion) ? untouched
@@ -629,7 +716,7 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
             }
         }
 
-        places.ShouldBeGreaterThan(100, "premise");
+        places.ShouldBeGreaterThan(exchanges, "it was given up on at each of them");
         wrongs.Take(5).ShouldBeEmpty($"at {wrongs.Count} of {places} places");
     }
 

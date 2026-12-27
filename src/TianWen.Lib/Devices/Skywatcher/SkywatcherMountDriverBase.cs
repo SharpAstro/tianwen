@@ -210,7 +210,9 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     private int _stopsInFlight;
 
     /// <summary>The turn of one start (<see cref="_starts"/>), which is over once this is disposed of.</summary>
-    /// <param name="number">Higher than that of every order before it, and lower than that of the start's own.</param>
+    /// <param name="number">
+    /// That of the start's own order as well. So this is newer than what is before it in the queue, which it ends, and older than what comes behind it, however long it waits.
+    /// </param>
     /// <param name="axis">The one that it moves, where it is a move.</param>
     private sealed class StartTurn(SkywatcherMountDriverBase<TDevice> mount, long number, TelescopeAxis? axis) : IDisposable
     {
@@ -338,13 +340,14 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// A goto, flip, park or going home, which an abort ends, the next of them, or a button (<see cref="EndSlewAsync"/>). It throws then, since its caller would otherwise wait for
     /// it and take the mount to be there.
     /// </summary>
-    private Order GotoOrder(string what, CancellationToken cancellationToken)
-        => new(NextNumber(), $"{Name}: {what} was aborted", () => NewestGotoEnd, cancellationToken);
+    /// <param name="number">That of its turn (<see cref="StartTurn"/>), or a new one for what waits for none.</param>
+    private Order GotoOrder(string what, long number, CancellationToken cancellationToken)
+        => new(number, $"{Name}: {what} was aborted", () => NewestGotoEnd, cancellationToken);
 
     /// <summary>RA being set to track, which ends with an abort, tracking turned off, or a goto or park that takes the axis.</summary>
-    private Order TrackingOrder(CancellationToken cancellationToken) => TrackingOrder(NextNumber(), cancellationToken);
-
-    /// <param name="number">That of the order which this is a part of. It ends nothing that came after that, such as a button that is pressed as a goto ends.</param>
+    /// <param name="number">
+    /// That of its turn, or of the order which this is a part of. It ends nothing that came after that, such as a button that is pressed as a goto ends.
+    /// </param>
     private Order TrackingOrder(long number, CancellationToken cancellationToken)
         => new(number, $"{Name}: tracking was ended before it had started", () => NewestTrackingEnd, cancellationToken);
 
@@ -352,9 +355,10 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// A move of one axis (a held button), its stop, or a guide pulse. It is ended by the next move of that axis or its stop (<see cref="TakeAxis"/>), by an abort, by a goto or
     /// park that takes the axis, and in RA by tracking turned on or off. A pulse ends none of them, and leaves the axis to whatever has it by the time that the pulse is over.
     /// </summary>
-    private Order MoveOrder(TelescopeAxis axis, CancellationToken cancellationToken) => axis is TelescopeAxis.Primary
-        ? new(NextNumber(), $"{Name}: a move in RA was ended", () => NewestRaMoveEnd, cancellationToken)
-        : new(NextNumber(), $"{Name}: a move in Dec was ended", () => Math.Max(NewestGotoEnd, Volatile.Read(ref _newestDecMove)), cancellationToken);
+    /// <param name="number">That of its turn, or a new one for a stop or a pulse, which wait for none.</param>
+    private Order MoveOrder(TelescopeAxis axis, long number, CancellationToken cancellationToken) => axis is TelescopeAxis.Primary
+        ? new(number, $"{Name}: a move in RA was ended", () => NewestRaMoveEnd, cancellationToken)
+        : new(number, $"{Name}: a move in Dec was ended", () => Math.Max(NewestGotoEnd, Volatile.Read(ref _newestDecMove)), cancellationToken);
 
     /// <summary>
     /// Stops an axis that this order has turn, where nobody else will see to that: at the end of a guide pulse, once a button is let go of, or where nobody can say whether a start
@@ -413,7 +417,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     /// </summary>
     private Order RaReleaseOrder()
     {
-        var release = MoveOrder(TelescopeAxis.Primary, CancellationToken.None);
+        var release = MoveOrder(TelescopeAxis.Primary, NextNumber(), CancellationToken.None);
         return new(release.Number, $"{Name}: the release of a button in RA was ended", () => release.IsEnded ? long.MaxValue : Volatile.Read(ref _raMoveTakenAt), CancellationToken.None);
     }
 
@@ -868,7 +872,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         using var turn = QueueStart();
         using var seesToRa = new SeesToRa(this);
-        var order = TrackingOrder(cancellationToken);
+        var order = TrackingOrder(turn.Number, cancellationToken);
         try
         {
             await EnsureCanTrackAsync(cancellationToken);
@@ -1114,7 +1118,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         // Before the look at what is under way: an abort from here on ends what this poll sends, and one before it has left nothing to go on with. Nor is anything sent beside a
         // goto or a park that waited for this poll in vain (WaitForTurnAsync).
-        var order = GotoOrder("A slew", cancellationToken);
+        var order = GotoOrder("A slew", NextNumber(), cancellationToken);
         using var turn = TryStartNow();
         var isUnderWay = IsUnderWay;
         if (turn is null || !isUnderWay || IsGoingHome)
@@ -1228,7 +1232,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         EnsureEquatorialAlignment("Slewing to RA/Dec");
         using var turn = QueueStart();
-        var order = GotoOrder("A goto", cancellationToken);
+        var order = GotoOrder("A goto", turn.Number, cancellationToken);
         await EnsurePositionKnownAsync("A goto", cancellationToken);
         if (_cprRa == 0 || _cprDec == 0)
         {
@@ -1418,7 +1422,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
 
         using var turn = QueueStart(); // the encoders are written while both axes stand
         using var seesToRa = new SeesToRa(this);
-        var tracking = TrackingOrder(CancellationToken.None);
+        var tracking = TrackingOrder(turn.Number, CancellationToken.None);
         var wasTracking = false;
         try
         {
@@ -1539,7 +1543,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         Order order;
         lock (_orders) // in one go: a start that begins as this is given may end it, but not before this has ended the move
         {
-            order = axis is TelescopeAxis.Primary ? RaReleaseOrder() : MoveOrder(axis, CancellationToken.None);
+            order = axis is TelescopeAxis.Primary ? RaReleaseOrder() : MoveOrder(axis, NextNumber(), CancellationToken.None);
             TakeAxis(axis, order);
         }
         if (axis is not TelescopeAxis.Primary)
@@ -1596,7 +1600,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     private async ValueTask StartMoveAsync(TelescopeAxis axis, double rate, CancellationToken cancellationToken)
     {
         using var turn = QueueStart(axis);
-        var order = MoveOrder(axis, cancellationToken);
+        var order = MoveOrder(axis, turn.Number, cancellationToken);
         var axisChar = axis == TelescopeAxis.Primary ? '1' : '2';
 
         await EnsurePositionKnownAsync("Moving the mount", cancellationToken);
@@ -1663,15 +1667,8 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         var isGoto = !double.IsNaN(_gotoTargetRa);
         using var seesToRa = isGoto ? new SeesToRa(this) : null;
-        var tracking = TrackingOrder(by.Number, CancellationToken.None);
-        var stop = new Order(by.Number, $"{Name}: a slew was ended by something else", () => NewestGotoEnd, by.CancellationToken).BeginsWith(() =>
-        {
-            TakeBothAxes(by);
-            if (isGoto)
-            {
-                TakeRaToTrack(tracking); // or a guide pulse that was setting out finds RA standing, and has it stand at its end
-            }
-        }, isSeenThrough: true);
+        var stop = new Order(by.Number, $"{Name}: a slew was ended by something else", () => NewestGotoEnd, by.CancellationToken)
+            .BeginsWith(() => TakeBothAxes(by), isSeenThrough: true);
         try
         {
             await SendCommandOnceAsync('K', '1', null, stop); // neither goes on at full speed while the other is waited for
@@ -1689,7 +1686,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
         try
         {
-            await TrackAtSiderealAsync(tracking);
+            await TrackAtSiderealAsync(TrackingOrder(by.Number, CancellationToken.None));
         }
         catch (OrderEndedException)
         {
@@ -1891,7 +1888,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         // Both before the wait: whatever is given to RA from here on is newer, and a button that is let go of has nothing to stop.
         var isInRa = direction is GuideDirection.East or GuideDirection.West;
-        var order = MoveOrder(isInRa ? TelescopeAxis.Primary : TelescopeAxis.Seconary, cancellationToken);
+        var order = MoveOrder(isInRa ? TelescopeAxis.Primary : TelescopeAxis.Seconary, NextNumber(), cancellationToken);
         using var seesToRa = isInRa ? new SeesToRa(this) : null;
         var isInFlight = false;
         try
@@ -2299,7 +2296,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         EnsureEquatorialAlignment("Set side of pier");
         using var turn = QueueStart();
-        var order = GotoOrder("A meridian flip", cancellationToken);
+        var order = GotoOrder("A meridian flip", turn.Number, cancellationToken);
         await EnsurePositionKnownAsync("A meridian flip", cancellationToken);
         if (pointingState is not (PointingState.Normal or PointingState.ThroughThePole))
         {
@@ -2438,7 +2435,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     public async ValueTask ParkAsync(CancellationToken cancellationToken)
     {
         using var turn = QueueStart(); // until both gotos are out: a poll before that would take the axes for having arrived
-        var order = GotoOrder("A park", cancellationToken);
+        var order = GotoOrder("A park", turn.Number, cancellationToken);
         await EnsurePositionKnownAsync("Parking", cancellationToken);
         await WaitForTurnAsync(turn, cancellationToken);
         var park = order.BeginsWith(() =>
@@ -2513,7 +2510,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
         }
         try
         {
-            await EndSlewAsync(GotoOrder("Unparking", cancellationToken));
+            await EndSlewAsync(GotoOrder("Unparking", turn.Number, cancellationToken));
         }
         catch (OrderEndedException)
         {
@@ -2546,7 +2543,7 @@ internal abstract class SkywatcherMountDriverBase<TDevice>(TDevice device, IServ
     {
         EnsureEquatorialAlignment("Going home");
         var turn = QueueStart();
-        var order = GotoOrder("Going home", cancellationToken);
+        var order = GotoOrder("Going home", turn.Number, cancellationToken);
         try
         {
             await EnsurePositionKnownAsync("Going home", cancellationToken);
