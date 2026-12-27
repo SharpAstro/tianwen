@@ -65,6 +65,14 @@ public sealed class PhdSavedPictureTests : IDisposable
         Directory.GetFiles(saved.Output).ShouldBeEmpty();
     }
 
+    [Fact]
+    public void ThisComputerUnderAHomeNetworksSuffixIsThisComputerAndUnderAnyOtherIsNot()
+    {
+        Phd2SavedImage.IsThisComputer($"{Environment.MachineName}.lan").ShouldBeTrue();
+        Phd2SavedImage.IsThisComputer($"{Environment.MachineName}.local.").ShouldBeTrue();
+        Phd2SavedImage.IsThisComputer($"{Environment.MachineName}.example.com").ShouldBeFalse();
+    }
+
     [Fact(Timeout = Limit)]
     public async Task ThePictureOfThisComputersPhd2IsReadAndGone()
     {
