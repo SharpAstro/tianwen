@@ -349,6 +349,36 @@ public class GrantsEndTogetherTests(ITestOutputHelper outputHelper) : IAsyncLife
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ABrowsersCommandIsAnApplicationsOnlyWhereItSaysWhichPageOfTheNetworkItIsFrom()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await Access.AllowAppAsync(IPAddress.Loopback, always: false, by: null, ct);
+        using var http = new HttpClient { BaseAddress = _harness.Transport.BaseAddress };
+        const string Browser = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+
+        async Task<int> ParkAsync(string userAgent, string? header = null, string value = "")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "v2/api/equipment/mount/park");
+            request.Headers.TryAddWithoutValidation("User-Agent", userAgent).ShouldBeTrue();
+            if (header is not null)
+            {
+                request.Headers.TryAddWithoutValidation(header, value).ShouldBeTrue();
+            }
+            using var response = await http.SendAsync(request, ct);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            return body.RootElement.GetProperty("StatusCode").GetInt32();
+        }
+
+        // An image or a link of a page from anywhere sends neither header.
+        (await ParkAsync(Browser)).ShouldBe(403);
+        (await ReadAsync(ct)).Refused.ShouldBeEmpty("nothing is recorded for its address");
+
+        (await ParkAsync(Browser, "Origin", "http://192.168.1.9:3000")).ShouldNotBe(403);
+        (await ParkAsync(Browser, "Referer", "http://192.168.1.9/panel")).ShouldNotBe(403);
+        (await ParkAsync("AstroRemote/1.0")).ShouldNotBe(403, "a program that names itself otherwise is judged by its address");
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task ARequestWithoutAHostIsA400()
     {
         var ct = TestContext.Current.CancellationToken;
