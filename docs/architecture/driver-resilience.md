@@ -756,6 +756,10 @@ All driver calls reachable from the session hot path go through `Session.Resilie
   next exposure after two in a row, restoring its settings. Measured cause and the hardware probe:
   the lost-exposure section of this document.
 
+*Revised 2026-12-26: every command of the Skywatcher driver is verified now, since the ones that were held to fail forward did
+not ([`skywatcher-protocol.md`](skywatcher-protocol.md), "A command that is lost"). What a new driver has to ask of each
+of its commands stays: what does the mount do, and what is the caller told, where this one is lost?*
+
 **A command that fails BACKWARD (returns hardware to a state the driver believes it already reached,
 e.g. Skywatcher's `:I1` sidereal-rate restore and `:K1`/`:K2` pulse stop) needs verified retry, not
 best-effort.** `SendCommandVerifiedAsync` classifies the ack (accepted / refused / **null = timeout, a

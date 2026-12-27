@@ -485,6 +485,13 @@ bench issue #645 (and #640 for the SkyWatcher grace itself).
 
 ## Finding 3: the commands that END a pulse were never verified. FIXED
 
+> **Widened to every command, 2026-12-26.** The selection rule below, that every other command fails forward, held for a guide
+> pulse and for nothing else. With each exchange of every operation lost in turn (`SkywatcherLinkFaultTests`), a lost `:K1` left
+> a mount turning that its safety limit took for stopped, a lost `:G` had a jog run at a sixteenth of its rate, and a lost `:E`
+> a sync taken for done. What the rule was there for stays: one hiccup is made good by sending the command again, and stops no
+> guider. GSServer and INDI send any command again too. See [`skywatcher-protocol.md`](../architecture/skywatcher-protocol.md),
+> "A command that is lost".
+
 Found while checking what the blocking shape actually guarantees, in order to preserve it through
 the conversion. It guarantees less than the bullet above claimed: `SendCommandAsync` threw only on a
 **write** that returned false. A firmware refusal (`!2`) reached `LogWarning` and returned normally,

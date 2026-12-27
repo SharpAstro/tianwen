@@ -147,7 +147,7 @@ namespace TianWen.RemoteClient
                     Grant.Present(socket.Options);
                 }
                 await socket.ConnectAsync(endpoint, invoker, cancellationToken).ConfigureAwait(false);
-                var stream = new NodeFrameStream(socket, invoker, timeProvider);
+                var stream = new NodeFrameStream(socket, invoker, timeProvider, sharedMemory && SocketPath is not null);
                 socket = null;
                 invoker = null;
                 return stream;

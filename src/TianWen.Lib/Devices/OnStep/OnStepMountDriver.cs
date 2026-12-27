@@ -269,18 +269,8 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
 
     private static readonly ReadOnlyMemory<byte> TeCommand = "Te"u8.ToArray();
     private static readonly ReadOnlyMemory<byte> TdCommand = "Td"u8.ToArray();
-    public override async ValueTask SetTrackingAsync(bool tracking, CancellationToken cancellationToken)
+    protected override async ValueTask SendTrackingAsync(bool tracking, CancellationToken cancellationToken)
     {
-        if (await IsPulseGuidingAsync(cancellationToken))
-        {
-            throw new InvalidOperationException($"Cannot set tracking={tracking} while pulse guiding");
-        }
-
-        if (await IsSlewingAsync(cancellationToken))
-        {
-            throw new InvalidOperationException($"Cannot set tracking={tracking} while slewing");
-        }
-
         // OnStep :Te# / :Td# return "0" or "1". 1 = success, 0 = failure.
         var response = await SendAndReceiveExactlyAsync(tracking ? TeCommand : TdCommand, 1, cancellationToken);
         if (response is not "1")
@@ -358,8 +348,10 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
 
     public override async ValueTask ParkAsync(CancellationToken cancellationToken = default)
     {
+        var order = NextOrder();
+        TryTakeMount(order); // a goto that is still being sent does not go out behind it
         // OnStep :hP# returns "1" = accepted, "0" = refused.
-        var ack = await SendAndReceiveExactlyAsync(ParkCommand, 1, cancellationToken);
+        var ack = await SendAndReceiveExactlyAsync(ParkCommand, 1, cancellationToken, throwIfUnwanted: () => ThrowIfAborted(order, "the park"));
         if (ack is not "1")
         {
             throw new InvalidOperationException($"OnStep refused park request, response={ack ?? "<null>"}");
@@ -367,7 +359,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
 
         // The :hP# ack only means "park initiated" (the mount transitions to 'I' in :GU#).
         // Poll :GU# until the mount reports 'P' (parked) or 'F' (failed) or we time out.
-        await WaitForParkStateAsync(parkedExpected: true, cancellationToken);
+        await WaitForParkStateAsync(parkedExpected: true, order, cancellationToken);
     }
 
     public override async ValueTask UnparkAsync(CancellationToken cancellationToken)
@@ -378,7 +370,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
             throw new InvalidOperationException($"OnStep refused unpark request, response={ack ?? "<null>"}");
         }
 
-        await WaitForParkStateAsync(parkedExpected: false, cancellationToken);
+        await WaitForParkStateAsync(parkedExpected: false, park: null, cancellationToken);
     }
 
     /// <summary>
@@ -398,7 +390,9 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
     /// Throws on park-failed ('F') or timeout. Cooperates with FakeTimeProvider via
     /// <see cref="ITimeProvider.SleepAsync"/>.
     /// </summary>
-    private async ValueTask WaitForParkStateAsync(bool parkedExpected, CancellationToken cancellationToken)
+    /// <param name="park">The number of a park, which an abort ends: the mount says "not parked" then and nothing of a failure (firmware 4.24, <c>MoveTo.ino</c>), and was waited for
+    /// until the timeout.</param>
+    private async ValueTask WaitForParkStateAsync(bool parkedExpected, int? park, CancellationToken cancellationToken)
     {
         var timeout = parkedExpected ? ParkTimeout : UnparkTimeout;
         var startTicks = TimeProvider.GetTimestamp();
@@ -417,6 +411,11 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
             {
                 Logger.LogInformation("OnStep park transition complete: parked={Parked}", parkedExpected);
                 return;
+            }
+
+            if (park is { } order)
+            {
+                ThrowIfAborted(order, "the park");
             }
 
             if (TimeProvider.GetTimestamp() > timeoutTicks)
@@ -438,16 +437,26 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
 
     /// <summary>
     /// <c>:hC#</c>, which answers nothing, then <c>:GU#</c> until it carries <c>H</c> (at home), as the ASCOM OnStep
-    /// driver does it. A park failure (<c>F</c>) or the timeout ends it with an error.
+    /// driver does it. A park failure (<c>F</c>), an abort or the timeout ends it with an error. A mount that slews refuses <c>:hC#</c> without a word (firmware 4.24, <c>Home.ino</c>),
+    /// so it is not sent there.
     /// </summary>
     public override async ValueTask FindHomeAsync(CancellationToken cancellationToken)
     {
-        if (await AtParkAsync(cancellationToken))
+        var order = NextOrder();
+        using (await TakeTurnAsync(cancellationToken))
         {
-            throw new InvalidOperationException($"{_device.DisplayName} is parked; unpark it before sending it home");
-        }
+            var before = await GetStatusAsync(cancellationToken);
+            if (before.IsParked)
+            {
+                throw new InvalidOperationException($"{_device.DisplayName} is parked; unpark it before sending it home");
+            }
+            if (before.IsGotoInProgress)
+            {
+                throw new InvalidOperationException($"{_device.DisplayName} cannot be sent home while a slew is still ongoing");
+            }
 
-        await SendWithoutResponseAsync(HomeCommand, cancellationToken);
+            await SendSlewAsync(HomeCommand, order, "going home", cancellationToken);
+        }
 
         var timeoutTicks = TimeProvider.GetTimestamp() + (long)(HomeTimeout.TotalSeconds * TimeProvider.TimestampFrequency);
         while (true)
@@ -459,6 +468,7 @@ internal class OnStepMountDriver<TDevice>(TDevice device, IServiceProvider servi
                 Logger.LogInformation("{Device} is at home", _device.DisplayName);
                 return;
             }
+            ThrowIfAborted(order, "going home");
             if (status.IsParkFailed)
             {
                 throw new InvalidOperationException($"{_device.DisplayName} reported a failure going home (':GU#' {status.RawFlags})");

@@ -394,7 +394,7 @@ internal class TuiSubCommand(
                     if (title != lastTitle)
                     {
                         lastTitle = title;
-                        terminal.OutputStream.Write(System.Text.Encoding.UTF8.GetBytes($"\x1b]0;{title}\x07"));
+                        terminal.Title = title;
                     }
 
                     // The chrome carries the clock, so it repaints on the tick; the tab only when its own

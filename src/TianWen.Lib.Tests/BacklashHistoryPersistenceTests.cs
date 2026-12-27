@@ -1,5 +1,6 @@
 using Shouldly;
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry.Focus;
 using TianWen.Lib.Devices;
@@ -40,6 +41,26 @@ public class BacklashHistoryPersistenceTests(ITestOutputHelper output) : IDispos
         loaded.EwmaOut.ShouldBe(50);
         loaded.Samples.ShouldBe(4);
         loaded.LastUpdatedUtc.ShouldBe(record.LastUpdatedUtc);
+    }
+
+    /// <summary>A device's id is what its URI says. Whatever that is, it names a file of the history's folder.</summary>
+    [Theory]
+    [InlineData("../../elsewhere")]
+    [InlineData(@"..\..\elsewhere")]
+    [InlineData("/elsewhere")]
+    [InlineData("..")]
+    public async Task GivenAnIdThatReadsAsAPathWhenSavedThenItIsAFileOfItsFolder(string focuserId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = _temp.Create("tw-backlash-");
+        var external = new FakeExternal(output, root);
+        var record = new BacklashEstimateRecord(75, 50, 4, new DateTimeOffset(2026, 4, 26, 10, 30, 0, TimeSpan.Zero));
+
+        await BacklashHistoryPersistence.SaveAsync(external, focuserId, record, ct);
+
+        (await BacklashHistoryPersistence.TryLoadAsync(external, focuserId, ct)).ShouldBe(record);
+        var folder = Path.Combine(external.ProfileFolder.FullName, "BacklashHistory");
+        root.EnumerateFiles("*.json", SearchOption.AllDirectories).ShouldHaveSingleItem().DirectoryName.ShouldBe(folder);
     }
 
     [Fact]

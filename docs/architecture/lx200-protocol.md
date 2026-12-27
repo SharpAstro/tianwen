@@ -74,7 +74,7 @@ adds or overrides in [`onstep-protocol.md`](onstep-protocol.md); everything it i
 | `:SdsDD*MM#` / `:SdsDD*MM:SS#` | `SetTargetDeclinationAsync` (private), after a `:GD#`; ALWAYS signed (`:Sd+45*07:30#`, `:Sd-45*07:30#`, see "Angles on the wire") | 1 byte | `1`, as above |
 | `:MS#` | `BeginSlewRaDecAsync`, after `:Sr` and `:Sd` | 1 byte; after a digit other than `0`, a terminated message | `0` is slewing. `1` "below horizon limit", `2` "above hight limit" (sic), other digits "unknown reason", all thrown as `InvalidOperationException`; no byte, a non-digit or no message: "unrecognized response" |
 | `:CM#` | `SyncRaDecAsync`, after `:Sr` and `:Sd` | terminated | any non-empty reply; the content is not checked |
-| `:Q#` | `AbortSlewAsync`, only when `:D#` reads slewing | none | |
+| `:Q#` | `AbortSlewAsync`, without asking first whether the mount slews | none | |
 | `:AP#` / `:AL#` | `SetTrackingAsync(true)` / `(false)` | none | |
 | `:TQ#` / `:TL#` | `SetTrackingSpeedAsync`: `:TQ#` for sidereal AND solar, `:TL#` for lunar; other speeds throw `ArgumentException` | none | |
 | `:Mg<d><ms>#` | `StartPulseGuideAsync`; `<d>` is `n` `s` `e` `w`, `<ms>` is formatted `0000`, so a pulse over 9999 ms throws `ArgumentException` | none | |
@@ -151,6 +151,28 @@ There is no mechanical tier either: `GetAxisPositionAsync`, `GetAxisAngleAsync` 
 keep the `IMountDriver` defaults (`null`, `null`, `0`). OnStep replaces `GetSideOfPierAsync` with `:Gm#` and
 answers `Measured`; its `DestinationSideOfPierAsync` stays the computed one above.
 
+## Two orders at once
+
+What sets the mount going comes last of several exchanges: `:MS#` behind up to nine of them, the start of a move behind its rate, an OnStep's `:hC#`
+behind a `:GU#`. Somebody else can abort, park, or let go of the button between any two, and until 12.0 the mount set off behind that.
+
+- **Whatever ends something waits for nobody**: an abort, the end of a move, a park. Orders are numbered as they are given (`NextOrder`). These three write
+  theirs down before they ask for the port (`TryTakeMount`, `TryTakeAxis`), and what sets the mount going looks for a newer one with the port in its hand. So
+  nothing goes out behind what ended it. A park is both: it ends a goto as it is given, and looks for an abort before its own `:hP#`. A goto, a park, or a way
+  home, that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it. A move returns, and so does a guide pulse
+  that was aborted before it was out.
+- **Whatever begins with questions takes turns** (`TakeTurnAsync`): a goto, a sync, the way home, tracking on and off. Both a goto and a sync set the one
+  target (`:Sr`, `:Sd`) that `:MS#` and `:CM#` go by, so a sync in the middle of a goto sent the mount to where the sync said that it was. A second goto looked
+  before the first one slewed, so the mount got both. And tracking that was turned off was turned on again by an older order that was still at its questions.
+- **The two commands of a move go out under one lock**, its rate and its start, and so do the two stops of an axis.
+- **An abort asks nothing first.** It asked `:D#`, and sent no `:Q#` where a goto had not started yet, where the answer was garbled, or for a held move, which is
+  no slew; during a guide pulse it threw. OnStep's `:Q#` ends a goto, or else a move and a pulse, and leaves the tracking alone
+  (`stopSlewingAndTracking(SS_ALL_FAST)` in firmware 4.24). That a Meade at rest takes it as nothing is what its document says ("Halt all current slewing"),
+  and not measured.
+- **The end of a move and an abort go out though their caller has given up on them**, as a client does that is gone.
+
+`OnStepOrderTests` gives the newer order before each exchange of the older one.
+
 ## Mapping to `IMountDriver`
 
 The rule from #810 (and `driver-resilience.md`) is that a CONNECTED read with no valid reply throws a transient
@@ -190,8 +212,8 @@ violation; `InvalidOperation` is short for `InvalidOperationException`. A connec
 | `SetSideOfPierAsync`, `MoveAxisAsync`, `UnparkAsync` (virtual), the four rate setters | none: always `InvalidOperation` | | | |
 | `ParkAsync` (virtual) | `:hP#` | `InvalidOperation` | not read | n/a |
 | `StartPulseGuideAsync` | `:GW#` tracking check, end tick, `:Mg` | `InvalidOperation` | `:GW#`: `InvalidOperation` (**#810**, wrong type); `:Mg` is not acknowledged | a `:GW#` byte 2 other than `T`: `InvalidOperation`, "tracking is off" |
-| `BeginSlewRaDecAsync` | pulse check, `:D#`, `:GR#` + `:Sr`, `:GD#` + `:Sd`, `:MS#` | `InvalidOperation` | `:D#`: `IOException`; any later reply: `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` reads as high precision; a refused ack: `InvalidOperation` |
-| `AbortSlewAsync` | pulse check, `:D#`, `:Q#` only while slewing | returns, having sent nothing | `:D#`: `IOException`; it read "not slewing", so `:Q#` was never sent and the call returned normally | a garbage `:D#` still does that (**#810**) |
+| `BeginSlewRaDecAsync` | pulse check, `:D#`, `:GR#` + `:Sr`, `:GD#` + `:Sd`, `:MS#` | `InvalidOperation` | `:D#`: `IOException`; any later reply: `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` reads as high precision; a refused ack, or an abort before the `:MS#`: `InvalidOperation` |
+| `AbortSlewAsync` | `:Q#` | `InvalidOperation` | not read | n/a |
 | `SyncRaDecAsync` | side of pier, `:Sr`, `:Sd`, `:CM#` | `InvalidOperation` | `InvalidOperation` (**#810**, wrong type) | a garbage `:GR#` gives `Unknown`, then `InvalidOperation`; an empty `:CM#` reply throws |
 | `TimeIsSetByUs` | set by `SetUTCDateAsync` | | | |
 

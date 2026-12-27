@@ -37,6 +37,9 @@ public enum FrameSampleFormat : byte
 /// frame in ADU: half the bytes and still lossless. The check stops at the first sample that is not, and the frame goes
 /// as floats, bit for bit.</para>
 /// <para><b>The reader recycles its planes</b> (<see cref="FrameReader"/>).</para>
+/// <para><b>A reader allocates by what the header says, so the header is held to what a frame can be</b>: no plane of more
+/// than <see cref="MostPlaneSamples"/>, no frame of more than <see cref="MostSamples"/>, no header of more than
+/// <see cref="MostHeaderBytes"/>. Anything else is an <see cref="InvalidDataException"/> before a plane is made for it.</para>
 /// </remarks>
 public static class FrameWire
 {
@@ -45,6 +48,15 @@ public static class FrameWire
 
     internal const ushort Version = 1;
     internal const int PreambleLength = 12;
+
+    /// <summary>The most samples of one plane: 268 megapixels, where the largest sensors have 151.</summary>
+    internal const int MostPlaneSamples = 1 << 28;
+
+    /// <summary>The most samples of a frame, its planes together: three planes of the largest sensor.</summary>
+    internal const long MostSamples = 1L << 29;
+
+    /// <summary>The most bytes of a header, which is a few kilobytes: the image's metadata and a line per channel.</summary>
+    internal const int MostHeaderBytes = 1 << 20;
 
     /// <summary>How much of a plane moves per write or read: large enough to keep the copies efficient, small enough
     /// to stay out of the large-object heap's way (it is pooled either way).</summary>
@@ -239,7 +251,39 @@ public static class FrameWire
         {
             throw new InvalidDataException($"A frame of unknown sample format {preamble[6]}");
         }
-        return (format, BinaryPrimitives.ReadInt32LittleEndian(preamble[8..]));
+        var headerLength = BinaryPrimitives.ReadInt32LittleEndian(preamble[8..]);
+        if (headerLength is <= 0 or > MostHeaderBytes)
+        {
+            throw new InvalidDataException($"A frame header of {headerLength} bytes");
+        }
+        return (format, headerLength);
+    }
+
+    /// <summary>
+    /// Reads a frame's header and how many samples each of its planes holds, or throws naming what was wrong: bytes that are
+    /// no header, or a frame that none is.
+    /// </summary>
+    internal static (FrameHeader Header, int PlaneSamples) ReadHeader(ReadOnlySpan<byte> bytes)
+    {
+        FrameHeader header;
+        try
+        {
+            header = JsonSerializer.Deserialize(bytes, FrameWireJsonContext.Default.FrameHeader)
+                ?? throw new InvalidDataException("A frame with no header");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException("A frame whose header is not one", ex);
+        }
+
+        var channels = header.Channels.IsDefaultOrEmpty ? 0 : header.Channels.Length;
+        var samples = (long)header.Width * header.Height;
+        if (header.Width <= 0 || header.Height <= 0 || channels == 0 || header.Channels.Contains(null!)
+            || samples > MostPlaneSamples || samples > MostSamples / channels)
+        {
+            throw new InvalidDataException($"A frame of {channels} x {header.Width} x {header.Height}, which none is");
+        }
+        return (header, (int)samples);
     }
 
     /// <summary>Unpacks a band of wire bytes into the plane's samples at <paramref name="start"/>; answers how many samples.</summary>
@@ -273,6 +317,10 @@ public sealed class FrameReader
 {
     private readonly ConcurrentDictionary<(int Height, int Width), ConcurrentBag<float[,]>> _free = new ConcurrentDictionary<(int, int), ConcurrentBag<float[,]>>();
 
+    /// <summary>How many samples may wait to be read into again, over every shape: as many as the largest frame has, which a
+    /// test sets lower.</summary>
+    internal long MostFreeSamples { get; init; } = FrameWire.MostSamples;
+
     /// <summary>How many planes wait to be read into again.</summary>
     public int FreePlanes
     {
@@ -299,18 +347,15 @@ public sealed class FrameReader
             throw new InvalidDataException("Too few bytes for a frame's preamble");
         }
         var (format, headerLength) = FrameWire.ReadPreamble(source);
-        if (headerLength <= 0 || headerLength > source.Length - FrameWire.PreambleLength)
+        if (headerLength > source.Length - FrameWire.PreambleLength)
         {
             throw new InvalidDataException($"A frame header of {headerLength} bytes in {source.Length}");
         }
-        var header = JsonSerializer.Deserialize(source.Slice(FrameWire.PreambleLength, headerLength), FrameWireJsonContext.Default.FrameHeader)
-            ?? throw new InvalidDataException("A frame with no header");
+        var (header, samples) = FrameWire.ReadHeader(source.Slice(FrameWire.PreambleLength, headerLength));
 
         var bytesPerSample = FrameWire.BytesPerSample(format);
-        var samples = (long)header.Height * header.Width;
         var offset = (long)FrameWire.PreambleLength + headerLength;
-        if (header.Width <= 0 || header.Height <= 0 || header.Channels.IsDefaultOrEmpty
-            || offset + header.Channels.Length * samples * bytesPerSample > source.Length)
+        if (offset + (long)header.Channels.Length * samples * bytesPerSample > source.Length)
         {
             throw new InvalidDataException($"A frame of {header.Channels.Length} x {header.Width} x {header.Height} does not fit in {source.Length} bytes");
         }
@@ -321,7 +366,7 @@ public sealed class FrameReader
             for (var c = 0; c < planes.Length; c++)
             {
                 planes[c] = Rent(header.Height, header.Width);
-                var bytes = (int)(samples * bytesPerSample);
+                var bytes = samples * bytesPerSample;
                 FrameWire.DrainBand(source.Slice((int)offset, bytes), planes[c], 0, format);
                 offset += bytes;
             }
@@ -345,8 +390,7 @@ public sealed class FrameReader
         var (format, headerLength) = FrameWire.ReadPreamble(preamble);
         var headerBytes = new byte[headerLength];
         await stream.ReadExactlyAsync(headerBytes, cancellationToken);
-        var header = JsonSerializer.Deserialize(headerBytes, FrameWireJsonContext.Default.FrameHeader)
-            ?? throw new InvalidDataException("A frame with no header");
+        var (header, samples) = FrameWire.ReadHeader(headerBytes);
 
         var planes = new float[header.Channels.Length][,];
         var band = ArrayPool<byte>.Shared.Rent(FrameWire.BandLength);
@@ -356,7 +400,6 @@ public sealed class FrameReader
             for (var c = 0; c < planes.Length; c++)
             {
                 planes[c] = Rent(header.Height, header.Width);
-                var samples = header.Height * header.Width;
                 for (var start = 0; start < samples;)
                 {
                     var bytes = Math.Min(samples - start, band.Length / bytesPerSample) * bytesPerSample;
@@ -406,8 +449,21 @@ public sealed class FrameReader
     private float[,] Rent(int height, int width)
         => _free.TryGetValue((height, width), out var bag) && bag.TryTake(out var plane) ? plane : new float[height, width];
 
+    // Kept for the shapes a source's frames have. Frames whose shape goes on changing leave planes behind that no later one
+    // asks for, so once more wait than the largest frame holds, all of them are let go.
     private void Return(float[,] plane)
-        => _free.GetOrAdd((plane.GetLength(0), plane.GetLength(1)), static _ => new ConcurrentBag<float[,]>()).Add(plane);
+    {
+        var waiting = (long)plane.Length;
+        foreach (var ((height, width), bag) in _free)
+        {
+            waiting += (long)height * width * bag.Count;
+        }
+        if (waiting > MostFreeSamples)
+        {
+            _free.Clear();
+        }
+        _free.GetOrAdd((plane.GetLength(0), plane.GetLength(1)), static _ => new ConcurrentBag<float[,]>()).Add(plane);
+    }
 }
 
 /// <summary>How a frame crosses (<see cref="FrameWire.Prepare"/>): its sample format, its header's bytes and its whole length.</summary>

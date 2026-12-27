@@ -3,6 +3,7 @@ using System.CommandLine;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Console.Lib;
@@ -34,11 +35,52 @@ namespace TianWen.Lib.Tests.Functional;
 [Collection("NodeProcesses")]
 public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 {
+    /// <summary>What a verb writes, to be read while the verb still runs, on a thread of its own. A StringWriter is for one thread only.</summary>
+    private sealed class SharedWriter : TextWriter
+    {
+        private readonly StringBuilder _text = new StringBuilder();
+        private readonly Lock _gate = new Lock();
+
+        public override Encoding Encoding => Encoding.Unicode;
+
+        public override void Write(char value)
+        {
+            lock (_gate)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public override void Write(char[] buffer, int index, int count)
+        {
+            lock (_gate)
+            {
+                _text.Append(buffer, index, count);
+            }
+        }
+
+        public override void Write(string? value)
+        {
+            lock (_gate)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_gate)
+            {
+                return _text.ToString();
+            }
+        }
+    }
+
     private sealed class Cli : IAsyncDisposable
     {
         private readonly ILoggerFactory _logs;
 
-        private Cli(NodeHarness node, ConsoleHost host, StringWriter written, StringWriter errors, ILoggerFactory logs)
+        private Cli(NodeHarness node, ConsoleHost host, SharedWriter written, SharedWriter errors, ILoggerFactory logs)
         {
             _logs = logs;
             Node = node;
@@ -50,8 +92,8 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
 
         public NodeHarness Node { get; }
         public ConsoleHost Host { get; }
-        public StringWriter Written { get; }
-        public StringWriter Errors { get; }
+        public SharedWriter Written { get; }
+        public SharedWriter Errors { get; }
 
         /// <summary>Another client of the same node, for what the verbs do not say.</summary>
         public TianWenNodeClient Client { get; }
@@ -64,8 +106,8 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
             var socket = node.SocketPath ?? throw new InvalidOperationException("A node started on its own socket has one.");
             node.Factory.OnCreated = static controlled => RemoteSessionMirrorTests.Observing(controlled.Session);
             node.Factory.Initialised.TrySetResult();
-            var written = new StringWriter();
-            var errors = new StringWriter();
+            var written = new SharedWriter();
+            var errors = new SharedWriter();
             // The CLI's own log goes to the test's output beside the node's: how its launcher found the node (or why it did
             // not) is what a hung verb leaves nowhere else (#2000: a flat run silent for 60 s with nothing logged on either side).
             var logs = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Debug).AddProvider(new XUnitLoggerProvider(output, false)));

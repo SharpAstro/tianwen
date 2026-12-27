@@ -99,10 +99,10 @@ rejects is none at all (`null`, thrown as `InvalidOperationException`); there is
 | `:TQ#` `:TL#` `:TS#` `:TK#` | none read | | `SetTrackingSpeedAsync`: sidereal, lunar, solar, King | the base sends `:TQ#` for solar and has no King |
 | `#` (bare) | none | | first command of a connect | clears a half-sent command a discovery probe of another family left in OnStep's buffer, which would otherwise read `:GVP#` as its tail and swallow it |
 | `:GG#`, then `:SGsHH[:MM]#` if it differs, then `:SC` `MM/dd/yy#` and `:SL` `HH:mm:ss#` | 1 byte each: `1` valid, `0` invalid | `1` is success, else throws | `SetUTCDateAsync`, on every connect (a failure is logged, the connect goes on) | the base's `:SL` / `:SG`. The offset is the SITE's civil one at that instant, daylight saving included (`Transform.TryGetUtcOffset` from the mount's `:Gt#` / `:Gg#`), in Meade's sense (hours ADDED to local to give UTC, so Melbourne's summer is `:SG-11#`), sent only when the mount's `:GG#` differs, and before `:SC`, so the local time sent after it means the right UTC; a zone that cannot be resolved, or an offset `:SG` cannot hold (whole hours, :30 and :45 only), keeps the mount's. The local time is UTC minus that offset; `:SC` is followed by Meade's "Updating Planetary Data" lines, which are discarded before `:SL`. The TeeSeek's clock sat 11 hours off, then kept +10 h through Melbourne's summer, its local clock an hour behind the wall's |
-| `:Mn#` `:Ms#` `:Me#` `:Mw#` / `:Qn#` `:Qs#` `:Qe#` `:Qw#` | none read | | `MoveAxisAsync` | the base's step-rate jog; a start never sends a `:Q` first (a `:Qw#` just before `:Me#` left the TeeSeek's axis standing), a rate of 0 sends the `:Q` |
+| `:Mn#` `:Ms#` `:Me#` `:Mw#` / `:Qn#` `:Qs#` `:Qe#` `:Qw#` | none read | | `MoveAxisAsync` | the base's step-rate jog; a start never sends a `:Q` first (a `:Qw#` just before `:Me#` left the TeeSeek's axis standing), a rate of 0 sends the `:Q`. A move that was let go of before it was out is not sent ([`lx200-protocol.md`](lx200-protocol.md), "Two orders at once") |
 | `:RAd.dddddddd#` / `:REd.dddddddd#` | none read | | `MoveAxisAsync` | the axis's rate in degrees a second, exactly as asked (the ASCOM OnStep driver's way); `:R0#` to `:R9#` did not move the TeeSeek's 4.24 |
 | `:GXE6#` then `:GX92#` | `#`-terminated number each | `1000000 / :GX92# / :GXE6# / 240`, degrees a second | `AxisRates` top, read once on connect (2 s bound each: a firmware that does not know them never answers, which is not a lost reply) | a fixed 48x sidereal when either is missing. 1.88 deg/s on the TeeSeek |
-| `:hC#`, then `:GU#` | none, then flags | polls until `H` (at home), `F` or 240 s | `FindHomeAsync` | nothing: the base has no home. Refused with "is parked" on a parked mount, and so is the node's goto at the pole: nothing unparks a mount by itself. Tracking is stopped once home |
+| `:hC#`, then `:GU#` | none, then flags | polls until `H` (at home), `F` or 240 s | `FindHomeAsync` | nothing: the base has no home. Refused with "is parked" on a parked mount, and so is the node's goto at the pole: nothing unparks a mount by itself. Refused as well while a slew is still ongoing. Tracking is stopped once home |
 | `:MS#` refusal | one digit, no `#` and no message | `1` below the horizon limit, `2` above the overhead limit, `3` standby, `4` parked, `5` goto in progress, `6` outside the limits, `7` hardware fault, `8` already moving | the goto's refusal in words | Meade sends the digit then a `#`-terminated message; waiting for it held the port's lock for good and the mount read "busy" until the node restarted |
 | `:GW#`, then `:GX42#` / `:GX43#` | `#`-terminated decimal degrees, six places | `double.TryParse` (invariant), else `null`; alt-az (`A`) answers `null` | `GetAxisAngleAsync`, axis 1 / axis 2; the tertiary axis answers `null` with no query | the interface default `null`. See "The axis angle" below |
 
@@ -160,6 +160,8 @@ sidereal time less `:GR#`. Not yet seen on a mount: the northern sign, and an ax
    `ITimeProvider.SleepAsync`, so fake time drives it in tests). `F` throws `InvalidOperationException`; `P`
    logs and returns; past 240 s (`ParkTimeout`, as long as for the way home; 60 s until 12.0, less than a slow mount needs for a quarter
    turn) it throws `TimeoutException` naming the last raw flags. An unpark, which moves nothing, has 60 s (`UnparkTimeout`).
+   An abort ends the wait by throwing: a mount whose park was aborted says `p`, "not parked" (`MoveTo.ino`, 4.24), and nothing of a failure, so the driver goes
+   by its own record of the abort. It waited out the 240 s before. The way home ends so as well.
 4. `UnparkAsync` is the same with `:hR#` and `parkedExpected: false`: it returns at the first reply lacking `P`.
 5. `SetParkAsync` sends `:hQ#`, checks for `1`, and does not poll.
 
@@ -173,7 +175,9 @@ waits until the mount has carried out its last pulse (`PulseGuideTargetExtension
 
 **While the mount moves, firmware 4.24 refuses a park with `0`** (`park()` in `Park.ino`), on a goto as on the way to the park; OnStepX refuses it on a goto
 (`Park::request`). For `:GU#` the way to the park is a goto: `N` is missing until the mount is there. So a run ends a goto that is under way before it stops
-and parks the mount, and one whose park command failed is asked whether it moves before that counts as a refusal (`driver-resilience.md`).
+and parks the mount, and one whose park command failed is asked whether it moves before that counts as a refusal (`driver-resilience.md`). `:Te#` and `:Td#`
+get a `0` as well, and `:hC#`, which answers nothing, is not taken without a word (`goHome` in `Home.ino`): the driver looks for the missing `N` before it
+sends that, since it would wait 240 s for a mount that never sets out.
 
 One trap sits in the base: its `SendAsync` calls `AtParkAsync` before every command unless `CanUnpark` or
 `CanSetPark` is true. OnStep's `AtParkAsync` is itself a command, sent under the port lock, so the two
@@ -256,13 +260,13 @@ no retry, no reconnect and no fault count. **X** marks a violation of #810.
 | `AtParkAsync` | `:GU#` | `InvalidOperationException` | `InvalidOperationException` (**X**, wrong type) | `false`, not parked (**X**) |
 | `PointingStateSource` | `Measured` | | | |
 | `GetSideOfPierAsync` | `:Gm#` | `Unknown` | `Unknown` (**X**) | `Unknown` (**X**) |
-| `ParkAsync` | `:hP#`, then the `:GU#` poll | `InvalidOperationException` | `InvalidOperationException`, for the ack or a poll (**X**, wrong type) | ack: `InvalidOperationException`; poll: keeps polling, then `TimeoutException` at 240 s |
+| `ParkAsync` | `:hP#`, then the `:GU#` poll | `InvalidOperationException` | `InvalidOperationException`, for the ack or a poll (**X**, wrong type) | ack: `InvalidOperationException`; poll: keeps polling, then `TimeoutException` at 240 s; an abort: `InvalidOperationException` |
 | `UnparkAsync` | `:hR#`, then the `:GU#` poll | `InvalidOperationException` | as `ParkAsync` (**X**, wrong type) | ack: `InvalidOperationException`; poll: returns at once, "unparked" (**X**) |
 | `GetAxisAngleAsync` | `:GW#`, `:GX42#` / `:GX43#` | `InvalidOperationException` | `InvalidOperationException` | `null`, no angle (the limit falls back to the hour angle) |
 | `SetUTCDateAsync` | `:GG#`, `:Gt#`, `:Gg#`, maybe `:SG`, `:SC`, `:SL`, then the clock read back | `InvalidOperationException` | `InvalidOperationException` | refused: `InvalidOperationException` naming the digit; read back more than a minute out: a warning |
 | `CanMoveAxis`, `AxisRates` | none (from the connect's `:GXE6#` / `:GX92#`) | | | primary and secondary only; a quarter of sidereal to the mount's top |
 | `MoveAxisAsync` | `:RAd#` / `:REd#`, then `:Mx#`; `:Qx#` to stop | `InvalidOperationException` | a lost reply is recovered with the bare `#` | n/a |
-| `CanFindHome`, `FindHomeAsync` | `:hC#`, then the `:GU#` poll for `H` | `InvalidOperationException` | `InvalidOperationException` | `TimeoutException` at 240 s; `F` throws |
+| `CanFindHome`, `FindHomeAsync` | `:hC#`, then the `:GU#` poll for `H` | `InvalidOperationException` | `InvalidOperationException` | `TimeoutException` at 240 s; `F` and an abort throw |
 | `SetParkAsync` | `:hQ#` | `InvalidOperationException` | `InvalidOperationException` | refused: `InvalidOperationException` |
 
 "Not connected" departs from #810 too: the `:GU#` reads throw where #810 keeps a neutral value (the base's
@@ -291,12 +295,16 @@ on both transports; only the caller's own token escapes as `OperationCanceledExc
 `OnStepMountDriver<FakeDevice>`, so every override runs unchanged) over `FakeOnStepSerialDevice`, which extends
 `FakeMeadeLX200SerialDevice` through its `TryHandleExtensionCommand` hook:
 
-- `:GU#` emits only `n` (not tracking), `N` (not slewing) and one of `p` / `I` / `P` / `F`, then `#`.
-- `:hP#` answers `0` and `:MS#` `8` while a guide pulse runs, as firmware 4.24 does.
-- `:hP#` else answers `1`, stops any slew and enters Parking; a timer on the injected `ITimeProvider` makes it
+- `:GU#` emits only `n` (not tracking), `N` (on no goto, nor to the park or home), `H` (at home) and one of `p` / `I` / `P` / `F`, then `#`.
+- While a guide pulse runs, a direction is held, or it is on a goto, to the park or on its way home, it takes no second slew, as firmware 4.24
+  (`validateGoto`): `:hP#` answers `0`, `:MS#` `8`, or `5` on its way, and `:hC#` nothing, which also ends a direction that is held (`Command.ino`).
+- `:hP#` else answers `1` and enters Parking; a timer on the injected `ITimeProvider` makes it
   Parked 300 ms later, with tracking off, so the 250 ms poll sees at least one `I`. The axes do not move.
-- `:hR#` answers `1` and unparks at once; `:hQ#` answers `1` and stores nothing; `:Te#` / `:Td#` always
-  answer `1`.
+- `:hR#` answers `1` and unparks at once; `:hQ#` answers `1` and stores nothing; `:Te#` / `:Td#` answer
+  `1`, and `0` on its way, `:Te#` also when parked.
+- `:Mx#` is recorded, not modelled (`Moving`), and not taken on its way or parked: the other direction of an axis takes the place of the first, and either
+  `:Q` of an axis stops it, as `startGuideAxis1` and `stopGuideAxis1` of 4.24 do. `:Q#` ends that, a goto, a park and the way home, and leaves the tracking
+  alone.
 - `:TS#` / `:TK#` set the base fake's tenths-of-a-hertz rate to 600 / 601, which the `:GT#` band reads back
   as sidereal.
 - `:Gm#` answers `N` while parking or parked, `W` when the Dec axis is past the pole, else `E`.
@@ -310,7 +318,7 @@ on both transports; only the caller's own token escapes as `OperationCanceledExc
   with no controller on the bench, the fake is the only thing standing in for one.
 
 Simpler than real firmware: a park it took never fails (the `Failed` state is unreachable, so the `F` branch and the
-60 s timeout have no test), `:Te#` never refuses, there is no lost-reply knob (#810 asks for one), and `:GVP#`
+60 s timeout have no test), there is no lost-reply knob (#810 asks for one), and `:GVP#`
 is the LX200 fake's `Fake LX200 Mount`, so the fake would fail the product regex and is reached only through
 `FakeDevice`, never through discovery. `OnStepMountTests` pins connect and alignment, tracking via `:Te#` and
 `n`, slewing via the absence of `N`, park `p` to `I` to `P`, unpark, the axis counts and the capabilities, and
