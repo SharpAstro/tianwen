@@ -731,9 +731,12 @@ public class SessionCloudTests(ITestOutputHelper output)
 
         await RunAsync(ctx, async _ =>
         {
-            if (ctx.Camera.LastExposureFrameType is FrameType.Scout && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing)
+            if (ctx.Camera.LastExposureFrameType is FrameType.Scout && ctx.Camera.LastExposureStartTime is { } start
+                && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing && await wheel.GetPositionAsync(ct) is var slot
+                // Asked twice, as the run can turn the wheel back and begin the next light between two questions: that one has another start.
+                && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing && ctx.Camera.LastExposureStartTime == start)
             {
-                testedThrough.Add(await wheel.GetPositionAsync(ct));
+                testedThrough.Add(slot);
             }
         }, ct);
 
