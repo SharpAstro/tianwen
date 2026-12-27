@@ -6,6 +6,8 @@ name: Heavy tests
 # here, every night against main and on demand against any ref, and locally in a plain `dotnet test`. A failure here is
 # a regression the PR path did not see: the night's run names the commit range. The native programs of a release are
 # compiled here as well, for the same reason.
+# That compile (native-programs) needs a ref that has the job's own files (packaging/linux/check-glibc.sh) and whose LFS
+# objects main has too, since it costs the LFS budget nothing: on any other ref it fails with nothing broken.
 #   gh workflow run heavy-tests.yml -f ref=<branch-or-sha>
 
 on:
@@ -88,12 +90,19 @@ jobs:
           ref: ${{ inputs.ref || 'main' }}
           submodules: false
           lfs: false
-      # The set is APP_LFS_INCLUDE of dotnet.yml, whose build job fills this entry on every push to main. Any other list has
-      # another key, so a list that drifted fails here.
+      # The set is APP_LFS_INCLUDE of dotnet.yml, whose build job fills this entry on every push to main. It is read from
+      # the checked-out file, never spelled here: a second spelling that fell behind would still find the old key's entry and
+      # pass, with the new objects left as pointers.
+      - name: Read the apps' LFS set from dotnet.yml
+        id: app-lfs
+        run: |
+          include="$(sed -n "s/^  APP_LFS_INCLUDE: '\([^']*\)'$/\1/p" .github/workflows/dotnet.yml)"
+          [ -n "$include" ] || { echo "::error::dotnet.yml has no APP_LFS_INCLUDE line to read"; exit 1; }
+          echo "include=$include" >> "$GITHUB_OUTPUT"
       - name: Take the LFS objects from the cache, never from the LFS budget
         uses: SharpAstro/tianwen/.github/actions/lfs-pull@main
         with:
-          include: '*.lz,*.ttf,*.bin.gz,*.onnx'
+          include: ${{ steps.app-lfs.outputs.include }}
           cache-prefix: lfs-build
           cached-only: 'true'
       - name: Restore the preprocessed catalogs

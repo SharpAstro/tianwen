@@ -27,8 +27,8 @@ env:
   # The LFS set the apps are built from, stated once: build pulls it and packs it into the
   # lfs-payload artifact, publish-apps asserts every file in it arrived. Those were three
   # spellings of one list, and an object the payload misses reaches every release asset as a
-  # pointer stub. The test jobs pull their own, wider sets. heavy-tests.yml names this set once more, to read the
-  # cache entry build fills, and fails where the two differ.
+  # pointer stub. The test jobs pull their own, wider sets. heavy-tests.yml reads this line out of this file, to take
+  # the cache entry build fills, so it stays one single-quoted line.
   APP_LFS_INCLUDE: '*.lz,*.ttf,*.bin.gz,*.onnx'
 
 jobs:
