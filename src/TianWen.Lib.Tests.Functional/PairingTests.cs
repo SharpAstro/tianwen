@@ -140,7 +140,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
         var clock = new FakeTimeProviderWrapper(DateTimeOffset.UtcNow);
         await using var node = await NodeHarness.StartAsync(outputHelper, ct, services => services.Replace(ServiceDescriptor.Singleton(
             sp => new NodeAccess(sp.GetRequiredService<IExternal>(), sp.GetRequiredService<NodeSettingsStore>(), sp.GetRequiredService<EventHub>(),
-                clock, sp.GetRequiredService<IHostNameResolver>(), sp.GetRequiredService<LanDeviceKeys>(), sp.GetRequiredService<ILogger<NodeAccess>>()))));
+                clock, sp.GetRequiredService<IHostNameResolver>(), sp.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), sp.GetRequiredService<ILogger<NodeAccess>>()))));
         var access = Access(node);
 
         using var gone = await AskingWindow.AskAsync(access, "gone", IPAddress.Parse("192.168.1.20"), ct);
@@ -167,7 +167,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
         var clock = new FakeTimeProviderWrapper(DateTimeOffset.UtcNow);
         await using var node = await NodeHarness.StartAsync(outputHelper, ct, services => services.Replace(ServiceDescriptor.Singleton(
             sp => new NodeAccess(sp.GetRequiredService<IExternal>(), sp.GetRequiredService<NodeSettingsStore>(), sp.GetRequiredService<EventHub>(),
-                clock, sp.GetRequiredService<IHostNameResolver>(), sp.GetRequiredService<LanDeviceKeys>(), sp.GetRequiredService<ILogger<NodeAccess>>()))));
+                clock, sp.GetRequiredService<IHostNameResolver>(), sp.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), sp.GetRequiredService<ILogger<NodeAccess>>()))));
         var access = Access(node);
         var (silent, refused) = await access.RequestAsync("silent", NodeWire.Version, IPAddress.Parse("192.168.1.20"), ct);
         var ticket = silent.ShouldNotBeNull(refused.Words);
@@ -240,7 +240,7 @@ public sealed class PairingTests(ITestOutputHelper outputHelper) : IDisposable
 
         var started = new NodeAccess(node.External, node.App.Services.GetRequiredService<NodeSettingsStore>(),
             node.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, NodeAccessForTests.NoHostNames.Instance,
-            node.App.Services.GetRequiredService<LanDeviceKeys>(), NullLogger<NodeAccess>.Instance);
+            node.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), NullLogger<NodeAccess>.Instance);
         await started.LoadAsync(ct);
 
         (await started.DescribeAsync(node.App.Services.GetRequiredService<NodeListening>(), ct)).Grants.ShouldBeEmpty();

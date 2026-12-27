@@ -163,7 +163,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var keys = _harness.App.Services.GetRequiredService<LanDeviceKeys>();
 
         var restarted = new NodeAccess(_harness.External, _harness.App.Services.GetRequiredService<NodeSettingsStore>(),
-            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), keys, NullLogger<NodeAccess>.Instance);
+            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), keys, new PeerConnections(), NullLogger<NodeAccess>.Instance);
         await restarted.LoadAsync(ct);
         (await restarted.DescribeAsync(_harness.App.Services.GetRequiredService<NodeListening>(), ct)).Grants
             .ShouldContain(held => held.Label == "laptop", "a grant is remembered until revoked");
@@ -209,7 +209,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var address = IPAddress.Loopback;
         var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
         NodeAccess Restarted() => new NodeAccess(_harness.External, settings, _harness.App.Services.GetRequiredService<EventHub>(),
-            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), NullLogger<NodeAccess>.Instance);
+            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), NullLogger<NodeAccess>.Instance);
 
         (await Access.AppMayCommandAsync(address, ct)).ShouldBeTrue("the harness allowed loopback");
         (await Restarted().AppMayCommandAsync(address, ct)).ShouldBeFalse("an Allow lasts until the node restarts");

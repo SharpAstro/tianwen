@@ -223,7 +223,7 @@ namespace TianWen.UI.Abstractions
                 eqState.IsEditingBlindSolveKey = false;
                 eqState.BlindSolveKeyInput.Text = "";
                 bus.Post(new DeactivateTextInputSignal());
-                if (LocalNodeOrSay() is not { } node || !MaySendSecret(node, $"The {BlindSolveService.Name} key"))
+                if (LocalNodeOrSay() is not { } node)
                 {
                     return;
                 }
@@ -283,7 +283,7 @@ namespace TianWen.UI.Abstractions
 
                 var value = eqState.StringSettingInput.Text;
                 eqState.EditingStringSettingKey = null;
-                if (LocalNodeOrSay() is not { } node || !MaySendSecret(node, $"The setting '{key}'"))
+                if (LocalNodeOrSay() is not { } node)
                 {
                     return;
                 }
@@ -314,18 +314,6 @@ namespace TianWen.UI.Abstractions
                     eqState.BeginEditingDeviceSettings(newUri);
                 }
             };
-        }
-
-        // What is typed for this computer's node may be a key or a password, so it goes only where it cannot be read (#2981).
-        private bool MaySendSecret(LocalNodeConnection node, string what)
-        {
-            if (node.CarriesSecrets)
-            {
-                return true;
-            }
-            Notify(NotificationSeverity.Warning,
-                $"{what} was not sent: this computer's node runs under another account and this window has not paired with it, so it is reached over plain HTTP");
-            return false;
         }
 
         /// <summary>Wires the DI-dependent equipment action signals (discover, connect/disconnect, cooler, assignments).</summary>
@@ -424,7 +412,7 @@ namespace TianWen.UI.Abstractions
                 eqState.IsEditingBlindSolveKey = true;
                 eqState.BlindSolveKeyInput.Text = "";
                 eqState.BlindSolveKeyInput.CursorPos = 0;
-                if (LocalNodeOrSay() is { } node && await node.Client.GetBlindSolveKeyAsync(cts.Token) is { IsSuccess: true, Value: { } state })
+                if (appState.LocalNode is { } node && await node.Client.GetBlindSolveKeyAsync(cts.Token) is { IsSuccess: true, Value: { } state })
                 {
                     eqState.BlindSolveKeyIsSet = state.IsSet;
                 }
@@ -577,7 +565,7 @@ namespace TianWen.UI.Abstractions
                     }
 
                     // The device the slot had: disconnected when still connected and safe, else left and said so.
-                    if (appState.LocalNode is { } node)
+                    if (appState.LocalNode is { MayCommand: true } node)
                     {
                         await DisconnectOrphanAsync(node, prevSlotUri, device.DeviceUri, target.ExpectedDeviceType, cts.Token);
                     }

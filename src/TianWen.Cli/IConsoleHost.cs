@@ -24,7 +24,8 @@ public interface IConsoleHost
 
     /// <summary>
     /// This computer's node on its socket, as <see cref="NodeAsync"/> finds it; null, having said why, where there is none
-    /// to reach or only one under another account answers on TCP (#2981). Who may command the rig is managed there.
+    /// to reach or only one under another account answers on TCP (#2981). Every verb that changes the rig or who may
+    /// command it takes this one (#2995); <see cref="NodeAsync"/> is for what only reads.
     /// </summary>
     Task<TianWenNodeClient?> SocketNodeAsync(CancellationToken cancellationToken);
 

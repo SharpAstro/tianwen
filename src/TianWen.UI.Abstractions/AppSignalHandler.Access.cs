@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Dto;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Sequencing;
 using TianWen.RemoteClient;
@@ -157,8 +158,15 @@ namespace TianWen.UI.Abstractions
             }
             if (node is LocalNodeConnection local && ReferenceEquals(_appState.LocalNode, local))
             {
-                _appState.LocalNode = await local.ReconnectPairedAsync(_contexts, cancellationToken).ConfigureAwait(false);
+                var paired = await local.ReconnectPairedAsync(_contexts, cancellationToken).ConfigureAwait(false);
+                await paired.RefreshAccessNowAsync(cancellationToken).ConfigureAwait(false);
+                _appState.LocalNode = paired;
                 _appState.NeedsRedraw = true;
+                // The first discovery, which a node that was only watched was not asked for.
+                if (paired.MayCommand)
+                {
+                    _bus.Post(new DiscoverDevicesSignal(IncludeFake: _localNodeIncludeFake || _appState.ActiveProfile?.Data is { ReferencesAnyFakeDevice: true }));
+                }
             }
         }
 
@@ -220,7 +228,9 @@ namespace TianWen.UI.Abstractions
         {
             if (bindingId is null)
             {
-                return LocalNodeOrSay();
+                // Watched or not: asking for control is how a node this window may not command yet becomes one it may. With
+                // none at all, the same note as for a command says why.
+                return _appState.LocalNode ?? LocalNodeOrSay();
             }
             if (ConnectionOf(bindingId) is { } rig)
             {
