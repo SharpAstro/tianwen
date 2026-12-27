@@ -613,7 +613,7 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// A flipped session emits BOTH the combined master and one per side, and each side's
-        /// all-frames intersection is LARGER than the combined session's: that rectangle is what the
+        /// rectangle every sub reaches is LARGER than the combined session's: that rectangle is what the
         /// tiler samples cells from, and mixing two orientations on one canvas is what shrinks it.
         ///
         /// <para>The sides are the same sky as the session, which is why their ids carry the flip
@@ -644,8 +644,8 @@ namespace TianWen.Lib.Tests
             (sideA.Subs.Length + sideB.Subs.Length).ShouldBe(registered.Subs.Length, "every sub belongs to exactly one side");
 
             static long Area(PixelRect r) => (long)r.Width * r.Height;
-            Area(sideA.StatsRect).ShouldBeGreaterThan(Area(registered.StatsRect));
-            Area(sideB.StatsRect).ShouldBeGreaterThan(Area(registered.StatsRect));
+            Area(sideA.ReachedRect).ShouldBeGreaterThan(Area(registered.ReachedRect));
+            Area(sideB.ReachedRect).ShouldBeGreaterThan(Area(registered.ReachedRect));
 
             sideA.Master.Width.ShouldBe(registered.CanvasWidth);
             sideA.Master.ChannelCount.ShouldBe(3);
@@ -655,8 +655,8 @@ namespace TianWen.Lib.Tests
             DatasetSplitWriter.GroupIdOf(sideB.Session.Id).ShouldBe(session.Id);
             registered.SelfAndFlipSides().Count().ShouldBe(3);
             output.WriteLine(
-                $"combined {registered.Subs.Length} subs statsRect {registered.StatsRect}; " +
-                $"sides {sideA.Subs.Length}/{sideB.Subs.Length} statsRects {sideA.StatsRect}/{sideB.StatsRect}");
+                $"combined {registered.Subs.Length} subs reachedRect {registered.ReachedRect}; " +
+                $"sides {sideA.Subs.Length}/{sideB.Subs.Length} reachedRects {sideA.ReachedRect}/{sideB.ReachedRect}");
         }
     }
 }

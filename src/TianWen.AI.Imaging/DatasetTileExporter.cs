@@ -36,10 +36,8 @@ namespace TianWen.AI.Imaging;
 /// so a sub tile, its N2N partner, and the master tile are directly comparable.</para>
 ///
 /// <para><b>NaN safety.</b> Warped subs carry NaN outside their source footprint; cells are sampled
-/// only inside the session's all-frames intersection (<see cref="SessionRegistrar.RegisteredSession.StatsRect"/>),
-/// so where the subs are only shifted every exported tile is covered by every sub and the master. That rectangle is the box
-/// around what the subs share, so where one is turned it holds corners not every sub reaches, and a NaN there is written
-/// as 0.
+/// only inside the rectangle every sub reaches (<see cref="SessionRegistrar.RegisteredSession.ReachedRect"/>),
+/// so no exported tile holds a pixel that a sub, shifted or turned, does not reach, and none holds a NaN.
 /// The MTF pre-stretch is itself NaN-robust, so the whole-frame stretch balance is unpoisoned.</para>
 ///
 /// <para><b>Determinism.</b> Cell selection (structure-biased) and per-cell sub choice are seeded
@@ -389,10 +387,10 @@ public static class DatasetTileExporter
         var tilesDir = Path.Combine(outDir, "tiles", slug);
         Directory.CreateDirectory(tilesDir);
 
-        // Candidate cell origins tile the all-frames intersection at half-tile stride (structure
+        // Candidate cell origins tile the rectangle every sub reaches at half-tile stride (structure
         // bias then thins them to cellsPerSession). Half-tile stride keeps tiles fully inside
-        // StatsRect while giving the sampler more candidates than it needs.
-        var rect = session.StatsRect;
+        // ReachedRect while giving the sampler more candidates than it needs.
+        var rect = session.ReachedRect;
         var stride = Math.Max(1, tileSize / 2);
         var candidates = new List<PixelPoint>();
         for (var oy = rect.Y; oy + tileSize <= rect.Bottom; oy += stride)
@@ -404,8 +402,10 @@ public static class DatasetTileExporter
         }
         if (candidates.Count == 0)
         {
-            logger?.LogWarning("  [{Session}] intersection {Rect} too small for a {Tile}px tile -- no tiles",
-                imaging.Id, rect, tileSize);
+            // Both rectangles, so a session that loses its tiles to the turn of its subs (the box holds a tile, the reached
+            // rectangle does not) is told from one whose subs barely overlap.
+            logger?.LogWarning("  [{Session}] rectangle every sub reaches {Rect} too small for a {Tile}px tile (its box, the stats rectangle: {StatsRect}): no tiles",
+                imaging.Id, rect, tileSize, session.StatsRect);
             return new TileExportResult(0, 0, 0, 0, Path.Combine(outDir, ManifestFileName), []);
         }
 
@@ -738,12 +738,10 @@ public static class DatasetTileExporter
     /// bytes. Parity must be able to read back a bad tile in order to report on it; only the WRITE
     /// path gets to refuse.</para>
     ///
-    /// <para>An all-zero tile is never usable. Cells are constrained to <c>StatsRect</c>, the box around
-    /// what all frames share, and the stretch puts background well above zero. Where a sub is turned the
-    /// box holds corners that sub does not reach, stored as 0, so a sub tile lying wholly in one is all
-    /// zero; otherwise it means the frame was poisoned upstream. Either way
-    /// this fires per tile and the session fails rather than emitting a plausible-looking set of empty
-    /// files. The master-level check in <see cref="ExportAsync"/> should catch that case first and
+    /// <para>An all-zero tile is never usable. Cells are constrained to <c>ReachedRect</c>, which every
+    /// sub reaches, and the stretch puts background well above zero, so an all-zero tile means the frame was
+    /// poisoned upstream. This fires per tile and the session fails rather than emitting a plausible-looking
+    /// set of empty files. The master-level check in <see cref="ExportAsync"/> should catch that case first and
     /// with a better message; this covers whatever it does not anticipate.</para>
     /// </summary>
     private static void EnsureTileIsUsable(ReadOnlySpan<Half> samples, PixelPoint cell, string sessionId, string path)
@@ -769,15 +767,15 @@ public static class DatasetTileExporter
             throw new InvalidOperationException(
                 $"[{sessionId}] tile at ({cell.X},{cell.Y}) is entirely zero; refusing to write " +
                 $"{Path.GetFileName(path)}. The stretch lifts background above zero, so the sky was not " +
-                $"blank: either a turned sub does not reach this cell, or the frame is poisoned.");
+                $"blank: the frame is poisoned.");
         }
     }
 
     /// <summary>Extracts the CHW fp16 samples of one tile at <paramref name="cell"/> (and the
     /// channel-0 floats via <paramref name="ch0"/>). The single source of the stored tile bytes; 
     /// the parity check re-derives through this exact path so "stored == re-stretched" is pinned.
-    /// NaN samples (inside StatsRect, a corner that a turned sub does not reach) are clamped to 0 so
-    /// they can never poison training.</summary>
+    /// A NaN sample is clamped to 0 so it can never poison training; cells lie in <c>ReachedRect</c>, so
+    /// none is expected.</summary>
     internal static Half[] ExtractTileHalfs(Image stretched, PixelPoint cell, int tileSize, out float[] ch0)
     {
         var channels = stretched.ChannelCount;

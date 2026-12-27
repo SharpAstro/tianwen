@@ -72,7 +72,8 @@ namespace TianWen.AI.Imaging
         /// existing master, so a stale one is removed first and written fresh, and a sidecar the new
         /// recipe no longer writes cannot survive beside the new master to mislead a reader.
         /// </summary>
-        public static void Remove(string outDir, string sessionId)
+        /// <returns>Whether there was anything to remove.</returns>
+        public static bool Remove(string outDir, string sessionId)
         {
             var path = PathFor(outDir, sessionId);
             // Each sidecar in both forms: compressed, which is how they are written now, and plain,
@@ -86,6 +87,7 @@ namespace TianWen.AI.Imaging
                 IntegrationFitsWriter.StandardErrorPathFor(path),
             ];
 
+            var removed = false;
             foreach (var file in new[] { path, path + PartialSuffix }
                 .Concat(logical)
                 .Concat(logical.Select(IntegrationFitsWriter.CompressedPathFor)))
@@ -93,8 +95,10 @@ namespace TianWen.AI.Imaging
                 if (File.Exists(file))
                 {
                     File.Delete(file);
+                    removed = true;
                 }
             }
+            return removed;
         }
 
         /// <summary>

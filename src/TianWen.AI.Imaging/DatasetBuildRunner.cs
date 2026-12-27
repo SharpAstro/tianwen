@@ -274,8 +274,9 @@ public static class DatasetBuildRunner
         // Fresh manifest per run (the exporter appends per session) -- UNLESS resuming, where the
         // existing manifest IS the checkpoint: a session's rows are appended in one block as the
         // LAST step of its export, so "rows present" == "session fully exported". The in-flight
-        // session a stop interrupted has no rows and re-runs cleanly (tile names are deterministic,
-        // so its partial files are simply overwritten).
+        // session a stop interrupted has no rows and is baked from nothing: what it left is removed
+        // once it has registered again (RemoveBakedAsync), since the grid its tiles were named on may
+        // have moved and the retained master is never written over.
         var manifestPath = Path.Combine(outDir, DatasetTileExporter.ManifestFileName);
         var priorTiles = options.Resume
             ? await DatasetTileExporter.ReadManifestCheckpointsAsync(manifestPath, cancellationToken)
@@ -499,33 +500,12 @@ public static class DatasetBuildRunner
             }
             if (staleBecause is not null && checkpoint is not null)
             {
-                // Re-do from nothing: the tiles under their deterministic names, the manifest rows that
-                // counted them, the retained master and every sidecar. Leaving any of it is how a
-                // re-bake keeps the very file it was run to replace. A night that crossed the meridian
-                // wrote as much again for each of its sides (SessionRegistrar.FlipSides), under ids of
-                // their own, so those go with it.
+                // Re-do from nothing: the tiles, the manifest rows that counted them, the retained master and every
+                // sidecar. Leaving any of it is how a re-bake keeps the very file it was run to replace.
                 redone++;
                 progress?.Report($"[dataset] ({idx}/{sessions.Length}) {session.Id} STALE ({staleBecause}) -- re-doing");
                 logger?.LogInformation("  [{Session}] stale on resume ({Why}); tiles, manifest rows and retained master removed", session.Id, staleBecause);
-                ImmutableArray<string> written =
-                [
-                    session.Id,
-                    (session with { FlipSide = SessionRegistrar.FlipSideFirst }).Id,
-                    (session with { FlipSide = SessionRegistrar.FlipSideSecond }).Id,
-                ];
-                foreach (var id in written)
-                {
-                    if (priorTiles.Remove(id, out var listedTiles) && listedTiles.TileDirRelative.Length > 0)
-                    {
-                        var tileDir = Path.Combine(outDir, listedTiles.TileDirRelative.Replace('/', Path.DirectorySeparatorChar));
-                        if (Directory.Exists(tileDir))
-                        {
-                            Directory.Delete(tileDir, recursive: true);
-                        }
-                    }
-                    RetainedMasterStore.Remove(outDir, id);
-                }
-                await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, written, cancellationToken);
+                await RemoveBakedAsync(outDir, manifestPath, session, priorTiles, cancellationToken);
                 checkpoint = null;
                 tilesReusable = false;
             }
@@ -756,6 +736,15 @@ public static class DatasetBuildRunner
                     $"[dataset] ({idx}/{sessions.Length}) {session.Id} {reg.RegisteredCount}/{lights} subs" +
                     $" (gate -{gateDropped}, registration -{reg.SkippedCount})" +
                     $" {reg.CanvasWidth}x{reg.CanvasHeight} {reg.MasterStrategy}{StripesOf(session.Id, reg.Master)}");
+
+                // A session whose tiles are written now starts from nothing (#2980). With no manifest rows (a run killed
+                // between writing the master and appending them, or a run without --resume into a used folder) an old master
+                // would stay, since the store never writes over one, and tile files of another grid would stand beside the new
+                // ones and be counted for lost new ones. After registration, so a session that fails to register loses nothing.
+                if (!psfOnly && await RemoveBakedAsync(outDir, manifestPath, session, priorTiles, cancellationToken))
+                {
+                    logger?.LogInformation("  [{Session}] an earlier run's retained master or tiles removed; the session is baked from nothing", session.Id);
+                }
 
                 // Retain the integrated master BEFORE anything else touches it. This is the only
                 // perishable output of the whole run: scratch is wiped per session, so afterwards the
@@ -1154,6 +1143,52 @@ public static class DatasetBuildRunner
             return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Removes what an earlier bake left of a night and of its two flip sides (SessionRegistrar.FlipSides), which write as much
+    /// again under ids of their own: the tile folder, the retained master with every sidecar, and, where the resume checkpoints
+    /// list any of them, their manifest rows.
+    /// </summary>
+    /// <returns>Whether anything was removed.</returns>
+    private static async Task<bool> RemoveBakedAsync(
+        string outDir, string manifestPath, ImagingSession night,
+        Dictionary<string, DatasetTileExporter.ManifestCheckpoint> checkpoints, CancellationToken cancellationToken)
+    {
+        ImmutableArray<string> written =
+        [
+            night.Id,
+            (night with { FlipSide = SessionRegistrar.FlipSideFirst }).Id,
+            (night with { FlipSide = SessionRegistrar.FlipSideSecond }).Id,
+        ];
+        var removed = false;
+        var listed = false;
+        foreach (var id in written)
+        {
+            var tileDirs = new List<string> { Path.Combine(outDir, "tiles", DatasetTileExporter.Sanitize(id)) };
+            if (checkpoints.Remove(id, out var checkpoint))
+            {
+                listed = true;
+                if (checkpoint.TileDirRelative.Length > 0)
+                {
+                    tileDirs.Add(Path.Combine(outDir, checkpoint.TileDirRelative.Replace('/', Path.DirectorySeparatorChar)));
+                }
+            }
+            foreach (var tileDir in tileDirs)
+            {
+                if (Directory.Exists(tileDir))
+                {
+                    Directory.Delete(tileDir, recursive: true);
+                    removed = true;
+                }
+            }
+            removed |= RetainedMasterStore.Remove(outDir, id);
+        }
+        if (listed)
+        {
+            removed |= await DatasetTileExporter.RemoveSessionRowsAsync(manifestPath, written, cancellationToken) > 0;
+        }
+        return removed;
     }
 
     /// <summary>Drops every excluded session's rows from the manifest and from the resume checkpoints

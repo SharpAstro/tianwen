@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using TianWen.AI.Imaging;
 using TianWen.Lib.Imaging;
@@ -755,6 +756,68 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A session the recipe before this one made is kept by a resume, tile for tile: the grid moved into the
+        /// rectangle every sub reaches (#2980), and that costs no store a bake. The run says which recipe made it.
+        /// </summary>
+        [Fact]
+        public async Task Run_Resume_LeavesASessionOfThePreviousRecipeAsItIs()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+
+            var outDir = Path.Combine(_dir, "out");
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = outDir,
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+            var ledgerPath = Path.Combine(outDir, "stats", DatasetSessionLedger.FileName);
+            var made = (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Values.ShouldHaveSingleItem();
+
+            // The entry as the previous recipe wrote it: its version, and the fingerprint of that version.
+            var frames = (await SessionDiscovery.ScanAsync(options, cancellationToken: ct)).Frames;
+            var session = SessionDiscovery.GroupSessions(frames, options).Sessions.ShouldHaveSingleItem();
+            var digest = DatasetSessionLedger.CalibrationDigest(CalibrationResolver.Choose(
+                session, CalibrationResolver.GroupCalibration(frames.Select(f => f.Frame)), options.RequireGainMatch, options.MaxDarkTemperatureDelta));
+            DatasetSessionLedger.FingerprintOf(session, digest, options.RecipeKey()).ShouldBe(made.Fingerprint, "the fingerprint is computed as the run computes it");
+            var previous = DatasetSessionLedger.RecipeVersion - 1;
+            var older = made with { RecipeVersion = previous, Fingerprint = DatasetSessionLedger.FingerprintOf(session, digest, options.RecipeKey(), previous) };
+            await DatasetSessionLedger.AppendAsync(ledgerPath, older, ct);
+
+            var tiles = TileFiles(outDir).Order(StringComparer.Ordinal).ToArray();
+            tiles.ShouldNotBeEmpty();
+            var tileBytes = tiles.Select(File.ReadAllBytes).ToArray();
+            var manifestBytes = File.ReadAllBytes(first.ManifestPath);
+
+            var lines = new List<string>();
+            var resumed = await DatasetBuildRunner.RunAsync(options with { Resume = true }, logger: null, progress: new SyncProgress(lines.Add), cancellationToken: ct);
+
+            resumed.Redone.ShouldBe(0);
+            resumed.Resumed.ShouldBe(1);
+            lines.ShouldContain(l => l.Contains($"kept as recipe {previous} made it", StringComparison.Ordinal));
+            TileFiles(outDir).Order(StringComparer.Ordinal).ToArray().ShouldBe(tiles);
+            for (var i = 0; i < tiles.Length; i++)
+            {
+                File.ReadAllBytes(tiles[i]).ShouldBe(tileBytes[i], tiles[i]);
+            }
+            File.ReadAllBytes(first.ManifestPath).ShouldBe(manifestBytes);
+            (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct))[older.SessionId].RecipeVersion.ShouldBe(previous);
+        }
+
+        /// <summary>
         /// A resume redoes a session whose lights moved and resumes the rest, and <c>--rebuild-session</c>
         /// rebuilds exactly the sessions it names.
         /// </summary>
@@ -1399,6 +1462,108 @@ namespace TianWen.Lib.Tests
             TileFiles(tileDir).Length.ShouldBe(first.TotalTiles);
             (await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct)).Values.Sum(c => c.TileCount)
                 .ShouldBe(first.TotalTiles, "the new rows replace the old ones, never join them");
+        }
+
+        /// <summary>
+        /// A session with no manifest rows (a run killed between writing its master and appending its rows, or a run without
+        /// <c>--resume</c> into a used folder) is baked from nothing (#2980): the retained master is never written over, so an old
+        /// one would stand beside the new tiles, and a tile file of another grid would be counted for a new one.
+        /// </summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task Run_ASessionWithNoManifestRows_KeepsNeitherTheOldMasterNorItsTileFiles(bool resume)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var (options, first, night) = await BakeOneNightAsync(ct);
+            var outDir = options.OutputDir;
+
+            RetainedMasterStore.TryRead(outDir, night, out var master).ShouldBeTrue();
+            var width = master!.Width;
+            master.Release();
+            // Another image as its retained master, and tile files no row will list, in the night's folder and its sides'.
+            var other = new Image([new float[8, 8]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = SensorType.Monochrome });
+            RetainedMasterStore.Remove(outDir, night);
+            RetainedMasterStore.Write(outDir, night, other).ShouldBeTrue();
+            string[] sides = [.. new[] { SessionRegistrar.FlipSideFirst, SessionRegistrar.FlipSideSecond }
+                .Select(side => $"{night}|{ImagingSession.FlipSideKey}={side}")];
+            string TilesOf(string id) => Path.Combine(outDir, "tiles", DatasetTileExporter.Sanitize(id));
+            var stray = "x999_y999_master" + DatasetTileExporter.TileExtension;
+            File.WriteAllBytes(Path.Combine(TilesOf(night), stray), [0, 0]);
+            foreach (var side in sides)
+            {
+                RetainedMasterStore.Write(outDir, side, other).ShouldBeTrue();
+                Directory.CreateDirectory(TilesOf(side));
+                File.WriteAllBytes(Path.Combine(TilesOf(side), stray), [0, 0]);
+            }
+            if (resume)
+            {
+                await DatasetTileExporter.RemoveSessionRowsAsync(first.ManifestPath, [night], ct);
+            }
+
+            var again = await DatasetBuildRunner.RunAsync(options with { Resume = resume }, cancellationToken: ct);
+
+            again.Registered.ShouldBe(1);
+            again.Failed.ShouldBe(0);
+            RetainedMasterStore.TryRead(outDir, night, out var rebuilt).ShouldBeTrue();
+            rebuilt!.Width.ShouldBe(width, "the night has the master of this run");
+            rebuilt.Release();
+            var listed = (await File.ReadAllLinesAsync(first.ManifestPath, ct))
+                .Select(static l => JsonSerializer.Deserialize(l, DatasetManifestJsonContext.Default.TileManifestRow).ShouldNotBeNull().Tile)
+                .Select(t => Path.Combine(outDir, t.Replace('/', Path.DirectorySeparatorChar)))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            TileFiles(TilesOf(night)).ShouldAllBe(f => listed.Contains(f), "only the listed tiles stand");
+            TileFiles(TilesOf(night)).Length.ShouldBe(listed.Count);
+            foreach (var side in sides)
+            {
+                RetainedMasterStore.Exists(outDir, side).ShouldBeFalse($"{side}: the old master");
+                Directory.Exists(TilesOf(side)).ShouldBeFalse($"{side}: the old tiles");
+            }
+        }
+
+        /// <summary>A PSF-only pass registers the session again and leaves its tiles and its master as they are.</summary>
+        [Fact]
+        public async Task Run_APsfOnlyPass_LeavesTilesAndMasterAlone()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var (options, _, night) = await BakeOneNightAsync(ct);
+            var outDir = options.OutputDir;
+            File.Delete(Path.Combine(outDir, "stats", DatasetPsfStore.FileName));
+            var tileDir = Path.Combine(outDir, "tiles", DatasetTileExporter.Sanitize(night));
+            File.WriteAllBytes(Path.Combine(tileDir, "stray" + DatasetTileExporter.TileExtension), [0, 0]);
+            var tiles = TileFiles(tileDir);
+            var masterBytes = await File.ReadAllBytesAsync(RetainedMasterStore.PathFor(outDir, night), ct);
+
+            var psf = await DatasetBuildRunner.RunAsync(options with { Resume = true, FillMissingPsf = true }, cancellationToken: ct);
+
+            psf.PsfRemeasured.ShouldBe(1);
+            TileFiles(tileDir).ShouldBe(tiles, ignoreOrder: true);
+            (await File.ReadAllBytesAsync(RetainedMasterStore.PathFor(outDir, night), ct)).ShouldBe(masterBytes);
+        }
+
+        private async Task<(DatasetBuildOptions Options, DatasetBuildRunner.RunResult First, string Night)> BakeOneNightAsync(CancellationToken ct)
+        {
+            var root = Path.Combine(_dir, "archive");
+            var m42 = Path.Combine(root, "M42", "LIGHT");
+            Directory.CreateDirectory(m42);
+            Directory.CreateDirectory(Path.Combine(root, "DARK"));
+            RgbBayerSyntheticFixture.WriteSyntheticLights(m42);
+            RgbBayerSyntheticFixture.WriteSyntheticDarks(Path.Combine(root, "DARK"));
+            var options = new DatasetBuildOptions
+            {
+                ArchiveRoots = [root],
+                OutputDir = Path.Combine(_dir, "out"),
+                MinExposure = TimeSpan.FromSeconds(0.5),
+                MaxExposure = TimeSpan.FromMinutes(5),
+                MinSubsPerSession = 4,
+                TileSize = 64,
+                CellsPerSession = 20,
+                SubsPerCell = 3,
+            };
+            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            first.Registered.ShouldBe(1);
+            var night = (await DatasetTileExporter.ReadManifestCheckpointsAsync(first.ManifestPath, ct)).Keys.ShouldHaveSingleItem();
+            return (options, first, night);
         }
 
         /// <summary>A fresh (non-resume) run over an output dir that already has a manifest rotates it

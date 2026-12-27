@@ -292,9 +292,9 @@ public static class SessionRegistrar
     /// shares the canvas grid with <paramref name="Master"/>.</param>
     /// <param name="CanvasWidth">Union-canvas width (pixels). Shared by the master + every sub.</param>
     /// <param name="CanvasHeight">Union-canvas height (pixels).</param>
-    /// <param name="StatsRect">The all-frames-overlap intersection rectangle; the region where
-    /// every sub contributes, useful for the tiler's structure-biased cell sampling and for
-    /// per-frame stretch statistics.</param>
+    /// <param name="StatsRect">The box around the region every sub reaches, which the integration takes its per-frame
+    /// statistics over. It holds corners a turned sub does not reach, so the tiles are not laid out in it
+    /// (<see cref="RegisteredSession.ReachedRect"/>).</param>
     /// <param name="Reference">The sub chosen as the registration reference (identity transform).</param>
     /// <param name="GatedCount">Subs that survived the quality gate (registration candidates).</param>
     /// <param name="RegisteredCount">Subs that registered successfully (== <see cref="Subs"/> length).</param>
@@ -356,10 +356,11 @@ public static class SessionRegistrar
         Image? HalfMasterB = null)
     {
         /// <summary>
-        /// About the largest rectangle every sub reaches, which the retained master states (<see cref="ImageMeta.StackSection"/>).
-        /// <see cref="StatsRect"/> is the box around that region, and holds more where a sub is turned (#2952).
+        /// About the largest rectangle every sub reaches, which the retained master states (<see cref="ImageMeta.StackSection"/>)
+        /// and the tile grid is laid out in (#2980). <see cref="StatsRect"/> is the box around that region, and holds more where a
+        /// sub is turned (#2952). Required: left out it would be empty, which means no tiles.
         /// </summary>
-        public PixelRect ReachedRect { get; init; }
+        public required PixelRect ReachedRect { get; init; }
 
         /// <summary>
         /// Every measured light that did NOT reach the master, with the stage that dropped it. Empty
@@ -758,7 +759,7 @@ public static class SessionRegistrar
         }
 
         // 5. Union canvas: the bounding box covering every warped source footprint, plus the
-        //    per-frame footprints and the all-frames intersection rect (stretch/sampling stats).
+        //    per-frame footprints, the box around what all frames share (statistics) and the rectangle every sub reaches (tiles).
         var transforms = new List<Matrix3x2>(matched.Count);
         foreach (var (_, t) in matched)
         {
@@ -767,8 +768,8 @@ public static class SessionRegistrar
         var (canvasShift, _, _, canvasW, canvasH) = CanvasGeometry.ComputeUnionCanvas(transforms, refW, refH);
         var (footprints, statsRect, reachedRect) =
             CanvasGeometry.ComputeFootprintsAndStatsRect(transforms, canvasShift, refW, refH, canvasW, canvasH);
-        logger?.LogInformation("  [{Session}] canvas {W}x{H}, stats-rect {Rect}",
-            session.Id, canvasW, canvasH, statsRect);
+        logger?.LogInformation("  [{Session}] canvas {W}x{H}, stats-rect {Rect}, reached-rect {Reached}",
+            session.Id, canvasW, canvasH, statsRect, reachedRect);
 
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
         //    One sub in RAM at a time; the scratch FITS is the shared artifact the master
@@ -1094,7 +1095,7 @@ public static class SessionRegistrar
         //     sessions in the 2026-09-17 bake would lose their pair if only the sides were kept). The
         //     SIDES carry a coherent sky gradient, since a gradient is fixed to the horizon and
         //     reverses in sensor coordinates across the flip, and each covers its own canvas more
-        //     fully, so its stats rect is larger and the tiler gets more usable cells out of it.
+        //     fully, so the rectangle every sub reaches (ReachedRect) is larger and the tiler gets more usable cells out of it.
         var sides = ImmutableArray<RegisteredSession>.Empty;
         if (sidesDue)
         {
