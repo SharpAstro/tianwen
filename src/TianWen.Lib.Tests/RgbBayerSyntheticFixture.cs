@@ -56,6 +56,12 @@ internal static class RgbBayerSyntheticFixture
         (-0.9,  2.1),
     ];
 
+    /// <summary>
+    /// A night that really moved, for the lights' <c>offsetOf</c>: its frames lie over 17 x 13 px, so few of them show the sky in one place and a mosaic may be drizzled
+    /// (<see cref="Stacking.DrizzleStrategy.MostInOnePlace"/>). <see cref="DitherOffsets"/> lie within a few pixels, most of them in one place.
+    /// </summary>
+    public static (double DX, double DY) Moved(int frame) => ((frame * 5 % 17) - 8 + (0.31 * (frame % 3)), (frame * 3 % 13) - 6 - (0.23 * (frame % 4)));
+
     /// <summary>Light frames that get an injected hot pixel. The rejector
     /// (when used; not by drizzle) should kill them on the strength of the
     /// other inliers at the same canvas position.</summary>
@@ -83,8 +89,10 @@ internal static class RgbBayerSyntheticFixture
     /// instead would re-phase the CFA, which a flip does not do, and would exercise a bug rather than
     /// a night.
     /// </summary>
-    public static void WriteSyntheticLights(string lightsDir, int count, int flipFrom)
-        => WriteSyntheticLights(lightsDir, count, flipFrom, turnFrom: int.MaxValue, turnDegrees: 0);
+    /// <param name="offsetOf">Where the sky lies in a frame, by its number; null dithers as above.</param>
+    /// <param name="onSensor">What the sensor adds of its own to every raw frame, whatever the sky does; null for nothing.</param>
+    public static void WriteSyntheticLights(string lightsDir, int count, int flipFrom, Func<int, (double DX, double DY)>? offsetOf = null, Action<float[,]>? onSensor = null)
+        => WriteLights(lightsDir, count, flipFrom, turnFrom: int.MaxValue, turnDegrees: 0, offsetOf, onSensor);
 
     /// <summary>
     /// The same lights, with every frame from <paramref name="turnFrom"/> onward showing the sky turned by
@@ -93,9 +101,10 @@ internal static class RgbBayerSyntheticFixture
     /// before the mosaic is laid over it, so the CFA phase stays.
     /// </summary>
     public static void WriteSyntheticLightsTurned(string lightsDir, int count, int turnFrom, double turnDegrees)
-        => WriteSyntheticLights(lightsDir, count, flipFrom: int.MaxValue, turnFrom, turnDegrees);
+        => WriteLights(lightsDir, count, flipFrom: int.MaxValue, turnFrom, turnDegrees, offsetOf: null, onSensor: null);
 
-    private static void WriteSyntheticLights(string lightsDir, int count, int flipFrom, int turnFrom, double turnDegrees)
+    private static void WriteLights(string lightsDir, int count, int flipFrom, int turnFrom, double turnDegrees,
+        Func<int, (double DX, double DY)>? offsetOf, Action<float[,]>? onSensor)
     {
         for (var i = 0; i < count; i++)
         {
@@ -103,6 +112,10 @@ internal static class RgbBayerSyntheticFixture
             var (dx, dy) = DitherOffsets[i % DitherOffsets.Length];
             dx += lap * 0.31;
             dy -= lap * 0.23;
+            if (offsetOf is not null)
+            {
+                (dx, dy) = offsetOf(i);
+            }
             var hotCount = HotPixelFrames.Contains(i) ? 1 : 0;
             // SyntheticStarFieldRenderer renders mono Gaussian stars; we
             // hand the buffer to BuildBayerMosaic to overlay an RGGB colour
@@ -136,6 +149,7 @@ internal static class RgbBayerSyntheticFixture
                 mono = Rotate(mono, turnDegrees);
             }
             var bayered = BuildBayerMosaic(mono, DarkLevel);
+            onSensor?.Invoke(bayered);
 
             var meta = new ImageMeta
             {
@@ -166,7 +180,9 @@ internal static class RgbBayerSyntheticFixture
         }
     }
 
-    public static void WriteSyntheticDarks(string darksDir)
+    /// <param name="onSensor">What the sensor adds of its own to every dark; null for nothing.</param>
+    /// <param name="seconds">How long each is exposed; as long as the lights by default.</param>
+    public static void WriteSyntheticDarks(string darksDir, Action<float[,]>? onSensor = null, double seconds = 1.0)
     {
         // 2 noise-only frames at the same exposure / temperature / sensor
         // signature as the lights so MasterFrameBuilder produces a single
@@ -182,12 +198,13 @@ internal static class RgbBayerSyntheticFixture
                     pixels[y, x] = DarkLevel + (float)(rng.NextDouble() * 4.0); // 80..84 ADU
                 }
             }
+            onSensor?.Invoke(pixels);
 
             var meta = new ImageMeta
             {
                 Instrument = "SynthBayer",
                 ExposureStartTime = new DateTimeOffset(2026, 5, 17, 0, 0, i, TimeSpan.Zero),
-                ExposureDuration = TimeSpan.FromSeconds(1),
+                ExposureDuration = TimeSpan.FromSeconds(seconds),
                 FrameType = FrameType.Dark,
                 PixelSizeX = 3.76f,
                 PixelSizeY = 3.76f,

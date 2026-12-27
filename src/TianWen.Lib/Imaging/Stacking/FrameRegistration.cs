@@ -205,6 +205,13 @@ public static class FrameRegistration
     /// warped one by one, each by the frame's transform composed with that colour's own source-space shift. A caller states it
     /// either way, <see cref="ChannelShifts.None"/> being the plain warp, so a path that does not align colours says so at its
     /// call site rather than by omission.</para>
+    ///
+    /// <para><b>A known defect is repaired before the demosaic</b> (<paramref name="knownBad"/>, #453): it takes its own colour's
+    /// value beside it, or its own where a star lies on it (<see cref="BadPixelDetection.WithMaskedFromNeighbours"/>). The demosaic would spread it over the photosites
+    /// round it, and a clip across the frames takes it out only where the sky moved from frame to frame: on a comet's night of 21
+    /// subs, 16 of them at one pointing, and on one of 11 that never moved, it stood in the stack as a coloured dot. A drizzle leaves such a
+    /// photosite out of its deposit instead, so only the stacks that demosaic come through here. Stated by every caller, null
+    /// where nothing is known.</para>
     /// </summary>
     public static async Task<(Image Warped, Matrix3x2 CanvasTransform)> WarpToCanvasAsync(
         Image calibrated,
@@ -215,9 +222,11 @@ public static class FrameRegistration
         int canvasHeight,
         WarpInterpolation interpolation,
         ChannelShifts colourShifts,
+        BitMatrix[]? knownBad,
         CancellationToken cancellationToken = default)
     {
-        var debayered = await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
+        var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
+        var debayered = await repaired.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
         var shifted = transformToReference * canvasShift;
         var warped = await debayered.WarpToReferenceGridAsync(shifted, canvasWidth, canvasHeight, interpolation, colourShifts, cancellationToken);
         return (warped, shifted);

@@ -1,7 +1,9 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Calibration;
 
@@ -84,7 +86,9 @@ public static class BadPixelDetection
     /// unguarded, and that is the step the eta Carinae ASI294MC dark went through:
     /// its phase-1 estimate converged on iteration 0 without ever tripping this,
     /// and the threshold it produced then flagged 25.17% of the sensor, which was
-    /// applied. A count over this fraction now masks nothing for that lattice.</para>
+    /// applied. Past this fraction the threshold is raised until no more than this is
+    /// left, the photosites that stand out most (#453): a camera without a cooler
+    /// has that many warm ones, and masking none of them left the hottest in the stack.</para>
     /// </summary>
     public const float DefaultMaxMaskedFraction = 0.01f;
 
@@ -437,7 +441,11 @@ public static class BadPixelDetection
     /// masks already know is never a star: a NaN would not do, since the detector's debayer spreads it into holes it
     /// then reads as geometry.
     /// </summary>
-    public static Image WithMaskedFromNeighbours(Image image, BitMatrix[] mask)
+    /// <param name="image">A calibrated frame, a mosaic or not.</param>
+    /// <param name="mask">The photosites known to be defective, a map per channel.</param>
+    /// <param name="keepStars">What goes into a stack keeps the stars that lie on a masked photosite (<see cref="OnAStar"/>). Off for
+    /// what star detection reads.</param>
+    public static Image WithMaskedFromNeighbours(Image image, BitMatrix[] mask, bool keepStars = false)
     {
         var (channels, width, height) = image.Shape;
         if (mask.Length != channels || !mask.Any(static m => m.Any()))
@@ -452,10 +460,16 @@ public static class BadPixelDetection
             var src = image.GetChannelArray(c);
             var plane = src.Copy();
             var m = mask[c];
+            var noise = keepStars ? new BlockNoise(src, m) : null;
             for (var y = 0; y < height; y++)
             {
                 for (var x = m.NextSetBit(y, 0); x >= 0; x = m.NextSetBit(y, x + 1))
                 {
+                    if (noise is not null && OnAStar(src, m, noise, y, x) is { } star)
+                    {
+                        plane[y, x] = star;
+                        continue;
+                    }
                     var count = 0;
                     for (var ring = 1; ring <= 2 && count < 3; ring++)
                     {
@@ -480,15 +494,124 @@ public static class BadPixelDetection
                     }
                     if (count > 0)
                     {
-                        var some = n[..count];
-                        some.Sort();
-                        plane[y, x] = (count & 1) == 1 ? some[count / 2] : 0.5f * (some[(count / 2) - 1] + some[count / 2]);
+                        plane[y, x] = Middle(n[..count]);
                     }
                 }
             }
             planes[c] = plane;
         }
         return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    // The photosites beside a masked one stand out from their surroundings by more than so many noises, in the middle, where a star lies on it: twice what
+    // eight of them do by chance. Then it is believed up to so many times what they stand out by, a small star's top being some four times as high. What
+    // is higher is the photosite's own and says nothing of the star, which is taken for so many times theirs.
+    private const float StarNoises = 1f, BelievedTimes = 7f, StarTimes = 3f;
+
+    /// <summary>
+    /// The value of a masked photosite that a star lies on; null where none does.
+    /// </summary>
+    /// <remarks>
+    /// <para>The middle one of its own colour is two photosites off, where a small star has next to no light: put in its place it takes the star's whole top
+    /// off, in that colour. A night whose sky moves hits another star in every frame; in one that never moves it is the same star every time. What a hot photosite still has once the
+    /// dark is off is little beside a star: on the Rosette of 2021-12-31 (eleven subs that never moved, a camera without a cooler, 1 % masked) 3.5
+    /// noises of the stack in the middle, 22 at the worst hundredth. So the photosites beside it, which on a mosaic are of the other colours, are asked whether a star is there.</para>
+    /// <para>Measured there on good photosites with such a rest put on them (2026-12-27), the mean of the eleven subs against the true one: at 728 star tops of 30 to 100 noises
+    /// half of the errors lie between 1 % and 8 % of the star's height, and nine in ten between 17 % too dark and 18 % too bright, where the plain replacement loses all of
+    /// it. On plain sky the plain replacement stays: a bounded value runs dark there.</para>
+    /// </remarks>
+    private static float? OnAStar(float[,] data, BitMatrix mask, BlockNoise noise, int y, int x)
+    {
+        if (!float.IsFinite(data[y, x]) || MiddleTwoOff(data, mask, y, x) is not { } ground || noise.At(y, x) is not { } own)
+        {
+            return null;
+        }
+        Span<float> beside = stackalloc float[8];
+        var count = 0;
+        for (var ny = Math.Max(y - 1, 0); ny <= Math.Min(y + 1, data.GetLength(0) - 1); ny++)
+        {
+            for (var nx = Math.Max(x - 1, 0); nx <= Math.Min(x + 1, data.GetLength(1) - 1); nx++)
+            {
+                if (!mask[ny, nx] && float.IsFinite(data[ny, nx]) && MiddleTwoOff(data, mask, ny, nx) is { } around && noise.At(ny, nx) is { } spread)
+                {
+                    beside[count++] = (data[ny, nx] - around) / spread;
+                }
+            }
+        }
+        var stands = count >= 3 ? Middle(beside[..count]) * own : 0f;
+        if (!(stands > StarNoises * own))
+        {
+            return null;
+        }
+        var over = Math.Max(data[y, x] - ground, 0f);
+        return ground + (over <= BelievedTimes * stands ? over : StarTimes * stands);
+    }
+
+    // The middle one of the eight photosites two off, all of a photosite's own colour on a mosaic; null where fewer than three can be used.
+    private static float? MiddleTwoOff(float[,] data, BitMatrix mask, int y, int x)
+    {
+        Span<float> some = stackalloc float[8];
+        var count = 0;
+        for (var dy = -2; dy <= 2; dy += 2)
+        {
+            var ny = y + dy;
+            if (ny < 0 || ny >= data.GetLength(0))
+            {
+                continue;
+            }
+            for (var dx = -2; dx <= 2; dx += 2)
+            {
+                var nx = x + dx;
+                if ((dy != 0 || dx != 0) && nx >= 0 && nx < data.GetLength(1) && !mask[ny, nx] && float.IsFinite(data[ny, nx]))
+                {
+                    some[count++] = data[ny, nx];
+                }
+            }
+        }
+        return count >= 3 ? Middle(some[..count]) : null;
+    }
+
+    private static float Middle(Span<float> some)
+    {
+        some.Sort();
+        return (some.Length & 1) == 1 ? some[some.Length / 2] : 0.5f * (some[(some.Length / 2) - 1] + some[some.Length / 2]);
+    }
+
+    /// <summary>
+    /// How much a photosite differs by chance from the middle one two off, by block of the frame and by which photosite of a mosaic's cell it is. Read when it is asked for,
+    /// from a part of the block's photosites. Read any closer about a bright star it would be the star's own wings.
+    /// </summary>
+    private sealed class BlockNoise(float[,] data, BitMatrix mask)
+    {
+        private const int Side = 64, Stride = 8, Least = 16;
+
+        private readonly int _across = (data.GetLength(1) + Side - 1) / Side;
+        private readonly float?[] _known = new float?[((data.GetLength(0) + Side - 1) / Side) * ((data.GetLength(1) + Side - 1) / Side) * 4];
+
+        /// <summary>The noise at a photosite; null where its block has too few to say, or none at all.</summary>
+        public float? At(int y, int x)
+        {
+            ref var known = ref _known[((((y / Side) * _across) + (x / Side)) * 4) + ((y & 1) * 2) + (x & 1)];
+            var noise = known ??= Read((y / Side * Side) + (y & 1), (x / Side * Side) + (x & 1));
+            return noise > 0 ? noise : null;
+        }
+
+        private float Read(int top, int left)
+        {
+            Span<float> off = stackalloc float[Side / Stride * (Side / Stride)];
+            var count = 0;
+            for (var y = top; y < Math.Min(top + Side, data.GetLength(0)); y += Stride)
+            {
+                for (var x = left; x < Math.Min(left + Side, data.GetLength(1)); x += Stride)
+                {
+                    if (!mask[y, x] && float.IsFinite(data[y, x]) && MiddleTwoOff(data, mask, y, x) is { } middle)
+                    {
+                        off[count++] = Math.Abs(data[y, x] - middle);
+                    }
+                }
+            }
+            return count >= Least ? 1.4826f * Middle(off[..count]) : 0f;
+        }
     }
 
     /// <summary>
@@ -749,24 +872,25 @@ public static class BadPixelDetection
             }
         }
 
-        // The chosen threshold gets the SAME runaway guard the estimation loop has, and for the same
-        // reason: a count this far past any plausible defect population says the noise scale is
-        // degenerate, so the threshold is measuring something other than a defect tail and the safe
-        // reading of it is none. Distinct from the budget above, which deliberately keeps an
-        // over-budget mask -- that is a caller asking for more defects than usual, in the same
-        // distribution; this is an estimate that has lost the distribution. The eta Carinae ASI294MC
-        // dark reached here at 25.17% of the sensor, 84x the budget, and it was applied: blue's
-        // entire population sat above a threshold derived from red's floor, so the master was
-        // written with a 100% NaN blue plane and the session reported success.
+        // The chosen threshold gets the SAME guard the estimation loop has: no more of a lattice is masked than this. A
+        // count past it is not a reason to mask nothing, which is what stood here until #453: the threshold is raised to where
+        // that many are left, the photosites that stand out most. The dark of a camera without a cooler is where it happens (an
+        // ASI294MC at 28 C for 240 s: 13.7 % of every lattice over eight sigma, all of it real dark current), and masking
+        // nothing there left 1,963 coloured dots in the stack of a night whose frames never moved, 1,948 of them photosites
+        // of the hottest hundredth. Masking too much cannot come back either: the eta Carinae dark that once lost its whole blue
+        // plane to a threshold taken from red's floor is judged lattice by lattice now, by each photosite's own neighbours.
         if (chosenCount > runawayCeiling)
         {
-            logger?.LogError(
-                "  hot-pixel {Lattice}: the chosen threshold, {T:F4} over the neighbours, flags {Count} px, {Pct:F2}% of the lattice and past the {Ceiling} px guard. "
-                + "That is not a defect population, so the noise scale (median={Med:F4} mad={Mad:F4}) is degenerate and NOTHING is masked here. "
-                + "Check this dark: a lattice whose own level sits above the threshold reads as entirely hot.",
-                label, chosenThreshold, chosenCount, chosenCount * 100.0 / totalPx, runawayCeiling,
-                acceptedMedian, acceptedMad);
-            return;
+            var (tooMany, tooLow) = (chosenCount, chosenThreshold);
+            using var ranked = ScratchMemory.Rent<float>(excess.Length);
+            var finite = ranked.GetSpan()[..StatisticsHelper.CompactFinite(MemoryMarshal.CreateReadOnlySpan(ref excess[0, 0], excess.Length), ranked.GetSpan())];
+            chosenThreshold = StatisticsHelper.NthSmallest(finite, finite.Length - 1 - (int)runawayCeiling);
+            chosenSigma = chosenThreshold / (GaussianFactor * acceptedMad);
+            chosenCount = CountAbove(excess, chosenThreshold);
+            logger?.LogWarning(
+                "  hot-pixel {Lattice}: {Low:F1} over the neighbours flags {Count} px, {Pct:F2}% of the lattice and past the {Ceiling} px guard: a warm sensor. "
+                + "Raised to {T:F1} (sigma={Sigma:F1}), so the {Kept} px that stand out most are masked.",
+                label, tooLow, tooMany, tooMany * 100.0 / totalPx, runawayCeiling, chosenThreshold, chosenSigma, chosenCount);
         }
 
         for (var ly = 0; ly < latH; ly++)

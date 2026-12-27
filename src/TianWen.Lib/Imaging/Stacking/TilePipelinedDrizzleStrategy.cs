@@ -114,6 +114,10 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                 Rationale: $"TilePipelinedDrizzle needs >= {_minFrameCount} matched frames for robust R/B coverage (got {probe.FrameCount})")
             { FloorRamBytes = floor };
         }
+        if (DrizzleStrategy.UnmovedReason(Kind, probe) is { } unmoved)
+        {
+            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: unmoved) { FloorRamBytes = floor };
+        }
         if (floor > budget.AllowedRam(probe))
         {
             return new StrategyFit(
