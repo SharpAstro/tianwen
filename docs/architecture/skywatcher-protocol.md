@@ -262,7 +262,9 @@ reports slewing while an axis is running in goto mode and no guide pulse is in f
 `AbortSlewAsync` disarms the refinement first, then sends `:L1` and `:L2`. Nothing of a slew that is still being sent goes out behind them ("Two orders at once", below).
 
 **A sync stops both axes first** (`SyncRaDecAsync`), as GSServer's does, since "motor must be full stopped" for `:E`, and has
-the mount track again where it did, also after one that failed. The steps are worked out from the encoders as they were read
+the mount track again where it did, also after one that failed. Whether it did is settled by its first look at RA and what is
+known of that axis right behind it: the look may be what finds the power gone, which ends a move and the tracking under it. The
+steps are worked out from the encoders as they were read
 when it was asked, and moved on by what the axes turned until they stood, so it is right however long the stop takes.
 **From the command set, not measured:** that a real board refuses the `:E` of a running axis as it does the `:G` (bench #642).
 
@@ -285,7 +287,8 @@ already running low-speed that way gets `:I1` alone, as an RA pulse does; East a
 of sidereal, as an East pulse at 1x does: the mount stands still against the ground, so the field drifts at sidereal,
 which IS the East move at 1x. One that reverses the axis (East faster than sidereal) or passes the margin
 stop-waits and `:G1` `:I1` `:J1`. Rate 0 restores sidereal (`ReturnRaToTrackingAsync`): `:I1` on a low-speed axis the tracking way,
-else RA is started as `SetTrackingAsync(true)` does. A mount NOT tracking moves at the rate as given, and its
+else `:K1`, and RA is started as `SetTrackingAsync(true)` does. The stop goes out before the mount is asked whether it may track:
+one that may not, since its power went, or does not say, had RA run on at the rate of the move. A mount NOT tracking moves at the rate as given, and its
 stop is `:K`. The held-button speeds come from `MountJog.SiderealMultiples`, which the axis rates take
 too, so the node's exact rate check cannot disagree on a double.
 
@@ -296,7 +299,8 @@ a move with them, and starts tracking again only where the mount tracked. A lost
 **A rate 0 with no RA move to end leaves tracking alone.** The node sends one to both axes whichever button is let go of (`DeviceOperations.StopAxesAsync`), so RA gets it after
 every move in Dec; it is also the second of two, or that of a button whose move a goto took the place of. An RA axis that turns at sidereal (`:f1`, `:i1`) is not
 told, nor one that something else sees to (`_raIsSeenTo`), which turns otherwise or stands for a moment and tracks after that: during a guide pulse or a sync, while tracking
-is being turned on, and in the poll that ends a goto. Any other is sent `:K1`, and so is one of which the board does not say how it turns.
+is being turned on, and in the poll that ends a goto. Any other is sent `:K1`, and so is one of which the board does not say how it turns. So is one that still goes by the
+button's own command (`RaGoesByAButton`): what ended its move may have failed before the board heard of it, and at the rate of tracking the move looks like tracking.
 
 **An axis that was told to stop says until it stands what it said before**, that it tracks, where it did: `:K` only starts its deceleration. A new `:I1` does not keep
 it going, so RA is started again then, however it reads (`RaIsStopping`: from a `:K1` or `:L1` until an `:f1` says that it stands, or for the 3.5 s that an axis is waited for).

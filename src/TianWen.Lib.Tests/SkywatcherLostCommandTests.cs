@@ -660,6 +660,39 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
         rig.IsTrackingAtSidereal.ShouldBeTrue();
     }
 
+    /// <summary>
+    /// The move of a button is over for good where the power went, or RA stands as somebody connects. The handset may have the mount track by the time that the button is let go of.
+    /// </summary>
+    [Theory(Timeout = 30_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AButtonWhoseMoveIsOverLeavesTheTrackingOfAHandsetAlone(bool isPowerGone)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await ConnectAsync(isTracking: false, ct);
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, SiderealDegPerSec, ct);
+        if (isPowerGone)
+        {
+            rig.Board.PowerCycle();
+            await rig.Mount.IsSlewingAsync(ct); // which finds it
+        }
+        else
+        {
+            await rig.Mount.DisconnectAsync(ct);
+            (await AskBoardAsync(rig, ":K1\r", ct)).ShouldBe("=");
+            await rig.Mount.ConnectAsync(ct);
+        }
+        foreach (var command in (string[])[":F1\r", ":F2\r", ":G110\r", ":I1F23700\r", ":J1\r"])
+        {
+            (await AskBoardAsync(rig, command, ct)).ShouldBe("=", command);
+        }
+        rig.IsTrackingAtSidereal.ShouldBeTrue("premise: its handset has it track");
+
+        await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 0, ct);
+
+        rig.IsTrackingAtSidereal.ShouldBeTrue();
+    }
+
     /// <summary>The simulated board keeps the rule that the driver had broken unseen.</summary>
     [Fact(Timeout = 30_000)]
     public async Task ABoardRefusesAPositionForAnAxisThatRuns()
@@ -794,29 +827,32 @@ public sealed class SkywatcherLostCommandTests(ITestOutputHelper output) : IDisp
     /// again, and after the button is let go of. It tracked after either, and stood where nobody had held a button.
     /// </summary>
     [Theory(Timeout = 30_000)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    public async Task AMoveIsOverWhereThePowerGoes(bool isFoundByAConnect, bool isSynced)
+    [InlineData("a poll", true)]
+    [InlineData("a poll", false)]
+    [InlineData("a connect", true)]
+    [InlineData("a connect", false)]
+    [InlineData("the sync", true)]
+    public async Task AMoveIsOverWhereThePowerGoes(string foundBy, bool isSynced)
     {
         var ct = TestContext.Current.CancellationToken;
         var rig = await ConnectAsync(isTracking: true, ct);
         await rig.Mount.MoveAxisAsync(TelescopeAxis.Primary, 8 * SiderealDegPerSec, ct);
-        if (isFoundByAConnect)
+        switch (foundBy)
         {
-            await rig.Mount.DisconnectAsync(ct);
+            case "a connect":
+                await rig.Mount.DisconnectAsync(ct);
+                rig.Board.PowerCycle();
+                await rig.Mount.ConnectAsync(ct);
+                break;
+            case "a poll":
+                rig.Board.PowerCycle();
+                await rig.Mount.IsSlewingAsync(ct);
+                break;
+            default:
+                rig.Board.PowerCycle();
+                break;
         }
-        rig.Board.PowerCycle();
-        if (isFoundByAConnect)
-        {
-            await rig.Mount.ConnectAsync(ct);
-        }
-        else
-        {
-            await rig.Mount.IsSlewingAsync(ct);
-        }
-        rig.Mount.PositionLoss.ShouldNotBeNull("premise: it is found");
+        (rig.Mount.PositionLoss is not null).ShouldBe(foundBy is not "the sync", "premise: it is found");
 
         await (isSynced ? rig.Mount.SyncRaDecAsync(3, 41, ct) : rig.Mount.RestorePositionAsync(MountPositionRestore.LastKnown, ct));
         rig.Mount.PositionLoss.ShouldBeNull("premise: it has its position again");

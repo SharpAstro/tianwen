@@ -721,6 +721,54 @@ public sealed partial class SkywatcherOrderTests(ITestOutputHelper output) : IDi
         rig.Link.Sent.ShouldNotContain(static sent => sent.StartsWith(":J2", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// What is newer than a button ends its move with its first command. Where the board never heard that, RA turned on for the button. The release left it alone then, since a
+    /// button at the rate of tracking looks like that.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a goto")]
+    [InlineData("a flip")]
+    [InlineData("a park")]
+    [InlineData("going home")]
+    [InlineData("a sync")]
+    [InlineData("tracking on")]
+    [InlineData("tracking off")]
+    [InlineData("an abort")]
+    public async Task AButtonThatIsLetGoOfStopsRaThoughWhatEndedItFailed(string newer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("RA held slowly", ct);
+        rig.Link.WatchCommands(static sent => sent[1] is 'f' or 'j' ? LinkFault.None : LinkFault.CommandLost);
+        (await Record.ExceptionAsync(async () => await Orders[newer](rig, ct))).ShouldNotBeNull("premise: the board has not heard of it");
+
+        rig.Link.Watch();
+        await Orders["RA let go of"](rig, ct);
+
+        await rig.ShouldStandAsync("once the button is let go of", ct);
+    }
+
+    /// <summary>
+    /// A release stops RA before it asks whether the mount may track again. Where that may not, since its power went, or does not say, RA ran on at the rate of the button.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("a fast jog in RA", false)]
+    [InlineData("a jog back in RA", false)]
+    [InlineData("a fast jog in RA", true)]
+    [InlineData("a jog back in RA", true)]
+    public async Task AButtonThatIsLetGoOfStopsRaThoughTheMountMayNotTrack(string press, bool isPowerGone)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rig = await MountAsync("tracks", ct);
+        rig.Link.WatchCommands(sent => isPowerGone && sent.StartsWith(":G1", StringComparison.Ordinal) ? LinkFault.PowerCut : LinkFault.None);
+        await Orders[press](rig, ct);
+        rig.Board.RaMotion.Running.ShouldBeTrue("premise");
+
+        rig.Link.WatchCommands(sent => !isPowerGone && sent is ":f2" ? LinkFault.CommandLost : LinkFault.None);
+        (await Record.ExceptionAsync(async () => await Orders["RA let go of"](rig, ct))).ShouldNotBeNull("premise: it does not track again");
+
+        await rig.ShouldStandAsync("once the button is let go of", ct);
+    }
+
     /// <summary>The speed of the autoguide port says nothing of how the axis turns, so the pulse that turns it still has to stop it.</summary>
     [Fact(Timeout = 60_000)]
     public async Task AGuideRateThatIsSetDuringAPulseLeavesTheEndOfItAlone()
