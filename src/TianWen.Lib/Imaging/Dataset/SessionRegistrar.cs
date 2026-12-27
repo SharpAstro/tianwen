@@ -753,7 +753,7 @@ public static class SessionRegistrar
         }
 
         // 5. Union canvas: the bounding box covering every warped source footprint, plus the
-        //    per-frame footprints and the all-frames intersection rect (stretch/sampling stats).
+        //    per-frame footprints, the box around what all frames share (statistics) and the rectangle every sub reaches (tiles).
         var transforms = new List<Matrix3x2>(matched.Count);
         foreach (var (_, t) in matched)
         {
@@ -1088,7 +1088,7 @@ public static class SessionRegistrar
         //     sessions in the 2026-09-17 bake would lose their pair if only the sides were kept). The
         //     SIDES carry a coherent sky gradient, since a gradient is fixed to the horizon and
         //     reverses in sensor coordinates across the flip, and each covers its own canvas more
-        //     fully, so its stats rect is larger and the tiler gets more usable cells out of it.
+        //     fully, so the rectangle every sub reaches (ReachedRect) is larger and the tiler gets more usable cells out of it.
         var sides = ImmutableArray<RegisteredSession>.Empty;
         if (sidesDue)
         {

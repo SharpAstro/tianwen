@@ -62,7 +62,8 @@ public static class DatasetSessionLedger
     /// every turned sub reaches and where such a pixel was written as 0; sessions of recipes 5 to 7 are kept. An entry adopted from a PSF record
     /// says 5 whatever recipe made its session.
     /// </summary>
-    public const int RecipeVersion = 8;
+    // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
+    public const int RecipeVersion = 8; // #2980
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

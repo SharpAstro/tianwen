@@ -141,7 +141,7 @@ Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
 
-**One recipe's tiles never stand beside another's** (#2980). A session whose tiles are written starts from nothing: once it has
+**One session's tiles, master and cell lists come from one bake** (#2980). A session whose tiles are written starts from nothing: once it has
 registered, its retained master and tile folder (the night's and its flip sides') are removed, whether or not the manifest lists
 it. A cell list belongs to the bake it was made from, so every degradation export and the noise check refuse a listed cell the
 bake does not have, before the well-covered filter could drop it without a word. A forced export into a folder whose rows for a
