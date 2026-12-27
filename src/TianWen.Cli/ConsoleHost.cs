@@ -29,6 +29,8 @@ internal sealed class ConsoleHost(
     private HttpClient? _http;
     private TianWenNodeClient? _node;
     private string? _unreachable;
+    // Where the node answers over TCP, set before _node is published; null for one on its socket.
+    private Uri? _overTcp;
     private int _discovered;
 
     // Each profile as it was last read from the node, and the revision it was read at, which a write names.
@@ -96,6 +98,7 @@ internal sealed class ConsoleHost(
                         WriteError($"This computer's node is used as it is: {note}");
                     }
                     _http = transport.CreateHttpClient();
+                    _overTcp = transport.SocketPath is null ? transport.BaseAddress : null;
                     Volatile.Write(ref _node, new TianWenNodeClient(_http, timeProvider: TimeProvider));
                 }
                 else
@@ -114,6 +117,21 @@ internal sealed class ConsoleHost(
             WriteError($"No node holds this computer's rig: {_unreachable}");
         }
         return _node;
+    }
+
+    public async Task<TianWenNodeClient?> SocketNodeAsync(CancellationToken cancellationToken)
+    {
+        if (await NodeAsync(cancellationToken) is not { } node)
+        {
+            return null;
+        }
+        if (_overTcp is { } address)
+        {
+            WriteError($"Only a node under another account answers on this computer, at {address}. "
+                + "'tianwen node' talks to a node on its socket: run it under that account.");
+            return null;
+        }
+        return node;
     }
 
     public async Task<IReadOnlyCollection<DeviceBase>> ListAllDevicesAsync(DeviceDiscoveryOption options, CancellationToken cancellationToken)

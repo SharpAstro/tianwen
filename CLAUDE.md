@@ -437,7 +437,8 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
   cooling ramp, `CameraCoolingRamp`.
 - A device is read through `DeviceHubReadingExtensions`; the node never reads a device a run holds.
 - The node writes and reads a profile through `NodeProfiles` (a stale revision is a 412).
-- **Over TCP, seeing is free and a command needs control** (`NodeAccessGate`); a new route goes in its surface's group.
+- **Over TCP, seeing is free and a command needs control** (`NodeAccessGate`); a new route goes in its surface's group. A `Host` that is no address, `localhost` or this computer's name is a 421
+  and a browser `Origin` outside the node's network a 403 (`NodeHostRule`); a revoke ends what the grant made (`NodeGrantOrigins`).
 - The node keeps the computer awake while it holds hardware (`NodeKeepsAwake`, a power request object).
 - **Local-only is one decision per process, `LocalOnlyMode`**; a new network bind asks it (`LocalOnlyModeSourceTests`).
 - **Remote rigs:** selecting a rig changes what you look at, never what this node owns. One `LiveSessionState` per view
@@ -446,8 +447,9 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
   0 or a non-finite double; a serialised property with a default is `set`, never `init`.
 - Polling is authoritative, the WebSocket a hint; every broadcast event is one the mirror handles; every request has a
   time budget, filtered on the ORIGINAL token. A member added to `LiveSessionState` goes into `MirrorParityTests`.
-- Control of a rig is its connection's (`NodeGrants`, the credential store). A run's notes are worded once
-  (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
+- **Control of a rig is a key its window holds** (`RigKeys`, by node id; paired by two typed codes), never a token; a window that holds a rig's key never goes on over plain HTTP, and one that paired but cannot read it opens nothing.
+- **A rig is chosen by its binding, never by a name**, and commanded only over the connection to its key; this computer's own node is the one behind its socket or one it paired with, and `tianwen node` talks to the socket only.
+- A run's notes are worded once (`SessionNotes`); whether a rig answers is one rule, `ISessionTelemetry.Contact`.
 
 ### Images and files
 

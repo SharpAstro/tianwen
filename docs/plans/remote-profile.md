@@ -317,7 +317,7 @@ constraint):
    transport here is the native v1 JSON + imagebytes-style framing, not the Alpaca schema.
 
 Explicitly **not** in Part 2 (deferred): hosted polar-alignment / planetary / preview modes (all
-GUI-driven today), profile *editing* endpoints, auth/TLS (LAN-trust stands; see Security).
+GUI-driven today), profile *editing* endpoints, auth/TLS (LAN-trust stood until P6b and #2981; see Security).
 
 ### Candidate: serve item 2.9 as an ASCOM **Alpaca server** instead of a bespoke hub API
 
@@ -845,8 +845,10 @@ mutating endpoint was already unauthenticated before this plan**, so discovery m
 privileged. **P6b of [hardware-in-the-server.md](hardware-in-the-server.md) (decision 13, #1021) changed the second
 half**: over TCP a client sees freely and commands only once the rig's machine has granted it control, and another
 application only from an address or host name the rig's owner allowed
-([../architecture/hosting-api.md](../architecture/hosting-api.md), "Who may command the node over TCP"). It is still
-plain HTTP, so TLS remains a separate plan for the server as a whole.
+([../architecture/hosting-api.md](../architecture/hosting-api.md), "Who may command the node over TCP"). **Since
+#2981 a window and a rig pair by two typed codes and everything between them is encrypted** (no token is taken); what
+a window only watches, and what Alpaca and ninaAPI clients say, is still plain HTTP, and TLS for the server as a whole
+remains a separate plan.
 
 One thing to be explicit about: **the device lease is coordination, not a security boundary.** It
 stops a second *well-behaved* client from stealing a rig mid-night; it does not stop anyone on the
@@ -885,7 +887,8 @@ the current "TianWen does not model this that way". A conformance grind, not a d
 
 Tracked by #886.
 
-Two distinct ports, both plain unencrypted -- no TLS/auth on either (see Security below):
+Two distinct ports. The discovery port is plain and unauthenticated; the node's TCP port takes plain HTTP and the
+encrypted connections of a paired window side by side (#2981, see Security below):
 
 - **UDP 38821** -- `LanProtocol.DiscoveryPort`, the shared LAN.Lib broadcast domain. Which way it has
   to be open depends on what a node does there. `tianwen-server` only announces (`Listen = false`): it
@@ -927,9 +930,11 @@ first-run helper -- not done as part of P1, noted here so it isn't lost.
 
 ## Security
 
-The server binds `0.0.0.0:1888` plain HTTP. Discovery makes nodes *findable*, not more privileged. Since P6b of
+The server binds `0.0.0.0:1888`. Discovery makes nodes *findable*, not more privileged. Since P6b of
 [hardware-in-the-server.md](hardware-in-the-server.md) (#1021) a command over TCP needs control the rig's machine
-granted (see "Auth / TLS" above); TLS and a bind-address setting remain a separate plan for the server as a whole.
+granted (see "Auth / TLS" above), which since #2981 is a key the window holds, over a connection encrypted to the rig's
+own. Seeing and other applications stay plain HTTP; TLS and a bind-address setting remain a separate plan for the server
+as a whole.
 
 ## Open questions
 
@@ -1158,8 +1163,8 @@ DTOs + `HostingJsonContext`) and `TianWen.RemoteClient` (`TianWenNodeClient`, `T
   `ImmutableArray<RigCard>` snapshot, never a live state. It commands no hardware; since P6b its cards say who may
   command each rig (`RigSharing`), a rig this client watches offers Ask to control, and the rig on show has its
   Sharing panel under the board, whose every action is an access signal naming the card's binding.
-- **Control of a rig is its connection's** (P6b, #1021): a token lives in the credential store by node id (`NodeGrants`),
+- **Control of a rig is its connection's** (P6b, #1021): the rig's key lives in the credential store by node id (`RigKeys`, since the pairing of #2981),
   never a binding file; `NodeConnection` reads `MayCommand` and `Access` at first contact, on `ACCESS-CHANGED` and every
-  30 s, and forgets a token the node no longer holds; `AskForControlAsync` polls its request alive and, granted, reopens
-  the event socket so the node counts it. A request to this computer's rig is put to whoever is at it over everything, as
-  the quit's question is (`ControlRequestQuestion`): Enter declines, A allows, Escape answers later.
+  30 s; `AskForControlAsync` pairs by two codes, and its caller then connects anew, encrypted. A request to this
+  computer's rig is put to whoever is at it over everything, as the quit's question is (`ControlRequestQuestion`): typing
+  the code the asking window shows and Enter allows it, Decline declines, and Escape answers later.

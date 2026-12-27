@@ -268,7 +268,7 @@ namespace TianWen.UI.Abstractions
                 hit: new HitResult.ButtonHit("GuideStarClear")).WAuto();
 
             var controls = Layout.Builder.HStack(button, calibrate, guide, exposure.WFixed(150f), gain.WFixed(150f), darksButton, darkCount.WFixed(120f), auto, clear,
-                    Layout.Builder.Text(quiet ?? status, BaseFontSize * 0.85f, DimText).Stretch())
+                    Quiet(Layout.Builder.Text(quiet ?? status, BaseFontSize * 0.85f, DimText), quiet).Stretch())
                 .WithGap(BasePadding).Pad(BasePadding).Bg(HeaderBg);
 
             // A press on the frame picks the star nearest it, mapped through the viewer that drew the frame.
@@ -486,7 +486,7 @@ namespace TianWen.UI.Abstractions
             };
             if (quiet is not null)
             {
-                headerItems.Add(Layout.Builder.Text(quiet, BaseFontSize * 0.9f, GuiTheme.Palette.Warn).Stretch());
+                headerItems.Add(Quiet(Layout.Builder.Text(quiet, BaseFontSize * 0.9f, GuiTheme.Palette.Warn), quiet).Stretch());
             }
             headerItems.Add(Layout.Builder.Text(GuiderActions.FormatRmsSummary(State.LastGuideStats),
                 BaseFontSize * 0.9f, BodyText, TextAlign.Far).Stretch());
@@ -537,6 +537,9 @@ namespace TianWen.UI.Abstractions
                 .Bg(ContentBg);
         }
 
+        /// <summary><paramref name="node"/> with a quiet rig's sentence on hover, which may be longer than its line (#2981).</summary>
+        private static Layout.Node Quiet(Layout.Node node, string? quiet) => quiet is null ? node : node.WithTooltip(quiet);
+
         /// <summary>Placeholder chrome: the reason in the header strip plus a large centred copy in
         /// the body, as one tree. A quiet rig's word (<paramref name="quiet"/>) takes the header, since the reason is then
         /// only what the node last said.</summary>
@@ -546,7 +549,7 @@ namespace TianWen.UI.Abstractions
                         TextAlign.Center, TextAlign.Center).Stretch(),
                     Layout.Builder.Top(
                         Layout.Builder.HStack(
-                                Layout.Builder.Text(quiet ?? text, BaseFontSize, quiet is null ? PlaceholderText : GuiTheme.Palette.Warn).Stretch())
+                                Quiet(Layout.Builder.Text(quiet ?? text, BaseFontSize, quiet is null ? PlaceholderText : GuiTheme.Palette.Warn), quiet).Stretch())
                             .Pad(BasePadding).Bg(HeaderBg),
                         BaseHeaderHeight))
                 .Bg(ContentBg);

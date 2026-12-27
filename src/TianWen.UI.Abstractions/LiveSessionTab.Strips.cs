@@ -179,7 +179,7 @@ namespace TianWen.UI.Abstractions
                 if (RemoteRigActions.DescribeContact(state.Contact, binding: null, timeProvider.GetUtcNow()) is { } quiet)
                 {
                     var quietX = pillX + pillW + pad;
-                    RenderLayout(Layout.Builder.Text(quiet, BaseFontSize, GuiTheme.Palette.Warn, TextAlign.Near, TextAlign.Center),
+                    RenderLayout(Layout.Builder.Text(quiet, BaseFontSize, GuiTheme.Palette.Warn, TextAlign.Near, TextAlign.Center).WithTooltip(quiet),
                         new RectF32(quietX, rect.Y, MathF.Max(0f, rect.X + rect.Width - pad - quietX), rect.Height));
                 }
 
@@ -210,11 +210,13 @@ namespace TianWen.UI.Abstractions
             }
             progressParts += $"  Exp: {LiveSessionActions.FormatDuration(state.TotalExposureTime)}";
 
+            var activity = Layout.Builder.Text(activityText, BaseFontSize, quietText is null ? BodyText : GuiTheme.Palette.Warn,
+                TextAlign.Near, TextAlign.Center);
             var runTree = Layout.Builder.HStack(
                     Layout.Builder.Text(label, BaseFontSize * 0.9f, GuiTheme.InkOn(pillColor), TextAlign.Center, TextAlign.Center)
                         .WFixed(140f).HStar().Bg(pillColor),
-                    Layout.Builder.Text(activityText, BaseFontSize, quietText is null ? BodyText : GuiTheme.Palette.Warn,
-                        TextAlign.Near, TextAlign.Center).WStar(),
+                    // A quiet rig's sentence may be longer than the strip has room for, so it is the hover too.
+                    (quietText is null ? activity : activity.WithTooltip(quietText)).WStar(),
                     Layout.Builder.Text(progressParts, BaseFontSize, DimText, TextAlign.Far, TextAlign.Center).WStar())
                 .WithGap(BasePadding).Pad(BasePadding);
             RenderLayout(runTree, rect);
@@ -313,17 +315,88 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// A request for control of this computer's rig (P6b, <see cref="ControlRequestQuestion"/>): a centred card over
-        /// everything but the quit's question, Decline the default on the right, Allow a standard button on the left, so
-        /// handing the rig to another computer is never the default. Enter declines, A allows and Escape answers later (handled in <c>.Input</c>).
+        /// everything but the quit's question. The asking window's code is typed where Allow would stand, with Decline beside
+        /// it; a code that was right shows the second one, large, until it is closed (#2981).
         /// </summary>
-        private void RenderControlRequest(RectF32 contentRect, PendingControlRequestDto request)
+        private void RenderControlRequest(RectF32 contentRect, LiveSessionState state, PendingControlRequestDto request)
         {
+            var reply = state.ControlReply;
+            if (reply is { SecondCode: { } second } && reply.RequestId == request.Id)
+            {
+                RenderLayout(QuestionCard.Build("ControlRequestBackdrop", StatusSlewing, ControlRequestQuestion.Title,
+                    ControlRequestQuestion.SecondCodeMessage, SecondCode(second),
+                    QuestionButton("Close", Layout.ButtonKind.Standard, "ControlRequestClose",
+                        () => PostSignal(new CloseSecondCodeSignal()))), contentRect);
+                return;
+            }
+
+            var field = state.ControlCode;
+            field.Send = code => PostSignal(new TypeControlCodeSignal(request.Id, code));
+            field.Cancel = () => PostSignal(new DismissControlRequestSignal());
+            var keys = QuestionCard.Keys(ControlRequestQuestion.KeyHint);
+            var note = ControlRequestQuestion.TriesLeft(reply) is { } tries
+                ? Layout.Builder.VStack(QuestionCard.Note(tries, GuiTheme.Palette.BodyText), keys).WithGap(GuiTheme.Metrics.Padding).WStar()
+                : keys;
             RenderQuestionCard(contentRect, "ControlRequestBackdrop", ControlRequestQuestion.Title,
-                ControlRequestQuestion.Message(request), QuestionCard.Keys(ControlRequestQuestion.KeyHint),
-                QuestionButton("Allow", Layout.ButtonKind.Standard, "ControlRequestAllow",
-                    () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: true))),
-                QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
-                    () => PostSignal(new AnswerControlRequestSignal(request.Id, Allow: false))));
+                ControlRequestQuestion.Message(request), note,
+                QuestionButton("Later", Layout.ButtonKind.Standard, "ControlRequestLater",
+                    () => PostSignal(new DismissControlRequestSignal())),
+                Layout.Builder.HStack(
+                        Layout.Builder.TextInput(field.Input, GuiTheme.Metrics.BaseFontSize * 1.2f).WStar().HStar(),
+                        QuestionButton("Decline", Layout.ButtonKind.Standard, "ControlRequestDecline",
+                            () => PostSignal(new DeclineControlRequestSignal(request.Id))).WStar())
+                    .WithGap(GuiTheme.Metrics.Padding).WStar());
+        }
+
+        private static Layout.Node SecondCode(string code) => Layout.Builder.VStack(
+                Layout.Builder.Text(code, GuiTheme.Metrics.BaseFontSize * 3f, GuiTheme.Palette.BodyText, TextAlign.Center).WStar(),
+                QuestionCard.Note(ControlRequestQuestion.SecondCodeStays, GuiTheme.Palette.BodyText),
+                QuestionCard.Keys(ControlRequestQuestion.SecondCodeKeyHint))
+            .WithGap(GuiTheme.Metrics.Padding).WStar();
+
+        // The request whose field has, or had, the keyboard, and what had it before.
+        private string? _codeFocusedFor;
+        private TextInputState? _focusBeforeCode;
+
+        /// <summary>
+        /// Gives the code's field the keyboard as its question opens, and gives it back where it was once the card has no
+        /// field any more. The quit's question stands above, and its keys are not the field's while it does.
+        /// </summary>
+        private void FocusTheCode(LiveSessionState state)
+        {
+            var input = state.ControlCode.Input;
+            var asks = state.ControlRequest is { } request
+                && !(state.ControlReply is { SecondCode: not null } reply && reply.RequestId == request.Id)
+                ? request.Id
+                : null;
+            if (asks is null)
+            {
+                if (_codeFocusedFor is not null)
+                {
+                    Ui.Focus.BlurIfFocused(input);
+                    if (Ui.Focus.Current is null && _focusBeforeCode is { } before)
+                    {
+                        Ui.Focus.Focus(before);
+                    }
+                    (_codeFocusedFor, _focusBeforeCode) = (null, null);
+                }
+                return;
+            }
+            if (state.QuitDialog is not null)
+            {
+                Ui.Focus.BlurIfFocused(input);
+                return;
+            }
+            if (!string.Equals(_codeFocusedFor, asks, StringComparison.Ordinal))
+            {
+                _codeFocusedFor = asks;
+                _focusBeforeCode = ReferenceEquals(Ui.Focus.Current, input) ? null : Ui.Focus.Current;
+                Ui.Focus.Focus(input);
+            }
+            else if (Ui.Focus.Current is null)
+            {
+                Ui.Focus.Focus(input);
+            }
         }
 
         /// <summary>One question over everything (a session's prompt, a request for control, the quit's), on a <see cref="QuestionCard"/> with its two answers.</summary>

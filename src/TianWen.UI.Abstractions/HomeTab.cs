@@ -107,7 +107,7 @@ namespace TianWen.UI.Abstractions
             }
             else
             {
-                PostSignal(new SelectRemoteRigSignal(card.Title, openTab));
+                PostSignal(new SelectRemoteRigSignal(card.BindingId, OpenTab: openTab));
             }
         };
     }

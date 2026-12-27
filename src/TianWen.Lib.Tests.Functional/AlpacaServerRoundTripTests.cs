@@ -40,6 +40,7 @@ namespace TianWen.Lib.Tests.Functional
     {
         private WebApplication? _app;
         private HttpClient? _client;
+        private HttpClient? _owner;
         private string _baseUrl = "";
         private IDeviceHub? _hub;
         private Uri? _mountUri;
@@ -48,7 +49,7 @@ namespace TianWen.Lib.Tests.Functional
         public async ValueTask InitializeAsync()
         {
             var builder = WebApplication.CreateBuilder();
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.WebHost.ListenOnLoopbackAsANode();
             builder.Logging.ClearProviders();
 
             var fakeExternal = new FakeExternal(outputHelper, _folders.Create("twalp_"));
@@ -71,9 +72,10 @@ namespace TianWen.Lib.Tests.Functional
             _baseUrl = _app.Urls.First();
             // Over TCP a node refuses a command without a grant, and another application's unless allowed (P6b, #1021):
             // the test's clients are both.
-            var grant = await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken);
+            // The Alpaca application talks plain HTTP from an allowed address; only the profile's writes need a TianWen
+            // client's control.
+            _owner = (await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken)).CreateHttpClient();
             _client = new HttpClient { BaseAddress = new Uri(_baseUrl) };
-            _client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", grant.Token);
             _hub = _app.Services.GetRequiredService<IDeviceHub>();
 
             _mountUri = new Uri("Mount://FakeDevice/FakeMount1?latitude=48.2&longitude=16.3");
@@ -120,7 +122,7 @@ namespace TianWen.Lib.Tests.Functional
             var setBody = new StringContent(
                 $$"""{"profileId":"{{profile.ProfileId}}"}""",
                 System.Text.Encoding.UTF8, "application/json");
-            var set = await _client!.PutAsync("/api/v1/session/profile", setBody, TestContext.Current.CancellationToken);
+            var set = await _owner!.PutAsync("/api/v1/session/profile", setBody, TestContext.Current.CancellationToken);
             set.EnsureSuccessStatusCode();
         }
 
@@ -130,6 +132,7 @@ namespace TianWen.Lib.Tests.Functional
         public async ValueTask DisposeAsync()
         {
             _client?.Dispose();
+            _owner?.Dispose();
             if (_app is not null)
             {
                 await _app.StopAsync(TestContext.Current.CancellationToken);

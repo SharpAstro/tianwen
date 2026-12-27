@@ -69,6 +69,19 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public async Task ThatTheComputerIsPairedWithTheRigSurvivesTheDisk()
+        {
+            var external = FreshExternal();
+            var binding = Binding(address: "http://192.168.1.50:1888/");
+            binding.Paired = true;
+
+            await RemoteRigPersistence.SaveAsync(binding, external, TestContext.Current.CancellationToken);
+            var loaded = await RemoteRigPersistence.LoadAllAsync(external, null, TestContext.Current.CancellationToken);
+
+            loaded.ShouldHaveSingleItem().Paired.ShouldBeTrue();
+        }
+
+        [Fact]
         public async Task TheLastSeenStampRoundTripsThroughDisk()
         {
             var external = FreshExternal();
@@ -509,14 +522,15 @@ namespace TianWen.Lib.Tests
             BlockBindingWrites(external);
             var rigs = new RemoteRigRegistry();
             var contexts = new ViewContexts();
-            rigs.SetBindings([Binding(alias: "Shed", address: RefusedAddress)]);
+            var shed = Binding(alias: "Shed", address: RefusedAddress);
+            rigs.SetBindings([shed]);
 
             try
             {
-                // No peer table, so the alias resolves against the bindings already on disk -- the path a
+                // No peer table, so the choice resolves against the bindings already on disk -- the path a
                 // rig that is not announcing right now takes.
                 var outcome = await RemoteRigActions.SelectAsync(
-                    "Shed", rigs, contexts, new GuiAppState(), external, RealClock(), NullLogger.Instance,
+                    shed.BindingId, nodeId: null, rigs, contexts, new GuiAppState(), external, RealClock(), NullLogger.Instance,
                     TestContext.Current.CancellationToken);
 
                 outcome.Severity.ShouldBe(NotificationSeverity.Warning);

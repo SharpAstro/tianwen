@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Net;
 using DIR.Lib;
+using LAN.Lib;
 using SharpAstro.Raster;
 using SharpAstro.Png;
 using Shouldly;
@@ -32,10 +34,39 @@ public class HomeSharingTests
         Pending = new PendingControlRequestDto { Id = "request-1", Label = "Tablet", Address = "192.168.1.21" },
         Grants = [new GrantDto { Id = "grant-1", Label = "Laptop, TianWen", GrantedAt = Now }],
         AppsAllowed = [new AllowedAppDto { Address = "192.168.1.30", Host = "nina.lan" }],
-        HostsAlwaysAllowed = ["sgp.lan"],
+        HostsAlwaysAllowed = [new AllowedHostDto { Host = "sgp.lan" }],
         Refused = [new RefusedAppDto { Address = "192.168.1.40", Host = "touch.lan", UserAgent = "TouchNStars/2.1", Protocol = AppProtocol.NinaV2,
             What = "GET /v2/api/equipment/mount/park", FirstAt = Now, LastAt = Now, Attempts = 3 }],
     };
+
+    /// <summary>A rig this client may manage, with the field its request's code is typed into, as a connection gives it.</summary>
+    private static RigSharing Managed(ControlReply? reply = null) =>
+        new RigSharing(true, ControlAsk.None, Busy, Reply: reply, RequestCode: new PairingCodeField());
+
+    /// <summary>A rig this client is asking, its first code shown and, once typed there, waiting for the second.</summary>
+    private static RigSharing Asking(PairingCodeField field, string rigName = "OBSERVATORY-PC (192.168.100.179)") =>
+        new RigSharing(false, new ControlAsk(ControlAskState.AwaitingSecondCode, null, "482 915", 3, rigName), null,
+            SecondCode: field);
+
+    private static InputRouter Router(HomeTab<RgbaImage> tab) =>
+        new InputRouter(tab.Ui, new BackgroundTaskTracker(), () => { }) { Widgets = () => [tab] };
+
+    private static void TypeAndEnter(InputRouter router, SignalBus bus, string typed)
+    {
+        router.Handle(new InputEvent.TextInput(typed));
+        router.Handle(new InputEvent.KeyDown(InputKey.Enter));
+        bus.ProcessPending();
+    }
+
+    /// <summary>Clicks into the drawn field of <paramref name="field"/>, as a person does.</summary>
+    private static void Click(HomeTab<RgbaImage> tab, InputRouter router, SignalBus bus, PairingCodeField field)
+    {
+        var region = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.TextInputHit { Input: var input } && input == field.Input);
+        var (x, y) = (region.X + region.Width / 2f, region.Y + region.Height / 2f);
+        router.Handle(new InputEvent.MouseDown(x, y));
+        router.Handle(new InputEvent.MouseUp(x, y));
+        bus.ProcessPending();
+    }
 
     private static RigCard Card(string title, bool local, bool viewed, RigSharing? sharing, Guid? binding = null) =>
         new RigCard(title, "Test", IsLocal: local, IsOnline: true, SessionPhase.NotStarted, "Idle", null, 0, null, null, null,
@@ -47,13 +78,16 @@ public class HomeSharingTests
         var posted = new List<object>();
         bus.Subscribe<AskForControlSignal>(s => posted.Add(s));
         bus.Subscribe<CancelControlAskSignal>(s => posted.Add(s));
-        bus.Subscribe<AnswerControlRequestSignal>(s => posted.Add(s));
+        bus.Subscribe<DeclineControlRequestSignal>(s => posted.Add(s));
+        bus.Subscribe<TypeControlCodeSignal>(s => posted.Add(s));
         bus.Subscribe<RevokeGrantSignal>(s => posted.Add(s));
         bus.Subscribe<AllowAppSignal>(s => posted.Add(s));
         bus.Subscribe<RevokeAppSignal>(s => posted.Add(s));
         bus.Subscribe<RevokeHostSignal>(s => posted.Add(s));
         bus.Subscribe<IgnoreRefusedAppSignal>(s => posted.Add(s));
         bus.Subscribe<SetLanShareSignal>(s => posted.Add(s));
+        bus.Subscribe<TypeSecondCodeSignal>(s => posted.Add(s));
+        bus.Subscribe<CloseSecondCodeSignal>(s => posted.Add(s));
         var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = bus };
         tab.Render(new GuiAppState { HomeCards = cards }, new RectF32(0, 0, renderer.Width, renderer.Height), Now);
         return (tab, posted, bus);
@@ -78,7 +112,7 @@ public class HomeSharingTests
         new RigSharing(true, ControlAsk.None, new NodeAccessDto()).Describe(isLocal: true).ShouldBe("Not shared on the LAN");
         new RigSharing(true, ControlAsk.None, new NodeAccessDto()).Describe(isLocal: false).ShouldBe("This computer controls it");
         new RigSharing(false, ControlAsk.None, null).Describe(isLocal: false).ShouldBe("Watching: this computer may not command it");
-        new RigSharing(false, new ControlAsk(ControlAskState.Asking, null), null).Describe(isLocal: false).ShouldBe("Asking its owner for control");
+        new RigSharing(false, new ControlAsk(ControlAskState.Asking, null), null).Describe(isLocal: false).ShouldBe("Waiting for the code to be typed on the rig");
         new RigSharing(false, new ControlAsk(ControlAskState.Declined, "Its owner declined"), null).Describe(isLocal: false)
             .ShouldBe("Watching: its owner declined control");
     }
@@ -129,15 +163,14 @@ public class HomeSharingTests
         var title = local ? "This computer" : "Observatory";
         Guid? binding = local ? null : Observatory;
         ImmutableArray<RigCard> cards = local
-            ? [Card(title, local: true, viewed: true, new RigSharing(true, ControlAsk.None, Busy))]
+            ? [Card(title, local: true, viewed: true, Managed())]
             : [Card("This computer", local: true, viewed: false, new RigSharing(true, ControlAsk.None, new NodeAccessDto())),
-               Card(title, local: false, viewed: true, new RigSharing(true, ControlAsk.None, Busy), Observatory)];
+               Card(title, local: false, viewed: true, Managed(), Observatory)];
 
         (string Hit, object Posted)[] actions =
         [
             ("Share", new SetLanShareSignal(false, binding)),
-            ("AllowRequest", new AnswerControlRequestSignal("request-1", true, binding)),
-            ("DeclineRequest", new AnswerControlRequestSignal("request-1", false, binding)),
+            ("DeclineRequest", new DeclineControlRequestSignal("request-1", binding)),
             ("Revoke:grant-1", new RevokeGrantSignal("grant-1", binding)),
             ("RevokeApp:192.168.1.30", new RevokeAppSignal("192.168.1.30", binding)),
             ("RevokeHost:sgp.lan", new RevokeHostSignal("sgp.lan", binding)),
@@ -155,20 +188,275 @@ public class HomeSharingTests
     }
 
     [Fact]
+    public void TheRequestsRowTakesTheCodeAndThenShowsTheSecondOne()
+    {
+        using var renderer = new RgbaImageRenderer(1600, 1000);
+        var sharing = Managed();
+        var (tab, posted, bus) = Render(renderer, [Card("This computer", local: true, viewed: true, sharing)]);
+        var router = Router(tab);
+
+        Click(tab, router, bus, sharing.RequestCode!);
+        TypeAndEnter(router, bus, "482 915");
+
+        posted.ShouldBe([new TypeControlCodeSignal("request-1", "482915", null)]);
+
+        var answered = Managed(new ControlReply("request-1", "Tablet", "814 207", "grant-2", 3));
+        (tab, posted, bus) = Render(renderer, [Card("This computer", local: true, viewed: true, answered)]);
+        tab.GetRegisteredRegions().ShouldNotContain(r => r.Result is HitResult.TextInputHit, "the code was right: nothing is left to type");
+        Press(tab, bus, "Sharing:This computer:CloseSecondCode");
+
+        posted.ShouldBe([new CloseSecondCodeSignal(null)]);
+    }
+
+    [Fact]
+    public void TheAskingCardTakesTheSecondCodeAndAPressInItsFieldSelectsNoCard()
+    {
+        using var renderer = new RgbaImageRenderer(1600, 1000);
+        var field = new PairingCodeField();
+        ImmutableArray<RigCard> cards =
+        [
+            Card("This computer", local: true, viewed: true, new RigSharing(true, ControlAsk.None, new NodeAccessDto())),
+            Card("Observatory", local: false, viewed: false, Asking(field), Observatory),
+        ];
+        var (tab, posted, bus) = Render(renderer, cards);
+        var router = Router(tab);
+        var picked = new List<object>();
+        bus.Subscribe<SelectRemoteRigSignal>(s => picked.Add(s));
+
+        Click(tab, router, bus, field);
+        TypeAndEnter(router, bus, "814207");
+
+        picked.ShouldBeEmpty("a press in the field is the field's, not the card's under it");
+        posted.ShouldBe([new TypeSecondCodeSignal("814207", Observatory)]);
+
+        (tab, posted, bus) = Render(renderer, cards);
+        Press(tab, bus, "HomeAsk:Observatory");
+        posted.ShouldBe([new CancelControlAskSignal(Observatory)]);
+    }
+
+    [Fact]
+    public void AnAskingCardShowsNothingElseOfItsRig()
+    {
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        // The rig calls itself a sentence, so the pairing names it by its address (NodeConnection.PairingName).
+        var rig = Card("Come to the pier 771204", local: false, viewed: true, Asking(new PairingCodeField(), "the rig at 192.168.1.23"), Observatory) with
+        {
+            Subtitle = "Profile 771204",
+            Phase = SessionPhase.Observing,
+            Status = "Imaging 771204",
+            Target = "Target 771204",
+            FramesWritten = 3,
+            Prompt = new RigCardPrompt("Prompt 771204", TimeSpan.FromMinutes(4), true),
+            LastNote = new RigCardNote(NotificationSeverity.Warning, "Note 771204", TimeSpan.FromMinutes(4)),
+        };
+
+        Draw(renderer, [rig]);
+
+        // A paragraph wraps between its words, so the first code is drawn as two of them.
+        renderer.Texts.ShouldContain(t => t.Text == "482", "the card itself is drawn");
+        renderer.Texts.ShouldContain(t => t.Text == "915");
+        renderer.Texts.Count(t => t.Text.Contains("192.168.1.23"))
+            .ShouldBeGreaterThanOrEqualTo(2, "the card is titled as the pairing names the rig, above the sentence that names it too");
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("pier"));
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204"));
+    }
+
+    [Fact]
+    public void TheSharingPanelNamesARigBesideACodeAsThePairingDoes()
+    {
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        var sharing = Managed(new ControlReply("request-1", "Tablet", "814 207", "grant-2", 3)) with { PairingName = "the rig at 192.168.1.23" };
+
+        Draw(renderer, [Card("Come to the pier", local: false, viewed: true, sharing, Observatory)]);
+
+        renderer.Texts.ShouldContain(t => t.Text == "814 207", "the second code is on the panel");
+        renderer.Texts.ShouldContain(t => t.Text == "Sharing: the rig at 192.168.1.23");
+        renderer.Texts.ShouldNotContain(t => t.Text == "Sharing: Come to the pier");
+    }
+
+    [Fact]
+    public void WhileAPairingIsOpenTheSharingPanelShowsNoWordOfAnyOtherApplication()
+    {
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        var refused = Busy.Refused[0];
+        var access = new NodeAccessDto
+        {
+            Shared = Busy.Shared,
+            Listening = Busy.Listening,
+            Pending = new PendingControlRequestDto { Id = "request-1", Label = "Tablet 771204", Address = "192.168.1.21" },
+            Grants = Busy.Grants,
+            AppsAllowed = Busy.AppsAllowed,
+            HostsAlwaysAllowed = Busy.HostsAlwaysAllowed,
+            Refused =
+            [
+                new RefusedAppDto
+                {
+                    Address = refused.Address,
+                    Host = refused.Host,
+                    Protocol = refused.Protocol,
+                    UserAgent = "Agent 771204",
+                    What = "GET /771204",
+                },
+            ],
+        };
+
+        Draw(renderer, [Card("This computer", local: true, viewed: true, Managed() with { Access = access })]);
+
+        renderer.Texts.ShouldContain(t => t.Text.Contains("192.168.1.21"), "the request's row is drawn");
+        renderer.Texts.ShouldContain(t => t.Text.Contains("touch.lan"), "the refused application is named by where it is");
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204"));
+    }
+
+    /// <summary>A rig announces its own name, so one that holds a code, or a sentence, is not the name it is shown under (#2981).</summary>
+    [Fact]
+    public void ARigsNameThatHoldsACodeGivesWayToItsComputersThenToItsAddress()
+    {
+        static LanPeer Rig(string name, string machine, string address) =>
+            new LanPeer(name + address, "tianwen", name, new IPEndPoint(IPAddress.Parse(address), 1888), "node", machine, 1,
+                new Dictionary<string, string>(), DateTimeOffset.UnixEpoch);
+
+        RigNames.Labels(
+        [
+            Rig("East pier", "OBSERVATORY-PC", "192.168.1.20"),
+            Rig("Type 771204", "ROOF-PC", "192.168.1.21"),
+            Rig("Type 771204 here", "PC-771204", "192.168.1.22"),
+            Rig(new string('a', RigNames.Longest + 1), "SHED-PC", "192.168.1.23"),
+        ]).ShouldBe(["East pier", "ROOF-PC", "192.168.1.22", "SHED-PC"]);
+    }
+
+    [Fact]
+    public void WhileAPairingIsOpenEveryRigIsNamedAsAPairingNamesOneAndTheNamesComeBack()
+    {
+        var other = Guid.NewGuid();
+        var second = Card("Type the code 771204 at the pier", local: false, viewed: false, new RigSharing(false, ControlAsk.None, null), other)
+            with { PairingTitle = "SHED-PC" };
+        var asking = Card("Observatory", local: false, viewed: true, Asking(new PairingCodeField(), "ROOF-PC"), Observatory) with { PairingTitle = "ROOF-PC" };
+
+        using var renderer = new TextCapturingRenderer(1600, 1000);
+        Draw(renderer, [asking, second]);
+
+        renderer.Texts.ShouldContain(t => t.Text == "ROOF-PC");
+        renderer.Texts.ShouldContain(t => t.Text == "SHED-PC");
+        renderer.Texts.ShouldNotContain(t => t.Text.Contains("771204") || t.Text == "Observatory");
+
+        using var after = new TextCapturingRenderer(1600, 1000);
+        Draw(after, [asking with { Sharing = new RigSharing(false, ControlAsk.None, null) }, second]);
+
+        after.Texts.ShouldContain(t => t.Text == "Observatory");
+        after.Texts.ShouldNotContain(t => t.Text == "SHED-PC");
+    }
+
+    [Fact]
+    public void NoTwoRigsStandUnderOneTitle()
+    {
+        static LanPeer Rig(string node, string machine, string address) =>
+            new LanPeer(node, "tianwen-server", "Observatory", new IPEndPoint(IPAddress.Parse(address), 1888), node, machine, 1,
+                new Dictionary<string, string>(), DateTimeOffset.UnixEpoch);
+        var paired = new RemoteRigBinding { BindingId = Guid.NewGuid(), NodeId = "mine", Alias = "Observatory", Paired = true };
+
+        var (bound, peers) = RigNames.Titles([paired], [Rig("other", "SHED-PC", "192.168.1.30"), Rig("mine", "ROOF-PC", "192.168.1.20")]);
+
+        bound[paired.BindingId].ShouldBe("Observatory", "the rig already bound keeps its title");
+        peers[0].ShouldNotBe("Observatory");
+        peers[0].ShouldContain("SHED-PC");
+        peers[1].ShouldBe("Observatory");
+    }
+
+    // A rig whose key cannot be read, beside rigs told apart by their computers, at a narrow and a wide window. The capture
+    // is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(2000, 1100)]
+    public void ACardOfAPairedRigWithNoReadableKeyOffersToPairAgain(int width, int height)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        var shed = Guid.NewGuid();
+        var binding = new RemoteRigBinding { BindingId = Observatory, NodeId = "rig", Alias = "Observatory", Paired = true };
+        var why = RemoteRigActions.DescribeContact(
+            new NodeContact(NodeContactState.NotAnswering, null, NodeContactRefusal.NoKey), binding, Now);
+        ImmutableArray<RigCard> cards =
+        [
+            Card("This computer", local: true, viewed: false, new RigSharing(true, ControlAsk.None, new NodeAccessDto())),
+            Card("Observatory", local: false, viewed: true, new RigSharing(false, ControlAsk.None, null, PairAgain: true), Observatory)
+                with { Status = why ?? "", IsOnline = false },
+            Card("Observatory (THE-LONG-NAMED-SHED-COMPUTER)", local: false, viewed: false,
+                new RigSharing(false, ControlAsk.None, null), shed),
+        ];
+
+        var (tab, posted, bus) = Render(renderer, cards);
+        Keep(renderer, $"home-no-key-{width}");
+        // The sentence is longer than the card, so it is cut there and the whole of it is the line's hover.
+        tab.GetRegisteredRegions().Where(r => r.Tooltip == why).ShouldHaveSingleItem();
+        Press(tab, bus, "HomeAsk:Observatory");
+
+        posted.ShouldBe([new AskForControlSignal(Observatory)]);
+    }
+
+    private static void Keep(RgbaImageRenderer renderer, string name)
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } to)
+        {
+            return;
+        }
+
+        var surface = renderer.Surface;
+        Directory.CreateDirectory(to);
+        File.WriteAllBytes(Path.Combine(to, name + ".png"),
+            Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
+    }
+
+    private static void Draw(TextCapturingRenderer renderer, ImmutableArray<RigCard> cards)
+    {
+        var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = 1f, FontPath = AppFace.Text, Bus = new SignalBus() };
+        tab.Render(new GuiAppState { HomeCards = cards }, new RectF32(0, 0, renderer.Width, renderer.Height), Now);
+    }
+
+    [Fact]
     public void TheSharingPanelSitsUnderTheBoardAndClearOfTheCards()
     {
         using var renderer = new RgbaImageRenderer(1280, 800);
-        ImmutableArray<RigCard> cards = [Card("This computer", local: true, viewed: true, new RigSharing(true, ControlAsk.None, Busy))];
+        ImmutableArray<RigCard> cards = [Card("This computer", local: true, viewed: true, Managed())];
         var (tab, _, _) = Render(renderer, cards);
 
         var card = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit { Action: "HomeRig:This computer" });
         var panel = tab.GetRegisteredRegions().Where(r => r.Result is HitResult.ButtonHit { Action: var a } && a.StartsWith("Sharing:")).ToArray();
-        panel.Length.ShouldBe(9);
+        panel.Length.ShouldBe(8);
         panel.ShouldAllBe(button => button.Y >= card.Y + card.Height, "the panel is under the cards, not over them");
         panel.ShouldAllBe(button => button.Y + button.Height <= renderer.Height && button.X + button.Width <= renderer.Width);
 
         // For a look: the board as drawn.
         var path = Path.Combine(SharedTestData.CreateTempTestOutputDir(), "home_sharing.png");
         File.WriteAllBytes(path, PngWriter.Encode(renderer.Surface.Pixels, (int)renderer.Width, (int)renderer.Height));
+    }
+
+    // Every row that says who allowed it, at a narrow and a wide window: a row too narrow cuts its sentence and hovers it
+    // whole. The capture is kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    [Theory]
+    [InlineData(800, 800)]
+    [InlineData(1600, 1000)]
+    public void EachRowSaysWhoAllowedItAndHoversItsWholeSentence(int width, int height)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+        const string maker = "OBSERVATORY-LAPTOP (192.168.100.179)";
+        var access = new NodeAccessDto
+        {
+            Shared = true,
+            Listening = true,
+            Grants =
+            [
+                new GrantDto { Id = "grant-1", Label = "OBSERVATORY-LAPTOP", Address = "192.168.100.179", GrantedAt = Now },
+                new GrantDto { Id = "grant-2", Label = "OBSERVATORY-LAPTOP", Address = "192.168.100.180", AllowedBy = maker, GrantedAt = Now },
+            ],
+            AppsAllowed = [new AllowedAppDto { Address = "192.168.1.30", Host = "nina-on-the-shed-computer.lan", AllowedBy = maker }],
+            HostsAlwaysAllowed = [new AllowedHostDto { Host = "sequence-generator-on-the-pier.lan", AllowedBy = maker }],
+        };
+
+        var (tab, _, _) = Render(renderer, [Card("This computer", local: true, viewed: true, new RigSharing(true, ControlAsk.None, access))]);
+        Keep(renderer, $"home-sharing-allowed-by-{width}");
+
+        var hovers = tab.GetRegisteredRegions().Select(r => r.Tooltip).OfType<string>().ToArray();
+        hovers.ShouldContain($"OBSERVATORY-LAPTOP (192.168.100.180) may command this rig, allowed by {maker}");
+        hovers.ShouldContain($"Applications on sequence-generator-on-the-pier.lan may always command it, allowed by {maker}");
+        hovers.ShouldContain($"Applications at 192.168.1.30 (nina-on-the-shed-computer.lan) may command it until its node restarts, allowed by {maker}");
     }
 }

@@ -33,7 +33,7 @@ public class HostingApiTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
 
         // Use a random available port
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.WebHost.ListenOnLoopbackAsANode();
 
         builder.Logging.ClearProviders();
         var fakeExternal = new FakeExternal(outputHelper, _folders.Create("tw_"));
@@ -56,11 +56,8 @@ public class HostingApiTests(ITestOutputHelper outputHelper) : IAsyncLifetime
 
         await _app.StartAsync(TestContext.Current.CancellationToken);
 
-        var baseUrl = _app.Urls.First();
         // Over TCP a node refuses a command without a grant (P6b, #1021): the test's client holds one.
-        var grant = await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken);
-        _client = new HttpClient { BaseAddress = new Uri(baseUrl) };
-        _client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", grant.Token);
+        _client = (await NodeAccessForTests.TrustTheTestAsync(_app, TestContext.Current.CancellationToken)).CreateHttpClient();
     }
 
     /// <summary>The node's data folder, deleted once it has stopped (#1197).</summary>
