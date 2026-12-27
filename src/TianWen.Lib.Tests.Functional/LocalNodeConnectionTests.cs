@@ -1,6 +1,8 @@
 using DIR.Lib;
 using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using SharpAstro.AppShell;
 using NSubstitute;
 using Shouldly;
 using System;
@@ -82,6 +84,37 @@ public class LocalNodeConnectionTests(ITestOutputHelper outputHelper) : IDisposa
             }
             await _services.DisposeAsync();
             _cts.Dispose();
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ANodeOfAnotherAccountIsOnlyWatchedUntilPairedAndOneWithAnotherIdIsSaidToBeAnother()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var service = await NodeHarness.StartAsync(outputHelper, ct);
+        var folder = _folders.Create("twk");
+        var keys = new RigKeys(new FileCredentialStore(folder.FullName), folder, SystemTimeProvider.Instance, NullLogger.Instance);
+        var options = new LocalNodeOptions
+        {
+            SocketPath = NewSocketPath(), AnotherAccountProbe = service.Transport.BaseAddress, LocalOnly = LocalOnlyMode.Off,
+        };
+
+        var (unpaired, _) = await LocalNodeConnection.FindOrStartAsync(new ViewContexts(), new GuiAppState(), options, keys,
+            SystemTimeProvider.Instance, NullLogger.Instance, ct);
+        await using (var connection = unpaired.ShouldNotBeNull())
+        {
+            connection.CarriesSecrets.ShouldBeFalse("plain HTTP to a node of another account");
+            connection.MayCommand.ShouldBeFalse();
+            connection.AnotherNodeNote.ShouldBeNull("nothing was paired");
+        }
+
+        keys.KeepPairedLocalNode("a-node-that-is-not-there-any-more");
+        var (replaced, _) = await LocalNodeConnection.FindOrStartAsync(new ViewContexts(), new GuiAppState(), options, keys,
+            SystemTimeProvider.Instance, NullLogger.Instance, ct);
+        await using (var connection = replaced.ShouldNotBeNull())
+        {
+            connection.AnotherNodeNote.ShouldNotBeNull().ShouldContain("it is another");
+            connection.CarriesSecrets.ShouldBeFalse();
         }
     }
 

@@ -1313,7 +1313,7 @@ void OpenLaunchLink(string? link)
     }
     else
     {
-        bus.Post(new SelectRemoteRigSignal(view.DisplayName, GuiTab.Notifications));
+        bus.Post(new SelectRemoteRigSignal(NodeId: view.NodeId, OpenTab: GuiTab.Notifications));
     }
 }
 

@@ -116,8 +116,8 @@ namespace TianWen.UI.Abstractions
         {
             var profiles = State.AllProfiles;
             var rigs = RemoteRigActions.RigPeers(appState);
-            var rigLabels = LanPeer.ResolveLabels(rigs);
             var bound = State.BoundRigs;
+            var titles = RigNames.Titles(bound, rigs);
 
             // Each row carries its own action, so there is no second list indexed by position: adding a
             // row cannot get out of step with what choosing it does.
@@ -138,8 +138,10 @@ namespace TianWen.UI.Abstractions
 
             for (var i = 0; i < rigs.Count; i++)
             {
-                var label = rigLabels[i];
-                items.Add(DropdownItem<string>.Action($"{label} (remote)", () => PostSignal(new SelectRemoteRigSignal(label))));
+                var nodeId = rigs[i].NodeId;
+                var chosen = bound.FirstOrDefault(b => string.Equals(b.NodeId, nodeId, StringComparison.OrdinalIgnoreCase));
+                var signal = chosen is null ? new SelectRemoteRigSignal(NodeId: nodeId) : new SelectRemoteRigSignal(chosen.BindingId);
+                items.Add(DropdownItem<string>.Action($"{titles.Peers[i]} (remote)", () => PostSignal(signal)));
             }
 
             // Bound rigs discovery has not seen this run. Matched on node id, so a rig that is announcing
@@ -152,8 +154,8 @@ namespace TianWen.UI.Abstractions
                     continue;
                 }
 
-                var alias = binding.Alias;
-                items.Add(DropdownItem<string>.Action($"{alias} (offline)", () => PostSignal(new SelectRemoteRigSignal(alias))));
+                var bindingId = binding.BindingId;
+                items.Add(DropdownItem<string>.Action($"{titles.Bound[bindingId]} (offline)", () => PostSignal(new SelectRemoteRigSignal(bindingId))));
             }
 
             State.ProfileDropdown.Open(x, y, width, items.ToImmutable());

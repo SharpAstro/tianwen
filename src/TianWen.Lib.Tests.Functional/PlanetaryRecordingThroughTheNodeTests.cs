@@ -136,7 +136,7 @@ public class PlanetaryRecordingThroughTheNodeTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         await using var h = await GuiNodeHarness.StartAsync(output, ct);
         var (rigNode, rig, _) = await h.ConnectRigAsync(output, ct);
-        await GuiNodeHarness.GrantAsync(rigNode, rig, ct);
+        await h.GrantAsync(rigNode, rig, ct);
         var planetary = await CapturingAsync(h);
         var rigClient = NodeTestClients.ClientOf(rigNode.Client);
         (await rigClient.GetPlanetaryAsync(ct)).Value.ShouldNotBeNull().Running.ShouldBeTrue("premise: the capture is the rig's");

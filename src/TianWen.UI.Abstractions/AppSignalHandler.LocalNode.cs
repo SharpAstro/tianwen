@@ -50,7 +50,7 @@ namespace TianWen.UI.Abstractions
             _localNodeOptions = options;
             _localNodeIncludeFake = includeFake;
             var (connection, message) = await LocalNodeConnection.FindOrStartAsync(
-                _contexts, _appState, options, _appState.NodeGrants, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
+                _contexts, _appState, options, _appState.RigKeys, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
             if (connection is null)
             {
                 _appState.LocalNodeProblem = message;
@@ -74,7 +74,15 @@ namespace TianWen.UI.Abstractions
             // (RefreshNodeProfiles) took the first read itself, before the profile was chosen, and this one was then skipped as
             // already in flight or not due: the profile was counted known while still null, and the Equipment tab said "No
             // equipment profile configured" at start on a node that runs one (LocalProfileAtConnectTests).
-            await ChooseLocalProfileAsync(connection.Client, requestedProfile, cancellationToken).ConfigureAwait(false);
+            if (connection.AnotherNodeNote is { } another)
+            {
+                Notify(NotificationSeverity.Warning, $"{another}. It is watched until this computer pairs with it.");
+            }
+            // A node this window may only watch is not asked to change its profile.
+            if (connection.CarriesSecrets)
+            {
+                await ChooseLocalProfileAsync(connection.Client, requestedProfile, cancellationToken).ConfigureAwait(false);
+            }
             await connection.MaybeRefreshProfileAsync(cancellationToken).ConfigureAwait(false);
             _appState.LocalNode = connection;
             _appState.LocalProfileKnown = true;
@@ -141,7 +149,7 @@ namespace TianWen.UI.Abstractions
             }
 
             var (connection, message) = await LocalNodeConnection.FindOrStartAsync(
-                _contexts, _appState, options, _appState.NodeGrants, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
+                _contexts, _appState, options, _appState.RigKeys, _timeProvider, _logger, cancellationToken).ConfigureAwait(false);
             if (connection is null)
             {
                 Volatile.Write(ref _localNodeLostRetryTicks, _timeProvider.GetTimestamp());
@@ -154,7 +162,14 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            await ChooseLocalProfileAsync(connection.Client, profileId?.ToString(), cancellationToken).ConfigureAwait(false);
+            if (connection.AnotherNodeNote is { } another)
+            {
+                Notify(NotificationSeverity.Warning, $"{another}. It is watched until this computer pairs with it.");
+            }
+            if (connection.CarriesSecrets)
+            {
+                await ChooseLocalProfileAsync(connection.Client, profileId?.ToString(), cancellationToken).ConfigureAwait(false);
+            }
             await connection.MaybeRefreshProfileAsync(cancellationToken).ConfigureAwait(false);
             _appState.LocalNode = connection;
             _appState.LocalNodeProblem = null;

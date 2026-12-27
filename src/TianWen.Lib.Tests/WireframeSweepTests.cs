@@ -268,6 +268,10 @@ public class WireframeSweepTests
         ["live session, the quit asks"] = Asked("the quit"),
         ["live session, the quit asks with a camera to warm up"] = Asked("the quit with a camera to warm up"),
         ["live session, control is asked for"] = Asked("a request for control"),
+        ["live session, a wrong code was typed"] = Asked("a wrong code"),
+        ["live session, the second code is shown"] = Asked("the second code"),
+        ["home, this window asks for control"] = PairingHome(ControlAskState.Asking),
+        ["home, this window wants the second code"] = PairingHome(ControlAskState.AwaitingSecondCode),
         ["equipment, a profile switch is refused"] = Asked("a refused profile switch"),
         // Abort pressed on a running session: the question in Abort's place.
         ["live session, abort asks"] = (renderer, content, scale) =>
@@ -565,8 +569,12 @@ public class WireframeSweepTests
         ["live session, focused"] = ["Calibrating Guider", "40s left", "Downloading #24\u2026", "Abort"],
         ["live session, the quit asks"] = ["Quit TianWen", "Escape: stay", "Stop the rig and quit", "Leave the rig running"],
         ["live session, the quit asks with a camera to warm up"] = ["Quit TianWen", "Escape: stay", "Warm up and disconnect"],
-        ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Allow", "Decline"],
+        ["live session, control is asked for"] = [ControlRequestQuestion.Title, "Escape: answer later, on the Home card", "Later", "Decline"],
         ["equipment, a profile switch is refused"] = ["Cannot switch profile", "OK"],
+        ["live session, a wrong code was typed"] = [ControlRequestQuestion.Title, "Later", "Decline"],
+        ["live session, the second code is shown"] = [ControlRequestQuestion.Title, "814 207", "Close"],
+        ["home, this window asks for control"] = ["Cancel"],
+        ["home, this window wants the second code"] = ["Cancel"],
         ["equipment, the mount tracks"] = ["Tracking"],
         ["equipment, the mount slews"] = ["Slewing"],
     };
@@ -642,6 +650,22 @@ public class WireframeSweepTests
         var at = pointer(tab.ChartRect, state, renderer.Frame);
         renderer.Begin();
         tab.Render(state, content, time, at);
+        return Drawn(tab);
+    };
+
+    // A rig this window is pairing with (#2981): its card stands alone, with the first code and the field for the second.
+    private static Draw PairingHome(ControlAskState step) => (renderer, content, scale) =>
+    {
+        // With a bus, as the window has one: without it the card offers no Cancel.
+        var tab = new HomeTab<RgbaImage>(renderer) { DpiScale = scale, FontPath = AppFace.Text, Bus = new SignalBus() };
+        var ask = new ControlAsk(step, null, "482 915", step == ControlAskState.AwaitingSecondCode ? 2 : null, "OBSERVATORY-PC (192.168.100.179)");
+        var sharing = new RigSharing(false, ask, null, RequestCode: null, SecondCode: new PairingCodeField());
+        ImmutableArray<RigCard> cards =
+        [
+            HomeTabLayoutTests.Card("This computer", running: true, hfd: 2.41),
+            HomeTabLayoutTests.Card("Observatory on the hill, east pier") with { Sharing = sharing, BindingId = Guid.Empty },
+        ];
+        tab.Render(new GuiAppState { HomeCards = cards }, content, Now);
         return Drawn(tab);
     };
 

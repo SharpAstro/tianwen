@@ -453,17 +453,42 @@ namespace TianWen.UI.Abstractions
         /// A request for control of this computer's rig, put to whoever is at it (P6b of docs/plans/hardware-in-the-server.md,
         /// #1021), or null. Only ever set on this computer's view, by the handler's access poll, and drawn over everything by
         /// the Live Session tab, as the quit question is. The node keeps the request while its asker polls; this is the question.
+        /// Once its code was typed right it stays, with the second code (<see cref="ControlReply"/>), until that is closed or
+        /// the window that asked has connected (#2981).
         /// </summary>
         public PendingControlRequestDto? ControlRequest
         {
             get => Volatile.Read(ref _controlRequest);
             set
             {
+                // Digits typed for one request are no start of the next one's code.
+                if (value?.Id != _controlRequest?.Id)
+                {
+                    ControlCode.Clear();
+                }
                 Volatile.Write(ref _controlRequest, value);
                 NeedsRedraw = true;
             }
         }
         private PendingControlRequestDto? _controlRequest;
+
+        /// <summary>What the last code typed for <see cref="ControlRequest"/> came to, or null while none was.</summary>
+        public ControlReply? ControlReply
+        {
+            get => Volatile.Read(ref _controlReply);
+            set
+            {
+                if (!Equals(_controlReply, value))
+                {
+                    Volatile.Write(ref _controlReply, value);
+                    NeedsRedraw = true;
+                }
+            }
+        }
+        private ControlReply? _controlReply;
+
+        /// <summary>Where the code of the asking window is typed, for <see cref="ControlRequest"/>.</summary>
+        public PairingCodeField ControlCode { get; } = new PairingCodeField();
 
         /// <summary>
         /// OTA index currently targeted by keyboard shortcuts and mouse clicks in

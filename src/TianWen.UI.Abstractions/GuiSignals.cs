@@ -73,10 +73,12 @@ public readonly record struct SwitchProfileSignal(System.Guid ProfileId);
 /// <c>AppData/RemoteProfiles</c>) and reuses that binding thereafter, so a rig is bound by being
 /// looked at rather than through a separate setup step.
 /// </summary>
-/// <param name="DisplayName">The rig, as discovery names it.</param>
+/// <param name="BindingId">The binding of the rig chosen, or null for one that is not bound yet.</param>
+/// <param name="NodeId">The node id of the rig chosen, where it is not named by its binding. Never a name: two rigs may
+/// announce one (#2981).</param>
 /// <param name="OpenTab">A tab to switch to as well, or null to change only what is looked at. The home
 /// board's double-click passes one; the profile picker does not.</param>
-public readonly record struct SelectRemoteRigSignal(string DisplayName, GuiTab? OpenTab = null);
+public readonly record struct SelectRemoteRigSignal(Guid? BindingId = null, string? NodeId = null, GuiTab? OpenTab = null);
 
 /// <summary>
 /// Return the view to this computer's own context. The inverse of <see cref="SelectRemoteRigSignal"/>;
@@ -108,17 +110,23 @@ public readonly record struct AskForControlSignal(Guid? BindingId = null);
 /// <summary>Stop asking for control; the node lets the request lapse.</summary>
 public readonly record struct CancelControlAskSignal(Guid? BindingId = null);
 
-/// <summary>
-/// Answer a request for control of a node this client manages: this computer's (no binding), or a rig it was granted
-/// control of, since who may command a rig is for its machine and the clients it granted control.
-/// </summary>
-public readonly record struct AnswerControlRequestSignal(string RequestId, bool Allow, Guid? BindingId = null);
+/// <summary>The person here typed the code the asking window shows, for request <paramref name="RequestId"/> of this computer's node or a rig's.</summary>
+public readonly record struct TypeControlCodeSignal(string RequestId, string Code, Guid? BindingId = null);
+
+/// <summary>Declines the request for control <paramref name="RequestId"/>.</summary>
+public readonly record struct DeclineControlRequestSignal(string RequestId, Guid? BindingId = null);
+
+/// <summary>The second code, typed here from the rig's screen, for this client's own pairing with a rig.</summary>
+public readonly record struct TypeSecondCodeSignal(string Code, Guid? BindingId = null);
 
 /// <summary>
 /// Put the request for control drawn over this computer's view away, to answer later (Escape): it waits in the Home card's
 /// Sharing panel while its asker still asks.
 /// </summary>
 public readonly record struct DismissControlRequestSignal;
+
+/// <summary>Puts the second code of a pairing away (#2981), on this computer's view and on the rig's Home card.</summary>
+public readonly record struct CloseSecondCodeSignal(Guid? BindingId = null);
 
 /// <summary>Revoke a grant: its holder is refused from its next command on, and sees.</summary>
 public readonly record struct RevokeGrantSignal(string GrantId, Guid? BindingId = null);
