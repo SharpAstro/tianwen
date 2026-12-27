@@ -34,9 +34,11 @@ public sealed partial class SkywatcherOrderTests
     [InlineData("RA held slowly over tracking", "RA let go of", "RA let go of")]
     [InlineData("tracking just turned off", "a sync", "a poll", 1)]
     [InlineData("at the end of its corrections", "a guide pulse in RA", "a poll")]
+    [InlineData("at the end of its corrections", "a guide pulse in RA", "a jog in Dec")]
     [InlineData("stands", "a guide pulse in RA", "tracking on")]
     [InlineData("stands", "a guide pulse in RA", "a slow jog in RA")]
     [InlineData("tracks", "a guide pulse in RA", "a sync", 1)]
+    [InlineData("tracks", "a guide pulse in RA", "a fast jog in RA")]
     [InlineData("tracks", "a guide pulse in Dec", "a jog in Dec")]
     [InlineData("tracks", "a guide pulse in Dec", "a sync")]
     public async Task WhoeverHasThePortNextTheyEndUpAsOneAfterTheOther(string mount, string older, string newer, int looksUntilItStands = 2)
@@ -78,6 +80,9 @@ public sealed partial class SkywatcherOrderTests
     /// The newer order is given while a command of the older one is out, and the answer to it is on its way, or lost. Whoever stops an axis goes by whose command that goes by, and
     /// nobody knows it at that moment. A button that was let go of as tracking was being turned on stopped RA behind that, and the end of a guide pulse did.
     /// </summary>
+    /// <remarks>
+    /// The last one has more turns than the schedules above: a guide pulse sets its rate between that of tracking and the start of it, and has to take it back.
+    /// </remarks>
     /// <param name="schedule">
     /// Each turn goes on until this command is out, or has this many steps. Those in brackets are of the newer one, which is given behind the first turn at the latest.
     /// </param>
@@ -96,9 +101,9 @@ public sealed partial class SkywatcherOrderTests
     [InlineData("RA held", "a sync", "RA let go of", ":K1", "", ":K1")]
     [InlineData("stands", "a guide pulse in RA", "tracking on", ":J1 [:I1]", "[:I1]")]
     [InlineData("stands", "a guide pulse in RA", "tracking on", ":J1 [:I1]", "", "[:I1]")]
-    [InlineData("at the end of its corrections", "a guide pulse in RA", "a poll", ":J1 [:I1] 2", "[:I1]")]
     [InlineData("tracks", "a guide pulse in Dec", "a park", ":J2 [:K1]", "", "[:K1]")]
-    [InlineData("tracking just turned off", "a guide pulse in RA", "a guide pulse in RA", ":I1 [:J1] :I1", "", "", 1)]
+    [InlineData("tracking just turned off", "a guide pulse in RA", "a guide pulse in RA", ":f1 [:J1] :I1", "", "", 1)]
+    [InlineData("RA held over tracking", "a guide pulse in RA", "tracking on", "0 [:I1] :I1 [:J1]")]
     public async Task WhatIsGivenBeforeTheAnswerIsThereComesOutTheSame(
         string mount, string older, string newer, string schedule, string answerLost = "", string neverHeard = "", int looksUntilItStands = 2)
     {
@@ -161,18 +166,31 @@ public sealed partial class SkywatcherOrderTests
 
     private static Order OrderOf(string name) => name switch
     {
-        "a guide pulse in RA" => static (rig, ct) => rig.Mount.StartPulseGuideAsync(GuideDirection.West, TimeSpan.FromMilliseconds(500), ct),
-        "a guide pulse in Dec" => static (rig, ct) => rig.Mount.StartPulseGuideAsync(GuideDirection.North, TimeSpan.FromMilliseconds(500), ct),
+        "a guide pulse in RA" => PulseUnlessItSlews(GuideDirection.West),
+        "a guide pulse in Dec" => PulseUnlessItSlews(GuideDirection.North),
         _ => Orders[name],
+    };
+
+    /// <summary>A guide pulse, which a mount refuses while it slews. That is over once a poll has seen the end of it, and a pulse may come while that poll is at it.</summary>
+    private static Order PulseUnlessItSlews(GuideDirection direction) => async (rig, ct) =>
+    {
+        try
+        {
+            await rig.Mount.StartPulseGuideAsync(direction, TimeSpan.FromMilliseconds(500), ct);
+        }
+        catch (InvalidOperationException refusal) when (refusal.Message.Contains("is slewing", StringComparison.Ordinal))
+        {
+        }
     };
 
     /// <summary>Gives both to a mount of their own, and says who goes on: the older one in the first turn, the newer one in the second, and so on.</summary>
     /// <param name="isStoppedBeforeAnswers">Whether they also stop once a command is out, before they read the answer.</param>
     /// <param name="goesOn">Whether a turn goes on, by its number, the steps made in it, and the last command that was sent.</param>
+    /// <param name="release">What ends the newer one as that waits for the first time, and waits for nobody itself, or null.</param>
     /// <returns>What the mount comes to, and how many of the turns were made to their end.</returns>
     private (string Outcome, int Made, string Trace) TakeTurns(
         OneThread thread, string mount, int looks, Order older, Order newer, FaultOf faultOf, bool isStoppedBeforeAnswers,
-        int turns, Func<int, int, string, bool> goesOn, CancellationToken cancellationToken)
+        int turns, Func<int, int, string, bool> goesOn, CancellationToken cancellationToken, Order? release = null)
     {
         var rig = thread.Run(() => MountAsync(mount, cancellationToken, looks));
         var current = new AsyncLocal<Flow?>();
@@ -199,6 +217,20 @@ public sealed partial class SkywatcherOrderTests
         if (flows[1].Order is null)
         {
             Give(flows[1], newer);
+        }
+        if (release is not null)
+        {
+            while (flows[1] is { Stop: not null, Next: not Next.Wait })
+            {
+                Step(flows[1], flows[0]);
+            }
+            var sent = rig.Link.Sent.Count;
+            thread.Run(async () =>
+            {
+                await release(rig, cancellationToken);
+                return true;
+            });
+            trace.AddRange(rig.Link.Sent.Skip(sent).Select(static command => $"({command})"));
         }
         while (GoOn(flows[1], flows[0]) || GoOn(flows[0], flows[1]))
         {

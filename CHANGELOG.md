@@ -485,12 +485,22 @@ it was held. And a mount that lost its power while one was held tracked by itsel
 
 **The last word counts for a SkyWatcher.** What it is told takes several commands, and a stop that came while they were going out was overtaken by the rest of them. After a
 quick tap on a button, given by an app over Alpaca or N.I.N.A.'s API, the mount ran on with nobody holding it. It tracked on though tracking had been turned off again at once, or
-though a sync had been aborted. Now it ends up as if it had been told one thing after the other, however quickly they follow. A direction button also ends going home, as it
-ends a park, and a guide pulse no longer ends what is given while it runs, such as tracking or a button in Dec. A stop is carried out to its end, too: where the app that asked
-for it was gone by then, RA could stand and Dec slew on. What an app asks for and gives up on before the mount was told any of it leaves the mount as it was. And after a slew the
-mount tracks, also where the app that watched it is gone at that very moment: it could stand still at its target. Nor does a sync fail any more, or leave the mount standing, where
-a guide pulse sets out at the same moment. And an axis stops at the end of a guide pulse, or as its button is let go of, also where something that was asked for meanwhile has
-failed, such as a slew or a park. It could go on turning.
+though a sync had been aborted. Now it ends up as if it had been told one thing after the other, however quickly they follow. With it:
+- a direction button ends a slew: both axes stop, and the mount tracks from where the button is let go of. The mount took the axis back under the button, and went on to its target;
+- a direction button ends a park and going home in the same way, and the mount stands where the button is let go of. The axis without a button slewed on. Turning tracking on ends these
+  two as well, and unparking ends a park that is on its way;
+- a guide pulse no longer ends what is given while it runs, such as tracking or a button in Dec;
+- a stop is carried out to its end. Where the app that asked for it was gone by then, RA could stand and Dec slew on;
+- what an app asks for and gives up on before the mount was told any of it leaves the mount as it was;
+- after a slew the mount tracks, also where the app that watched it is gone at that very moment. It could stand still at its target;
+- a mount that goes home is said to slew until it is there, and is no longer said to be there where it has lost its power on the way;
+- a park or a way home that fails stops both axes, as a slew does that fails. One of them could go home alone, also where the mount was said to have been stopped at a safety limit;
+- a sync no longer fails, or leaves the mount standing, where a guide pulse sets out at the same moment;
+- an axis stops at the end of a guide pulse, or as its button is let go of, also where something that was asked for meanwhile has failed, such as a slew or a park. It could go on
+  turning;
+- a guide pulse is refused while the mount slews. One in Dec stopped the axis on its way, and after a few of them the mount said that it was there, far from its target. So it did
+  where a slew was given during a guide pulse of more than three seconds;
+- a guide pulse does nothing to an axis while a direction button is held. It ended what the button did.
 
 **This has run against a simulated mount only**, so a report from a real one is welcome.
 

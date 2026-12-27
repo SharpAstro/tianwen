@@ -516,7 +516,7 @@ public class SessionMountLimitTests(ITestOutputHelper output)
     public async Task ARunStoppedDuringALimitsParkLetsTheParkRunOn()
     {
         var ct = TestContext.Current.CancellationToken;
-        var ctx = await SkyWatcherRigAsync(StopTrackingPastTheMeridian with { MeridianResponse = MountLimitResponse.Park }, hourAngleHours: 1.0, ct);
+        var ctx = await SkyWatcherRigAsync(StopTrackingPastTheMeridian with { MeridianResponse = MountLimitResponse.Park }, hourAngleHours: 1.0, ct, withRunClock: true);
         await ctx.Session.PollDeviceStatesAsync(ct);
         // As in AFlipWhoseWaitForAGotoTheLimitEndedSendsNoGotoOfItsOwn: a goto to an hour past the limit, which the wait is the first to look at.
         await ctx.Mount.SetSideOfPierAsync(PointingState.ThroughThePole, ct);
@@ -526,12 +526,15 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         ctx.TimeProvider.ExternalTimePump = true;
         var flip = ctx.Session.PerformMeridianFlipAsync(AcrossTheMeridian(ctx, lst), alreadyFlipped: false, cancel.Token).AsTask();
         await ctx.TimeProvider.WaitForFirstWaiterAsync(flip, ct);
+        // The goto comes to the limit after 55.5 s, and the clock waits for each look of the run at it. On a busy machine one look that took more than 50 ms just before the limit
+        // cost a step of 5 s, and with it the minute (twice on CI, #2996).
+        var isAwake = () => ctx.RunClock is { Asleep: 0 };
         await ctx.TimeProvider.PumpUntilAsync(
-            () => ctx.Session.MountLimitVerdict.Kind is MountLimitKind.Meridian, TimeSpan.FromMinutes(1), cancellationToken: ct, ends: flip);
+            () => ctx.Session.MountLimitVerdict.Kind is MountLimitKind.Meridian, TimeSpan.FromMinutes(1), cancellationToken: ct, clockHeld: isAwake, ends: flip);
         // And some seconds on, so that the limit's park has gone out whole.
         var seen = ctx.TimeProvider.GetUtcNow();
         await ctx.TimeProvider.PumpUntilAsync(
-            () => ctx.TimeProvider.GetUtcNow() >= seen + TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), cancellationToken: ct, ends: flip);
+            () => ctx.TimeProvider.GetUtcNow() >= seen + TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), cancellationToken: ct, clockHeld: isAwake, ends: flip);
         flip.IsCompleted.ShouldBeFalse("premise: it waits for the park");
         ctx.TimeProvider.ExternalTimePump = false;
         await cancel.CancelAsync();
@@ -670,9 +673,10 @@ public class SessionMountLimitTests(ITestOutputHelper output)
     }
 
     /// <summary>A tracking SkyWatcher, which models its axes, <paramref name="hourAngleHours"/> west of the meridian with its counterweight down.</summary>
-    private async Task<SessionTestContext> SkyWatcherRigAsync(MountLimitConfiguration limits, double hourAngleHours, CancellationToken ct)
+    /// <param name="withRunClock">For a test that pumps the clock, which it has wait for the run (<see cref="SessionTestContext.RunClock"/>).</param>
+    private async Task<SessionTestContext> SkyWatcherRigAsync(MountLimitConfiguration limits, double hourAngleHours, CancellationToken ct, bool withRunClock = false)
     {
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, mountPort: "SkyWatcher", mountLimits: limits, cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, mountPort: "SkyWatcher", mountLimits: limits, withRunClock: withRunClock, cancellationToken: ct);
         await ctx.Mount.SetSiteLatitudeAsync(48.2, ct);
         await ctx.Mount.SetSiteLongitudeAsync(16.3, ct);
         await ctx.Mount.SyncRaDecAsync(CoordinateUtils.ConditionRA(await ctx.Mount.GetSiderealTimeAsync(ct) - hourAngleHours), 45.0, ct);
