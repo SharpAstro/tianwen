@@ -1113,7 +1113,7 @@ per rule and points here.
 - **A bad-pixel mask judges a photosite against its same-colour NEIGHBOURS, never a frame-wide level** (a warm sensor
   corner is dark current, `BadPixelDetection.ExcessOverNeighbours`), and **the lights' map also takes a weak, persistent
   vote** (`BadPixelAccumulator.WeakOutlierSigma`): a pixel 2 sigma warm in every sub is a defect a per-sub test never
-  sees, but a frame votes only where the photosite stands ALONE (`StandsAlone`, its immediate neighbours of every
+  sees, but a frame votes only where the photosite stands ALONE (`Beside`, its immediate neighbours of every
   colour), or a faint star that barely moves is masked. **The autocrop is clipped where the coverage plane shows
   absence** (`MasterAutoCrop.Scan` under `MasterAutoCropRule.ForStack`, #2291).
 - **A master flat repairs what is not the light path, while its frames are in hand** (`FlatDefects`, inside
@@ -1125,6 +1125,45 @@ per rule and points here.
   star** (`BadPixelDetection.BuildMaskFromMasters`, ONE call for the stacker and the dataset registrar;
   `FrameRegistration.DetectAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
   it registers a sub at the identity. Condensation in the SV605CC flats of 2026-10-17 did that to 52 of 154 subs.
+- **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
+  photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it
+  (`BadPixelDetection.WithMaskedFromNeighbours`) before the demosaic, in the one step both pipelines share
+  (`FrameRegistration.WarpToCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
+  warps again (`WarpedSubSource`); a drizzle leaves it out of its deposit, as before. Until then only the drizzle read the map,
+  on the ground that a clip across the frames takes an outlier out. It cannot where the sky hardly moves between them, for no
+  frame disagrees: the comet 12P of 2024-06-23 (21 subs, 16 of them at one pointing) kept some 430 coloured dots, the Rosette of
+  2021-12-31 (11 subs that never moved) 1,963, of which 1,948 are photosites with over 1,600 ADU of dark current, the hottest
+  hundredth. That second map was empty besides: the camera has no cooler, 13.7 % of its photosites stood over eight sigma of the
+  dark's own noise, and past 1 % (`DefaultMaxMaskedFraction`) a map masked nothing. Now the threshold is raised to where 1 % is
+  left. Of the dataset's 138 stacks eleven, of nine nights, had a dark and a map of 0 to 29 photosites, all of cameras without a
+  cooler; a cooled camera's map holds some 20,000.
+- **Both votes of the lights' map measure a photosite by the grain of the ground it lies on, and count it only where it stands alone** (`SubplaneGrain`, `GrainBlock`,
+  `Beside`; 2026-12-27). By the dark sky's grain alone a bright nebula is full of outliers that have nothing wrong with them: the maps of two nights of Orion and one of the Large Magellanic Cloud held
+  29, 123 and 41 of a thousand photosites on the brightest 500th of the frame and under 1 on dark sky. So both bars grow with the light round the photosite, as a photon count's grain does, one slope a lattice, read off the frame itself, and then by what is left of the
+  grain round it. And the edge of a burnt-out star passed the strong vote, which had no guard, wherever the night moved by less than such a star is wide: 1,027 photosites of the
+  Large Magellanic Cloud of 2021-12-29, 99.6 % of them on stars. An outlier now votes only where its eight immediate neighbours are off by no more than noise is, or than a tenth of what it is itself.
+  Judged by the night's own dark, which the lights' map never reads: that night's map held 8,424 photosites with 4,942 known to the dark and holds 4,290 with 4,236; Orion's of 2022-12-03
+  went from 4,506 with 768 to 762 with 744.
+- **Whether a night moved is asked of how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`, within 2 px, at the frame's middle, corners and sides), never of how far
+  they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. **A mosaic is drizzled only where at most 0.4 of them do**
+  (`DrizzleStrategy.MostInOnePlace`; asked for by name it still is). Above that a cell's red comes from one photosite in every frame, so a photosite left out leaves a hole, and the four cells of the mosaic are drawn from
+  unequal parts of the frames: of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
+  the four cells. Such a night is demosaiced, with its known defects repaired first.
+- **A night that no dark can be subtracted from takes its map of hot photosites from another dark of its camera, whatever that one's exposure, gain and
+  temperature** (`CalibrationResolver.BestDefectDark`, `GroupCalibrationChoice.DefectDark`; #453, 2026-12-27). It is never subtracted, and such a night is not
+  drizzled for it. The Seagull of 2022-02-05 (240 s at -10 C, no dark that fits, two pointings 6 px apart, too near each other for the lights' own map) had no map at
+  all: of the 498 coloured dots of its stack 321 lay on photosites that the camera's other darks hold, 56 would by chance. Any of them would do: each of the camera's 23 darks, of 2022 to 2026,
+  held at least 299 of the 321, but for two of under a second. Those with one to six times the lights' heat held 309 to 320, so the one nearest to twice their heat is taken, exposure and
+  temperature together, a year between them counting as a fifth of a doubling. A dark whose camera is not named is not taken, nor another camera's. Which one it was stands in the
+  provenance (`CalibrationProvenance.DefectDark`), and it is a part of the session's digest.
+- **A masked photosite that a star lies on keeps its own value, as far as the photosites beside it bear it out** (`keepStars`, `OnAStar`; #453,
+  2026-12-27). Its own colour's median comes from two photosites off, where a small star has no light, so it takes the star's top off in that one
+  colour. Under a sky that moves that is another star in every frame; on the Rosette above it was the same one eleven times, and 324 of its 7,584 stars lost
+  a fifth or more of one colour, 140 of them over 60 %. So the eight photosites beside a masked one, of the other colours on a mosaic, are asked: where their middle one stands
+  over its own surroundings by more than one noise (read by blocks of 64 px, for beside a star the nearest ones are its wing), a star is there. The photosite's own value then stays
+  up to seven times that height, and is taken for three times where it is higher, which only a photosite does. Measured on good photosites of that night with a hot
+  one's rest put on them: half of the star tops of 30 to 100 noises come back within 1 % and 8 % of their height, nine in ten between 17 % too dark and 18 % too bright; the
+  plain median loses all of it. Plain sky keeps the plain median, for a bounded value runs dark there, and so does what star detection reads.
 - **A light's `CALSTAT` is a read guard** (#466, `PreCalibration`, `ImageMeta.PreCalibrated`): a correction its own
   software already applied (B, D, F) is never applied again, in the bake (`CalibrationResolver.Choose`) or `stack`;
   the provenance records the letters (`CalibrationProvenance.PreCalibrated`), so such a session reads calibrated.

@@ -115,14 +115,12 @@ namespace TianWen.Lib.Tests
                     cancellationToken: ct);
                 reg.ShouldNotBeNull($"{label}: session failed to register");
 
-                // Without this the whole probe is vacuous. Only the drizzle strategies read
-                // IntegrationJob.BadPixelMask; the staged path's sigma-clip washes hot pixels out
-                // across frames on its own, so an AHD fallback would show no difference and the
-                // test would "pass" by proving nothing. A capped TIANWEN_BPM_MAXLIGHTS below
-                // DrizzleStrategy.AutoSelectMinFrameCount matched frames is the way that happens.
+                // What this probe compares is the drizzle, which leaves a masked photosite out of
+                // its deposit. A stack that demosaics repairs it in every frame instead (#453), which is
+                // another question with tests of its own (KnownDefectRepairTests). A capped TIANWEN_BPM_MAXLIGHTS
+                // below DrizzleStrategy.AutoSelectMinFrameCount matched frames is the way that happens.
                 reg.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle,
-                    $"{label}: fell back off drizzle, so the mask is never consulted and this " +
-                    $"comparison cannot say anything. Raise {MaxVar} or drop it.");
+                    $"{label}: fell back off drizzle, whose use of the mask this compares. Raise {MaxVar} or drop it.");
 
                 var path = Path.Combine(outDir, $"master_{label}.fits");
                 reg.Master.WriteToFitsFile(path);

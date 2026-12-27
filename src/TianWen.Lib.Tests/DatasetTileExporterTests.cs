@@ -605,7 +605,8 @@ namespace TianWen.Lib.Tests
             var darksDir = Path.Combine(_dir, "DARK");
             Directory.CreateDirectory(lightsDir);
             Directory.CreateDirectory(darksDir);
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, DrizzleStrategy.AutoSelectMinFrameCount);
+            const int Enough = 12;   // and some to spare: the quality gate may drop a frame
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, Enough + 4, int.MaxValue, RgbBayerSyntheticFixture.Moved);
             RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
             var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(ReadFrames(darksDir, "dark_*.fits"), ct));
             var session = new ImagingSession(
@@ -613,7 +614,7 @@ namespace TianWen.Lib.Tests
             var scratch = Path.Combine(_dir, "scratch");
             var registered = await SessionRegistrar.RegisterAsync(
                 session, calibrator, scratch, minSubs: 4, minSubsForHalfMasters: int.MaxValue,
-                logger: new XunitLogger(output), cancellationToken: ct);
+                drizzleMinFrames: Enough, logger: new XunitLogger(output), cancellationToken: ct);
             registered.ShouldNotBeNull();
             registered.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
             Directory.GetFiles(scratch, "warped_*.fits", SearchOption.AllDirectories).ShouldBeEmpty();

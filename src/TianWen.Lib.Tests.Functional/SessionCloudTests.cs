@@ -678,8 +678,8 @@ public class SessionCloudTests(ITestOutputHelper output)
             {
                 for (var i = 0; i < cameras.Length; i++)
                 {
-                    // The start is asked twice, as the run can begin the next light between two questions.
-                    if (cameras[i].LastExposureFrameType is FrameType.Light && cameras[i].LastExposureStartTime is { } start
+                    // The start is asked first and once more at the end, as the run can begin the next light between two questions.
+                    if (cameras[i].LastExposureStartTime is { } start && cameras[i].LastExposureFrameType is FrameType.Light
                         && cameras[i].LastExposureIntended is { } sub && cameras[i].LastExposureStartTime == start
                         && (lights[i] is not [.., var last] || last.Start != start))
                     {
@@ -731,9 +731,13 @@ public class SessionCloudTests(ITestOutputHelper output)
 
         await RunAsync(ctx, async _ =>
         {
-            if (ctx.Camera.LastExposureFrameType is FrameType.Scout && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing)
+            // The start first: of a light that begins after it was read, the kind is no test's or the start is another one below.
+            if (ctx.Camera.LastExposureStartTime is { } start && ctx.Camera.LastExposureFrameType is FrameType.Scout
+                && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing && await wheel.GetPositionAsync(ct) is var slot
+                // Asked twice, as the run can turn the wheel back and begin the next light between two questions: that one has another start.
+                && await ctx.Camera.GetCameraStateAsync(ct) is CameraState.Exposing && ctx.Camera.LastExposureStartTime == start)
             {
-                testedThrough.Add(await wheel.GetPositionAsync(ct));
+                testedThrough.Add(slot);
             }
         }, ct);
 

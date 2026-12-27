@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using TianWen.Lib.Geometry;
 using System.Numerics;
@@ -119,6 +120,22 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// moments and its slope, and the standard error's (<see cref="DrizzleScatter.PlanesPerChannel"/>).</summary>
     internal const int DrizzlePlanesPerChannel = 6 + DrizzleScatter.PlanesPerChannel;
 
+    /// <summary>
+    /// The most of the frames that may show the sky in one place (<see cref="BadPixelAccumulator.InOnePlace"/>) for a mosaic to be drizzled without being asked for.
+    /// </summary>
+    /// <remarks>
+    /// A colour of a cell then comes from one photosite in that many of them. Left out for a defect it leaves a hole, and the four cells of the mosaic's pattern are drawn from
+    /// unequal parts of the frames, which is grain in a pattern: the 21 frames of the Lobster of 2022-05-29 lie within a pixel, red's coverage was 10.6, 5.8, 2.6 and 1.9 on the four, and
+    /// the master had 6,085 pixels without data inside the picture (2026-12-27). A demosaic has every colour of every cell in every frame, and repairs the known defects before
+    /// it (#453). A night dithered by 3 px root mean square has a little under this many in one place, and so has one that drifts evenly over 10 px.
+    /// </remarks>
+    public const float MostInOnePlace = 0.4f;
+
+    /// <summary>Why a drizzle does not build this stack by itself, too many of its frames in one place; null where they lie apart, or nobody asked.</summary>
+    internal static string? UnmovedReason(IntegrationStrategyKind kind, IntegrationProbe probe) => probe.InOnePlace is { } share && share > MostInOnePlace
+        ? string.Create(CultureInfo.InvariantCulture, $"{kind} needs frames that lie apart ({share:P0} of them show the sky in one place, at most {MostInOnePlace:P0} may)")
+        : null;
+
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
         // RAM profile: flux + weight planes are both canvas-sized at 3
@@ -156,6 +173,10 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 EstimatedDiskBytes: 0,
                 EstimatedDuration: TimeSpan.Zero,
                 Rationale: $"BayerDrizzle needs >= {_minFrameCount} matched frames for robust R/B coverage (got {probe.FrameCount})");
+        }
+        if (UnmovedReason(Kind, probe) is { } unmoved)
+        {
+            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: unmoved);
         }
         if (ram > budget.AllowedRam(probe))
         {

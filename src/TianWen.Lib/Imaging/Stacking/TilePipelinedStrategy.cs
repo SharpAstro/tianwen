@@ -219,7 +219,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         // null-forgiving operator anywhere downstream -- the compiler sees
         // them as definitely-assigned non-null locals from here on.
         ct.ThrowIfCancellationRequested();
-        var firstCalibrated = DecodeCalibrate(sources[0], calibrator, job.Intermediates);
+        var firstCalibrated = DecodeCalibrate(sources[0], calibrator, job.BadPixelMask, job.Intermediates);
         var calibratedBytes = (long)firstCalibrated.Width * firstCalibrated.Height * firstCalibrated.ChannelCount * sizeof(float);
         var cache = new FrameCache(n, FrameCache.DecideCacheCap(n, calibratedBytes));
         var metaSeed = await firstCalibrated.DebayerAsync(debayerAlg, normalizeToUnit: false, job.Logger, ct);
@@ -234,7 +234,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         for (var f = 1; f < n; f++)
         {
             ct.ThrowIfCancellationRequested();
-            var calibrated = DecodeCalibrate(sources[f], calibrator, job.Intermediates);
+            var calibrated = DecodeCalibrate(sources[f], calibrator, job.BadPixelMask, job.Intermediates);
 
             // Stats need the debayered frame, but we don't cache it.
             // Allocate locally, compute stats, let GC reclaim between
@@ -302,7 +302,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
                 {
                     // Miss in both tiers -- re-decode + recalibrate (no
                     // debayer; we redo that per-strip below).
-                    calibrated = DecodeCalibrate(sources[f], calibrator, job.Intermediates);
+                    calibrated = DecodeCalibrate(sources[f], calibrator, job.BadPixelMask, job.Intermediates);
                     cache.Set(f, calibrated);
                 }
 
@@ -385,10 +385,21 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
     /// per-strip via <see cref="Image.DebayerRegionIntoAsync"/>.
     /// <para>Delegates to <see cref="RawLightDecoder"/>, which owns the raw
     /// frame's buffer lifetime -- see there for why that rule cannot be
-    /// duplicated per strategy.</para></summary>
-    private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator,
+    /// duplicated per strategy.</para>
+    /// <para>The sensor's known defects are repaired here (<paramref name="knownBad"/>, #453), as
+    /// <see cref="FrameRegistration.WarpToCanvasAsync"/> repairs them for the strategies that take warped frames. The frame
+    /// they were repaired from is this method's own then, and goes back.</para></summary>
+    private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator, BitMatrix[]? knownBad,
         IntermediateFrameWriter? intermediates = null)
-        => RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedStrategy), intermediates);
+    {
+        var calibrated = RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedStrategy), intermediates);
+        var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
+        if (!ReferenceEquals(repaired, calibrated))
+        {
+            calibrated.Release();
+        }
+        return repaired;
+    }
 
     private static void CopyStripIntoMaster(Image stripImage, float[][,] masterData, int stripY0, int channelCount)
     {

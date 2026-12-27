@@ -71,14 +71,14 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// group's own dither/drift lets it be -- it flags defects at the
 /// lights' own exposure, gain and temperature, needing no dark) AND the
 /// threshold (in Gaussian sigmas above the dark master's per-channel
-/// median) of the dark-derived map. The flagged positions are
-/// skipped by drizzle deposition -- dark subtraction alone removes the
+/// median) of the dark-derived map. A drizzle skips the flagged
+/// positions in its deposit and a stack that demosaics repairs them in
+/// every frame first (#453) -- dark subtraction alone removes the
 /// average per-pixel offset but leaves per-frame shot-noise variance
-/// from genuinely-hot pixels, which then survives into the master (most
-/// visible as single bright pixels in drizzle output where there is no
-/// per-cell averaging). Default 8 is conservative; hot pixels typically
-/// score 100+ sigma. The dark fallback is further ignored when no dark
-/// master is matched to the light group.</param>
+/// from genuinely-hot pixels, which then survives into the master.
+/// Default 8 is conservative; hot pixels typically score 100+ sigma.
+/// Where no dark can be subtracted from the light group, the dark-derived
+/// map is read off another dark of its camera, never subtracted.</param>
 /// <param name="QualityRejectSigma">Sigma for the post-registration frame quality filter: a frame
 /// is dropped from integration if its median HFD or ellipticity exceeds
 /// <c>median + sigma · 1.4826 · MAD</c> of the session's matched-frame distribution, or if its
