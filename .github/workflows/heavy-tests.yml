@@ -6,8 +6,10 @@ name: Heavy tests
 # here, every night against main and on demand against any ref, and locally in a plain `dotnet test`. A failure here is
 # a regression the PR path did not see: the night's run names the commit range. The native programs of a release are
 # compiled here as well, for the same reason.
-# That compile (native-programs) needs a ref that has the job's own files (packaging/linux/check-glibc.sh) and whose LFS
-# objects main has too, since it costs the LFS budget nothing: on any other ref it fails with nothing broken.
+# That compile (native-programs) needs a ref that has the job's own files (packaging/linux/check-glibc.sh) and, since it
+# costs the LFS budget nothing, a set of app LFS files (APP_LFS_INCLUDE of dotnet.yml) that main has a cache entry for.
+# The entry is keyed on the whole set, so a ref that adds, changes or drops one of those files finds none unless main
+# saved one for just that set, even where main has all its objects. On any other ref it fails with nothing broken.
 #   gh workflow run heavy-tests.yml -f ref=<branch-or-sha>
 
 on:

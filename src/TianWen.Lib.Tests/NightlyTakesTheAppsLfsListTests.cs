@@ -16,6 +16,8 @@ public class NightlyTakesTheAppsLfsListTests
     // The shape the job's sed reads.
     private static readonly Regex AppList = new(@"^  APP_LFS_INCLUDE: '[^']+'\r?$", RegexOptions.Multiline | RegexOptions.NonBacktracking);
     private static readonly Regex BuildEntry = new(@"include: (.+?)\r?\n\s+cache-prefix: lfs-build\r?$", RegexOptions.Multiline | RegexOptions.NonBacktracking);
+    // Every place the nightly gives "include" a value in a script: the read of dotnet.yml and the step's output.
+    private static readonly Regex Assignment = new(@"\binclude=[^\r\n]*", RegexOptions.NonBacktracking);
 
     [Fact]
     public void TheNightlyReadsTheListOfDotnetYml()
@@ -34,5 +36,14 @@ public class NightlyTakesTheAppsLfsListTests
         var includes = BuildEntry.Matches(nightly);
         includes.Count.ShouldBe(1, "the native compile takes one lfs-build entry");
         includes[0].Groups[1].Value.ShouldBe("${{ steps.app-lfs.outputs.include }}");
+
+        // The step behind that line reads the list out of dotnet.yml, and hands on what it read.
+        var assignments = Assignment.Matches(nightly);
+        assignments.Count.ShouldBe(2, "the app-lfs step reads the list once and hands it on once");
+        var read = assignments[0].Value;
+        read.ShouldStartWith("include=\"$(sed -n ");
+        read.ShouldContain("APP_LFS_INCLUDE:");
+        read.ShouldEndWith(" .github/workflows/dotnet.yml)\"");
+        assignments[1].Value.ShouldBe("include=$include\" >> \"$GITHUB_OUTPUT\"");
     }
 }
