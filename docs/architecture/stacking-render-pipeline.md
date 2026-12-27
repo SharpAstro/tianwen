@@ -1156,8 +1156,9 @@ per rule and points here.
   held at least 299 of the 321, but for two of under a second. Those with one to six times the lights' heat held 309 to 320, so the one nearest to twice their heat is taken, exposure and
   temperature together, a year between them counting as a fifth of a doubling. A dark whose camera is not named is not taken, nor another camera's. Which one it was stands in the
   provenance (`CalibrationProvenance.DefectDark`), and it is a part of the session's digest.
-- **A photosite goes bad from one day to the next, so the map asks the camera's darks from both sides of the night** (`CalibrationResolver.LiesAcross`, `DefectDarkAcross`; 2026-12-27): beside the dark
-  that is subtracted, or stands in for one, the best of those taken on the other side of the night, unless the first is of those three days itself. It is never subtracted. The Prawn and the Lobster of
+- **A photosite goes bad from one day to the next, so the map asks the camera's darks from both sides of the night** (`CalibrationResolver.LiesAcross`, `DefectDarkAcross`; #3004): beside the dark
+  that is subtracted, or stands in for one, the best of those taken on the other side of the night, unless the first is of those three days itself. It is never subtracted, and only one with a quarter to
+  sixteen times the lights' heat, exposure and temperature together, is asked: a much shorter one shows too few. The Prawn and the Lobster of
   2022-05-29 and the Rim Nebula of 2022-05-24 have no dark of their own. The camera's darks of January and March hold nothing at 51, 56 and 46 places where their stacks have a dot, up to 1,400 noises
   high; the one of the 29th of July holds 147 of the 153. Those nights hardly moved, so no clip and no map of the lights' own could find them. A photosite that went bad after the night is masked for nothing,
   which costs a frame one photosite of its own colour beside eight others.
