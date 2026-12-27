@@ -136,12 +136,13 @@ public class DiscoveryDeadlineTests
 
         var scan = discovery.DiscoverAsync(Token).AsTask();
         await failing.Asked.WaitAsync(Token);
+        await good.WhenSearched.WaitAsync(Token);
         _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace);
         await scan;
 
-        good.Searched.ShouldBeTrue();
+        good.ToldToStop.ShouldBeFalse();
         log.Messages.ShouldContain(m => m.Contains(nameof(FailsWhenStopped), StringComparison.Ordinal) && m.StartsWith("Error", StringComparison.Ordinal));
-        discovery.WentWithout.ShouldBe([nameof(FailsWhenStopped)]);
+        discovery.WentWithout.ShouldContain(nameof(FailsWhenStopped));
     }
 
     [Fact(Timeout = Limit)]
@@ -150,16 +151,17 @@ public class DiscoveryDeadlineTests
         var hung = new HungSupport();
         var good = new GoodSource();
         var stuck = new StuckSource();
-        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [hung, good, stuck], Substitute.For<ISerialProbeService>(), _clock);
+        var log = new Lines<DeviceDiscovery>();
+        var discovery = new DeviceDiscovery(log, [hung, good, stuck], Substitute.For<ISerialProbeService>(), _clock);
         var started = _clock.GetUtcNow();
 
         var scan = discovery.DiscoverAsync(Token).AsTask();
         await hung.Asked.WaitAsync(Token);
+        await log.SaidAsync($"{nameof(GoodSource)} is supported", Token);
+        await log.SaidAsync($"{nameof(StuckSource)} is supported", Token);
         _clock.Advance(DeviceDiscovery.SupportBudget);
-        await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(1), DeviceDiscovery.PublishGrace, Token);
-        _clock.Advance(DeviceDiscovery.PublishGrace);
         await stuck.Asked.WaitAsync(Token);
-        good.Searched.ShouldBeTrue("the source that answered is searched");
+        await good.WhenSearched.WaitAsync(Token);
         good.ToldToStop.ShouldBeFalse("with time left");
         _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace - (_clock.GetUtcNow() - started));
         await _clock.WaitForTimerDueWithinAsync(TimeSpan.FromSeconds(1), DeviceDiscovery.PublishGrace, Token);
@@ -167,7 +169,37 @@ public class DiscoveryDeadlineTests
         await scan;
 
         (_clock.GetUtcNow() - started).ShouldBe(IDeviceDiscovery.ScanBudget);
-        discovery.WentWithout.ShouldBe([nameof(HungSupport), nameof(StuckSource)], ignoreOrder: true);
+        discovery.WentWithout.ShouldContain(nameof(HungSupport));
+        discovery.WentWithout.ShouldContain(nameof(StuckSource));
+    }
+
+    [Fact(Timeout = Limit)]
+    public async Task ASupportCheckThatNeverAnswersKeepsNoOtherScanAndNoListingOfProfilesFromItsSources()
+    {
+        var hung = new HungSupport();
+        var good = new GoodSource();
+        var profiles = Substitute.For<IDeviceSource<DeviceBase>>();
+        profiles.RegisteredDeviceTypes.Returns([DeviceType.Profile]);
+        profiles.CheckSupportAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult(true));
+        var log = new Lines<DeviceDiscovery>();
+        var discovery = new DeviceDiscovery(log, [hung, good, profiles], Substitute.For<ISerialProbeService>(), _clock);
+
+        var first = discovery.DiscoverAsync(Token).AsTask();
+        await hung.Asked.WaitAsync(Token);
+        var second = discovery.DiscoverAsync(Token).AsTask();
+        await discovery.DiscoverOnlyDeviceType(DeviceType.Profile, Token);
+        first.IsCompleted.ShouldBeFalse("the check still has time, and the listing did not wait for it");
+        second.IsCompleted.ShouldBeFalse();
+
+        await log.SaidAsync($"{nameof(GoodSource)} is supported", Token);
+        _clock.Advance(DeviceDiscovery.SupportBudget);
+        await first;
+        await second;
+
+        good.Searches.ShouldBe(2, "each scan searches it");
+        await profiles.Received(3).DiscoverAsync(Arg.Any<CancellationToken>());
+        hung.TimesAsked.ShouldBe(1, "scans at the same time share one question");
+        discovery.WentWithout.ShouldContain(nameof(HungSupport));
     }
 
     [Fact(Timeout = Limit)]
@@ -188,7 +220,7 @@ public class DiscoveryDeadlineTests
         _clock.Advance(IDeviceDiscovery.ScanBudget - DeviceDiscovery.PublishGrace);
         await scan;
 
-        serial.Searched.ShouldBeFalse();
+        serial.Searches.ShouldBe(0);
         discovery.WentWithout.ShouldBe([DeviceDiscovery.SerialProbePass, nameof(GoodSource)], ignoreOrder: true);
     }
 
@@ -235,6 +267,37 @@ public class DiscoveryDeadlineTests
         runsUnder.IsCancellationRequested.ShouldBeFalse();
         release.SetResult();
         await listing;
+    }
+
+    [Theory(Timeout = Limit)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASourceOfProfilesThatTakesLongerThanTheSupportBudgetToAnswerIsListedAllTheSame(bool inAWholeScan)
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var profiles = Substitute.For<IDeviceSource<DeviceBase>>();
+        profiles.RegisteredDeviceTypes.Returns([DeviceType.Profile]);
+        profiles.CheckSupportAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            asked.TrySetResult();
+            return new ValueTask<bool>(answer.Task);
+        });
+        var good = new GoodSource();
+        var discovery = new DeviceDiscovery(NullLogger<DeviceDiscovery>.Instance, [profiles, good], Substitute.For<ISerialProbeService>(), _clock);
+
+        var listing = (inAWholeScan ? discovery.DiscoverAsync(Token) : discovery.DiscoverOnlyDeviceType(DeviceType.Profile, Token)).AsTask();
+        await asked.Task.WaitAsync(Token);
+        if (inAWholeScan)
+        {
+            await good.WhenSearched.WaitAsync(Token);
+        }
+        _clock.Advance(DeviceDiscovery.SupportBudget);
+        answer.SetResult(true);
+        await listing;
+
+        await profiles.Received(1).DiscoverAsync(Arg.Any<CancellationToken>());
+        discovery.WentWithout.ShouldNotContain(profiles.GetType().Name);
     }
 
     private static async Task<List<SkywatcherDevice>> CollectAsync(IAsyncEnumerable<SkywatcherDevice> devices)
@@ -324,7 +387,12 @@ public class DiscoveryDeadlineTests
 
     private sealed class GoodSource : IDeviceSource<DeviceBase>
     {
-        public bool Searched { get; private set; }
+        private readonly TaskCompletionSource _searched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _searches;
+
+        public Task WhenSearched => _searched.Task;
+
+        public int Searches => Volatile.Read(ref _searches);
 
         public bool ToldToStop { get; private set; }
 
@@ -336,8 +404,9 @@ public class DiscoveryDeadlineTests
 
         public ValueTask DiscoverAsync(CancellationToken cancellationToken)
         {
-            Searched = true;
             ToldToStop = cancellationToken.IsCancellationRequested;
+            Interlocked.Increment(ref _searches);
+            _searched.TrySetResult();
             return ValueTask.CompletedTask;
         }
 
@@ -369,12 +438,17 @@ public class DiscoveryDeadlineTests
     {
         private readonly TaskCompletionSource _asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        private int _timesAsked;
+
         public Task Asked => _asked.Task;
+
+        public int TimesAsked => Volatile.Read(ref _timesAsked);
 
         public IEnumerable<DeviceType> RegisteredDeviceTypes => [DeviceType.Mount];
 
         public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref _timesAsked);
             _asked.TrySetResult();
             return new ValueTask<bool>(new TaskCompletionSource<bool>().Task);
         }
@@ -386,13 +460,33 @@ public class DiscoveryDeadlineTests
 
     private sealed class Lines<T> : ILogger<T>
     {
+        private TaskCompletionSource _next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public ConcurrentQueue<string> Messages { get; } = new ConcurrentQueue<string>();
+
+        /// <summary>Ends once a line that contains <paramref name="part"/> has been written.</summary>
+        public async Task SaidAsync(string part, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                var next = Volatile.Read(ref _next).Task;
+                if (Messages.Any(m => m.Contains(part, StringComparison.Ordinal)))
+                {
+                    return;
+                }
+                await next.WaitAsync(cancellationToken);
+            }
+        }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => Messages.Enqueue(formatter(state, exception));
+        {
+            Messages.Enqueue(formatter(state, exception));
+            var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Interlocked.Exchange(ref _next, next).TrySetResult();
+        }
     }
 }

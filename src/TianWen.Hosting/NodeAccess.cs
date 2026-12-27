@@ -790,7 +790,7 @@ internal sealed class NodeAccess
             _letInByName.TryRemove(address, out var letInBy);
             string[] hosts = [.. new[] { allowance?.Host, letInBy }.OfType<string>()
                 .Where(name => always.Contains(name, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase)];
-            var mayStill = hosts.Length == 0 && always.Count > 0
+            var mayStill = allowance?.Host is null && letInBy is null && always.Count > 0
                 ? $" No host name is kept for {address}, so it may still be let in by one of those always allowed ({string.Join(", ", always)}): revoke that host name to keep it out."
                 : "";
             if (!allowed && hosts.Length == 0 && mayStill.Length == 0)

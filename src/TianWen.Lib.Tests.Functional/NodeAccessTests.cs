@@ -252,6 +252,21 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ARevokeOfAnAddressWhoseHostNameIsKeptSaysNothingOfAnotherHostAlwaysAllowed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
+        await settings.UpdateAsync(static known => known with { AlwaysAllowedHosts = ["observatory.lan"] }, ct);
+        (await Access.AllowAppAsync(IPAddress.Loopback, always: false, by: null, ct)).ShouldBe(NodeAccess.AppAllowOutcome.Allowed);
+
+        var told = await Access.RevokeAppAsync(IPAddress.Loopback, ct);
+
+        told.ShouldBe($"Applications at {IPAddress.Loopback} may no longer command this rig.");
+        (await Access.AppMayCommandAsync(IPAddress.Loopback, ct)).ShouldBeFalse();
+        settings.Current.AlwaysAllowedHosts.ShouldNotBeNull().ShouldBe(["observatory.lan"], "the other host keeps its access");
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AnAddressWithNoConfirmedNameCanBeAllowedOnlyUntilTheNodeRestarts()
     {
         var ct = TestContext.Current.CancellationToken;
