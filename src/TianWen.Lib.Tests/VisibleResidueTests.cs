@@ -241,6 +241,37 @@ public class VisibleResidueTests(ITestOutputHelper output)
         byChance.ShouldBeLessThan(0.01 * reading.Asked.Count(static a => a));
     }
 
+    // The share of the places without a source that pass is counted from the picture itself, so a picture with something at such places raises it.
+    [Fact]
+    public async Task BumpsWhereThePhotoHasNoSourceRaiseWhatIsSeenByChance()
+    {
+        var residue = await OpenAsync();
+        var stars = StarsOfThePhoto();
+        var random = new Random(3);
+        var starless = Starless();
+        var bumps = 0;
+        for (var y = 30; y < Size - 30; y += 36)
+        {
+            for (var x = 30; x < Size - 30; x += 36)
+            {
+                var (atX, atY) = (x + (12.0 * random.NextDouble()), y + (12.0 * random.NextDouble()));
+                if (stars.All(s => Math.Pow(s.X - atX, 2) + Math.Pow(s.Y - atY, 2) > 14 * 14)
+                    && Math.Pow(Galaxy.X - atX, 2) + Math.Pow(Galaxy.Y - atY, 2) > 30 * 30)
+                {
+                    Add(starless, (atX, atY), 2.0 * Fwhm, [0.008, 0.008, 0.008]);
+                    bumps++;
+                }
+            }
+        }
+
+        var clean = Read(residue, Starless()).Chance.Sum();
+        var bumped = Read(residue, starless).Chance.Sum();
+
+        output.WriteLine($"{bumps} bumps, by chance {bumped:F2} with them and {clean:F2} without");
+        bumped.ShouldBeGreaterThan(0.0);
+        bumped.ShouldBeGreaterThan(2.0 * clean);
+    }
+
     [Fact]
     public void APlaceThatPassesAtSeveralSizesIsCountedOnceAndOnlyOverTheSizesTried()
     {
