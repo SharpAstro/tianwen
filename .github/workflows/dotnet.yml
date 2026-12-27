@@ -12,9 +12,9 @@ on:
   # PR out of the queue and their LFS fixtures were not worth one such break in nine days. Its gate job is the check
   # main's ruleset requires.
   merge_group:
-  # publish-apps + release are gated on workflow_dispatch only -- LFS bandwidth
-  # makes it too expensive to publish all six AOT RIDs on every push to main.
-  # Trigger via the /release-tianwen skill (gh workflow run dotnet.yml).
+  # publish-apps + release are gated on workflow_dispatch only: six native legs of about a quarter of an hour each are
+  # too much for every push. heavy-tests.yml compiles the Linux x64 programs every night, so that a native compile that
+  # broke shows the next morning. Trigger via the /release-tianwen skill (gh workflow run dotnet.yml).
   workflow_dispatch:
 
 env:
@@ -27,7 +27,8 @@ env:
   # The LFS set the apps are built from, stated once: build pulls it and packs it into the
   # lfs-payload artifact, publish-apps asserts every file in it arrived. Those were three
   # spellings of one list, and an object the payload misses reaches every release asset as a
-  # pointer stub. The test jobs pull their own, wider sets.
+  # pointer stub. The test jobs pull their own, wider sets. heavy-tests.yml reads this line out of this file, to take
+  # the cache entry build fills, so it stays one single-quoted line.
   APP_LFS_INCLUDE: '*.lz,*.ttf,*.bin.gz,*.onnx'
 
 jobs:
@@ -977,8 +978,7 @@ jobs:
   # the matrix unnecessarily. The `release` job below re-gates: binaries only
   # become a published GitHub Release when both tests AND this matrix succeed.
   #
-  # Trigger: workflow_dispatch only (six AOT publishes pull LFS six times,
-  # which used to blow through the 1 GB/month free tier on every push to main).
+  # Trigger: workflow_dispatch only, for the reason given under `on:` above.
   # Use the /release-tianwen skill to invoke a release.
   publish-apps:
     timeout-minutes: 90   # six AOT RIDs; NOT measured, see the note above
@@ -1156,16 +1156,7 @@ jobs:
     # packages bring, SDL3's and the camera makers', are kept to it by this step alone.
     - name: Verify the Linux downloads start on Ubuntu 24.04
       if: startsWith(matrix.rid, 'linux-')
-      run: |
-        for app in TianWen.Cli TianWen.UI.FitsViewer TianWen.UI.Gui TianWen.Server; do
-          dir="src/$app/bin/Release/net10.0/${{ matrix.rid }}/publish"
-          # As "GLIBC_2.38 tianwen-server": the newest version any file asks for, and the file.
-          newest="$(find "$dir" -maxdepth 1 -type f \( -name 'tianwen*' ! -name '*.*' -o -name '*.so' \) -exec objdump -p {} + \
-            | awk '/file format/ { file = $1; gsub(/.*\/|:$/, "", file) } $NF ~ /^GLIBC_2/ { print $NF, file }' | sort -V | tail -1)"
-          echo "$app: ${newest:-nothing could be read}"
-          [[ "$newest" =~ ^GLIBC_2\.([0-9]+) && ${BASH_REMATCH[1]} -le 39 ]] || { echo "::error::$app does not start on Ubuntu 24.04, which has GLIBC_2.39: ${newest:-nothing could be read}"; exit 1; }
-        done
-      shell: bash
+      run: bash packaging/linux/check-glibc.sh ${{ matrix.rid }}
     - uses: actions/upload-artifact@v7
       with:
         name: tianwen-cli-${{ matrix.rid }}

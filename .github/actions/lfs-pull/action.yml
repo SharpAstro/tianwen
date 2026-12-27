@@ -36,6 +36,12 @@ inputs:
   cache-prefix:
     description: Cache key prefix; the key is <prefix>-<hash> and any <prefix>-* entry is the fallback.
     required: true
+  cached-only:
+    description: >
+      'true' for a job that must never cost LFS bandwidth: the objects come from the entry of exactly this key, or the
+      job fails. It asks LFS for nothing and saves no entry.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -53,6 +59,7 @@ runs:
       echo "key=${PREFIX}-${hash}" >> "$GITHUB_OUTPUT"
 
   - uses: actions/cache@v6
+    if: inputs.cached-only != 'true'
     with:
       path: .git/lfs
       key: ${{ steps.key.outputs.key }}
@@ -60,7 +67,27 @@ runs:
         ${{ inputs.cache-prefix }}-
       enableCrossOsArchive: true
 
+  # Restored and never saved: an entry under this key that lacked an object would make every later job pull that object.
+  - uses: actions/cache/restore@v6
+    if: inputs.cached-only == 'true'
+    with:
+      path: .git/lfs
+      key: ${{ steps.key.outputs.key }}
+      enableCrossOsArchive: true
+      fail-on-cache-miss: true
+
+  - name: Write the cached LFS objects, downloading nothing
+    if: inputs.cached-only == 'true'
+    shell: bash
+    env:
+      INCLUDE: ${{ inputs.include }}
+    run: |
+      git lfs checkout
+      missing=$(git lfs ls-files --include="${INCLUDE//[[:space:]]/}" | awk '$2 == "-" { print $3 }')
+      [ -z "$missing" ] || { echo "::error::the cache entry lacks: $missing"; exit 1; }
+
   - name: Fetch LFS objects
+    if: inputs.cached-only != 'true'
     shell: bash
     env:
       INCLUDE: ${{ inputs.include }}
