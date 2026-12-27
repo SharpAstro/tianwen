@@ -1,5 +1,7 @@
 ﻿using TianWen.Lib.Imaging;
 using System;
+using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
 using TianWen.Lib.Devices;
 
@@ -36,25 +38,30 @@ internal abstract class AstrometryNetPlateSolver : ExternalProcessPlateSolverBas
 
     protected override string CommandFile => "solve-field";
 
-    protected override string FormatSearchPosition(WCS? searchOrigin, double? searchRadius)
+    protected override ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius)
         => searchOrigin is (double ra, double dec) && searchRadius is double radius
-            ? $"--ra {ra * 15.0:0.######} --dec \"{dec:0.######}\" --radius {radius:0.##}"
-            : "";
+            ? ["--ra", Number(ra * 15.0, "0.######"), "--dec", Number(dec, "0.######"), "--radius", Number(radius, "0.##")]
+            : [];
 
-    protected override string FormatSolveProcessArgs(string normalisedFilePath, string pixelScaleFmt, string searchPosFmt)
-        => $"\"{normalisedFilePath}\" --no-plots --overwrite {pixelScaleFmt} {searchPosFmt}" +
-            " -N none -U none -S none -B none -M none -R none --crpix-center " +
-            (CommandPlatform == PlatformID.Unix ? "--axy none --temp-axy" : "--no-fits2fits");
+    protected override ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition)
+        =>
+        [
+            normalisedFilePath, "--no-plots", "--overwrite", .. pixelScale, .. searchPosition,
+            "-N", "none", "-U", "none", "-S", "none", "-B", "none", "-M", "none", "-R", "none", "--crpix-center",
+            .. CommandPlatform == PlatformID.Unix ? ImmutableArray.Create("--axy", "none", "--temp-axy") : ["--no-fits2fits"],
+        ];
 
-    protected override string FormatImageDimenstions(ImageDim? imageDim, float range)
+    protected override ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range)
     {
         if (imageDim is ImageDim dim)
         {
             var low = dim.PixelScale - range;
             var high = dim.PixelScale + range;
-            var pixelScaleFmt = $"-u app -L {low:0.##} -H {high:0.##}";
-            return pixelScaleFmt;
+            return ["-u", "app", "-L", Number(low, "0.##"), "-H", Number(high, "0.##")];
         }
-        return "";
+        return [];
     }
+
+    // As solve-field reads a number, whatever this computer writes one as.
+    private static string Number(double value, string format) => value.ToString(format, CultureInfo.InvariantCulture);
 }

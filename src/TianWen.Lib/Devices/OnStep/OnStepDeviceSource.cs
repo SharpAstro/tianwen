@@ -321,7 +321,7 @@ internal partial class OnStepDeviceSource(
     /// <summary>
     /// The hosts that answered a search, those that say they are a telescope first. Whatever else is announced on the shared mDNS port
     /// meanwhile is kept behind them, as a mount need not name the service in the packet that has its address. Each kind is kept up to the
-    /// limit, so a busy network takes no mount's place.
+    /// limit, so a busy network takes no place from a mount that names it.
     /// </summary>
     internal sealed class TelescopeAnswers
     {

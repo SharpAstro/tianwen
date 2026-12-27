@@ -1,9 +1,11 @@
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
@@ -74,6 +76,87 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
         var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
 
         (await solver.CheckSupportAsync(TestContext.Current.CancellationToken)).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// The way to a tool of Cygwin's goes over a login shell, which reads its own short script and nothing of the words after it, and
+    /// each of its programs takes its words out of one line by rules of its own. Asked of real ones: on Windows of Git's, whose runtime
+    /// is Cygwin's, or of a Cygwin where there is one.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinPlatformId)]
+    [InlineData(ExternalProcessPlateSolverBase.CygwinProgramPlatformId)]
+    public async Task AProgramOfCygwinsGetsTheWordsAsTheyAre(PlatformID way)
+    {
+        string[] folders = OperatingSystem.IsWindows() ? CygwinFolders() : [""];
+        Assert.SkipWhen(folders.Length == 0, "neither Git nor a Cygwin is installed where they usually are");
+        string[] words =
+        [
+            "/data/M 31 $(id) `id`; & | > 'x' \"y\" \\ $HOME.fits", "C:\\data\\O'Brien\\a.fits", "M31_{1,2}.fits", "*.fits", "@words", "~", "a\\\\\"b\\", "",
+            "C:\\data\\M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", "last",
+        ];
+        var solver = new StandInToolSolver(hang: false, SystemTimeProvider.Instance, output);
+
+        foreach (var folder in folders)
+        {
+            var start = solver.StartInfoOf("printf", ["[%s]\n", .. words], way);
+            start.FileName = Path.Combine(folder, start.FileName);
+            using var tool = Process.Start(start).ShouldNotBeNull();
+            var printed = await tool.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            await tool.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+            printed.ReplaceLineEndings("\n").ShouldBe(string.Concat(words.Select(static word => $"[{word}]\n")), folder);
+        }
+    }
+
+    /// <summary>
+    /// A solver of Cygwin's is given a file's path as Cygwin writes it, which <c>cygpath</c> says: the file's own name comes back from a
+    /// real one, whatever letters are in it.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task APathInCygwinsWritingHasTheFilesOwnName()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && CygwinFolders().Length > 0, "neither Git nor a Cygwin is installed where they usually are");
+
+        foreach (var folder in CygwinFolders())
+        {
+            var path = await new CygwinSolver(folder).PathAsync("C:\\data\\M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", TestContext.Current.CancellationToken);
+
+            path.ShouldStartWith("/", customMessage: folder);
+            path.ShouldEndWith("/data/M 31 O'Brien_{1,2} \u00E9 \u99AC\u982D.fits", customMessage: folder);
+        }
+    }
+
+    // Where a Cygwin with a solver for Windows usually is, and Git, whose programs run on Cygwin's runtime.
+    private static string[] CygwinFolders() =>
+    [
+        .. new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cygwin_ansvr", "bin"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "usr", "bin"),
+        }.Where(Directory.Exists),
+    ];
+
+    /// <summary>A solver whose tool would be one of Cygwin's in <paramref name="folder"/>, for the path that it is given.</summary>
+    private sealed class CygwinSolver(string folder) : ExternalProcessPlateSolverBase(SystemTimeProvider.Instance)
+    {
+        public Task<string> PathAsync(string file, CancellationToken cancellationToken) => NormaliseFilePathAsync(file, cancellationToken);
+
+        public override string Name => "a solver of Cygwin's";
+
+        public override float Priority => 0f;
+
+        protected override PlatformID CommandPlatform => CygwinPlatformId;
+
+        protected override string? CommandFolder => folder;
+
+        protected override string CommandFile => "solve-field";
+
+        protected override ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range) => [];
+
+        protected override ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => [];
+
+        protected override ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition) => [];
     }
 
     /// <summary>
@@ -184,13 +267,13 @@ public class ExternalPlateSolverProcessTests(ITestOutputHelper output)
         // the test's own timeout.
         protected override TimeSpan ProbeTimeout => probeBound ?? (hang ? Timeout : TimeSpan.FromSeconds(45));
 
-        protected override string FormatImageDimenstions(ImageDim? imageDim, float range) => "";
+        protected override ImmutableArray<string> FormatImageDimenstions(ImageDim? imageDim, float range) => [];
 
-        protected override string FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => "";
+        protected override ImmutableArray<string> FormatSearchPosition(WCS? searchOrigin, double? searchRadius) => [];
 
-        protected override string FormatSolveProcessArgs(string normalisedFilePath, string pixelScaleFmt, string searchPosFmt) => "";
+        protected override ImmutableArray<string> FormatSolveProcessArgs(string normalisedFilePath, ImmutableArray<string> pixelScale, ImmutableArray<string> searchPosition) => [];
 
-        protected override Process? StartRedirectedProcess(string proc, string arguments, PlatformID? executionPlatform = default)
+        protected override Process? StartRedirectedProcess(string proc, ImmutableArray<string> arguments, PlatformID? executionPlatform = default)
         {
             // On Windows the inner process is started through .NET, not Start-Process: a cmdlet is found by module auto-loading,
             // which reads the module analysis cache of every module on PSModulePath (a hosted runner carries the Az modules), and
