@@ -30,8 +30,10 @@ public enum CatalogueWord
 /// <param name="IsExact">Of a star that still stands: its place is known to a few hundredths of a pixel.</param>
 /// <param name="HasAllAsBright">The catalogue has every star there that is as bright as the source.</param>
 /// <param name="IsNoiseOfItsRow">It has no star there, and the photo says that the source is a peak of the noise where a part of its frames ends (<see cref="FrameEdges"/>).</param>
+/// <param name="IsInGalaxy">It has no star there, and the source lies on a catalogued galaxy (<see cref="CatalogueScene.FarGalaxies"/>).</param>
 internal readonly record struct CatalogueFinding(
-    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, bool HasAllAsBright = false, bool IsNoiseOfItsRow = false)
+    CatalogueWord Word, double StarPeak = 0.0, double MostPeak = 0.0, double Share = 0.0, bool IsExact = false, bool HasAllAsBright = false, bool IsNoiseOfItsRow = false,
+    bool IsInGalaxy = false)
 {
     /// <summary>Its catalogued stars bring most of its light: a star, or a group of them too close to part, and nothing under them is worth
     /// keeping. With less, what is wider than a star is a nebula with a star on it.</summary>
@@ -45,8 +47,10 @@ internal readonly record struct CatalogueFinding(
     /// reddened one.</summary>
     public bool IsWithoutLight => Word is CatalogueWord.NoStar && Share < CatalogueWitness.NextToNothingShare;
 
-    /// <summary>The catalogue has next to no light there and has every star as bright as that: the source is none, whatever it looks like.</summary>
-    public bool IsSurelyNoStar => IsWithoutLight && HasAllAsBright;
+    /// <summary>The catalogue has next to no light there and has every star as bright as that, or the source lies on a galaxy, whose clouds of gas and star
+    /// clusters are many and as narrow as a star: it is none, whatever it looks like. Of the narrow sources on M83's disc on the photo of 2025-03-07 that the catalogue has
+    /// no star for, about ninety, Gaia sees one move, and 154 of the 158 stars that move there are in the catalogue (#2974).</summary>
+    public bool IsSurelyNoStar => IsWithoutLight && (HasAllAsBright || IsInGalaxy);
 
     /// <summary>The source is the catalogue's own: no star was taken out there for anything the search found.</summary>
     public bool IsStanding => StarPeak > 0;
@@ -141,10 +145,13 @@ internal sealed class CatalogueWitness
     // The sources of the first look the brightness scale was read off.
     private readonly HashSet<int> _lone;
     private readonly Dictionary<(int X, int Y), (double Depth, double Middle)> _depths = [];
+    private readonly IReadOnlyList<GalaxyNuclei.Ellipse> _galaxies;
 
     private CatalogueWitness(
-        IReadOnlyList<FrameStar> stars, CellList grid, HashSet<int> lone, double fwhmPx, double zeroPoint, double scatter, double peakPerLight, double burntPeak)
+        IReadOnlyList<FrameStar> stars, CellList grid, HashSet<int> lone, double fwhmPx, double zeroPoint, double scatter, double peakPerLight, double burntPeak,
+        IReadOnlyList<GalaxyNuclei.Ellipse> galaxies)
     {
+        _galaxies = galaxies;
         (_stars, _grid, _lone, _fwhm, _given, _ownOf) = (stars, grid, lone, fwhmPx, new bool[stars.Count], new int[stars.Count]);
         Array.Fill(_ownOf, -1);
         (_match, _flank) = (Math.Max(MatchFloorPx, MatchFwhm * fwhmPx), Math.Max(FlankFloorPx, FlankFwhm * fwhmPx));
@@ -161,8 +168,10 @@ internal sealed class CatalogueWitness
     /// <param name="fwhmPx">The width of the photo's stars.</param>
     /// <param name="burntPeak">The height over the sky from which the photo's stars burn out; infinity where it does not say.</param>
     /// <param name="logger">Told the scale, or why there is none.</param>
+    /// <param name="galaxies">The galaxies on the photo whose own sources are no stars (<see cref="CatalogueScene.FarGalaxies"/>).</param>
     public static CatalogueWitness? Read(
-        IReadOnlyList<FrameStar> stars, PointSource[] found, Func<PointSource, double> light, double fwhmPx, double burntPeak = double.PositiveInfinity, ILogger? logger = null)
+        IReadOnlyList<FrameStar> stars, PointSource[] found, Func<PointSource, double> light, double fwhmPx, double burntPeak = double.PositiveInfinity, ILogger? logger = null,
+        IReadOnlyList<GalaxyNuclei.Ellipse>? galaxies = null)
     {
         var match = Math.Max(MatchFloorPx, MatchFwhm * fwhmPx);
         var lone = Math.Max(LoneFloorPx, LoneFwhm * fwhmPx);
@@ -204,8 +213,11 @@ internal sealed class CatalogueWitness
         var scatter = 1.4826 * Median(zeroPoints.ConvertAll(z => Math.Abs(z - zeroPoint)));
         logger?.LogInformation("CatalogueWitness: {Stars} catalogued stars, the brightness scale read off {Count} lone ones, scatter {Scatter:F2} mag.",
             stars.Count, zeroPoints.Count, scatter);
-        return new CatalogueWitness(stars, grid, calibrators, fwhmPx, zeroPoint, scatter, Median(heights), burntPeak);
+        return new CatalogueWitness(stars, grid, calibrators, fwhmPx, zeroPoint, scatter, Median(heights), burntPeak, galaxies ?? []);
     }
+
+    /// <summary>The magnitude the photo's own brightness scale gives a light, on the scale it was read off.</summary>
+    public double MagnitudeOf(double light) => light > 0 ? _zeroPoint - 2.5 * Math.Log10(light) : double.NaN;
 
     /// <summary>
     /// What the catalogue says of each of <paramref name="sources"/>. Every catalogued star is given out once, to the source it fits best
@@ -257,7 +269,8 @@ internal sealed class CatalogueWitness
                 : CatalogueWord.NoStar;
             findings[i] = new CatalogueFinding(
                 word, Share: double.IsFinite(own[i]) ? LightAt(sources[i].X, sources[i].Y) / light(sources[i]) : 0.0,
-                HasAllAsBright: word is CatalogueWord.NoStar && middle - own[i] >= SureMagnitudes && MiddleOfTheClosest(sources[i].X, sources[i].Y) - own[i] >= SureCloseMagnitudes);
+                HasAllAsBright: word is CatalogueWord.NoStar && middle - own[i] >= SureMagnitudes && MiddleOfTheClosest(sources[i].X, sources[i].Y) - own[i] >= SureCloseMagnitudes,
+                IsInGalaxy: word is CatalogueWord.NoStar && _galaxies.Any(g => GalaxyNuclei.Inside(g, sources[i].X, sources[i].Y)));
             if (brightest[i] >= 0)
             {
                 _ownOf[brightest[i]] = _asked + i;

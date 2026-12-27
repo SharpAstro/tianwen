@@ -6,6 +6,7 @@ using TianWen.Lib.Geometry;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using TianWen.AI.Imaging;
@@ -535,6 +536,74 @@ namespace TianWen.Lib.Tests
                 new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "out"), Draws: 1, CellsPerSession: 1, ExtraCellsPath: list),
                 logger: null, TestContext.Current.CancellationToken);
             result.Failed.ShouldBe(1);
+        }
+
+        /// <summary>The same refusal under the well-covered stretch, whose filter drops the cells outside its area: a list cut
+        /// from another tile grid names none of the bake's cells and was dropped there without a word (#2980).</summary>
+        [Fact]
+        public async Task AListedCellTheBakeDoesNotHaveFailsItsSessionUnderTheWellCoveredStretchToo()
+        {
+            var bake = BuildBake();
+            var list = Path.Combine(_root, "cells.txt");
+            DatasetCellList.Write(list, [], [(SessionId, 7, 9)]);
+            var result = await DatasetDegradationExporter.RunAsync(
+                new DatasetDegradationExporter.Options(bake, Path.Combine(_root, "out"), Draws: 1, CellsPerSession: 1, ExtraCellsPath: list, StretchWellCovered: true),
+                logger: null, TestContext.Current.CancellationToken);
+            result.Failed.ShouldBe(1);
+        }
+
+        /// <summary>And in the noise check, which would otherwise read the sample and leave the listed cell out (#2980).</summary>
+        [Fact]
+        public async Task AListedCellTheBakeDoesNotHaveFailsTheNoiseCheck()
+        {
+            var bake = BuildBakeWithHalves();
+            var list = Path.Combine(_root, "cells.txt");
+            DatasetCellList.Write(list, [], [(SessionId, 7, 9)]);
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => DatasetDegradationExporter.CheckInjectionAsync(
+                bake, [], 1, 1, list, cancellationToken: TestContext.Current.CancellationToken));
+            refused.Message.ShouldContain("is not a cell of the bake");
+        }
+
+        /// <summary>
+        /// A folder whose rows for a session were cut at cells the bake no longer has (the session was baked again on another
+        /// tile grid, #2980) refuses a forced export before any work, since the export appends rows and removes none. Without
+        /// <c>--force</c> the session is skipped and the log says so, and a forced export over the same grid works as before.
+        /// </summary>
+        [Fact]
+        public async Task AForcedExportIntoAFolderCutFromAnEarlierBakeIsRefused()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var bake = BuildBake();
+            var outDir = Path.Combine(_root, "out");
+            var options = new DatasetDegradationExporter.Options(bake, outDir, Draws: 1, CellsPerSession: 0);
+            await DatasetDegradationExporter.RunAsync(options, logger: null, ct);
+
+            var forced = await DatasetDegradationExporter.RunAsync(options with { Force = true }, logger: null, ct);
+            forced.Failed.ShouldBe(0, "the same grid");
+            forced.Sessions.Length.ShouldBe(1);
+
+            // The session is baked again on another grid: its cells move.
+            var manifest = Path.Combine(bake, DatasetTileExporter.ManifestFileName);
+            File.WriteAllLines(manifest, File.ReadAllLines(manifest)
+                .Select(static l => JsonSerializer.Deserialize<DatasetTileExporter.TileManifestRow>(l)!)
+                .Select(static r => JsonSerializer.Serialize(r.CellX == 0 ? r : r with { CellX = r.CellX - 8 })));
+            var before = Snapshot(outDir);
+
+            var refused = await Should.ThrowAsync<InvalidOperationException>(
+                () => DatasetDegradationExporter.RunAsync(options with { Force = true }, logger: null, ct));
+            refused.Message.ShouldContain(SessionId);
+            refused.Message.ShouldContain("empty folder");
+            Snapshot(outDir).ShouldBe(before, "nothing was written");
+
+            var log = new RecordingLogger();
+            var skipped = await DatasetDegradationExporter.RunAsync(options, log, ct);
+            skipped.Skipped.ShouldBe(1);
+            log.Entries.ShouldContain(static e => e.Message.Contains("earlier bake", StringComparison.Ordinal));
+            Snapshot(outDir).ShouldBe(before);
+
+            static string[] Snapshot(string dir) =>
+                [.. Directory.GetFiles(dir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+                    .Select(static f => $"{f} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f)))}")];
         }
 
         /// <summary>

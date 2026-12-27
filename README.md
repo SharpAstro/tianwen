@@ -59,9 +59,10 @@ packages were `TianWen.Lib` and `TianWen.Devices.Native`.
 ### Runtime prerequisites
 
 The release archives are self-contained native AOT builds; no .NET install needed, and the SDL3
-native is bundled. What they cannot bundle is the Vulkan loader, which has to come from the OS. This
-applies to the two GPU-rendered apps (`tianwen-gui`, `tianwen-fits`); `tianwen-cli` and
-`tianwen-server` render in the terminal or not at all, and need none of it.
+native is bundled. The Linux ones run on Ubuntu 24.04 and any other distribution with glibc 2.39 or
+later, such as Debian 13 and Fedora 40. What they cannot bundle is the Vulkan loader, which has to
+come from the OS. This applies to the two GPU-rendered apps (`tianwen-gui`, `tianwen-fits`);
+`tianwen-cli` and `tianwen-server` render in the terminal or not at all, and need none of it.
 
 | Platform | Also needs |
 |----------|------------|

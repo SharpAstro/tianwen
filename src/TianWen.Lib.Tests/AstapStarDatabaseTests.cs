@@ -20,7 +20,7 @@ public sealed class AstapStarDatabaseTests : IDisposable
 {
     private const double RaHoursPerUnit = 24.0 / ((1 << 24) - 1);
     private const double DecDegreesPerUnit = 90.0 / ((1 << 23) - 1);
-    private const string Gaia = "GAIA DR3, density<=5000 stars/sqr(degree), Epoch=2025. Including 82 bright Tycho2 stars. Magnitude is BP";
+    internal const string Gaia = "GAIA DR3, density<=5000 stars/sqr(degree), Epoch=2025. Including 82 bright Tycho2 stars. Magnitude is BP";
 
     private readonly TempFolders _temp = new();
 
@@ -210,7 +210,7 @@ public sealed class AstapStarDatabaseTests : IDisposable
 
     /// <summary>A file of sections, each a magnitude and its stars (hours, degrees); a new section header is written whenever
     /// the declination's high byte changes, as the format has it.</summary>
-    private static byte[] FileOf(string description, params (float Magnitude, (double RaHours, double DecDegrees)[] Stars)[] sections)
+    internal static byte[] FileOf(string description, params (float Magnitude, (double RaHours, double DecDegrees)[] Stars)[] sections)
     {
         var bytes = new List<byte>(Header(description));
         foreach (var (magnitude, stars) in sections)

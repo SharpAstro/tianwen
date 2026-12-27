@@ -136,10 +136,21 @@ session produces is added to `RecipeKey`, or a resume keeps the old outputs. A b
 every store a bake: a session of `OldestKeptRecipe` or later is left as it is, the build says which
 recipe made it, and `--rebuild-session` makes it again by name (recipe 6, #2815, keeps recipe 5's; recipe 7, #2922, keeps both;
 recipe 8, #453, keeps all three, except a session with no dark of its own whose camera has another: that dark is now part of its
-calibration digest, so a resume makes it again; so is the camera's dark from the other side of the night, which knows the photosites that went bad in between).
+calibration digest, so a resume makes it again, and so is the camera's dark from the other side of the night, which knows the photosites that went bad in between, #3004;
+recipe 9, #2980, keeps all four). Recipe 9 lays the tile grid out in `ReachedRect`,
+the rectangle every sub reaches, so a session made before it was tiled over `StatsRect`, whose corners a turned sub does not reach,
+and such a pixel was written as 0.
 Raise `OldestKeptRecipe` with a change that every store has to take.
 A kept session stays whole: one a resume would register again (its retained master missing, or a PSF
 record to measure from the lights) is made again, tiles and all, never given a newer stack beside them.
+
+**One session's tiles, master and cell lists come from one bake** (#2980). A session whose tiles are written starts from nothing: once it has
+registered, its retained master and tile folder (the night's and its flip sides') are removed, whether or not the manifest lists
+it. A cell list belongs to the bake it was made from, so every degradation export and the noise check refuse a listed cell the
+bake does not have, before the well-covered filter could drop it without a word. A forced export into a folder whose rows for a
+session lie at cells the bake no longer has is refused before any work, since an export appends rows and removes none; without
+`--force` the session is skipped and the log says its tiles were cut from an earlier bake.
+
 Goal: train our own CNN denoiser (`IDenoiseEnhancer`) and non-stellar deconvolver
 (`INonStellarDeconvolver`) on the user's own image archive, shipped as versioned ONNX models through
 the existing `TianWen.AI` / `TianWen.AI.Imaging` stack; a third backend tier alongside RC-Astro
@@ -1251,7 +1262,7 @@ anyway, the synthetic truth is exact). The held-out split stays by session, unch
   pads (zeros, typically), whereas at inference that neighbourhood is real pixels from an adjacent
   chunk. Masking the rim costs 25 % of the tile's pixels per sample and removes the mismatch.
   **The tiles themselves need no change** (the exporter never clips or zero-pads: cells are required
-  to lie wholly inside `StatsRect`, and a star bisected by a tile edge is bisected identically in the
+  to lie wholly inside `ReachedRect`, the rectangle every sub reaches, and a star bisected by a tile edge is bisected identically in the
   master and its subs, so the loss never asks the model to invent the missing half).
 - **Optimisation:** AdamW, cosine schedule, grad-norm clip 1.0, early stop on held-out val, seeded
   end-to-end. Mirrors the Croman talk's recipe and prior in-house ML-pipeline experience.

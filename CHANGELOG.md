@@ -76,6 +76,15 @@ comes out as well and its nebula stays (#2897), for about 65 seconds: the photo'
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.
 
+**A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
+beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
+so a galaxy's protected core keeps them, and the training's truth plates do too.
+
+**No training tile holds a pixel a sub does not reach** (#2980). Where the frames of a night are turned against each other, the dataset's tiles were
+laid out in the box around the sky every frame shares, so a tile at a corner could hold pixels some frame never saw, written as black. The tiles are
+now laid out in the rectangle every frame reaches. A store's sessions stay as they are; `--rebuild-session` makes one again. A session baked again replaces its stored master and tiles,
+and `dataset degrade` refuses a cell list naming cells the store does not have, and `--force` into a folder cut from an earlier bake of a session.
+
 **A colour stack has no stripes from one pixel row to the next** (#2815). Where the sky changed over a night in one part of the photo (haze, a
 cloud, a gradient that turns), a stack could have every second row of red and blue pixels at another level than the rows between, in the worst photo
 by nearly three times its grain. Each frame's sky is now levelled place by place before the frames are clipped or drizzled, and a frame with a roof, a
@@ -485,6 +494,10 @@ arguments one by one and no shell reads them. Their numbers have a decimal point
 
 **A search for devices passes over an answer it cannot read.** WiFi cameras, OnStep and SkyWatcher mounts and Alpaca devices are looked for by asking the network, where anything
 may answer: a packet that is cut short, or is no answer, no longer ends the search. It goes on to ask 64 devices at most.
+
+**The Linux x64 downloads start on Ubuntu 24.04 again.** Those of 10.1 were built on 26.04 and asked for its newer system library. They are built on 24.04
+now, as those for arm64 are, and run there and on anything newer. In the Linux and macOS downloads every program is marked as executable, so none needs a
+`chmod` first; without the mark on `tianwen-server` the GUI and the command line could not start it, in the Mac's disk image either.
 
 ## 11.0
 
