@@ -494,6 +494,10 @@ arguments one by one and no shell reads them. Their numbers have a decimal point
 **A search for devices passes over an answer it cannot read.** WiFi cameras, OnStep and SkyWatcher mounts and Alpaca devices are looked for by asking the network, where anything
 may answer: a packet that is cut short, or is no answer, no longer ends the search. It goes on to ask 64 devices at most.
 
+**The Linux x64 downloads start on Ubuntu 24.04 again.** Those of 10.1 were built on 26.04 and asked for its newer system library. They are built on 24.04
+now, as those for arm64 are, and run there and on anything newer. In the Linux and macOS downloads every program is marked as executable, so none needs a
+`chmod` first; without the mark on `tianwen-server` the GUI and the command line could not start it, in the Mac's disk image either.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now
