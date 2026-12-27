@@ -461,9 +461,10 @@ not even to watch (`NodeTransport.Withheld`), its card says so and offers to pai
 plain connection. **A window counts itself as allowed to command only over the socket or an encrypted connection**,
 whatever an answer over plain HTTP says, and takes a second code only as six digits that came that way. No request to a
 rig follows a redirect or asks a proxy, and an answer that would redirect is a failed one. **A paired rig is looked for
-at each address it may have**: the last that proved its key, then each announced for its node id. A connection that does
-not prove the key, or gets no answer, moves to the next at the pace of the reconnects, and an announcement alone moves
-nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
+at each address it may have**: the last that proved its key and each announced for its node id. A connection that does
+not prove the key, or gets no answer, moves on at the pace of the reconnects: the address that proved the key last is
+tried every second time and the announced ones in turn between, of which at most 16 are kept for one node id, the newest
+first (`RemoteRigConnection.MostAnnouncedAddresses`). An announcement alone moves nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
 share one are titled apart (`RigNames.Titles`), and while a pairing is open every rig on the Home board is named as a
 pairing names it. It reads whether it may command (`CallerMayCommand`)
 and, when it may, the Sharing panel's read, at first contact, on `ACCESS-CHANGED` and every 30 s. It pairs with
