@@ -216,17 +216,19 @@ that back. With those blocks read a photo stood 11 to 14 of its grain off the tr
 percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsItsLightInADrizzle`).
 
 **What goes back is a mean of the frames' skies in which each frame has one weight for the whole picture** (`BlockSurface.LevelOf`). A frame's sky is
-one height and a shape about it, and the weight says how near the shape lies to the one the frames have together: whole as far as the better quarter of
-them keep to it, none from six times that on. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
+whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
+It has to: what the frames are levelled by holds the light of a giant star too, which changes with the seeing, and weights that fell off at once took 3.7
+percent of a drawn giant's light in a drizzle, where these take 0.1. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
 December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
 frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
 
 | night | frames | each block's own robust mean | the plain mean | one weight a frame |
 |---|---|---|---|---|
 | Orion Nebula, 2021-11-28 | 56, the sky falling by 6,750 counts | steps of 0.83 noises, up to 10 noises off | 0.05, 1.8 | 0.05, 1.1 |
-| Centaurus A, 2022-03-12 | 110, by 1,900 | 0.13, 0.7 | 0.07, 0.7 | 0.05, 0.2 |
-| Large Magellanic Cloud, 2021-12-29 | 22, by 1,700 | 0.05, 0.3 | 0.04, 0.3 | 0.04, 0.2 |
-| eta Carinae, 2025-01-14 | 125, 69 through cloud | 0.88, 17 | 0.20, 6.9 | 0.03, 0.7 |
+| Centaurus A, 2022-03-12 | 110, by 1,900 | 0.13, 0.7 | 0.07, 0.7 | 0.06, 0.4 |
+| Large Magellanic Cloud, 2021-12-29 | 22, by 1,700 | 0.05, 0.3 | 0.04, 0.3 | 0.04, 0.3 |
+| eta Carinae, 2025-01-14 | 125, 69 through cloud | 0.88, 17 | 0.20, 6.9 | 0.04, 0.7 |
 
 In noises of a pixel of the stack: how unlike a block is to those beside it, and how far the level stands off what the night's clear frames say (the 99th
 percentile). It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and

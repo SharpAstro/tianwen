@@ -47,8 +47,8 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// </summary>
     /// <remarks>
     /// <para>A frame's sky is a height, one for the whole picture, and a shape about it. Its weight says how near that shape lies to the one all of them
-    /// have together: whole as far as the better quarter of the frames keep to it, none from <see cref="NoPart"/> times that on. A cloud that passed in a
-    /// part of the night has no part in the level then, which the plain mean leaves in the master as a patch.</para>
+    /// have together, and nearly every frame of a clear night has all of it. A cloud that passed in a part of the night has no part in the level then, which
+    /// the plain mean leaves in the master as a patch.</para>
     /// <para><b>One weight for a frame, not one in every block</b> (#3012). It was the <see cref="StatisticsHelper.BiweightMean"/> of each block for itself. Where
     /// the frames are not scaled to one level, as in the training build, their skies lie hundreds of counts apart and in groups, and from one block to the
     /// next another group tipped that balance: the master got borders and mottles, of 6 noises of a pixel on a night of the Orion Nebula. On 125 frames of eta
@@ -66,38 +66,34 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return level;
     }
 
-    /// <summary>The part of the frames that says how near a sky's shape lies to the common one, and from how many times that on a frame has no part.</summary>
-    private const double BetterPart = 0.25, NoPart = 6.0;
+    /// <summary>
+    /// How many times as far as in the better quarter of the frames a sky's shape may lie off the common one before the frame has less of a part, and from where on it has none. Nearly every frame of a clear
+    /// night has the same one that way: what the frames were levelled by holds a giant star's light too, which changes with the seeing, and a mean that left the frames of poor seeing out would take some of it.
+    /// </summary>
+    private const double BetterPart = 0.25, AllOfIt = 3.0, NoneOfIt = 6.0;
 
-    /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by half a hundredth of a pixel's noise.</summary>
+    /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by a thousandth of a pixel's noise.</summary>
     private const int Rounds = 6;
 
     private static float[] LevelOf(float[][] frames, int blocks)
     {
         var shape = new float[blocks];
-        var height = new float[frames.Length];
-        var distance = new float[frames.Length];
-        Place(frames, shape, height, distance);
-
+        var height = HeightsOver(shape, frames);
         // The middle one of the shapes to begin with, so that no cloud has a part in the first one.
-        var column = new float[frames.Length];
-        for (var i = 0; i < blocks; i++)
-        {
-            for (var f = 0; f < frames.Length; f++)
-            {
-                column[f] = frames[f][i] - height[f];
-            }
-            shape[i] = StatisticsHelper.MedianFast(column.AsSpan(0, StatisticsHelper.CompactFinite(column, column)));
-        }
+        MiddleOf(frames, height, shape, isDistance: false);
 
+        var usual = new float[blocks];
         var weight = new double[frames.Length];
         for (var round = 0; round < Rounds; round++)
         {
-            Place(frames, shape, height, distance);
-            var usual = StatisticsHelper.PercentileFast(column.AsSpan(0, StatisticsHelper.CompactFinite(distance, column)), BetterPart);
+            height = HeightsOver(shape, frames);
+            shape.CopyTo(usual, 0);
+            MiddleOf(frames, height, usual, isDistance: true);
+            var distance = DistancesFrom(shape, frames, height, usual);
+            var ordinary = StatisticsHelper.PercentileFast(FiniteOf(distance), BetterPart);
             for (var f = 0; f < frames.Length; f++)
             {
-                weight[f] = WeightOf(distance[f], usual);
+                weight[f] = WeightOf(distance[f], ordinary);
             }
             for (var i = 0; i < blocks; i++)
             {
@@ -115,7 +111,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
             }
         }
 
-        var at = StatisticsHelper.BiweightMean(column.AsSpan(0, StatisticsHelper.CompactFinite(height, column)), new float[frames.Length]);
+        var at = StatisticsHelper.BiweightMean(FiniteOf(height), new float[frames.Length]);
         for (var i = 0; i < blocks; i++)
         {
             shape[i] += at;
@@ -123,9 +119,17 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return shape;
     }
 
-    // Each frame's height over the shape, and how far its own shape lies off that; NaN for one that read no block.
-    private static void Place(float[][] frames, float[] shape, float[] height, float[] distance)
-        => Parallel.For(0, frames.Length, () => new float[shape.Length], (f, _, buffer) =>
+    private static Span<float> FiniteOf(float[] values)
+    {
+        var finite = new float[values.Length];
+        return finite.AsSpan(0, StatisticsHelper.CompactFinite(values, finite));
+    }
+
+    // Each frame's height over the shape: the middle one of the blocks it read. NaN for one that read none.
+    private static float[] HeightsOver(float[] shape, float[][] frames)
+    {
+        var height = new float[frames.Length];
+        Parallel.For(0, frames.Length, () => new float[shape.Length], (f, _, buffer) =>
         {
             var n = 0;
             for (var i = 0; i < shape.Length; i++)
@@ -135,17 +139,52 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
                     buffer[n++] = off;
                 }
             }
-            var middle = StatisticsHelper.MedianFast(buffer.AsSpan(0, n));
-            var sum = 0.0;
-            foreach (var off in buffer.AsSpan(0, n))
+            height[f] = StatisticsHelper.MedianFast(buffer.AsSpan(0, n));
+            return buffer;
+        }, static _ => { });
+        return height;
+    }
+
+    // In every block the middle one of the frames' values less their heights, or of how far these lie off the value that `into` has there.
+    private static void MiddleOf(float[][] frames, float[] height, float[] into, bool isDistance)
+        => Parallel.For(0, into.Length, () => new float[frames.Length], (i, _, buffer) =>
+        {
+            var n = 0;
+            for (var f = 0; f < frames.Length; f++)
             {
-                sum += (double)(off - middle) * (off - middle);
+                if (frames[f][i] - height[f] is var v && !float.IsNaN(v))
+                {
+                    buffer[n++] = isDistance ? MathF.Abs(v - into[i]) : v;
+                }
             }
-            (height[f], distance[f]) = (middle, n > 0 ? (float)Math.Sqrt(sum / n) : float.NaN);
+            into[i] = StatisticsHelper.MedianFast(buffer.AsSpan(0, n));
             return buffer;
         }, static _ => { });
 
-    private static double WeightOf(double distance, double usual)
+    // How far each frame's own shape lies off the common one, each block counted in what is usual there: beside a giant star that is much in every frame. NaN for one that read no block.
+    private static float[] DistancesFrom(float[] shape, float[][] frames, float[] height, float[] usual)
+    {
+        // The usual distance of few frames may come out as next to nothing.
+        var least = Math.Max(0.25f * StatisticsHelper.MedianFast(FiniteOf(usual)), float.Epsilon);
+        var distance = new float[frames.Length];
+        Parallel.For(0, frames.Length, f =>
+        {
+            var (sum, n) = (0.0, 0);
+            for (var i = 0; i < shape.Length; i++)
+            {
+                if (frames[f][i] - height[f] - shape[i] is var off && !float.IsNaN(off))
+                {
+                    var times = (double)off / Math.Max(usual[i], least);
+                    sum += times * times;
+                    n++;
+                }
+            }
+            distance[f] = n > 0 ? (float)Math.Sqrt(sum / n) : float.NaN;
+        });
+        return distance;
+    }
+
+    private static double WeightOf(double distance, double ordinary)
     {
         // Never quite none, or a block that only such frames reached would have no level.
         const double Least = 1e-6;
@@ -153,11 +192,11 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         {
             return 0.0;
         }
-        if (distance <= usual)
+        if (distance <= AllOfIt * ordinary)
         {
             return 1.0;
         }
-        var far = usual > 0.0 ? ((distance / usual) - 1.0) / (NoPart - 1.0) : 1.0;
+        var far = ordinary > 0.0 ? ((distance / ordinary) - AllOfIt) / (NoneOfIt - AllOfIt) : 1.0;
         return far < 1.0 ? Math.Max(Least, (1.0 - (far * far)) * (1.0 - (far * far))) : Least;
     }
 }
