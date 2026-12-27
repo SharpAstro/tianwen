@@ -98,6 +98,12 @@ internal sealed class FlatsSubCommand(
                 return 1;
             }
 
+            // A flat run is a command (#2995), so it is asked of the node on its socket, before anything is looked for.
+            if (await consoleHost.SocketNodeAsync(ct) is not { } node)
+            {
+                return 1;
+            }
+
             var profile = await profileSelector.ResolveProfileAsync(parseResult, interactive: false, ct);
             if (profile is null)
             {
@@ -135,11 +141,6 @@ internal sealed class FlatsSubCommand(
                 _ => "calibrator",
             };
             consoleHost.WriteScrollable($"[flats] profile '{profile.DisplayName}', source={sourceLabel}, {config.FlatsPerFilter} frame(s)/filter, target {config.FlatTargetAduFraction:P0}.");
-
-            if (await consoleHost.NodeAsync(ct) is not { } node)
-            {
-                return 1;
-            }
 
             // The node's flats start from this configuration (the profile's site, and an operator's answer to a prompt) and
             // lay the knobs over it, as the GUI's do.

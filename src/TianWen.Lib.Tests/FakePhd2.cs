@@ -56,6 +56,9 @@ internal sealed class FakePhd2
         NoStar,
     }
 
+    /// <summary>The file <c>save_image</c> says it has written.</summary>
+    public string SavedImagePath { get; set; } = "";
+
     /// <summary>In arcseconds; null where PHD2 was told no focal length or no pixel size.</summary>
     public double? PixelScale { get; set; } = 1.23;
 
@@ -274,6 +277,10 @@ internal sealed class FakePhd2
             case "set_connected":
                 EquipmentConnected = false;
                 Result(0);
+                break;
+
+            case "save_image":
+                Result(new JsonObject { ["filename"] = SavedImagePath });
                 break;
 
             case "get_exposure":

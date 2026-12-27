@@ -59,12 +59,13 @@ public class LocalNodeConnectionTests(ITestOutputHelper outputHelper) : IDisposa
                 .BuildServiceProvider();
             AppState = new GuiAppState { PeerTable = peers };
             Handler = new AppSignalHandler(_services, AppState, new PlannerState(), new SessionTabState(), new EquipmentTabState(),
-                Contexts, new SkyMapState(), new SignalBus(), Tracker, _cts, _cts.Token, _services.GetRequiredService<IExternal>());
+                Contexts, new SkyMapState(), Bus, Tracker, _cts, _cts.Token, _services.GetRequiredService<IExternal>());
         }
 
         public GuiAppState AppState { get; }
         public ViewContexts Contexts { get; } = new ViewContexts();
         public BackgroundTaskTracker Tracker { get; } = new BackgroundTaskTracker();
+        public SignalBus Bus { get; } = new SignalBus();
         public AppSignalHandler Handler { get; }
 
         /// <summary>
@@ -73,6 +74,11 @@ public class LocalNodeConnectionTests(ITestOutputHelper outputHelper) : IDisposa
         /// </summary>
         public Task ConnectAsync(string socketPath, string? requestedProfile, CancellationToken ct, LocalOnlyMode? localOnly = null) =>
             Handler.ConnectLocalNodeAsync(new LocalNodeOptions { NamedSocket = socketPath, AnotherAccountProbe = null, LocalOnly = localOnly ?? LocalOnlyMode.Off },
+                requestedProfile, includeFake: false, ct);
+
+        /// <summary>Connects with no node on the socket, so to the one under another account that answers at <paramref name="address"/>.</summary>
+        public Task ConnectOverTcpAsync(string socketPath, Uri address, string? requestedProfile, CancellationToken ct) =>
+            Handler.ConnectLocalNodeAsync(new LocalNodeOptions { SocketPath = socketPath, AnotherAccountProbe = address, LocalOnly = LocalOnlyMode.Off },
                 requestedProfile, includeFake: false, ct);
 
         public async ValueTask DisposeAsync()
@@ -103,8 +109,7 @@ public class LocalNodeConnectionTests(ITestOutputHelper outputHelper) : IDisposa
             SystemTimeProvider.Instance, NullLogger.Instance, ct);
         await using (var connection = unpaired.ShouldNotBeNull())
         {
-            connection.CarriesSecrets.ShouldBeFalse("plain HTTP to a node of another account");
-            connection.MayCommand.ShouldBeFalse();
+            connection.MayCommand.ShouldBeFalse("plain HTTP to a node of another account");
             connection.AnotherNodeNote.ShouldBeNull("nothing was paired");
         }
 
@@ -114,8 +119,37 @@ public class LocalNodeConnectionTests(ITestOutputHelper outputHelper) : IDisposa
         await using (var connection = replaced.ShouldNotBeNull())
         {
             connection.AnotherNodeNote.ShouldNotBeNull().ShouldContain("it is another");
-            connection.CarriesSecrets.ShouldBeFalse();
+            connection.MayCommand.ShouldBeFalse();
         }
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AWindowSendsNothingToANodeOfAnotherAccountBeforeItIsPaired()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct, onItsSocket: true, lanAsWell: true);
+        var running = new Profile(Guid.NewGuid(), "Refractor", Siteless);
+        var other = new Profile(Guid.NewGuid(), "Newtonian", Siteless);
+        await running.SaveAsync(node.External, ct);
+        await other.SaveAsync(node.External, ct);
+        var owner = NodeTestClients.ClientOf(node.Client);
+        (await owner.SetActiveProfileAsync(running.ProfileId, ct)).IsSuccess.ShouldBeTrue();
+        await using var client = new Client(outputHelper);
+
+        await client.ConnectOverTcpAsync(NewSocketPath(), node.LanAddress.ShouldNotBeNull(), requestedProfile: "newtonian", ct);
+        client.Bus.ProcessPending(client.Tracker);
+
+        var local = client.AppState.LocalNode.ShouldNotBeNull(client.AppState.LocalNodeProblem);
+        local.MayCommand.ShouldBeFalse();
+        client.AppState.ActiveProfile.ShouldNotBeNull().ProfileId.ShouldBe(running.ProfileId, "it is watched as it is");
+        client.AppState.Notifications.ShouldNotContain(n => n.Message.Contains("pairs with it"),
+            "nothing was asked of it at the start, a discovery included");
+
+        client.Bus.Post(new AddOtaSignal());
+        client.Bus.ProcessPending(client.Tracker);
+
+        client.AppState.Notifications.ShouldContain(n => n.Severity == NotificationSeverity.Warning && n.Message.Contains("pairs with it"));
+        client.AppState.ActiveProfile.ShouldNotBeNull().Data.ShouldNotBeNull().OTAs.ShouldBeEmpty("no edit is shown as made");
     }
 
     private static ProfileData Siteless => new ProfileData(NoneDevice.Instance.DeviceUri, NoneDevice.Instance.DeviceUri, []);

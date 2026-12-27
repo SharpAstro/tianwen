@@ -33,6 +33,8 @@ namespace TianWen.RemoteClient
         private readonly Func<IEnumerable<Uri>>? _others;
         private Uri _address;
         private Uri? _proven;
+        // The other place last tried (MoveOn), so the next one is the one after it.
+        private Uri? _lastOther;
 
         private NodeTransport(Uri baseAddress, string? socketPath, LanDeviceKey? own = null, LanPeerKey? rig = null,
             Func<IEnumerable<Uri>>? others = null, bool withheld = false)
@@ -59,8 +61,9 @@ namespace TianWen.RemoteClient
         /// throws). <paramref name="own"/> is the caller's, and outlives the transport.
         /// </summary>
         /// <param name="others">Where else the rig may be, or null. A connection to the current address that does not prove the
-        /// key, or gets no answer, moves on to the next of these (and the address it started at), at the pace of the caller's
-        /// reconnects, and stays with the one that proves it.</param>
+        /// key, or gets no answer, moves on at the pace of the caller's reconnects, and stays with the address that proves it.
+        /// The one that proved it last (until one has, the address it started at) is tried every second time, these and the
+        /// starting address in turn between.</param>
         public static NodeTransport OverTcp(Uri address, LanDeviceKey own, LanPeerKey rig, Func<IEnumerable<Uri>>? others = null) =>
             new NodeTransport(address, socketPath: null, own, rig, others);
 
@@ -206,18 +209,31 @@ namespace TianWen.RemoteClient
             };
         }
 
-        // The next place the rig may be, after <paramref name="failed"/>: the last that proved its key, the ones named, and
-        // where this began. Another attempt that moved on already is left as it is.
+        // The next place the rig may be, after <paramref name="failed"/>. Back to the one that last proved its key after
+        // every other one, so however many addresses are announced it is never more than one attempt away; the others in
+        // turn between. Another attempt that moved on already is left as it is.
         private void MoveOn(Uri failed)
         {
             if (_others is null)
             {
                 return;
             }
-            var proven = ProvenAddress;
-            var known = (proven is null ? [] : new[] { proven }).Concat(_others()).Append(BaseAddress).Distinct().ToArray();
-            var next = known[(Array.IndexOf(known, failed) + 1) % known.Length];
-            Interlocked.CompareExchange(ref _address, next, failed);
+            var anchor = ProvenAddress ?? BaseAddress;
+            var next = anchor;
+            if (failed == anchor)
+            {
+                var others = _others().Append(BaseAddress).Where(at => at != anchor).Distinct().ToArray();
+                if (others.Length == 0)
+                {
+                    return;
+                }
+                var after = Volatile.Read(ref _lastOther) is { } last ? Array.IndexOf(others, last) : -1;
+                next = others[(after + 1) % others.Length];
+            }
+            if (Interlocked.CompareExchange(ref _address, next, failed) == failed && next != anchor)
+            {
+                Volatile.Write(ref _lastOther, next);
+            }
         }
 
         /// <summary>The node's event stream over the same transport, the caller's to dispose.</summary>

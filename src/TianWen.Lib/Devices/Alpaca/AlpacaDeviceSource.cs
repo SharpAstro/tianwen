@@ -31,7 +31,7 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
         : (new IPEndPoint(IPAddress.Loopback, 0), new IPEndPoint(IPAddress.Loopback, AlpacaDiscoveryPort));
 
     /// <summary>The discovery exchange over <see cref="DiscoveryEndpoints"/>. A seam for a test, which must not send it.</summary>
-    internal Func<IPEndPoint?, IPEndPoint, CancellationToken, Task<List<(string Host, int Port)>>> AskForServersAsync { get; init; } = (bind, target, ct) => DiscoverServersAsync(bind, target, timeProvider, DefaultAnswerWindow, ct);
+    internal Func<IPEndPoint?, IPEndPoint, CancellationToken, Task<List<(string Host, int Port)>>> AskForServersAsync { get; init; } = (bind, target, ct) => DiscoverServersAsync(bind, target, timeProvider, DefaultAnswerWindow, logger, ct);
 
     /// <summary>How long discovery listens for answers to its broadcast.</summary>
     internal static readonly TimeSpan DefaultAnswerWindow = TimeSpan.FromSeconds(2);
@@ -65,45 +65,49 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
         var servers = await AskForServersAsync(bind, target, cancellationToken);
         var devices = new Dictionary<DeviceType, List<AlpacaDevice>>();
 
-        foreach (var (host, port) in servers)
-        {
-            try
-            {
-                var baseUrl = $"http://{host}:{port}";
-                var configuredDevices = await alpacaClient.GetConfiguredDevicesAsync(baseUrl, cancellationToken);
+        // Every server at once, each under its own time budget (AlpacaClient), so one that never answers holds nobody back.
+        var asked = servers.Take(MdnsPacket.MostFound).ToList();
+        var answers = await Task.WhenAll(asked.Select(server => AskConfiguredDevicesAsync(server.Host, server.Port, cancellationToken)));
 
-                if (configuredDevices is null)
+        for (var i = 0; i < asked.Count; i++)
+        {
+            var (host, port) = asked[i];
+            foreach (var configured in answers[i])
+            {
+                var deviceType = DeviceTypeHelper.TryParseDeviceType(configured.DeviceType);
+                if (deviceType is DeviceType.Unknown || !SupportedDeviceTypes.Contains(deviceType))
                 {
                     continue;
                 }
 
-                foreach (var configured in configuredDevices)
+                if (!devices.TryGetValue(deviceType, out var list))
                 {
-                    var deviceType = DeviceTypeHelper.TryParseDeviceType(configured.DeviceType);
-                    if (deviceType is DeviceType.Unknown || !SupportedDeviceTypes.Contains(deviceType))
-                    {
-                        continue;
-                    }
-
-                    if (!devices.TryGetValue(deviceType, out var list))
-                    {
-                        list = [];
-                        devices[deviceType] = list;
-                    }
-
-                    list.Add(new AlpacaDevice(deviceType, configured.UniqueID, host, port, configured.DeviceNumber, configured.DeviceName)
-                    {
-                        Client = alpacaClient
-                    });
+                    list = [];
+                    devices[deviceType] = list;
                 }
-            }
-            catch (Exception e)
-            {
-                logger.LogWarning(e, "Failed to query Alpaca server at {Host}:{Port}: {ErrorMessage}", host, port, e.Message);
+
+                list.Add(new AlpacaDevice(deviceType, configured.UniqueID, host, port, configured.DeviceNumber, configured.DeviceName)
+                {
+                    Client = alpacaClient
+                });
             }
         }
 
         Interlocked.Exchange(ref _devices, devices);
+    }
+
+    /// <summary>The devices one server says it has; none, and one line in the log, for a server that does not answer as a server does.</summary>
+    private async Task<IReadOnlyList<AlpacaConfiguredDevice>> AskConfiguredDevicesAsync(string host, int port, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await alpacaClient.GetConfiguredDevicesAsync($"http://{host}:{port}", cancellationToken) ?? [];
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning("Skipped the Alpaca server at {Host}:{Port}: {ErrorMessage}", host, port, e.Message);
+            return [];
+        }
     }
 
     /// <summary>
@@ -111,10 +115,11 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
     /// binds one on every interface when null) and collects server responses.
     /// Resolves IP addresses to hostnames via reverse DNS for stable identification.
     /// </summary>
-    internal static async Task<List<(string Host, int Port)>> DiscoverServersAsync(IPEndPoint? bind, IPEndPoint target, ITimeProvider timeProvider, TimeSpan answerWindow, CancellationToken cancellationToken)
+    internal static async Task<List<(string Host, int Port)>> DiscoverServersAsync(IPEndPoint? bind, IPEndPoint target, ITimeProvider timeProvider, TimeSpan answerWindow, ILogger logger, CancellationToken cancellationToken)
     {
         var servers = new List<(string Host, int Port)>();
         var seen = new HashSet<(IPAddress Address, int Port)>();
+        var lookedInto = new HashSet<(IPEndPoint From, string Answer)>();
 
         try
         {
@@ -132,10 +137,18 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
                 try
                 {
                     var result = await udpClient.ReceiveAsync(timeoutCts.Token);
-                    // A server that answers more than once is one server.
-                    if (seen.Count < MdnsPacket.MostFound && PortOf(result.Buffer) is { } port && seen.Add((result.RemoteEndPoint.Address, port)))
+                    // At most MostFound answers are looked into, a repeated one once.
+                    if (lookedInto.Count >= MdnsPacket.MostFound || !lookedInto.Add((result.RemoteEndPoint, Convert.ToHexString(result.Buffer.AsSpan(0, Math.Min(result.Buffer.Length, 128))))))
                     {
-                        var host = await HostOfAsync(result.RemoteEndPoint.Address);
+                        continue;
+                    }
+                    if (PortOf(result.Buffer) is not { } port)
+                    {
+                        logger.LogInformation("Skipped an answer to the Alpaca search from {Address} that is no discovery answer", result.RemoteEndPoint.Address);
+                    }
+                    else if (seen.Add((result.RemoteEndPoint.Address, port)))
+                    {
+                        var host = await HostOfAsync(result.RemoteEndPoint.Address, cancellationToken);
                         servers.Add((host, port));
                     }
                 }
@@ -178,7 +191,7 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
     /// machine with Docker), which is not a name for this machine's loopback. The host is not the device's identity (its
     /// key is the server's UniqueID), so a profile matches the device however it is named.
     /// </summary>
-    internal static async Task<string> HostOfAsync(IPAddress address)
+    internal static async Task<string> HostOfAsync(IPAddress address, CancellationToken cancellationToken = default)
     {
         if (IPAddress.IsLoopback(address))
         {
@@ -187,15 +200,16 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
 
         try
         {
-            var hostEntry = await Dns.GetHostEntryAsync(address);
+            // The lookup takes no token of its own, so it is waited for as long as the caller waits.
+            var hostEntry = await Dns.GetHostEntryAsync(address).WaitAsync(cancellationToken);
             if (!string.IsNullOrEmpty(hostEntry.HostName))
             {
                 return hostEntry.HostName;
             }
         }
-        catch (SocketException)
+        catch (Exception e) when (e is SocketException or OperationCanceledException)
         {
-            // Reverse DNS lookup not available: fall through to IP string
+            // Reverse DNS lookup not available, or not answered in the time the caller has: fall through to IP string
         }
 
         return address.ToString();

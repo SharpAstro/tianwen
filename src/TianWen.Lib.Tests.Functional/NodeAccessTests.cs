@@ -163,7 +163,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var keys = _harness.App.Services.GetRequiredService<LanDeviceKeys>();
 
         var restarted = new NodeAccess(_harness.External, _harness.App.Services.GetRequiredService<NodeSettingsStore>(),
-            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), keys, NullLogger<NodeAccess>.Instance);
+            _harness.App.Services.GetRequiredService<EventHub>(), SystemTimeProvider.Instance, new LoopbackNamed(), keys, new PeerConnections(), NullLogger<NodeAccess>.Instance);
         await restarted.LoadAsync(ct);
         (await restarted.DescribeAsync(_harness.App.Services.GetRequiredService<NodeListening>(), ct)).Grants
             .ShouldContain(held => held.Label == "laptop", "a grant is remembered until revoked");
@@ -209,7 +209,7 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         var address = IPAddress.Loopback;
         var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
         NodeAccess Restarted() => new NodeAccess(_harness.External, settings, _harness.App.Services.GetRequiredService<EventHub>(),
-            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), NullLogger<NodeAccess>.Instance);
+            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(), NullLogger<NodeAccess>.Instance);
 
         (await Access.AppMayCommandAsync(address, ct)).ShouldBeTrue("the harness allowed loopback");
         (await Restarted().AppMayCommandAsync(address, ct)).ShouldBeFalse("an Allow lasts until the node restarts");
@@ -220,6 +220,50 @@ public class NodeAccessTests(ITestOutputHelper outputHelper) : IAsyncLifetime
         (await Restarted().AppMayCommandAsync(address, ct)).ShouldBeTrue("an Always allow is its host name, kept by the node");
         (await Owner.RevokeHostAsync(LoopbackHost, ct)).IsSuccess.ShouldBeTrue();
         (await Restarted().AppMayCommandAsync(address, ct)).ShouldBeFalse();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARevokeOfAnAddressLetInByItsHostNameAfterARestartTakesTheNameAway()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var address = IPAddress.Loopback;
+        var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
+        NodeAccess Restarted() => new NodeAccess(_harness.External, settings, _harness.App.Services.GetRequiredService<EventHub>(),
+            SystemTimeProvider.Instance, new LoopbackNamed(), _harness.App.Services.GetRequiredService<LanDeviceKeys>(), new PeerConnections(),
+            NullLogger<NodeAccess>.Instance);
+        (await Access.AllowAppAsync(address, always: true, by: null, ct)).ShouldBe(NodeAccess.AppAllowOutcome.Allowed);
+
+        // Never heard from since the restart: no name is kept for it, and the words say it may still get in.
+        var unheard = Restarted();
+        var told = (await unheard.RevokeAppAsync(address, ct)).ShouldNotBeNull();
+        told.ShouldContain("may still be let in");
+        told.ShouldContain(LoopbackHost);
+        (await unheard.AppMayCommandAsync(address, ct)).ShouldBeTrue("its name is still always allowed");
+
+        // Let in by its name since the restart: that name goes with it.
+        var restarted = Restarted();
+        (await restarted.AppMayCommandAsync(address, ct)).ShouldBeTrue();
+        (await restarted.RevokeAppAsync(address, ct)).ShouldNotBeNull().ShouldContain($"Nor are those on {LoopbackHost}");
+        (await restarted.AppMayCommandAsync(address, ct)).ShouldBeFalse();
+        (settings.Current.AlwaysAllowedHosts ?? []).ShouldBeEmpty();
+
+        // And with no host name always allowed, an address that was never let in has nothing to take away.
+        (await Restarted().RevokeAppAsync(IPAddress.Parse("10.1.0.9"), ct)).ShouldBeNull();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARevokeOfAnAddressWhoseHostNameIsKeptSaysNothingOfAnotherHostAlwaysAllowed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var settings = _harness.App.Services.GetRequiredService<NodeSettingsStore>();
+        await settings.UpdateAsync(static known => known with { AlwaysAllowedHosts = ["observatory.lan"] }, ct);
+        (await Access.AllowAppAsync(IPAddress.Loopback, always: false, by: null, ct)).ShouldBe(NodeAccess.AppAllowOutcome.Allowed);
+
+        var told = await Access.RevokeAppAsync(IPAddress.Loopback, ct);
+
+        told.ShouldBe($"Applications at {IPAddress.Loopback} may no longer command this rig.");
+        (await Access.AppMayCommandAsync(IPAddress.Loopback, ct)).ShouldBeFalse();
+        settings.Current.AlwaysAllowedHosts.ShouldNotBeNull().ShouldBe(["observatory.lan"], "the other host keeps its access");
     }
 
     [Fact(Timeout = 60_000)]

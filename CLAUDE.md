@@ -427,7 +427,8 @@ Native v1 (`/api/v1/`) is the session plane; ninaAPI v2 (`/v2/api/`) is a shim; 
 - **Previews go through `PreviewEncoder`**, lease the frame, and answer `If-None-Match` first; every frame route reads
   `NodeFrames`.
 - The Alpaca plane cannot become the session plane; its device numbers are the active profile's order. Actuation routes
-  ask the lease (`ActuationGate`, 409).
+  ask the lease (`ActuationGate`, 409). A held camera's `imagearray` is the picture the node showed last, never the driver's:
+  a driver gives a frame away once (`hosting-api.md`).
 - **AOT is verified by `dotnet publish -r <rid>`.** RDG stays enabled in the `TianWen.Hosting` library and both JSON
   contexts stay registered; never a `ResponseEnvelope<object>` or an anonymous-type payload.
 - **A run is the node's, never a request's** (`IHostedSession.TryStartAsync`, `TryAbort`, `INodeRun`); a request that

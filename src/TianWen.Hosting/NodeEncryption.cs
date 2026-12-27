@@ -1,5 +1,7 @@
 using System;
 using System.Buffers;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
 using System.Threading;
@@ -20,6 +22,31 @@ namespace TianWen.Hosting;
 /// </summary>
 internal sealed record EncryptedPeer(LanPeerKey Key);
 
+/// <summary>The open encrypted connections and the key each proved, so that a revoke can end them (#2995).</summary>
+internal sealed class PeerConnections
+{
+    private readonly ConcurrentDictionary<ConnectionContext, string> _open = new ConcurrentDictionary<ConnectionContext, string>();
+
+    public void Add(ConnectionContext connection, LanPeerKey key) => _open[connection] = key.ToString();
+
+    public void Remove(ConnectionContext connection) => _open.TryRemove(connection, out _);
+
+    /// <summary>
+    /// Asks each open connection of a key in <paramref name="keys"/> (its text) to close: once the request on it now is
+    /// answered, so a command that has begun goes on, and an event or frame socket ends with it.
+    /// </summary>
+    public void End(IReadOnlySet<string> keys)
+    {
+        foreach (var (connection, key) in _open)
+        {
+            if (keys.Contains(key))
+            {
+                connection.Features.Get<IConnectionLifetimeNotificationFeature>()?.RequestClose();
+            }
+        }
+    }
+}
+
 /// <summary>
 /// The encrypted connections of the node's TCP port (#2981): the first byte of a connection says whether it is one, and one
 /// that is not goes on as it always did. An encrypted one is opened here, below HTTP, so every route, the event stream and
@@ -27,7 +54,7 @@ internal sealed record EncryptedPeer(LanPeerKey Key);
 /// <para>A key without a grant gets a connection all the same, on which it is treated as a caller over plain HTTP is, so
 /// the connection tells nobody who is paired.</para>
 /// </summary>
-internal sealed class EncryptedConnections(LanDeviceKeys keys, ILogger<EncryptedConnections> logger)
+internal sealed class EncryptedConnections(LanDeviceKeys keys, PeerConnections open, ILogger<EncryptedConnections> logger)
 {
     // A connection's limits run on the machine's clock, as Kestrel's own do, never the host's injected one: a clock that is
     // simulated or stepped (a test's, which jumps ahead) would end every connection before its first byte.
@@ -73,12 +100,14 @@ internal sealed class EncryptedConnections(LanDeviceKeys keys, ILogger<Encrypted
                 PipeWriter.Create(stream, new StreamPipeWriterOptions(leaveOpen: true, minimumBufferSize: 16 * 1024)));
             connection.Features.Set(new EncryptedPeer(stream.Peer));
             connection.Transport = opened;
+            open.Add(connection, stream.Peer);
             try
             {
                 await next(connection).ConfigureAwait(false);
             }
             finally
             {
+                open.Remove(connection);
                 connection.Transport = plain;
                 await EndAsync(opened).ConfigureAwait(false);
             }

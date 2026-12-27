@@ -22,12 +22,19 @@ internal class DeviceSubCommand(IConsoleHost consoleHost)
         };
     }
 
-    internal async Task DiscoverDevicesActionAsync(ParseResult parseResult, CancellationToken cancellationToken)
+    internal async Task<int> DiscoverDevicesActionAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
+        // Discovery is a command (#2995): only the node on its socket takes it from a terminal.
+        if (await consoleHost.SocketNodeAsync(cancellationToken) is null)
+        {
+            return 1;
+        }
+
         foreach (var device in await DoListDevicesExceptProfiles(true, cancellationToken))
         {
             consoleHost.WriteScrollable($"\n{device}");
         }
+        return 0;
     }
 
     internal async Task ListDevicesActionAsync(ParseResult parseResult, CancellationToken cancellationToken)

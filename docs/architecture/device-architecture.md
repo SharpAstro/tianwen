@@ -276,6 +276,19 @@ bounded by the caller's token alone (`Timeout.InfiniteTimeSpan`), as they always
 with `CloseInBackground` and never waits on it. A new transport guarantee goes into Serial.Lib with a test there,
 never into the adapter: `docs/plans/serial-lib.md`.
 
+**A search for devices ends** (#2995). One scan has `IDeviceDiscovery.ScanBudget`, one minute: each source is told to stop
+2 s before its end, so that it publishes what it found, and one still going at its end is left behind and named
+(`WentWithout`, which a run's start says; a start waits no longer than the minute for the node's first scan). A source
+has 15 s of it to say whether it is supported (`DeviceDiscovery.SupportBudget`, all asked at once), so one that never answers
+leaves the others to be searched. Scans that ask a source at the same time share one question, and no lock is held meanwhile,
+so another scan or a listing of profiles waits for its own sources only. A source the end cut off is named in `WentWithout`
+too, and so is the pass over the serial ports when it used up the time; a source that fails is logged by name and sinks neither the scan nor the others. Anybody on the
+network may answer a search, so each source looks into at most 64 answers (`MdnsPacket.MostFound`), one that cannot be
+read is skipped with a line in the log, and an Alpaca server has 5 s and 1 MB to say its devices, all servers asked at once.
+Listing this computer's own profile files is no search: neither budget ends it, for a listing publishes all or nothing, and a
+whole scan runs it beside the search.
+Pinned by `DiscoveryDeadlineTests`.
+
 ### Device keys by family
 
 A device's key is `Uri.DeviceKey` (`DeviceUriExtensions`): scheme, host and path, compared with

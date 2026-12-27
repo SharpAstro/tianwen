@@ -1,14 +1,11 @@
 using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using TianWen.Hosting.Api;
+using TianWen.Lib.Connections;
 
 namespace TianWen.Hosting;
 
@@ -24,15 +21,6 @@ internal static class NodeHostRule
     // The names of this computer. Read once: a rename is picked up at the node's next start.
     private static readonly string[] ComputerNames = [Environment.MachineName, Dns.GetHostName()];
 
-    // The suffixes a home network gives its computers, whatever the computer's own settings say.
-    private static readonly string[] HomeSuffixes = ["local", "localdomain", "lan", "home", "home.arpa", "internal"];
-
-    // A computer changes networks, so its suffixes are read when one is needed and kept this long.
-    private static readonly TimeSpan SuffixesKept = TimeSpan.FromSeconds(10);
-    private static SuffixReading? _suffixes;
-
-    private sealed record SuffixReading(ImmutableArray<string> Suffixes, long At);
-
     public static Task ApplyAsync(HttpContext context, RequestDelegate next)
     {
         if (NodeEndpoints.CameOverTheSocket(context))
@@ -45,7 +33,7 @@ internal static class NodeHostRule
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return Task.CompletedTask;
         }
-        if (!IsOfThisComputer(host.Host, ComputerNames, default) && !IsOfThisComputer(host.Host, ComputerNames, Suffixes()))
+        if (!IsOfThisComputer(host.Host, ComputerNames, default) && !IsOfThisComputer(host.Host, ComputerNames, ThisComputerName.Suffixes()))
         {
             context.Response.StatusCode = StatusCodes.Status421MisdirectedRequest;
             return Task.CompletedTask;
@@ -59,15 +47,19 @@ internal static class NodeHostRule
     }
 
     /// <summary>
-    /// Whether a browser says a request comes from a page outside this computer's network: a <c>Referer</c> that is not of
-    /// it, or <c>Sec-Fetch-Site: cross-site</c>. Such a command is not an allowed application's (<see cref="NodeAccessGate"/>).
+    /// Whether a request is a browser's from a page not said to be of this computer's network: a <c>Referer</c> that is not
+    /// of it, <c>Sec-Fetch-Site: cross-site</c>, or a browser's <c>User-Agent</c> (it begins with <c>Mozilla/</c>) with
+    /// neither an <c>Origin</c> nor a <c>Referer</c> (#2995; an <c>Origin</c> outside the network is a 403 before this).
+    /// Such a command is not an allowed application's (<see cref="NodeAccessGate"/>).
     /// </summary>
     internal static bool ComesFromAPageOutside(HttpContext context) =>
         string.Equals(context.Request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase)
-        || context.Request.Headers.TryGetValue("Referer", out var referer) && !IsOfTheNetwork(context, referer.ToString());
+        || context.Request.Headers.TryGetValue("Referer", out var referer) && !IsOfTheNetwork(context, referer.ToString())
+        || context.Request.Headers.UserAgent.ToString().StartsWith("Mozilla/", StringComparison.Ordinal)
+            && !context.Request.Headers.ContainsKey("Origin") && !context.Request.Headers.ContainsKey("Referer");
 
     private static bool IsOfTheNetwork(HttpContext context, string url) =>
-        IsOfTheNetwork(url, context.Request.Host.Host, default) || IsOfTheNetwork(url, context.Request.Host.Host, Suffixes());
+        IsOfTheNetwork(url, context.Request.Host.Host, default) || IsOfTheNetwork(url, context.Request.Host.Host, ThisComputerName.Suffixes());
 
     /// <summary>
     /// Whether the host of <paramref name="url"/>, an <c>Origin</c> or a <c>Referer</c>, is of the network: the request's
@@ -92,7 +84,7 @@ internal static class NodeHostRule
         {
             return true;
         }
-        foreach (var suffix in Both(suffixes))
+        foreach (var suffix in ThisComputerName.WithHome(suffixes))
         {
             if (name.EndsWith($".{suffix}", StringComparison.OrdinalIgnoreCase))
             {
@@ -119,31 +111,11 @@ internal static class NodeHostRule
         {
             return true;
         }
-        foreach (var computer in names)
-        {
-            if (computer.Length == 0)
-            {
-                continue;
-            }
-            if (bare.Equals(computer, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (bare.Length > computer.Length + 1 && bare[computer.Length] == '.'
-                && bare.StartsWith(computer, StringComparison.OrdinalIgnoreCase)
-                && Both(suffixes).Contains(bare[(computer.Length + 1)..], StringComparer.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-        return false;
+        return ThisComputerName.IsNamed(bare, names, suffixes);
     }
 
     /// <summary>A host without its brackets and without the dot that ends a full name.</summary>
     private static string Bare(string host) => (host is ['[', .., ']'] ? host[1..^1] : host).TrimEnd('.');
-
-    private static IEnumerable<string> Both(ImmutableArray<string> suffixes) =>
-        suffixes.IsDefaultOrEmpty ? HomeSuffixes : [.. HomeSuffixes, .. suffixes];
 
     private static bool IsPrivate(IPAddress address)
     {
@@ -163,47 +135,5 @@ internal static class NodeHostRule
                 || bytes[0] == 192 && bytes[1] == 168
                 || bytes[0] == 169 && bytes[1] == 254
                 || bytes[0] == 100 && (bytes[1] & 0xC0) == 64;
-    }
-
-    private static ImmutableArray<string> Suffixes()
-    {
-        var kept = Volatile.Read(ref _suffixes);
-        if (kept is not null && Stopwatch.GetElapsedTime(kept.At) < SuffixesKept)
-        {
-            return kept.Suffixes;
-        }
-        var read = new SuffixReading(ReadSuffixes(), Stopwatch.GetTimestamp());
-        Volatile.Write(ref _suffixes, read);
-        return read.Suffixes;
-    }
-
-    private static ImmutableArray<string> ReadSuffixes()
-    {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            Add(IPGlobalProperties.GetIPGlobalProperties().DomainName);
-            foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                // On Linux this is resolv.conf's search line, which can list several.
-                Add(network.GetIPProperties().DnsSuffix);
-            }
-        }
-        catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException)
-        {
-            // A system that does not say has the home networks' suffixes and what was read before it failed.
-        }
-        return [.. found];
-
-        void Add(string? suffixes)
-        {
-            foreach (var suffix in (suffixes ?? "").Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
-            {
-                if (suffix.Trim('.') is { Length: > 0 } named)
-                {
-                    found.Add(named);
-                }
-            }
-        }
     }
 }

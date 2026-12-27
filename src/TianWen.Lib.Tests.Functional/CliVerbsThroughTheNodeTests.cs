@@ -173,6 +173,54 @@ public class CliVerbsThroughTheNodeTests(ITestOutputHelper output)
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task ANodeOfAnotherAccountIsReadButCommandedOnlyUnderThatAccount()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(output, ct, onItsSocket: true, lanAsWell: true);
+        var stored = new Profile(Guid.NewGuid(), "Their rig", ProfileData.Empty);
+        await stored.SaveAsync(node.External, ct);
+        var folder = Path.GetDirectoryName(node.SocketPath) ?? throw new InvalidOperationException("A node on its socket has a folder.");
+        var errors = new SharedWriter();
+        // No socket where this account looks, and a node answering on the port: one under another account.
+        using var host = new ConsoleHost(node.External, Substitute.For<IHostApplicationLifetime>(), Substitute.For<IVirtualTerminal>(),
+            SystemTimeProvider.Instance, NullLogger<ConsoleHost>.Instance,
+            new LocalNodeOptions
+            {
+                SocketPath = Path.Combine(folder, "none.sock"), ServerDirectory = folder,
+                AnotherAccountProbe = node.LanAddress, LocalOnly = LocalOnlyMode.Off,
+            }, new SharedWriter(), errors);
+        var active = new Option<string?>("--active", "-a") { Recursive = true };
+        var selector = new ProfileSelector(host, active);
+        var root = new RootCommand
+        {
+            Options = { active },
+            Subcommands =
+            {
+                new DeviceSubCommand(host).Build(),
+                new DarksSubCommand(host).Build(),
+                new FlatsSubCommand(host, selector).Build(),
+            },
+        };
+
+        (await host.ListDevicesAsync<Profile>(DeviceType.Profile, DeviceDiscoveryOption.None, ct))
+            .ShouldHaveSingleItem().DisplayName.ShouldBe("Their rig", "what only reads is answered");
+        await host.ListAllDevicesAsync(DeviceDiscoveryOption.Force, ct);
+        errors.ToString().ShouldBeEmpty("a listing asks for no discovery, and so is refused nothing");
+
+        foreach (var verb in new[] { new[] { "device", "discover" }, ["darks", "--exposure", "1"], ["flats", "--active", "Their rig"] })
+        {
+            (await root.Parse(verb).InvokeAsync(cancellationToken: ct)).ShouldBe(1, string.Join(' ', verb));
+        }
+        (await host.SaveProfileAsync(new Profile(Guid.NewGuid(), "Mine", ProfileData.Empty), ct)).ShouldBeNull();
+        (await host.DeleteProfileAsync(stored, ct)).ShouldBeFalse();
+
+        var said = errors.ToString();
+        said.Split("run it under that account").Length.ShouldBe(6, $"each of the five says so: {said}");
+        (await NodeTestClients.ClientOf(node.Client).GetProfilesAsync(ct)).Value.ShouldNotBeNull()
+            .ShouldHaveSingleItem().Name.ShouldBe("Their rig");
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AProfileIsCreatedAndEditedThroughTheNodesOneWriter()
     {
         var ct = TestContext.Current.CancellationToken;

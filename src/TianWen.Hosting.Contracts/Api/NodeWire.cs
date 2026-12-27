@@ -93,6 +93,12 @@ public static class NodeWire
     public const long ControlRequestBodyLimit = 4 * 1024;
 
     /// <summary>
+    /// How long the body of a command over TCP may take to arrive (#2995): the node reads it whole and only then judges who
+    /// may command, so a longer wait is a 408.
+    /// </summary>
+    public static readonly System.TimeSpan CommandBodyTime = System.TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// How long a mount's axis keeps moving after the last <c>POST /api/v1/devices/mount/move-axis</c> that asked for it:
     /// a client holding a move repeats the request well inside this (every half second is right), and one that stops
     /// asking, or dies, stops the axis within it. A move-axis used to run until something stopped it, so a client that

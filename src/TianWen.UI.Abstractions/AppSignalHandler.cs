@@ -755,6 +755,12 @@ namespace TianWen.UI.Abstractions
                 }
                 return;
             }
+            // This computer's node over TCP is stopped, too, only by a window it has granted control.
+            if (active.IsLocal && _appState.LocalNode is { MayCommand: false })
+            {
+                LocalNodeOrSay();
+                return;
+            }
             var where = active.IsLocal ? "this computer's node" : $"'{active.DisplayName}'";
             _tracker.Run(async () =>
             {

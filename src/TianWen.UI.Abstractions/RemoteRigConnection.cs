@@ -106,11 +106,20 @@ namespace TianWen.UI.Abstractions
             return binding.Paired ? hint ?? announced : announced ?? hint;
         }
 
-        // Where the rig is announced: each announcement of its node id.
-        private static IEnumerable<Uri> Announced(RemoteRigBinding binding, IPeerTable? peers) =>
+        /// <summary>
+        /// The most announced addresses one node id is looked for at: anything on the LAN may announce under a rig's id, and
+        /// each one is an attempt the rig's own address waits for.
+        /// </summary>
+        internal const int MostAnnouncedAddresses = 16;
+
+        // Where the rig is announced: each address announced for its node id, the newest first.
+        internal static IEnumerable<Uri> Announced(RemoteRigBinding binding, IPeerTable? peers) =>
             peers?.PeersOf(NodeServiceName)
                 .Where(p => string.Equals(p.NodeId, binding.NodeId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(p => p.LastSeen)
                 .Select(p => new Uri($"http://{p.EndPoint.Address}:{p.EndPoint.Port}/"))
+                .Distinct()
+                .Take(MostAnnouncedAddresses)
             ?? [];
 
         // The addresses a rig with a key is looked for at: the last that proved it, then every one announced.

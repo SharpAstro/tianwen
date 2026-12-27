@@ -118,6 +118,12 @@ internal sealed class DarksSubCommand(IConsoleHost consoleHost)
                 return 1;
             }
 
+            // Shooting is a command (#2995), so it is asked of the node on its socket, before anything is looked for.
+            if (await consoleHost.SocketNodeAsync(ct) is not { } node)
+            {
+                return 1;
+            }
+
             // A camera named on the command line is meant, fake or not; unnamed, only real ones are candidates.
             var wanted = parseResult.GetValue(cameraOpt);
             var cameras = (await consoleHost.ListAllDevicesAsync(
@@ -147,10 +153,6 @@ internal sealed class DarksSubCommand(IConsoleHost consoleHost)
             }
 
             var device = selected[0];
-            if (await consoleHost.NodeAsync(ct) is not { } node)
-            {
-                return 1;
-            }
 
             var request = new DarkLibraryRequestDto
             {

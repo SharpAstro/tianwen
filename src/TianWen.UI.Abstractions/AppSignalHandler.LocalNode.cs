@@ -78,8 +78,10 @@ namespace TianWen.UI.Abstractions
             {
                 Notify(NotificationSeverity.Warning, $"{another}. It is watched until this computer pairs with it.");
             }
-            // A node this window may only watch is not asked to change its profile.
-            if (connection.CarriesSecrets)
+            // A node over TCP says whether this window holds a grant; a node this window may only watch is not asked to
+            // change its profile, nor to discover.
+            await connection.RefreshAccessNowAsync(cancellationToken).ConfigureAwait(false);
+            if (connection.MayCommand)
             {
                 await ChooseLocalProfileAsync(connection.Client, requestedProfile, cancellationToken).ConfigureAwait(false);
             }
@@ -89,7 +91,10 @@ namespace TianWen.UI.Abstractions
             _appState.NeedsRedraw = true;
 
             // The first discovery, so the Equipment tab lists what the node can reach, and the profile's devices resolve.
-            _bus.Post(new DiscoverDevicesSignal(IncludeFake: includeFake || _appState.ActiveProfile?.Data is { ReferencesAnyFakeDevice: true }));
+            if (connection.MayCommand)
+            {
+                _bus.Post(new DiscoverDevicesSignal(IncludeFake: includeFake || _appState.ActiveProfile?.Data is { ReferencesAnyFakeDevice: true }));
+            }
 
             if (_appState.ActiveProfile is not { } profile)
             {
@@ -166,7 +171,8 @@ namespace TianWen.UI.Abstractions
             {
                 Notify(NotificationSeverity.Warning, $"{another}. It is watched until this computer pairs with it.");
             }
-            if (connection.CarriesSecrets)
+            await connection.RefreshAccessNowAsync(cancellationToken).ConfigureAwait(false);
+            if (connection.MayCommand)
             {
                 await ChooseLocalProfileAsync(connection.Client, profileId?.ToString(), cancellationToken).ConfigureAwait(false);
             }
@@ -178,7 +184,10 @@ namespace TianWen.UI.Abstractions
             Notify(NotificationSeverity.Info, $"This computer's node answers again: {message}");
 
             // The node may be a new one, which has discovered nothing yet: what the Equipment tab lists comes from this.
-            _bus.Post(new DiscoverDevicesSignal(IncludeFake: _localNodeIncludeFake || _appState.ActiveProfile?.Data is { ReferencesAnyFakeDevice: true }));
+            if (connection.MayCommand)
+            {
+                _bus.Post(new DiscoverDevicesSignal(IncludeFake: _localNodeIncludeFake || _appState.ActiveProfile?.Data is { ReferencesAnyFakeDevice: true }));
+            }
         }
 
         /// <summary>
