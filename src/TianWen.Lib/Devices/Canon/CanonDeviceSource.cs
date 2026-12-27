@@ -7,9 +7,9 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Versioning;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Connections;
 
 namespace TianWen.Lib.Devices.Canon;
 
@@ -259,7 +259,7 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
                 var parsed = ParseMdnsResponse(result.Buffer);
                 foreach (var entry in parsed)
                 {
-                    if (seen.Add(entry.IpAddr))
+                    if (results.Count < MdnsPacket.MostFound && seen.Add(entry.IpAddr))
                     {
                         results.Add(entry);
                     }
@@ -301,7 +301,7 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
         var questionCount = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4));
         for (var i = 0; i < questionCount && offset < data.Length; i++)
         {
-            SkipDnsName(data, ref offset);
+            MdnsPacket.SkipName(data, ref offset);
             offset += 4; // QTYPE + QCLASS
         }
 
@@ -311,7 +311,7 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
 
         for (var i = 0; i < totalRecords && offset < data.Length; i++)
         {
-            var owner = ReadDnsName(data, ref offset);
+            var owner = MdnsPacket.ReadName(data, ref offset);
             if (offset + 10 > data.Length)
             {
                 break;
@@ -332,7 +332,7 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
                 case 12 when owner.Equals(PtpService, StringComparison.OrdinalIgnoreCase): // PTR; instance name
                 {
                     var nameOffset = offset;
-                    var name = ReadDnsName(data, ref nameOffset);
+                    var name = MdnsPacket.ReadName(data, ref nameOffset);
                     // Strip the service suffix to get just the instance name; a pointer to anything else is not an answer.
                     if (name.EndsWith("." + PtpService, StringComparison.OrdinalIgnoreCase) && name.Length > PtpService.Length + 1)
                     {
@@ -357,54 +357,6 @@ internal sealed class CanonDeviceSource(ILogger<CanonDeviceSource> logger, ICano
         }
 
         return results;
-    }
-
-    /// <summary>Reads a DNS name (handling label compression pointers).</summary>
-    private static string ReadDnsName(byte[] data, ref int offset)
-    {
-        var sb = new StringBuilder(64);
-        var maxJumps = 10;
-        var jumped = false;
-        var savedOffset = 0;
-
-        while (offset < data.Length && maxJumps-- > 0)
-        {
-            var len = data[offset];
-            if (len == 0)
-            {
-                if (!jumped) offset++;
-                break;
-            }
-
-            // Compression pointer (top 2 bits = 11)
-            if ((len & 0xC0) == 0xC0)
-            {
-                if (!jumped) savedOffset = offset + 2;
-                jumped = true;
-                offset = ((len & 0x3F) << 8) | data[offset + 1];
-                continue;
-            }
-
-            offset++;
-            if (sb.Length > 0) sb.Append('.');
-            sb.Append(Encoding.ASCII.GetString(data, offset, len));
-            offset += len;
-        }
-
-        if (jumped) offset = savedOffset;
-        return sb.ToString();
-    }
-
-    /// <summary>Skips a DNS name in the packet (for advancing past fields we don't need to read).</summary>
-    private static void SkipDnsName(byte[] data, ref int offset)
-    {
-        while (offset < data.Length)
-        {
-            var len = data[offset];
-            if (len == 0) { offset++; break; }
-            if ((len & 0xC0) == 0xC0) { offset += 2; break; }
-            offset += 1 + len;
-        }
     }
 
     /// <summary>

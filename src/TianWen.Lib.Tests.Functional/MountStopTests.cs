@@ -1,16 +1,16 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Primitives;
 using NSubstitute;
 using Shouldly;
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.DAL;
 using TianWen.Hosting;
-using TianWen.Hosting.Api.Alpaca;
 using TianWen.Hosting.Dto;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Fake;
@@ -30,11 +30,14 @@ public class MountStopTests(ITestOutputHelper outputHelper)
 
     private static readonly CancellationToken Anyway = CancellationToken.None;
 
-    [Fact]
+    /// <summary>Only the form says that it is a stop, so that is read as well.</summary>
+    [Fact(Timeout = 60_000)]
     public async Task AStopOverAlpacaIsNotGivenUpOnWithItsRequest()
     {
-        var telescope = AlpacaMembers.For("telescope").ShouldNotBeNull();
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct);
         var mount = AMount();
+        await HoldTheMountOfTheActiveProfileAsync(node, mount, ct);
 
         await AskAsync("abortslew");
         await AskAsync("tracking", ("Tracking", "False"));
@@ -46,11 +49,28 @@ public class MountStopTests(ITestOutputHelper outputHelper)
         await mount.Received(1).MoveAxisAsync(TelescopeAxis.Primary, 0, Anyway);
         await mount.Received(1).MoveAxisAsync(TelescopeAxis.Seconary, 0.5, Gone); // a start is
 
-        async Task AskAsync(string member, params (string Name, string Value)[] form)
-        {
-            var write = telescope[member].Write.ShouldNotBeNull();
-            await write(mount, new AlpacaParameters(new FormCollection(form.ToDictionary(static field => field.Name, static field => new StringValues(field.Value)))), Gone);
-        }
+        Task AskAsync(string member, params (string Name, string Value)[] form)
+            => AskAndHangUpAsync(node, HttpMethods.Put, static route => route.EndsWith("/{deviceNumber:int}/{member}", StringComparison.Ordinal), request =>
+            {
+                request.RouteValues = new RouteValueDictionary { ["deviceType"] = "telescope", ["deviceNumber"] = "0", ["member"] = member };
+                var content = new FormUrlEncodedContent([KeyValuePair.Create("ClientID", "1"), .. form.Select(static field => KeyValuePair.Create(field.Name, field.Value))]);
+                request.ContentType = content.Headers.ContentType?.ToString();
+                request.Body = content.ReadAsStream(ct);
+            });
+    }
+
+    /// <summary>With no session running, the mount that this route means is read from the active profile first.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TrackingOfTheRigsMountIsTurnedOffThoughTheClientIsGone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct);
+        var mount = AMount();
+        await HoldTheMountOfTheActiveProfileAsync(node, mount, ct);
+
+        await AskAndHangUpAsync(node, HttpMethods.Post, static route => route is "/api/v1/mount/tracking", static request => request.QueryString = new QueryString("?on=false"));
+
+        await mount.Received(1).SetTrackingAsync(false, Anyway);
     }
 
     [Fact(Timeout = 60_000)]
@@ -76,17 +96,8 @@ public class MountStopTests(ITestOutputHelper outputHelper)
         await mount.Received(1).MoveAxisAsync(TelescopeAxis.Seconary, 0, Anyway);
         await mount.Received(1).MoveAxisAsync(TelescopeAxis.Seconary, 0.5, Gone); // a start is
 
-        // As a request that comes over HTTP from a client that hangs up before it is read.
-        async Task AskAsync(string path, string query = "")
-        {
-            var endpoint = services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-                .Single(endpoint => endpoint.RoutePattern.RawText == $"/v2/api/equipment/mount/{path}");
-            await using var scope = services.CreateAsyncScope();
-            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider, RequestAborted = Gone };
-            context.Request.Method = HttpMethods.Get;
-            context.Request.QueryString = new QueryString(query);
-            await endpoint.RequestDelegate.ShouldNotBeNull()(context);
-        }
+        Task AskAsync(string path, string query = "")
+            => AskAndHangUpAsync(node, HttpMethods.Get, route => route == $"/v2/api/equipment/mount/{path}", request => request.QueryString = new QueryString(query));
     }
 
     /// <summary>The node's own API renews a move, and an axis that is let go of while the other is held is stopped by such a renewal.</summary>
@@ -111,6 +122,29 @@ public class MountStopTests(ITestOutputHelper outputHelper)
             var answer = await devices.MoveAxisAsync(new MoveAxisRequestDto { DeviceUri = device.DeviceUri.ToString(), Axis = axis, Rate = rate }, client);
             answer.Success.ShouldBeTrue(answer.Error);
         }
+    }
+
+    /// <summary>Asks as a request that comes over HTTP from a client that hangs up before it is read.</summary>
+    private static async Task AskAndHangUpAsync(NodeHarness node, string method, Func<string, bool> isRoute, Action<HttpRequest> write)
+    {
+        var services = node.App.Services;
+        var endpoint = services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Single(endpoint
+            => endpoint.RoutePattern.RawText is { } route && isRoute(route) && endpoint.Metadata.GetMetadata<HttpMethodMetadata>() is { } methods && methods.HttpMethods.Contains(method));
+        await using var scope = services.CreateAsyncScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider, RequestAborted = Gone };
+        context.Request.Method = method;
+        write(context.Request);
+        await endpoint.RequestDelegate.ShouldNotBeNull()(context);
+    }
+
+    private static async Task HoldTheMountOfTheActiveProfileAsync(NodeHarness node, IMountDriver mount, CancellationToken ct)
+    {
+        var device = new GivenMount(mount);
+        var profile = new Profile(Guid.NewGuid(), "A rig", new ProfileData(device.DeviceUri, NoneDevice.Instance.DeviceUri, []));
+        await profile.SaveAsync(node.External, ct);
+        await node.App.Services.GetRequiredService<IDeviceDiscovery>().DiscoverOnlyDeviceType(DeviceType.Profile, ct);
+        await node.Node.SetActiveProfileAsync(profile.ProfileId, ct);
+        await node.App.Services.GetRequiredService<IDeviceHub>().ConnectAsync(device, ct);
     }
 
     private static IMountDriver AMount()

@@ -1405,12 +1405,15 @@ public class RemoteSessionMirrorTests
 
     /// <summary>
     /// The frames of a node's telescopes together are held up to a length: the first two here, whose samples are that many, and
-    /// none of the third, which is asked for once there is room.
+    /// none of the third. The two go on being asked for, wherever the one that is left out stands among them.
     /// </summary>
-    [Fact]
-    public async Task TheFramesOfANodesTelescopesAreHeldUpToALength()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    public async Task TheFramesOfANodesTelescopesAreHeldUpToALength(int leftOut)
     {
         var asked = new List<string>();
+        var first = true;
         var frame = FrameWireBytes.Saying(static _ => { });
         HttpResponseMessage Answer(HttpRequestMessage request)
         {
@@ -1420,7 +1423,10 @@ public class RemoteSessionMirrorTests
                 return Json(ResponseEnvelope<SessionStateDto>.Ok(RunningState(otaCount: 3)));
             }
             asked.Add(path);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(frame) };
+            // The one left out has no frame yet when the others have.
+            return first && path == Latest(leftOut)
+                ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(frame) };
         }
         var http = new HttpClient(new ScriptedHandler(Answer)) { BaseAddress = new Uri("http://rig.local:1888/") };
         var clock = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 7, 26, 20, 0, 0, TimeSpan.Zero));
@@ -1431,8 +1437,14 @@ public class RemoteSessionMirrorTests
         };
 
         await mirror.PollOnceAsync(TestContext.Current.CancellationToken);
+        first = false;
+        asked.Clear();
+        await mirror.PollOnceAsync(TestContext.Current.CancellationToken);
 
-        asked.ShouldBe(["/api/v1/frames/ota/0/latest", "/api/v1/frames/ota/1/latest"]);
-        mirror.LastCapturedImages.Select(static image => image is not null).ShouldBe([true, true, false]);
+        int[] others = [.. Enumerable.Range(0, 3).Where(i => i != leftOut)];
+        asked.ShouldBe(others.Select(Latest));
+        mirror.LastCapturedImages.Select(static image => image is not null).ShouldBe(Enumerable.Range(0, 3).Select(i => i != leftOut));
+
+        static string Latest(int telescope) => $"/api/v1/frames/ota/{telescope}/latest";
     }
 }

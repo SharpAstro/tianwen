@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Globalization;
 
 namespace TianWen.Lib.Devices.Skywatcher;
@@ -93,6 +94,8 @@ internal static class SkywatcherProtocol
     internal const int DEFAULT_LEGACY_BAUD = 9600;
     internal const int DEFAULT_USB_BAUD = 115200;
     internal const int WIFI_PORT = 11880;
+
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789ABCDEFabcdef");
 
     /// <summary>
     /// Encode a 24-bit unsigned value to 6-char hex string in little-endian byte order.
@@ -248,7 +251,8 @@ internal static class SkywatcherProtocol
     /// </summary>
     internal static bool TryParseFirmwareResponse(string responseData, out SkywatcherFirmwareInfo info)
     {
-        if (responseData.Length >= 6)
+        // Six hex digits, or it is no mount's answer: a search of the network is told whatever somebody sends there.
+        if (responseData.Length >= 6 && responseData.AsSpan(0, 6).IndexOfAnyExcept(HexDigits) < 0)
         {
             var raw = DecodeUInt24(responseData.AsSpan(0, 6));
             // raw bytes in wire order (little-endian decode): b0 = major, b1 = minor, b2 = the mount code
