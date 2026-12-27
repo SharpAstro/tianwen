@@ -14,6 +14,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Hosting;
+using TianWen.Lib.Connections;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Alpaca;
 using TianWen.Lib.Devices.Discovery;
@@ -99,6 +100,8 @@ public class DiscoveryDeadlineTests
 
         var scan = discovery.DiscoverAsync(Token).AsTask();
         await servers.NeverEndingAsked.WaitAsync(Token);
+        // Every answer has the same time, so the clock moves only once the others have been read: an open one would run out of it too.
+        await servers.OthersRead.WaitAsync(Token);
         scan.IsCompleted.ShouldBeFalse("one server is still answering");
         _clock.Advance(AlpacaClient.ConfiguredDevicesTimeout);
         await scan;
@@ -320,10 +323,17 @@ public class DiscoveryDeadlineTests
     /// <summary>A thousand servers' worth of answers: the first is good, the second never ends, the third is no JSON, the fourth too long.</summary>
     private sealed class Servers : HttpMessageHandler
     {
+        private const int NeverEnding = 1;
+
         private readonly TaskCompletionSource _neverEndingAsked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _othersRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _asked;
+        private int _read;
 
         public Task NeverEndingAsked => _neverEndingAsked.Task;
+
+        /// <summary>Ends once the scan is done with the answer of every server it looks into but the one that never ends.</summary>
+        public Task OthersRead => _othersRead.Task;
 
         public int Asked => Volatile.Read(ref _asked);
 
@@ -333,13 +343,34 @@ public class DiscoveryDeadlineTests
             var server = request.RequestUri!.Port - 11111;
             HttpContent content = server switch
             {
-                1 => new StreamContent(new NeverEndingStream(_neverEndingAsked)),
+                NeverEnding => new StreamContent(new NeverEndingStream(_neverEndingAsked)),
                 2 => new StringContent("<html>this is no JSON</html>"),
                 3 => new ByteArrayContent(new byte[AlpacaClient.ConfiguredDevicesLimit + 1]),
                 0 => new StringContent("""{"Value":[{"DeviceName":"The good one","DeviceType":"Camera","DeviceNumber":0,"UniqueID":"good-1"}],"ErrorNumber":0,"ErrorMessage":""}"""),
                 _ => new StringContent("""{"Value":[],"ErrorNumber":0,"ErrorMessage":""}"""),
             };
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content, RequestMessage = request });
+            Action letGo = server is NeverEnding ? static () => { } : OtherRead;
+            return Task.FromResult<HttpResponseMessage>(new Answer(letGo) { Content = content, RequestMessage = request });
+        }
+
+        private void OtherRead()
+        {
+            if (Interlocked.Increment(ref _read) == MdnsPacket.MostFound - 1)
+            {
+                _othersRead.TrySetResult();
+            }
+        }
+    }
+
+    // Says when its reader lets go of it, which is after the last read of its body.
+    private sealed class Answer(Action letGo) : HttpResponseMessage(HttpStatusCode.OK)
+    {
+        private Action? _letGo = letGo;
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            Interlocked.Exchange(ref _letGo, null)?.Invoke();
         }
     }
 
