@@ -219,7 +219,7 @@ public class CanonDiscoveryTests
     }
 
     // An mDNS response: no questions, each record (owner, type, rdata) an answer, every name written in full.
-    private static byte[] MdnsResponse(params (string Owner, ushort Type, byte[] Data)[] records)
+    internal static byte[] MdnsResponse(params (string Owner, ushort Type, byte[] Data)[] records)
     {
         var bytes = new List<byte> { 0, 0, 0x84, 0, 0, 0, 0, (byte)records.Length, 0, 0, 0, 0 };
         foreach (var (owner, type, data) in records)
@@ -231,7 +231,7 @@ public class CanonDiscoveryTests
         return [.. bytes];
     }
 
-    private static byte[] Name(string name)
+    internal static byte[] Name(string name)
     {
         var bytes = new List<byte>();
         foreach (var label in name.Split('.'))

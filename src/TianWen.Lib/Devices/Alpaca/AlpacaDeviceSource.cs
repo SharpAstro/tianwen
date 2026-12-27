@@ -114,6 +114,7 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
     internal static async Task<List<(string Host, int Port)>> DiscoverServersAsync(IPEndPoint? bind, IPEndPoint target, ITimeProvider timeProvider, TimeSpan answerWindow, CancellationToken cancellationToken)
     {
         var servers = new List<(string Host, int Port)>();
+        var seen = new HashSet<(IPAddress Address, int Port)>();
 
         try
         {
@@ -131,7 +132,8 @@ internal class AlpacaDeviceSource(AlpacaClient alpacaClient, ILogger<AlpacaDevic
                 try
                 {
                     var result = await udpClient.ReceiveAsync(timeoutCts.Token);
-                    if (servers.Count < MdnsPacket.MostFound && PortOf(result.Buffer) is { } port)
+                    // A server that answers more than once is one server.
+                    if (seen.Count < MdnsPacket.MostFound && PortOf(result.Buffer) is { } port && seen.Add((result.RemoteEndPoint.Address, port)))
                     {
                         var host = await HostOfAsync(result.RemoteEndPoint.Address);
                         servers.Add((host, port));
