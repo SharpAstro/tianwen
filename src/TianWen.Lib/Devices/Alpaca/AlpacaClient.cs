@@ -292,9 +292,46 @@ internal sealed class AlpacaClient(HttpClient httpClient, ITimeProvider timeProv
     {
         var url = $"{baseUrl}/management/v1/configureddevices?ClientID=1&ClientTransactionID={NextTransactionId().ToString(CultureInfo.InvariantCulture)}";
 
-        using var response = await httpClient.GetAsync(url, cancellationToken);
-        var result = await DeserializeResponseAsync(response, AlpacaJsonSerializerContext.Default.AlpacaResponseListAlpacaConfiguredDevice, cancellationToken);
-        ThrowOnError(result.ErrorNumber, result.ErrorMessage);
-        return result.Value;
+        // Anybody on the network may answer a search, so the answer has a time and a size.
+        using var deadline = timeProvider.CancelAfter(ConfiguredDevicesTimeout);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        try
+        {
+            using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, bounded.Token);
+            response.EnsureSuccessStatusCode();
+            await using var body = await response.Content.ReadAsStreamAsync(bounded.Token);
+            var bytes = await ReadAtMostAsync(body, ConfiguredDevicesLimit, bounded.Token);
+            var result = JsonSerializer.Deserialize(bytes, AlpacaJsonSerializerContext.Default.AlpacaResponseListAlpacaConfiguredDevice)
+                ?? throw new InvalidOperationException("Alpaca response deserialized to null");
+            ThrowOnError(result.ErrorNumber, result.ErrorMessage);
+            return result.Value;
+        }
+        catch (OperationCanceledException e) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"{baseUrl} did not say its devices within {ConfiguredDevicesTimeout.TotalSeconds:0} s", e);
+        }
     }
+
+    /// <summary>How long a server has to say which devices it has.</summary>
+    internal static readonly TimeSpan ConfiguredDevicesTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long that answer may be.</summary>
+    internal const int ConfiguredDevicesLimit = 1024 * 1024;
+
+    private static async Task<byte[]> ReadAtMostAsync(Stream body, int limit, CancellationToken cancellationToken)
+    {
+        using var read = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int count;
+        while ((count = await body.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (read.Length + count > limit)
+            {
+                throw new InvalidDataException($"The answer is longer than {limit} bytes");
+            }
+            read.Write(buffer, 0, count);
+        }
+        return read.ToArray();
+    }
+
 }

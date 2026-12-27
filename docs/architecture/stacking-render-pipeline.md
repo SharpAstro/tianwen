@@ -1156,6 +1156,13 @@ per rule and points here.
   held at least 299 of the 321, but for two of under a second. Those with one to six times the lights' heat held 309 to 320, so the one nearest to twice their heat is taken, exposure and
   temperature together, a year between them counting as a fifth of a doubling. A dark whose camera is not named is not taken, nor another camera's. Which one it was stands in the
   provenance (`CalibrationProvenance.DefectDark`), and it is a part of the session's digest.
+- **A photosite goes bad from one day to the next, so the map asks a dark taken after the night too** (`CalibrationResolver.IsAskedAcross`, `DefectDarkAcross`; #3004): beside the dark
+  that is subtracted, or stands in for one, where the first is from more than three days before the night, the best of those taken after it. It is never subtracted, and only one with a quarter to
+  sixteen times the lights' heat, exposure and temperature together, is asked: a much shorter one shows too few. The Prawn and the Lobster of
+  2022-05-29 and the Rim Nebula of 2022-05-24 have no dark of their own. The camera's darks of January and March hold nothing at 51, 56 and 46 places where their stacks have a dot, up to 1,400 noises
+  high; the one of the 29th of July holds 147 of the 153. Those nights hardly moved, so no clip and no map of the lights' own could find them. A photosite that went bad after the night is masked for nothing,
+  which costs a frame one photosite of its own colour beside eight others. The reverse is not asked: beside a dark from after the night, an older one holds none that was bad on the night and that the
+  later one lacks. A dataset build and `tianwen stack` ask through the same method.
 - **A masked photosite that a star lies on keeps its own value, as far as the photosites beside it bear it out** (`keepStars`, `OnAStar`; #453,
   2026-12-27). Its own colour's median comes from two photosites off, where a small star has no light, so it takes the star's top off in that one
   colour. Under a sky that moves that is another star in every frame; on the Rosette above it was the same one eleven times, and 324 of its 7,584 stars lost

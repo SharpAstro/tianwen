@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
 using LAN.Lib;
@@ -104,7 +105,7 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task ARevokeCountsFromTheNextRequestAndAnOpenSocketCommandsNothing()
+    public async Task ARevokeCountsFromTheNextRequestAndEndsAnOpenEventSocket()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var node = await NodeHarness.StartAsync(outputHelper, ct);
@@ -121,12 +122,55 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
         again.Id.ShouldNotBe(granted.Id);
         Hub(node).CommandingClientCount.ShouldBe(1);
 
+        // The stream connects again afterwards, as a caller over plain HTTP, so the end is heard as it happens.
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        events.ConnectedChanged += (_, connected) =>
+        {
+            if (!connected)
+            {
+                ended.TrySetResult();
+            }
+        };
+
         (await Access(node).RevokeAsync(again.Id, ct)).ShouldNotBeNull();
 
         Hub(node).CommandingClientCount.ShouldBe(0, "its socket's key is no longer granted");
-        events.IsConnected.ShouldBeTrue("revoking a grant closes nothing; the laptop goes on seeing");
+        await ended.Task.WaitAsync(ct);
         (await laptop.AbortSessionAsync(ct)).StatusCode.ShouldBe(401);
         (await laptop.GetNodeAsync(ct)).Value.ShouldNotBeNull().CallerMayCommand.ShouldBeFalse();
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ARevokeEndsAnOpenFrameSocket()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(outputHelper, ct);
+        await node.ActivateRigAsync(Camera, mount: null, ct);
+        using var laptopKey = LanDeviceKey.Create();
+        var grant = await Access(node).GrantAsync("Laptop", laptopKey.Public, ct);
+        var transport = As(node, laptopKey);
+        using var http = transport.CreateHttpClient();
+        var started = await NodeTestClients.ClientOf(http).StartPlanetaryAsync(new PlanetaryRequestDto(), ct);
+        started.IsSuccess.ShouldBeTrue(started.Error);
+        await using var stream = await transport.OpenFrameStreamAsync(FrameSources.PlanetaryLive, SystemTimeProvider.Instance, ct);
+        var reader = new FrameReader();
+        var (_, first) = (await stream.ReadAsync(reader, ct)).ShouldNotBeNull("the stream is open while the capture runs");
+        first.Release();
+
+        (await Access(node).RevokeAsync(grant.Id, ct)).ShouldNotBeNull();
+
+        // The capture goes on, so only the socket's end ends the frames: what was already on the way is read first.
+        try
+        {
+            while (await stream.ReadAsync(reader, ct) is { } next)
+            {
+                next.Frame.Release();
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException)
+        {
+            // Cut rather than closed, which is an end too.
+        }
     }
 
     /// <summary>A started event stream over <paramref name="transport"/>, once both sides say it is attached.</summary>
@@ -262,6 +306,7 @@ public sealed class EncryptedConnectionTests(ITestOutputHelper outputHelper) : I
             builder.Services.AddSingleton<SharpAstro.AppShell.ICredentialStore>(new SharpAstro.AppShell.FileCredentialStore(
                 Path.Combine(external.AppDataFolder.FullName, "Secrets")));
             builder.Services.AddDeviceKeys();
+            builder.Services.AddSingleton<PeerConnections>();
             builder.Services.AddSingleton<EncryptedConnections>();
 
             CountingHost? host = null;

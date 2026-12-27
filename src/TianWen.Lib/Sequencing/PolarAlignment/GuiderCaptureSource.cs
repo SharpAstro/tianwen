@@ -112,9 +112,9 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
             }
             if (string.IsNullOrEmpty(fitsPath))
             {
-                _logger.LogWarning("GuiderCaptureSource: SaveImageAsync returned no path, enable 'Save Images' in PHD2 profile");
+                _logger.LogWarning("GuiderCaptureSource: SaveImageAsync gave no picture: PHD2 gives one only on this computer, with 'Save Images' on");
                 return new CaptureResult(false, null, false, null, exposure, null,
-                    FailureReason: "Guider produced no frame on disk \u2014 enable 'Save Images' in the PHD2 profile.");
+                    FailureReason: "Guider gave no picture. PHD2 gives one only when it runs on this computer, with 'Save Images' on in its profile.");
             }
 
             WCS? searchOrigin = null;

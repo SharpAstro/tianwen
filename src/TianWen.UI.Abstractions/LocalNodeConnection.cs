@@ -54,12 +54,6 @@ public sealed class LocalNodeConnection : NodeConnection
     /// </summary>
     public string? AnotherNodeNote { get; private init; }
 
-    /// <summary>
-    /// Whether what is typed as a secret may go to the node: over its socket, or over an encrypted connection to the key
-    /// this window paired with (#2981), never over plain HTTP.
-    /// </summary>
-    public bool CarriesSecrets => Transport.SocketPath is not null || Transport.IsEncrypted;
-
     private protected override void OnKeyKept()
     {
         if (Transport.SocketPath is null)

@@ -106,9 +106,9 @@ public sealed class AppQuit(
 
     private async Task<QuitDialog?> AskAsync()
     {
-        if (appState.LocalNode is not { } node)
+        if (appState.LocalNode is not { MayCommand: true } node)
         {
-            // No node: nothing of the rig is this window's to ask about.
+            // No node, or one this window may only watch (#2995): nothing of the rig is this window's to ask about.
             return null;
         }
 

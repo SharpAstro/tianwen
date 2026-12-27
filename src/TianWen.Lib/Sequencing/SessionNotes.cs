@@ -48,6 +48,8 @@ public enum NoteKind
     UsbDeviceGone,
     /// <summary>A device that <see cref="UsbDeviceGone"/> was said of is back on USB (a node-worded note, #1745).</summary>
     UsbDeviceBack,
+    /// <summary>The first search for devices ran out its time, and a start did not wait for the rest (a node-worded note, #2995).</summary>
+    DeviceSearchCut,
 }
 
 /// <summary>A note about a run, as a person reads it, and the kind of event it is about.</summary>

@@ -311,8 +311,16 @@ or `internal`. The port is not looked at, and a request without a `Host` is a 40
 through only when that origin is of the network**: its host is the request's own `Host`, `localhost`, a loopback or
 private address (10/8, 172.16/12, 192.168/16, 169.254/16, 100.64/10, fc00::/7, fe80::/10), a name of one label, or a name
 under one of those suffixes; any other, `null` included, is a 403. **A command on Alpaca or ninaAPI is not an allowed
-application's** when its `Referer` fails that rule or it says `Sec-Fetch-Site: cross-site`: it is refused, and nothing is
-recorded for the address. A request with none of these headers is judged by its `Host` alone. The socket is not asked.
+application's** when its `Referer` fails that rule, when it says `Sec-Fetch-Site: cross-site`, or when its `User-Agent`
+is a browser's (it begins with `Mozilla/`) and it has neither an `Origin` nor a `Referer`: it is refused, and nothing is
+recorded for the address. **An application's page that fetches from the rig sends an `Origin` by itself**, so it is judged
+by that. Any other request with none of these headers, a program that names itself otherwise or not at all, is judged by
+its `Host` and its address. The socket is not asked.
+
+**A command is judged when it takes effect.** The gate asks whether the caller may command, reads the body whole (within
+the limit its route has) and asks again before the handler runs, so a request whose body arrives after a revoke changes
+nothing and is refused. A body may take `NodeWire.CommandBodyTime` (30 seconds) to arrive; after that the answer is a 408.
+It is one place for the three surfaces, so a route added later has it too. A command that has begun goes on.
 
 **A command passes** when it came over the socket (`NodeEndpoints.CameOverTheSocket`), came over an encrypted
 connection whose key holds a grant, or, on the Alpaca and ninaAPI surfaces only, comes from an address allowed until the
@@ -359,14 +367,26 @@ From it, **Allow** lets the address command until the node restarts; **Always al
 **Ignore** drops the record, and the next refusal records it again. The node does not answer Alpaca's UDP discovery,
 so an app finds a rig by its address.
 
+**Who may command is a short list that is read at once.** At most 32 addresses and 32 host names are allowed
+(`NodeAccess.MostAllowed`); one more is a 409 that says so, for the rig itself as well, and the Sharing panel and
+`tianwen node allow` show it. An allowed address keeps the host name it was confirmed by when it was allowed, and that is
+what the lists show: neither reading the list nor revoking asks a resolver, so both answer at once however many addresses
+have no name.
+
 **Who allowed what is kept** (`node-grant-origins.json`, beside the grants, through the atomic writer). Each grant and
-each application allowed says which grant made it; what was allowed at the rig itself (the socket) has none. The Sharing
+each application allowed says which **key** made it, so a second pairing of a key, which replaces its grant and the
+grant's id, has nothing to move; what was allowed at the rig itself (the socket) has no maker. A new grant's origin is
+written before the grant, and neither write ends with the request that asked for it. At the start an origin without a grant
+goes, and a grant or a host whose maker holds none any more is ended with it, never taken for the rig's own. The Sharing
 panel and `tianwen node grants` say "allowed by <label>". **A revoke ends the grant and all it made, and what those
-made**, and the reply names each. A key paired again keeps what it made, and one paired again by itself or by a grant it
-made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
+made**, and the reply names each. It also closes the open connections of every key it ended, beside their event and frame
+sockets; a command already under way on one finishes and answers. A key paired again keeps what it made, and one paired
+again by itself or by a grant it made stays as made by whoever made it first. What the rig allowed stays the rig's when a grant allows it again, and what a
 grant says of one that is gone goes with it. A name is the asker's own word, not part of what the codes prove, so a grant
 whose label another has is listed with the address it was asked from. **Always allow** keeps an address until the restart
-and a host name for good; taking either away takes both, and says so.
+and a host name for good; taking either away takes both, and says so. The node keeps the name it last let each address in
+by, so a revoke by address after a restart takes that name away without asking a resolver; where it keeps none and names
+are always allowed, the answer says the address may still be let in by one of them.
 
 **Managing it is for the socket or a grant**: `GET /api/v1/node/access` (everything the Sharing panel shows, a 401 to
 anyone else although it is a GET), revoking a grant, allowing or revoking an app or a host, and `PUT /api/v1/node/share`,
@@ -381,8 +401,10 @@ client that reaches a node under another account (a service) on loopback (`Local
 for control like a laptop, and is answered by `tianwen node allow` run as that account, over its socket.
 
 **This computer's own node is the one behind its socket, or one this window has paired with.** A node under another
-account is watched like any rig until paired (`NodeConnection.CarriesSecrets`: what is typed as a secret goes only over the
-socket or an encrypted connection). The pairing keeps that node's id (`RigKeys.TryReadPairedLocalNode`), and from then on only
+account is watched like any rig until paired: a window commands it only once it holds a grant
+(`NodeConnection.MayCommand`), so no command, profile, plan or typed secret goes to it before that, and a command from its
+view says so and offers to pair on its Home card. A terminal answers such a node for the verbs that only read; the ones
+that change the rig say to run them under the node's account. The pairing keeps that node's id (`RigKeys.TryReadPairedLocalNode`), and from then on only
 that node is this computer's: another one answering on the port is said to be another, and a paired one whose key cannot be
 read is sent nothing. So is a node found there while the kept id itself cannot be read and no key is held for it.
 
@@ -441,9 +463,10 @@ not even to watch (`NodeTransport.Withheld`), its card says so and offers to pai
 plain connection. **A window counts itself as allowed to command only over the socket or an encrypted connection**,
 whatever an answer over plain HTTP says, and takes a second code only as six digits that came that way. No request to a
 rig follows a redirect or asks a proxy, and an answer that would redirect is a failed one. **A paired rig is looked for
-at each address it may have**: the last that proved its key, then each announced for its node id. A connection that does
-not prove the key, or gets no answer, moves to the next at the pace of the reconnects, and an announcement alone moves
-nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
+at each address it may have**: the last that proved its key and each announced for its node id. A connection that does
+not prove the key, or gets no answer, moves on at the pace of the reconnects: the address that proved the key last is
+tried every second time and the announced ones in turn between, of which at most 16 are kept for one node id, the newest
+first (`RemoteRigConnection.MostAnnouncedAddresses`). An announcement alone moves nothing. **A rig is chosen by its binding's id**, or by the node id of one not bound yet, never by a name; rigs that
 share one are titled apart (`RigNames.Titles`), and while a pairing is open every rig on the Home board is named as a
 pairing names it. It reads whether it may command (`CallerMayCommand`)
 and, when it may, the Sharing panel's read, at first contact, on `ACCESS-CHANGED` and every 30 s. It pairs with
@@ -1188,6 +1211,13 @@ consumes this node's devices with the existing `AddAlpaca()` and no new client c
 - **Device numbers come from the ACTIVE PROFILE, in profile order** -- never from discovery, whose
   order varies between scans; a number that moved would point a client at different hardware
   mid-session.
+- **Reading a picture takes nothing from whoever holds the camera** (#2995). A driver gives a frame away once, so while a
+  lease holds the camera (a run, a preview, guiding), `imagearray` and `imagearrayvariant` answer the picture the node
+  showed last of it (`NodeFrames.OfCamera`, what the frame route gives), `imageready` says whether there is one, and the
+  driver is not asked for its frame. A live view's and a planetary capture's frames, which are in [0, 1], go out in ADU.
+  A client that started the exposure itself (its `startexposure` PUT) reads that picture from the driver once, and again
+  from `AlpacaExposures` until the next exposure, as ASCOM has it. A camera that nobody holds and that the node has shown
+  nothing of is answered by its driver, its faults included. Pinned by `AlpacaPictureTests`.
 - **A gain and an offset answer as ASCOM has it** (`AlpacaMembers`), because reading them is how a client learns which kind
   of camera it has, our own driver too. A camera without one says NotImplemented (`0x400`) to every member of it; one that
   takes a number has no `gains`, and one that takes a name has no `gainmin` and `gainmax`. The range beside a Canon's list of

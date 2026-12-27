@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using System;
 using System.Net;
@@ -28,7 +29,7 @@ public class AlpacaDeadlineTests
         var target = (IPEndPoint)silent.Client.LocalEndPoint!;
         var clock = new FakeTimeProviderWrapper();
 
-        var found = AlpacaDeviceSource.DiscoverServersAsync(new IPEndPoint(IPAddress.Loopback, 0), target, clock, Long, ct);
+        var found = AlpacaDeviceSource.DiscoverServersAsync(new IPEndPoint(IPAddress.Loopback, 0), target, clock, Long, NullLogger.Instance, ct);
         var asked = await silent.ReceiveAsync(ct);
         await clock.WaitForTimerDueAfterAsync(TimeSpan.FromMinutes(30), ct);
         found.IsCompleted.ShouldBeFalse("nobody has answered and the clock has not moved");

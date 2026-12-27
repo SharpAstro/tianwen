@@ -133,6 +133,10 @@ public static class DatasetSessionLedger
         {
             AppendGroup(hash, "defect-dark", defects);
         }
+        if (choice.DefectDarkAcross is { } across)
+        {
+            AppendGroup(hash, "defect-dark-across", across);
+        }
         return ContentDigest.Format(hash.GetCurrentHash());
 
         static void AppendGroup(XxHash128 hash, string role, CalibrationResolver.CalGroup? group)

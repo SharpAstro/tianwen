@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,6 +12,15 @@ namespace TianWen.Lib.Devices;
 /// </summary>
 public interface IDeviceDiscovery : IAsyncSupportedCheck
 {
+    /// <summary>
+    /// How long one scan for devices may take, the one place it is told (#2995). After it what was found counts, and whoever waits
+    /// for the first scan (a run's start) waits no longer.
+    /// </summary>
+    static readonly TimeSpan ScanBudget = TimeSpan.FromMinutes(1);
+
+    /// <summary>The sources the last scan went on without, because they had not ended inside <see cref="ScanBudget"/>.</summary>
+    ImmutableArray<string> WentWithout => [];
+
     /// <summary>
     /// Discovers all devices from all supported backends.
     /// </summary>

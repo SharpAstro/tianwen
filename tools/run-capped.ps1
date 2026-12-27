@@ -149,7 +149,7 @@ public static class CappedJob
             if (!AssignProcessToJobObject(job, started.Process))
             {
                 var refusal = new Win32Exception();
-                TerminateProcess(started.Process, 1);
+                TerminateProcess(started.Process, 1); // # evidence: the child CreateProcessW made just above, by the handle it gave, still suspended, so it has run nothing
                 throw refusal;
             }
             Check(ResumeThread(started.Thread) != Failed);
@@ -158,7 +158,7 @@ public static class CappedJob
             Check(waited != Failed);
             if (waited == TimeIsUp)
             {
-                TerminateJobObject(job, 124);
+                TerminateJobObject(job, 124); // # evidence: the unnamed job made at the top of this method, holding only the child put in it above and what that child started
                 WaitForSingleObject(started.Process, 10000);
             }
 
@@ -170,7 +170,7 @@ public static class CappedJob
         }
         finally
         {
-            CloseHandle(job);
+            CloseHandle(job); // # evidence: that same job, whose only handle this is, so KillOnJobClose ends only what is left of the child and what it started
         }
     }
 

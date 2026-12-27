@@ -25,17 +25,29 @@ namespace TianWen.UI.Abstractions
         // was written, and the second would always be refused.
         private readonly SemaphoreSlim _profileWrites = new SemaphoreSlim(1, 1);
 
-        /// <summary>This computer's node, or null with a note saying why there is none to act through.</summary>
+        /// <summary>
+        /// This computer's node, to command, or null with a note saying why there is none to act through. A node that answers
+        /// over TCP is commanded only once this window has paired with it (<see cref="NodeConnection.MayCommand"/>), as a rig
+        /// is (#2995), so no command, profile or plan goes to it before that. What only reads takes
+        /// <see cref="GuiAppState.LocalNode"/> itself.
+        /// </summary>
         private LocalNodeConnection? LocalNodeOrSay()
         {
-            if (_appState.LocalNode is { } node)
+            if (_appState.LocalNode is not { } node)
             {
-                return node;
+                Notify(NotificationSeverity.Warning, _appState.LocalNodeProblem is { } problem
+                    ? $"This computer's rig cannot be used: {problem}"
+                    : "This computer's node is still starting");
+                return null;
             }
-            Notify(NotificationSeverity.Warning, _appState.LocalNodeProblem is { } problem
-                ? $"This computer's rig cannot be used: {problem}"
-                : "This computer's node is still starting");
-            return null;
+            if (!node.MayCommand)
+            {
+                Notify(NotificationSeverity.Warning, node.Ask.State is ControlAskState.Asking
+                    ? "This computer's node runs under another account: waiting for this window to be granted control of it"
+                    : "This computer's node runs under another account and is only watched until this window pairs with it: ask to control it, on its Home card");
+                return null;
+            }
+            return node;
         }
 
         /// <summary>

@@ -205,6 +205,11 @@ another on the thread of its window.
   equipment is not taken for lost.
 - **The lock on what PHD2 said last is never held across a request.** PHD2 may speak before it answers: a `guide` while it loops chooses a star and says so
   first. The reader waited for the lock, the lock for the answer, and the answer for the reader.
+- **A guide picture is a file of this computer** (#2995; `Phd2SavedImage`, `PhdSavedPictureTests`). `save_image` answers with
+  the name of a file PHD2 wrote, so it is taken only from a PHD2 whose address is this computer's, only as a local absolute path
+  in PHD2's data folder, and only with the name PHD2 makes there (`savXXXX.tmp` on Windows, `save_image_XXXXXX` elsewhere, from
+  PHD2's `event_server.cpp` and wxWidgets' `CreateTempFileName`), never a link. That file is read and deleted, and no other is
+  touched. A PHD2 on another computer is not asked, the log says so, and the guider gives no picture.
 - **A connect is one that answered.** The system takes a connection for a PHD2 that hangs, too. A driver whose equipment was connected connects it again: a
   PHD2 that was started afresh has neither camera nor mount and refuses to guide. Where that fails, the new connection is closed again.
 - **A new connection knows nothing of the last one.** A PHD2 that was closed while it settled never says that it is done, and every later start was refused

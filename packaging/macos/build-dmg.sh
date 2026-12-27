@@ -109,6 +109,21 @@ is_macho() {
   esac
 }
 
+# Attach an image at a folder and leave its disk in $disk, which attach names first. Anything else
+# there ends the build here: a word that is no device does not exist as a file either, so the eject's
+# wait would take it for a disk that is gone and convert an image that is still attached.
+attach_image() {
+  local image="$1" volume="$2"
+  disk="$(hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen | awk 'NR == 1 { print $1 }')"
+  case "$disk" in
+    /dev/disk*) ;;
+    *)
+      hdiutil detach "$volume" -force || true
+      die "hdiutil attach did not name the image's disk first (got '$disk')"
+      ;;
+  esac
+}
+
 # ---------------------------------------------------------------------------------------------
 # --validate-only: what CI checks on every push, on ubuntu, in about a second.
 # ---------------------------------------------------------------------------------------------
@@ -132,6 +147,26 @@ if d.get('com.apple.security.cs.allow-jit'):
     raise SystemExit('entitlements: allow-jit is granted; a NativeAOT binary must not ask for it')
 print(f'ok: entitlements parse ({len(d)} granted)')
 EOF
+  # attach_image against a stand-in for hdiutil: it takes the disk, never the slice named after it,
+  # and for anything else it ejects the volume by its folder and stops the build.
+  (
+    hdiutil() { printf '/dev/disk7\tGUID_partition_scheme\n/dev/disk7s1\tApple_APFS\n'; }
+    attach_image image volume
+    [ "$disk" = /dev/disk7 ]
+  ) || die "attach_image did not take the disk attach names first"
+  for said in 'Checksumming' ''; do
+    : > "$tmp/detached"
+    if (
+      hdiutil() {
+        if [ "$1" = attach ]; then printf '%s\n' "$said"; else echo "$2" >> "$tmp/detached"; fi
+      }
+      attach_image image volume
+    ) 2>/dev/null; then
+      die "attach_image took '$said' for a disk"
+    fi
+    [ "$(cat "$tmp/detached")" = volume ] || die "attach_image left the volume attached after '$said'"
+  done
+  log "ok: an attach that names no disk stops the build"
   log "ok: packaging/macos validates"
   exit 0
 fi
@@ -273,17 +308,19 @@ image_mb=$((app_mb + app_mb / 4 + 64))
 # The volume is filled and ejected here, not by hdiutil create -srcfolder. That gives up with "create
 # failed - Resource busy" when something still reads the volume ten seconds after it was filled, as
 # macOS's own malware scanner may: one image of release build 6635. Here the eject waits until the
-# volume is let go, for two minutes at most.
+# volume is let go, for two minutes at most. What is ejected is the image's disk, which attach names
+# first, and it being gone is success too: an eject can say "Resource busy" and have done its work, or
+# half of it (OpenJDK's MacDmgPackager has seen it), and then no volume is left to eject.
 image="$work/image.dmg"
 volume="$work/volume"
 mkdir "$volume"
 hdiutil create -volname "$display" -fs APFS -size "${image_mb}m" "$image"
-hdiutil attach "$image" -mountpoint "$volume" -nobrowse -noautoopen
-trap 'hdiutil detach "$volume" -force; rm -rf "$work"' EXIT
+attach_image "$image" "$volume"
+trap 'hdiutil detach "$disk" -force || true; rm -rf "$work"' EXIT
 cp -R "$bundle" "$volume/"
 ln -s /Applications "$volume/Applications"
 eject_by=$((SECONDS + 120))
-until hdiutil detach "$volume"; do
+until hdiutil detach "$disk" || [ ! -e "$disk" ]; do
   [ "$SECONDS" -lt "$eject_by" ] || die "the volume of $out is still in use after two minutes"
   sleep 2
 done

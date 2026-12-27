@@ -127,8 +127,8 @@ internal sealed class ConsoleHost(
         }
         if (_overTcp is { } address)
         {
-            WriteError($"Only a node under another account answers on this computer, at {address}. "
-                + "'tianwen node' talks to a node on its socket: run it under that account.");
+            WriteError($"Only a node under another account answers on this computer, at {address}, "
+                + "and it is commanded on its socket: run it under that account.");
             return null;
         }
         return node;
@@ -141,8 +141,9 @@ internal sealed class ConsoleHost(
             return [];
         }
 
-        // Discovery is the node's job: run it when asked, and before the first listing of this process's life.
-        if (options.HasFlag(DeviceDiscoveryOption.Force) || Interlocked.Exchange(ref _discovered, 1) == 0)
+        // Discovery is the node's job: run it when asked, and before the first listing of this process's life. It is a
+        // command, so a node that answers only over TCP is listed as it is (`device discover` says which account to use).
+        if (_overTcp is null && (options.HasFlag(DeviceDiscoveryOption.Force) || Interlocked.Exchange(ref _discovered, 1) == 0))
         {
             var started = await node.StartDiscoveryAsync(cancellationToken);
             if (started.Value is not { } job)
@@ -203,7 +204,7 @@ internal sealed class ConsoleHost(
 
     public async Task<Profile?> SaveProfileAsync(Profile profile, CancellationToken cancellationToken)
     {
-        if (await NodeAsync(cancellationToken) is not { } node)
+        if (await SocketNodeAsync(cancellationToken) is not { } node)
         {
             return null;
         }
@@ -248,7 +249,7 @@ internal sealed class ConsoleHost(
 
     public async Task<bool> DeleteProfileAsync(Profile profile, CancellationToken cancellationToken)
     {
-        if (await NodeAsync(cancellationToken) is not { } node)
+        if (await SocketNodeAsync(cancellationToken) is not { } node)
         {
             return false;
         }

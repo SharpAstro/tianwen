@@ -1,12 +1,16 @@
 using System;
+using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using TianWen.Hosting.Api;
 using TianWen.Hosting.Api.Alpaca;
 using TianWen.Hosting.Api.NinaV2;
 using TianWen.Hosting.Dto;
+using TianWen.Lib.Devices;
 
 namespace TianWen.Hosting;
 
@@ -73,7 +77,64 @@ internal static class NodeAccessGate
         RefuseAsync = (context, _) => RefuseAsync(context),
     };
 
-    public static Task GateAsync(HttpContext context, RequestDelegate next) => Node.Lib.Hosting.NodeAccessGate.GateAsync(context, next, Policy);
+    public static Task GateAsync(HttpContext context, RequestDelegate next) =>
+        Node.Lib.Hosting.NodeAccessGate.GateAsync(context, passed => JudgedAsync(passed, next), Policy);
+
+    /// <summary>
+    /// A command is judged when it takes effect (#2995): its body is read whole, and only then is it asked once more
+    /// whether its sender may command, so a grant revoked or an application's address taken away while the body came has
+    /// its say. One place for the three surfaces, so a route added later has it too. A command that has begun goes on.
+    /// </summary>
+    private static async Task JudgedAsync(HttpContext context, RequestDelegate next)
+    {
+        if (NodeEndpoints.CameOverTheSocket(context) || Policy.Classify(context) is not Node.Lib.Hosting.NodeRouteAccess.Command)
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+        if (!await ReadBodyWholeAsync(context).ConfigureAwait(false))
+        {
+            return;
+        }
+        if (!await MayCommandAsync(context).ConfigureAwait(false))
+        {
+            await RefuseAsync(context).ConfigureAwait(false);
+            return;
+        }
+        await next(context).ConfigureAwait(false);
+    }
+
+    // The limits of a connection run on the machine's clock, as Kestrel's own do, never the host's injected one.
+    private static readonly TimeProvider WallClock = TimeProvider.System;
+
+    /// <summary>
+    /// Reads the request's body whole, within the size limit its route has (Kestrel refuses a longer one with a 413) and
+    /// <see cref="NodeWire.CommandBodyTime"/>, and hands the route the copy. False when it did not come in time, which is
+    /// answered with a 408.
+    /// </summary>
+    private static async Task<bool> ReadBodyWholeAsync(HttpContext context)
+    {
+        if (context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody is false)
+        {
+            return true;
+        }
+        var whole = new MemoryStream();
+        context.Response.RegisterForDispose(whole);
+        using var late = WallClock.CancelAfter(NodeWire.CommandBodyTime);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, late.Token);
+        try
+        {
+            await context.Request.Body.CopyToAsync(whole, waiting.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (late.IsCancellationRequested && !context.RequestAborted.IsCancellationRequested)
+        {
+            context.Response.StatusCode = StatusCodes.Status408RequestTimeout;
+            return false;
+        }
+        whole.Position = 0;
+        context.Request.Body = whole;
+        return true;
+    }
 
     /// <summary>The surface a request's route belongs to, or null for a route on none (which is not gated).</summary>
     private static NodeProtocol? ProtocolOf(HttpContext context) =>

@@ -1,10 +1,12 @@
 """Pins what run-capped.ps1 promises, on real processes: a run that has filled its memory still ends when its time is up, the program gets its arguments as they
-were given, its exit code comes back, and what it started ends with it, and with the script.
+were given, its exit code comes back, and what it started ends with it, and with the script. And, reading the script alone, that each line of it that ends a
+process says in an evidence comment why what it ends is the script's own.
 Windows only, and some fifteen seconds; `.github/workflows/run-capped.yml` runs it on a PR that changes the script.
 Run with `python -m unittest tools/test_run_capped.py`."""
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -58,6 +60,19 @@ def has_ended(pid):
 
 @unittest.skipUnless(sys.platform == "win32", "run-capped.ps1 uses a Windows job object")
 class RunCappedTests(unittest.TestCase):
+    def test_each_line_that_ends_a_process_says_whose_it_is(self):
+        # pilot's script review reads a script that is handed to it by path, and refuses a line that ends a process without this comment. `//` stands before
+        # the `#` because the line is C# in a here-string, where a line that starts with `#` does not compile.
+        with open(_SCRIPT, encoding="utf-8") as script:
+            ending = [
+                line
+                for line in script.read().splitlines()
+                if re.search(r"\b(TerminateProcess|TerminateJobObject|CloseHandle)\(", line) and " extern " not in line
+            ]
+        self.assertEqual(len(ending), 3, ending)
+        for line in ending:
+            self.assertRegex(line, r"// # evidence: \w.*$")
+
     def test_a_run_that_has_filled_its_memory_ends_when_its_time_is_up(self):
         # The script was in the job it watched once: with no memory left its own runtime went round, and the time was never looked at.
         start = time.monotonic()
