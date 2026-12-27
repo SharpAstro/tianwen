@@ -329,7 +329,7 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
     /// <summary>
     /// Wherever in an operation the power goes, the next look at the mount says that its position is lost: it is not parked, not at its target, and it refuses to move
     /// until the position is restored (#1954). A mount that stood at home as its power went has lost nothing. A sync that comes behind the cut says where the mount is, which is
-    /// all that is wanted: that one is done.
+    /// all that is wanted: that one is done. Going home says so itself: a mount that has lost its power reads home wherever it stands, and was said to be there.
     /// </summary>
     /// <remarks>
     /// Whether an axis runs afterwards is not asked. The simulated board takes the rest of a goto though its axes are not initialised, and what a
@@ -349,12 +349,14 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
             var rig = await ReadyAsync(operation, ct);
             var cut = at;
             rig.Link.Watch(exchange => exchange == cut ? LinkFault.PowerCut : LinkFault.None);
+            Exception? failure = null;
             try
             {
                 await operation.Ask(rig, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                failure = ex;
                 output.WriteLine($"cut before exchange {at}, {commands[at]}: {ex.Message}");
             }
             var stoodAt = rig.Link.CutAt ?? throw new InvalidOperationException($"{name}: exchange {at} was never reached, so nothing was cut");
@@ -372,6 +374,10 @@ public sealed class SkywatcherLinkFaultTests(ITestOutputHelper output) : IDispos
                 (await operation.Wrong(rig, ct)).ShouldBeNull(where);
                 await rig.Mount.BeginSlewRaDecAsync(rig.Target.Ra, rig.Target.Dec, ct);
                 continue;
+            }
+            if (name is "home")
+            {
+                failure.ShouldNotBeNull($"{where}: it is said to be at home");
             }
             rig.Mount.PositionLoss.ShouldNotBeNull($"{where}: the next poll says nothing of it");
             (await rig.Mount.AtParkAsync(ct)).ShouldBeFalse(where);

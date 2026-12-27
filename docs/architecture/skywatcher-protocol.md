@@ -241,8 +241,8 @@ first pass. One pass is `SlewToRaDecCoreAsync`:
    (`:G` func 0, `:M` 3500), else low-speed (func 2, `:M` 0); `:G`, `:H |delta|`, `:M`, `:J`.
 
 **Completion is polled; the protocol has no arrival callback.** `IsSlewingAsync` reads `:f1` and `:f2` and
-reports slewing while an axis is running in goto mode, unless that is a guide pulse: one is in flight, and no goto or
-park is on its way (below). Then, in order:
+reports slewing while an axis is running in goto mode, unless that is a guide pulse: one is in flight, and no goto, park
+or going home is on its way (below). Then, in order:
 
 - **Start grace.** A goto commanded under 2 s ago (`SlewStartGrace`) and not yet seen running reports
   slewing, because a controller can answer "not running" just after `:J`
@@ -319,12 +319,12 @@ Dec pair (`CanPulseGuideSimultaneously` is true) clears only when both finish. P
 ignored. The rate is `SkywatcherGuideRate`, five firmware indices at most 1.0x, snapped by `Nearest`.
 
 **The mount takes no guide pulse while it slews**: on a goto or a flip, to its park, or home. `StartPulseGuideAsync` throws
-`InvalidOperationException` then, as ASCOM has it. Where a goto or park is pending it takes a poll to find out, since the axes
+`InvalidOperationException` then, as ASCOM has it. Where one of them is pending it takes a poll to find out, since the axes
 may have arrived with nobody looking. *Until 12.0 a pulse in Dec stopped the axis on its way.* Each one cost the goto a
 correction, and after a few of them it was taken to have arrived, 54 degrees from its target on the fake. One in RA was refused
 by the board. GSServer has such a check commented out.
 
-**A goto or park that is given during a pulse ends the pulse**, and slews though the pulse is in flight until its time is up.
+**A goto, park or going home that is given during a pulse ends the pulse**, and slews though the pulse is in flight until its time is up.
 *Until 12.0 a poll took the axes for the pulse's all that time:* a goto that was given during a pulse of more than 3 s was
 taken to have arrived while it slewed, and stopped 12 degrees from its target. Nor does the pulse say anything to RA any more
 (its `:I1`, on a mount that tracks). From the command set, not measured: a board supports no new step period while it slews at
@@ -409,8 +409,7 @@ off, aborts, or presses the next button, and a safety limit parks.
   first: the axis does not go through every speed of a button whose speed changes quickly.
 - **A start ends what is older with its first command**, not before (`Order.BeginsWith`), and writes down with it what it leaves for later. Until then the board may not
   answer what it asks first, or its caller give up on it, and what it had ended would have nothing in its place: a goto whose client was gone by then stopped the mount, and a
-  parked mount was not parked any more. One thing does end at once: a park on its way, and going home, by a move and by tracking turned on. Whoever taps a button has taken the
-  mount in hand, and the release, which ends the move before it has its turn, ends no park.
+  parked mount was not parked any more.
 - **An order looks before each of its commands whether something newer has ended it** (`Order`), with the port in its hand. Orders are numbered, and what stops an axis writes
   its number down before its own first command. So nothing goes out behind it, a start that was lost and is due to be sent again included.
 - **What a start goes by has to hold until its first command.** Between its turn and that it asks the board how the axes turn, and what takes no turn goes on meanwhile: the
@@ -430,20 +429,26 @@ off, aborts, or presses the next button, and a safety limit parks.
 | the stop of a move | that move, and a guide pulse in Dec, or in RA on a mount that does not track |
 | a goto, a flip, a park, going home (`TakeBothAxes`) | what was left to go on with: the corrections of a goto, a park, going home, what RA goes back to after a move, and any guide pulse |
 | a sync | with its first command what RA goes back to after a move, and guide pulses in either axis |
-| tracking turned on | at once a park on its way and going home; with its first command what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
-| a move of an axis | at once a park on its way and going home; in its turn a goto (below); with its first command the move of that axis before it, and any guide pulse in it |
+| tracking turned on | a park on its way and going home (below), what RA goes back to after a move, and a guide pulse in RA on a mount that did not track, whose end would stop RA (that also at the end of a goto) |
+| a move of an axis | a goto, a flip, a park on its way and going home (below), the move of that axis before it, and any guide pulse in it |
 
-**A button ends a goto that is under way**, as it does with GSServer: both axes stop, and the mount tracks from where it is (`EndGotoForAMoveAsync`), also where the button was only
-tapped. From its first command on that is seen through, whoever gives up on it. Where the board does not answer by then, both axes are told to stop and the press fails, as a goto
-does that fails. *Until 12.0 the next correction took the axis back from under the finger, and the mount ended up at the target all the same.* The node refuses a button while a
-goto of its own is under way, so this is for Alpaca and the ninaAPI. An OnStep takes no direction while it is on its way, and says nothing of that (`startGuideAxis1`, firmware
-4.24).
+**A button ends a slew** (`EndSlewAsync`), also where it is only tapped: whoever presses one has taken the mount in hand. Both axes are told to stop, in the turn of the press,
+which takes them over for that as the next goto would (`TakeBothAxes`), so nothing goes on with the slew. After a goto or a flip the mount tracks from where it is, as at the end of
+any, and as GSServer has it. On its way to its park or home it stands, and is not parked. From its first command on that is seen through, whoever gives up on it. Where the board
+does not answer by then, both axes are told to stop again and the press fails, as a goto does that fails. *Until 12.0 the next correction of a goto took the axis back from under the
+finger, and the mount ended up at the target all the same. A park and going home ended, and the axis without a button went on to home.*
+
+**Tracking that is turned on ends a park and going home** in the same way, and unparking ends a park that is on its way. A goto goes on when tracking is turned on, since the mount
+tracks at its end anyway.
+
+The node refuses a button while a slew of its own is under way, so all this is for Alpaca and the ninaAPI. An OnStep takes no direction while it is on its way, and says nothing of
+that (`startGuideAxis1`, firmware 4.24).
 
 A goto, flip, park or going home that was ended throws `InvalidOperationException` ("... was aborted"), since its caller would wait for it and take the mount to be there.
 A move, tracking on and a pulse return. A guide pulse that comes while a button is held in its axis does nothing ("How tracking and pulse guiding work", above).
 
-**What an order leaves for later goes with the numbers, under one lock** (`_orders`): the target of a goto that the polls correct, a park on its way, and what RA goes back
-to after a move. One that was ended does not write these down any more (`NoteDown`), or it would take them from its successor.
+**What an order leaves for later goes with the numbers, under one lock** (`_orders`): the target of a goto that the polls correct, a park on its way, a going home, and what RA
+goes back to after a move. One that was ended does not write these down any more (`NoteDown`), or it would take them from its successor.
 
 *Until 12.0 only a move that waited for a poll looked whether it had been stopped, and only once.* The rest of a jog went out behind the release of its button, and the axis
 ran on with nobody holding one. Tracking turned on and off again was on, and a sync that was aborted had the mount track after the abort. An abort waited up to ten
@@ -452,15 +457,17 @@ seconds for a slew that was being sent, and stopped it a second time. A mount th
 ones are those of `OlderOrders`, some with a command of theirs lost; a poll, going home and a guide pulse as the older one have tests of their own, against what can end them.
 And it has the caller of a start give up on it while it waits, and at each of the questions that the start asks first: the mount is as if that had never been given.
 In all of these the two go on in one way from where the newer one is given. `WhoeverHasThePortNextTheyEndUpAsOneAfterTheOther` has them take turns at the port instead, in every way
-that has up to three, for the pairs that this matters to. And `WhatIsGivenBeforeTheAnswerIsThereComesOutTheSame` gives the newer one while a command of the older one is out and not
-answered yet, or its answer is lost, or it never gets to the board.
+that has up to three, for the pairs that this matters to. `WhatIsGivenBeforeTheAnswerIsThereComesOutTheSame` gives the newer one while a command of the older one is out and not
+answered yet, or its answer is lost, or it never gets to the board. And `AButtonEndsASlew` presses or taps a button at each step of a goto, a park and a going home.
 
 ## Park / home
 
 `ParkAsync` disarms the refinement, and has its turn until both gotos are out ("Two orders at once", above), so no poll ends anything beside it. It
 stop-waits both axes, reads both positions (`:j1`, `:j2`), so a park given again counts from where the axes got to, and
 sends each to step 0 with `SlewAxisToAsync`. It throws `SkywatcherDriverException` at the first of `:G`, `:H`, `:M` or `:J`
-that the board does not take ("A command that is lost", above), sends nothing after it and leaves the mount not parked.
+that the board does not take ("A command that is lost", above), stops both axes as a goto does that fails, and leaves the
+mount not parked. *Until 12.0 RA went home alone where Dec did not take its start*, while the log said of a mount at its
+safety limit that it was stopped and did not park.
 A mount that stands there already is parked at once.
 
 **It returns with both gotos under way, and the mount is parked once it stands there.** Until then it slews and is not
@@ -473,18 +480,21 @@ such a board would have left again. After three slews (`MaxSlewsHome`) the mount
 that it is parked before it says that it no longer slews.
 
 **What ends a park:** any other move, one that is done too; an abort, a lost position and a new connection while it is on
-its way (a connect stops a goto it finds running). The release of a button that was held as the park began does not: its `:K1` stops RA half way, and the next poll
-slews what is left. `UnparkAsync` sends nothing. `AtParkAsync` of a parked mount reads both
+its way (a connect stops a goto it finds running). Both axes stop then, also where only one is moved ("Two orders at once",
+above). The release of a button that was held as the park began does not: its `:K1` stops RA half way, and the next poll
+slews what is left. `UnparkAsync` sends a parked mount nothing, and stops one that is on its way. `AtParkAsync` of a parked mount reads both
 encoders, so one that its handset has moved is not parked. `AtHomeAsync` compares the cached steps with 0, and
 `CanSetPark` is false.
 
-**A move waits out the poll that is going on with a park** (`EndParkForAMoveAsync`): that poll has its turn over its stop, its
-slew and its short wait, and its next stop would undo a jog or the tracking that had just been accepted. The park is ended
-first, which the poll looks at before every stop. A move that was ended meanwhile, by its stop or by a park
-that is newer, is not sent, and leaves that park alone.
+**A move waits out the poll that is going on with a park**: that poll has its turn over its stop, its slew and its short wait,
+and its next stop would undo a jog or the tracking that had just been accepted. Where somebody waits (`IsWaitedFor`), it does
+not slew the mount again, and leaves the rest of the way to the next poll. A move that was ended meanwhile by a park that is
+newer is not sent, and leaves that park alone.
 
 **Going home has a turn for each of its slews**, and none while the mount is on its way, which can take minutes. What ends a park ends it too, and it says so by throwing. It
-looks before each slew, since a mount that an abort stopped on its way reads as one whose slew is over.
+looks before each slew, since a mount that an abort stopped on its way reads as one whose slew is over. `IsSlewingAsync` says that the mount slews until it is over (`_goingHome`), also
+where both axes stand between two of its slews. Where it fails, or its caller gives up on it, both axes are told to stop: nobody else knows of that slew. A mount whose power went on
+its way reads home as well, so it asks the board for that before it says that it is there.
 
 *Until 12.0 it said "parked" as both gotos set out, up to a minute early.* A run let go of the mount on that word, and its
 driver had last seen it on its way. The next evening it read home, which is how a board looks that lost its power, so the run
@@ -514,7 +524,7 @@ gone every one of them throws an `IOException`, and a connect opens the mount ag
 | `GetSideOfPierAsync` | `:j2` | throws `IOException`, as above. It read `PointingState.Normal`, a definite and MEASURED answer that the flip decision and the verified-pointing latch trust |
 | `SetSideOfPierAsync` | `:j2`, `:j1`, `:j2`, one goto pass | throws `IOException`, as above |
 | `BeginSlewRaDecAsync`, `ParkAsync`, `MoveAxisAsync` | stop-waits, `:j`, `:G` `:H` `:M` `:J`; `MoveAxisAsync` `:G` `:I` `:J` (rate 0: `:K`, for RA with no move to end after `:f1` `:i1`; an RA move on a tracking mount `:I1` alone or the same, its rate 0 a verified `:I1`, above) | a lost `:f` or `:j` throws `IOException`, a command not taken `SkywatcherDriverException`; the goto is over then, and both axes are stopped |
-| `StartPulseGuideAsync` | as tabled above; with a goto or park pending what `IsSlewingAsync` sends, first | `InvalidOperationException` while the mount slews; a command not taken throws `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
+| `StartPulseGuideAsync` | as tabled above; with a goto, park or going home pending what `IsSlewingAsync` sends, first | `InvalidOperationException` while the mount slews; a command not taken throws `SkywatcherDriverException`; a lost `:f1` throws `IOException` |
 | `IsPulseGuidingAsync` | none | the in-flight counter; re-throws a parked fault |
 | `AtParkAsync` | of a mount on its way to its park what `IsSlewingAsync` sends, the rest of the way included; of a parked one `:j1`, `:j2`; else none | on its way or parked: throws `IOException` for no answer; else the driver's own state |
 | `DestinationSideOfPierAsync`, `GetSiderealTimeAsync`, `GetWormPeriodStepsAsync`, guide-rate getters, site, time, `AtHomeAsync` | none | host clock and cached values; `GetWormPeriodStepsAsync` is 0 when `:s` went unanswered at connect |
@@ -577,7 +587,7 @@ exchange in turn (`LossySkywatcherLink`: the command lost, its reply lost or lat
 each is done all the same, and with the power cut that somebody hears of it; a guide pulse is judged by how far its axis
 travelled. It runs them over a line slower than the first try, too. It finds the
 commands by watching a run without faults, so one added to a sequence is tested from that day on. Without a row of their
-own: the status reads, `UnparkAsync` (sends nothing), disconnect, `SetTrackingSpeedAsync` (tracking on), the RA guide
+own: the status reads, `UnparkAsync` (sends a parked mount nothing), disconnect, `SetTrackingSpeedAsync` (tracking on), the RA guide
 rate setter (the Dec one sends its `:P1` and then `:P2`), and a restore to `AtHome` (the commands of `LastKnown`).
 `SkywatcherLostCommandTests` loses a command for good, and `SkywatcherUdpTransportTests` has an answer come late over a real
 socket.
