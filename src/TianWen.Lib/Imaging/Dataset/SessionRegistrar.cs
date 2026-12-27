@@ -58,7 +58,7 @@ public static class SessionRegistrar
     public const int MinSubsForHalfMastersDrizzled = 2 * DrizzleStrategy.AutoSelectMinFrameCount;
 
     /// <summary>
-    /// Fewest frames a <b>rejection-integrated</b> (AHD + sigma-clip) half needs. Two independent
+    /// Fewest frames a <b>rejection-integrated</b> (demosaic + sigma-clip) half needs. Two independent
     /// reasons put it here, and neither is the coverage argument above, which does not apply when
     /// nothing is being deposited per Bayer position:
     /// <list type="number">
@@ -104,7 +104,7 @@ public static class SessionRegistrar
     /// session that silently fell back can be explained after the fact.</item>
     /// <item><b>A matched dark master must exist.</b> The bad-pixel mask
     /// (<see cref="IntegrationJob.BadPixelMask"/>) is read by both paths: a drizzle leaves a flagged
-    /// photosite out of its deposit, and the AHD path repairs it in every sub before the demosaic
+    /// photosite out of its deposit, and the demosaicing path repairs it in every sub before the demosaic
     /// (#453). It holds only what was flagged, though. Dark subtraction also removes the offset of a
     /// warm photosite below the mask's threshold; without it, drizzle's clip
     /// (<see cref="DrizzleClip"/>) does not take out one that tracking lands in the same cell every
@@ -303,7 +303,7 @@ public static class SessionRegistrar
     /// manifest.</b> Drizzle is gated per session (§ <see cref="TryDrizzle"/>), so a dataset
     /// legitimately contains both kinds; a mixed population with nothing recording which is
     /// which is the same silent confound as the channel-0 PSF sampling was, and it would make
-    /// any per-channel PSF statistic meaningless (AHD reconstructs green from closer
+    /// any per-channel PSF statistic meaningless (a demosaic reconstructs green from closer
     /// neighbours, so it measures sharper than red for reasons that are not optical).</param>
     /// <param name="HalfMasterA">Integration of one half of <paramref name="Subs"/>, or
     /// <c>null</c> when the session has too few subs to split. Together with
@@ -950,7 +950,7 @@ public static class SessionRegistrar
         //    The STRATEGY is gated per session rather than fixed (see TryDrizzle): Bayer drizzle
         //    when it can run, because it deposits every raw CFA sample into its own channel and
         //    never lets a neighbour invent a colour value, which is exactly what a dataset meant
-        //    to serve as TRUTH needs. AHD + sigma-clip otherwise. Both kinds legitimately coexist,
+        //    to serve as TRUTH needs. A demosaic + sigma-clip otherwise. Both kinds legitimately coexist,
         //    hence RegisteredSession.MasterStrategy.
         // useDrizzle was settled in the warp pass above, off the first raw load's SensorType and the
         // same probe this line used to build; it has to be known before a sub is warped because it
@@ -1044,8 +1044,8 @@ public static class SessionRegistrar
         //     Both halves take the SAME strategy as the master (useDrizzle is shared), which is worth
         //     protecting even though drizzling them costs a second and third pass over the session's
         //     raw lights on the archive disk: the pair is what the model trains on and the master is
-        //     what it is deployed on, so a drizzled master with AHD halves would train it on a PSF and
-        //     colour character it never meets at inference. Cheapening the halves to AHD would buy
+        //     what it is deployed on, so a drizzled master with demosaiced halves would train it on a PSF and
+        //     colour character it never meets at inference. Cheapening the halves to a demosaic would buy
         //     ~N raw loads per session and reintroduce exactly the demosaic artifact this gate exists
         //     to remove.
         Image? halfA = null;

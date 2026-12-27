@@ -131,7 +131,7 @@ public static class DatasetPsfNoiseReport
     /// (<see cref="SessionRegistrar.RegisteredSession.MasterStrategy"/>), or null on a record
     /// written before it was tracked. <b>Every consumer of the per-channel numbers above must
     /// group by this.</b> Drizzle is gated per session, so the archive legitimately holds both
-    /// kinds, and the two are not comparable here: an AHD master reconstructs two of every three
+    /// kinds, and the two are not comparable here: a demosaiced master reconstructs two of every three
     /// colour samples from neighbours, and it reconstructs GREEN from closer neighbours than red
     /// or blue because green has twice the CFA sampling. That is a mechanism which produces
     /// exactly the green-is-narrower result documented above, so a mixed population would let
@@ -595,7 +595,7 @@ public static class DatasetPsfNoiseReport
     /// re-derived: a record read back from the store carries only the label, because its frames were
     /// never re-read.</param>
     /// <param name="masterStrategy">Which integrator actually produced <paramref name="master"/>, so a
-    /// re-measure must pass the STORED value through. A drizzled master relabelled as AHD would
+    /// re-measure must pass the STORED value through. A drizzled master relabelled as demosaiced would
     /// silently corrupt the per-channel comparison this report exists to make, since the difference
     /// between those two integrators is most of the apparent per-channel spread.</param>
     /// <param name="subs">The per-sub identity columns aligned with <paramref name="subFwhm"/>, carried
@@ -1319,7 +1319,7 @@ public static class DatasetPsfNoiseReport
                 sb.AppendLine(string.Create(ci,
                     $"- Master PSF profile ({train.ProfileSessions}/{train.Sessions} sessions), PER CHANNEL:"));
                 // Named, and called out when it is mixed. The per-channel ratios below are only an
-                // optical statement within ONE integrator: an AHD master reconstructs green from
+                // optical statement within ONE integrator: a demosaiced master reconstructs green from
                 // closer neighbours than red, which manufactures "green is narrower" (measured on one
                 // session both ways: G/R 0.767 AHD vs 0.947 drizzled). Averaging the two populations
                 // produces a number that describes neither, and nothing in the table would show it.
