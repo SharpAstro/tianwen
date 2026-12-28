@@ -430,15 +430,15 @@ and ends the wait the moment it does. At the time of that change the pool-quiet 
 process-wide and a neighbouring test would otherwise stretch it. No test bound was widened (3.0" settle and 5.0" sustained
 stand).
 
-**The guide pumps' bound, and what it costs (go-around 2).** The first version passed `GuideSettleBound` of 1 s and called it
+**The guide pumps' bound, and what it cost (go-around 2; gone since #3023, see the end of this section).** The first version passed `GuideSettleBound` of 1 s and called it
 a backstop that only a stopped loop would pay. That was wrong. `FakeTimeProviderWrapper.ReParkWaitsRunOut` now counts the
 re-park waits that ran to the bound, and the guide pumps print it (`Pump: ... run out`). An advance that releases two parks of
 which one ends without parking again (one pulse axis's wait finishing while the other's runs on) leaves the count one short
 for good, so the wait runs out every few seconds of fake time: 80 to 100 times in the misaligned-Skywatcher test, about 40 per
-110 s calibrate-and-settle pump elsewhere, and nearly all of each test's wall time was those waits. `GuideSettleBound` is now
-500 ms, above every re-park measured (437 ms), which halves that cost. The 1050 s training pump in
-`FreshNeuralModelTrainsStablyAndSavesNewSample` keeps the 2 ms default (about 450 run-outs; at 1 s it ran past its 180 s
-`Timeout`). Every other guide pump uses `GuideSettleBound`. A condition that tells "ended" from "not yet parked" would remove
+110 s calibrate-and-settle pump elsewhere, and nearly all of each test's wall time was those waits. `GuideSettleBound` became
+500 ms, above every re-park measured (437 ms), which halved that cost. The 1050 s training pump in
+`FreshNeuralModelTrainsStablyAndSavesNewSample` kept the 2 ms default (about 450 run-outs; at 1 s it ran past its 180 s
+`Timeout`). Every other guide pump used `GuideSettleBound`. A condition that tells "ended" from "not yet parked" would remove
 the run-outs, but nothing the provider can see makes that distinction.
 
 **Durations, unloaded** (win-x64, 16 cores, Release, `FakeCameraMountCouplingTests` alone, `maxParallelThreads` 4, one run
@@ -470,6 +470,21 @@ about 12 single-thread CPU burners for about 45 minutes beside a temporary 100-r
 declined the load), together with the question the measure leg left open: whether a loaded failure still shows
 the one-frame 26" RA excursion. Until it runs, the fix rests on the re-park timing above and the unloaded repeat, not on a
 loaded result.
+
+**No guide pump has a bound of its own since #3023.** The 500 ms waited for a released sleep that was still on its way to the
+next one. That is a run at work, and the clock stands still for it now, however long it takes. So `GuideSettleBound` is gone and
+every guide pump takes the pump's 2 ms. On win-x64, 16 cores, Release, while other programs kept the machine busy
+(processor at 100 %, 40 threads waiting for it in the middle of readings every ten seconds):
+
+| | main, 500 ms | this |
+|---|---|---|
+| `FakeCameraMountCouplingTests`, all 15 tests | not run whole | 45 s |
+| MisalignedSkywatcher ... StaysLockedWhileMountDrifts, right after one another | 59 s | 3.4 s |
+| its Total RMS at settle / over the sustained run | 1.00" / 0.29" | 1.00" to 1.01" / 0.30" to 0.34" |
+
+The loaded repeat was made with it, on that machine and without a burner: 120 runs of that test one after another, at below normal
+priority. None failed. A run took 4.4 s in the middle and 143 s at the longest, where the programs above it left it no processor for a
+second at a time. The clock before it had failed 2 of 120 beside twelve burners, with 5.17" and 5.93" over the sustained run.
 
 ## A guide pulse on a pumped clock (#2330)
 
