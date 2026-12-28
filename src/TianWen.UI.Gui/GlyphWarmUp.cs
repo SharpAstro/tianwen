@@ -11,11 +11,11 @@ namespace TianWen.UI.Gui;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A glyph the atlas has never held is rasterised where it is first needed, and a text is MEASURED (its glyphs'
-/// advances and boxes come from the rasterised glyph) before it is drawn, so a new character rasterises on the render
-/// thread: 138 ms for the ampersand in an object picture's credit, the first time any object panel showed one,
-/// a paint of 78 ms in a minute of otherwise 7 ms ones (2026-11-25). The atlas keeps what it rasterises on disk, so
-/// each glyph costs this once per computer, but nothing chose WHICH paint pays it.
+/// A glyph the atlas has never held is made on other threads (SdlVulkan.Renderer 9.9, <see cref="VkRenderer.RasterizeGlyphsInBackground"/>):
+/// the text is laid out at once from the glyph's outlines and the character shows a frame or a few later, so it no longer holds the
+/// paint. Before 9.9 it rasterised on the render thread (138 ms for the ampersand in an object picture's credit, a paint of 78 ms in a
+/// minute of otherwise 7 ms ones, 2026-11-25). What the warm-up saves now is that late arrival: a character the window has not drawn
+/// before would be blank for a few frames. The atlas keeps what it rasterises on disk, so each glyph costs this once per computer.
 /// </para>
 /// <para>
 /// The printable Latin range and the marks the panels print (degree, middle dot, primes, arrows, dashes) are handed to

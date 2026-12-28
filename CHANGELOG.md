@@ -558,6 +558,12 @@ reason of a failure among them, could be missing.
 writer, and so do a stack's manifest and a dataset session's record (#3017). For who extends the library: `IntegrationFitsWriter.SoftwareCreator`,
 `MasterFrameBuilder.SoftwareCreator` and `SourceDetectionWriter.SoftwareCreator` are properties now and no constants.
 
+**New Chinese text no longer holds the window** (#3018). In the window, characters that were not drawn before
+are made in the background and fill in over a few frames; in the web page, characters typed into a text field fill in
+one frame after another. Neither pauses for long. Chinese lines wrap
+between their characters, also in the Notifications list, where a long Chinese message now shows all of it. An input
+method types in the text field that has the focus.
+
 ## 11.0
 
 **The packages move under the `SharpAstro.` prefix** (SharpAstro/.github#20): `TianWen.Lib` is now

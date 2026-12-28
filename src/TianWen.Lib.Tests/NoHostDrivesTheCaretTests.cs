@@ -15,17 +15,26 @@ namespace TianWen.Lib.Tests;
 /// <para>
 /// What it reads: every <c>.cs</c> and <c>.razor</c> of the projects under <c>src/</c> that are neither test nor E2E projects, comments
 /// blanked. No hit may set <c>CaretPhase</c> (reading the loop's phase is allowed), nor name <c>PaintedCaretPhase</c>, <c>CaretBlink.PhaseAt</c> or <c>UntilCaretFlips</c>, and
-/// <c>tianwen-gui</c>'s <c>Program.cs</c> hands the loop the window's settings (<c>Ui = guiRenderer.Ui</c>).
+/// <c>tianwen-gui</c>'s <c>Program.cs</c> hands the loop the window's settings (<c>Ui = guiRenderer.Ui</c>). Nor may a hit name
+/// <c>SetTextInputArea</c> or <c>OnTextEditing</c>: the loop places the input method too (#3018), and a host's own call wins over it.
 /// </para>
 /// </summary>
 [Trait("Category", "Invariant")]
 public class NoHostDrivesTheCaretTests
 {
     private static readonly Regex Forbidden = new(@"\bCaretPhase\s*=[^=]|\bPaintedCaretPhase\b|CaretBlink\s*\.\s*PhaseAt|\bUntilCaretFlips\b", RegexOptions.NonBacktracking);
+    private static readonly Regex PlacesTheInputMethod = new(@"\bSetTextInputArea\b|\bOnTextEditing\b", RegexOptions.NonBacktracking);
     private static readonly Regex HandsTheLoopItsUi = new(@"\bUi\s*=\s*guiRenderer\.Ui\b", RegexOptions.NonBacktracking);
 
     [Fact]
     public void NoHostBlinksTheCaretByHand()
+        => NoSourceMatches(Forbidden, "SdlEventLoop owns the caret's blink and rest (SdlEventLoop.Ui); a host that blinks it by hand asks for two frames a second");
+
+    [Fact]
+    public void NoHostPlacesTheInputMethodByHand()
+        => NoSourceMatches(PlacesTheInputMethod, "SdlEventLoop places the input method from the window's settings (SdlEventLoop.Ui); a host's own call wins over it");
+
+    private static void NoSourceMatches(Regex forbidden, string why)
     {
         if (NoWallClockDeadlineTests.FindSourceRoot() is not { } root)
         {
@@ -45,10 +54,10 @@ public class NoHostDrivesTheCaretTests
         var hits = files.SelectMany(file =>
         {
             var code = NoWallClockDeadlineTests.BlankComments(File.ReadAllText(file.Full));
-            return Forbidden.Matches(code).Select(match => $"{file.Path}:{code.AsSpan(0, match.Index).Count('\n') + 1}");
+            return forbidden.Matches(code).Select(match => $"{file.Path}:{code.AsSpan(0, match.Index).Count('\n') + 1}");
         }).ToArray();
 
-        hits.ShouldBeEmpty("SdlEventLoop owns the caret's blink and rest (SdlEventLoop.Ui); a host that blinks it by hand asks for two frames a second");
+        hits.ShouldBeEmpty(why);
     }
 
     [Fact]

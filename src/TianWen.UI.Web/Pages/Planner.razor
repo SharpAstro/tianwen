@@ -247,10 +247,14 @@
     // Owned by the UI thread only (WASM is single-threaded and every writer is an event handler or the
     // rAF callback), so a plain bool needs no interlocking.
     bool _rafPending;
+    bool _scheduleFailed;
+    View? _lastPaintedView;
     // Counts repaints the coalescing actually skipped, so the win is measurable from the app rather
     // than only from a browser trace. Read by the E2E hook.
     int _rafCoalesced;
     int _renderFrames;
+    // Frames that left a new character for a later one (WebGl 3.3), so a test can tell work spread over frames from one long frame.
+    int _glyphWaitFrames;
     double _renderMs;
 
     // Per-phase render accounting, and the SPLIT OF THE WORST FRAME. A total cannot answer the
@@ -2276,11 +2280,15 @@
         try
         {
             await _rafModule!.InvokeVoidAsync("schedule", _rafRef);
+            _scheduleFailed = false;
         }
         catch (Exception ex)
         {
             _rafPending = false;
             Logger.LogDebug(ex, "rAF repaint schedule failed; falling back to a direct paint");
+            // Before the paint: this failure can run inside Present, which calls RequestFrame. Without one every picture is
+            // made at once, so nothing asks for another frame and nothing recurses.
+            _scheduleFailed = true;
             RenderFrame();
         }
     }
@@ -2301,6 +2309,15 @@
     void RenderFrame()
     {
         if (_webGl is null || _tab is null) return;
+        // New characters fill in over several frames (WebGl 3.3) only while a text box has the focus, which is where new text
+        // comes from here. Anywhere else every picture is made at once: the page comes up, and each view is first shown, with a
+        // glyph atlas that lacks its letters, and spreading those drew words with letters missing. Only while the pump works:
+        // RequestFrame is called inside Present and must not draw there, and RequestRenderCoalesced paints directly without it.
+        // A view just switched to is made at once too, though the box it was switched from may not have lost the focus yet.
+        _webGl.RequestFrame = _focus.Current is not null && _view == _lastPaintedView && _rafModule is not null && !_scheduleFailed
+            ? RequestRenderCoalesced
+            : null;
+        _lastPaintedView = _view;
         _renderFrames++;
         var frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         double busMs = 0, skyMs = 0, presentMs = 0, overlaySyncMs = 0, textLayerMs = 0;
@@ -2401,6 +2418,10 @@
                 _bus.ProcessPending(_tracker);
             }
             _webGl.Present();
+            if (_webGl.GlyphsWaiting)
+            {
+                _glyphWaitFrames++;
+            }
             presentMs = Since(ref phase);
             // Everything that can only be decided once the frame exists: a focused field that is no
             // longer painted loses the keyboard (switch views with a search box live, and typing would
@@ -3049,6 +3070,9 @@
     [JSInvokable]
     public string GetRenderStatsJson()
         => "{\"frames\":" + _renderFrames.ToString(CultureInfo.InvariantCulture)
+            // glyphsWaiting - the last frame left a new character for a later one; glyphWaitFrames counts such frames.
+            + ",\"glyphsWaiting\":" + ((_webGl?.GlyphsWaiting ?? false) ? "true" : "false")
+            + ",\"glyphWaitFrames\":" + _glyphWaitFrames.ToString(CultureInfo.InvariantCulture)
             // hoverFrames - the frames the atlas hover has asked for, one per CHANGED answer. The count a
             // test holds a hover's paints against: a paint during a plain pointer move that this does not
             // explain is the page repainting per move again (#339).
