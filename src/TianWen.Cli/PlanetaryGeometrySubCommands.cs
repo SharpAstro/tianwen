@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
@@ -309,7 +310,7 @@ internal sealed partial class PlanetaryGeometrySubCommands(IConsoleHost consoleH
                     WhitenedCorrelation = parseResult.GetValue(whitenedOpt),
                     QualityEstimator = ParseQuality(parseResult.GetValue(qualityOpt)),
                 };
-                var progress = new Progress<string>(line => consoleHost.WriteScrollable("    " + line));
+                var progress = new SynchronousProgress<string>(line => consoleHost.WriteScrollable("    " + line));
                 if (await PlanetaryCaptureStatistics.MeasureAsync(stream, options, progress, ct) is not { } statistics)
                 {
                     consoleHost.WriteError($"{input}: no disk found");
@@ -404,7 +405,7 @@ internal sealed partial class PlanetaryGeometrySubCommands(IConsoleHost consoleH
                 return 1;
             }
             var planet = parseResult.GetValue(planetOpt)?.ToLowerInvariant() == "saturn" ? CatalogIndex.Saturn : CatalogIndex.Jupiter;
-            var progress = new Progress<string>(line => consoleHost.WriteScrollable("    " + line));
+            var progress = new SynchronousProgress<string>(line => consoleHost.WriteScrollable("    " + line));
             // Saturn (S3): its map read through the zonal fill, its rings drawn at the levels asked, a colour's own where given: the
             // globe is yellower than the rings, so they stand brighter over it in blue (B 0.72 of the globe against red's 0.61 on
             // 2022-10-09).
@@ -622,7 +623,7 @@ internal sealed partial class PlanetaryGeometrySubCommands(IConsoleHost consoleH
             using (var writer = new SerWriter(partial, reader.Width, reader.Height, SerColorId.Mono, depth, instrument: "TianWen planetary degrade"))
             {
                 var buffer = new byte[reader.Width * reader.Height * bytesPerSample];
-                var done = new Progress<int>(frames => { if (frames % 2048 < 64) { consoleHost.WriteScrollable($"    {frames} of {times.Length} frames"); } });
+                var done = new SynchronousProgress<int>(frames => { if (frames % 2048 < 64) { consoleHost.WriteScrollable($"    {frames} of {times.Length} frames"); } });
                 made = await PlanetaryDegrade.MakeAsync(map, planet, times, reference, scale, moveX, moveY, truth.Flux, reader.Width, reader.Height, options,
                     (index, samples) => writer.AppendFrame(Pack(samples, buffer, depth), times[index]),
                     done, warpWriter is null ? null : (_, warp) => warpWriter.Append(warp), psfWriter is null ? null : (_, optics) => psfWriter.Append(optics),
@@ -758,7 +759,7 @@ internal sealed partial class PlanetaryGeometrySubCommands(IConsoleHost consoleH
                 using (var writer = new SerWriter(colourPartial, reader.Width, reader.Height, reader.ColorId, colourDepth, instrument: "TianWen planetary degrade"))
                 {
                     var buffer = new byte[reader.Width * reader.Height * (colourDepth == 8 ? 1 : 2)];
-                    var done = new Progress<int>(frames => { if (frames % 2048 < 64) { consoleHost.WriteScrollable($"    {frames} of {times.Length} frames"); } });
+                    var done = new SynchronousProgress<int>(frames => { if (frames % 2048 < 64) { consoleHost.WriteScrollable($"    {frames} of {times.Length} frames"); } });
                     madeColours = await PlanetaryDegrade.MakeBayerAsync(planet, times, red, green, blue, sensorScale, colourMoveX, colourMoveY, greenTruth.Flux,
                         reader.Width, reader.Height, ox, oy, (index, samples) => writer.AppendFrame(Pack(samples, buffer, colourDepth), times[index]),
                         done, warpWriter is null ? null : (_, warp) => warpWriter.Append(warp), ct);

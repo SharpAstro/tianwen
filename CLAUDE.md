@@ -567,6 +567,7 @@ Full rules: `docs/architecture/coding-rules.md`.
 - **Never `.GetAwaiter().GetResult()`.** Prefer a Task hand-off or `Interlocked` to a lock; a `lock` needs a justifying
   comment, must be unreachable from a render thread, and is `System.Threading.Lock`.
 - No `WhenAll` for `ValueTask`: start both, then `try { await a; } finally { await b; }`.
+- **A verb of the command line reports through `SynchronousProgress<T>`, never `Progress<T>`**, whose lines come in any order or not at all (#3026).
 - **Never build the value for a `CompareExchange` inside the call.**
 - **No null-forgiving `!` in production code**; state the invariant (`[MemberNotNullWhen]`, a pattern bind, `?? throw`).
 - **Never copy an array through a cast `Clone()`** (`NoCastArrayCloneTests`).

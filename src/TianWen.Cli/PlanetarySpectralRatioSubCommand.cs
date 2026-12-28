@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Planetary;
@@ -72,7 +73,7 @@ internal sealed class PlanetarySpectralRatioSubCommand(IConsoleHost consoleHost)
                 return 1;
             }
             var camera = new CameraNoise(parseResult.GetValue(offsetOpt), parseResult.GetValue(gainOpt), parseResult.GetValue(readNoiseOpt));
-            var progress = new Progress<string>(line => consoleHost.WriteScrollable("    " + line));
+            var progress = new SynchronousProgress<string>(line => consoleHost.WriteScrollable("    " + line));
             if (await PlanetarySpectralRatio.MeasureAsync(stream, reader.MaxSampleValue, camera, progress, ct) is not { } measured)
             {
                 consoleHost.WriteError($"{input}: no disk found");

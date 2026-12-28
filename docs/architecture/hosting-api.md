@@ -116,7 +116,11 @@ does not take it down and it can never write over a TUI; a spawned node logs to 
 
 
 **A client finds or starts the node through `LocalNodeLauncher`**, never with a spawn of its own:
-1. It asks the socket. A node there of this wire is the one (`Found`). One of another wire is stopped over its
+1. It asks the socket, and asks again for as long as something listens there, up to the time a start is given
+   (`LocalNodeOptions.ReadyBudget`): a node on a loaded machine answers its first question late. (Until #3024 one question
+   of 2 s decided. The node started then ended again, for the slow one holds the lock, and the slow one was taken for it,
+   with none of the rules below asked.) What listens and never answers is reported (`CouldNotStart`), and nothing is started
+   beside it. A node there of this wire is the one (`Found`). One of another wire is stopped over its
    socket and replaced if it is idle, and left running (`BusyWithAnotherWire`) if it holds hardware (an older node
    still running a night after an update) or is shared on the LAN and of the other mode (the replacement would be
    off the LAN; the outcome carries the `ModeNote`). One of this wire but another BUILD (`IsAnotherBuild`) or the other MODE

@@ -135,7 +135,8 @@ public sealed class WorkbenchJobTests : IDisposable
         WorkbenchJobs? jobs = null;
         var again = 0;
         var runningWithoutSource = 0;
-        var startedInsideTheEnd = false;
+        // Handed over as a task: the second run's first step can come before the callback's thread goes on from TryStart (#3025).
+        var startedInsideTheEnd = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         jobs = new WorkbenchJobs(new WorkbenchRunner(catalog), catalog, _tracker, NullLogger.Instance, _app.Token,
             () =>
             {
@@ -156,7 +157,7 @@ public sealed class WorkbenchJobTests : IDisposable
                 if (state is { Running: false, Outcome: WorkbenchJobOutcome.Finished } && _settled.IsEmpty
                     && Interlocked.Exchange(ref again, 1) == 0)
                 {
-                    startedInsideTheEnd = jobs.TryStart(next, "m", through: null);
+                    startedInsideTheEnd.SetResult(jobs.TryStart(next, "m", through: null));
                 }
             },
             _settled.Enqueue);
@@ -166,7 +167,7 @@ public sealed class WorkbenchJobTests : IDisposable
         _gate.Release.SetResult();
         await second.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
 
-        startedInsideTheEnd.ShouldBeTrue("the first run had said it was over, so the slot was free on the frame its end asked for");
+        (await startedInsideTheEnd.Task.WaitAsync(TestContext.Current.CancellationToken)).ShouldBeTrue("the first run had said it was over, so the slot was free on the frame its end asked for");
         jobs.IsRunning.ShouldBeTrue("the second run is going");
         jobs.Cancel();
         await _tracker.DrainAsync();

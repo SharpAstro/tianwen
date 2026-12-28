@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SharpAstro.Ser;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging;
@@ -61,7 +62,7 @@ internal sealed partial class PlanetaryGeometrySubCommands
             var output = parseResult.GetValue(outputOpt) ?? "";
             Directory.CreateDirectory(output);
             var planet = parseResult.GetValue(planetOpt)?.ToLowerInvariant() == "saturn" ? CatalogIndex.Saturn : CatalogIndex.Jupiter;
-            var progress = new Progress<string>(line => consoleHost.WriteScrollable("    " + line));
+            var progress = new SynchronousProgress<string>(line => consoleHost.WriteScrollable("    " + line));
             if (parseResult.GetValue(startOpt) is { } startText && ParseKnobs(startText) is null)
             {
                 consoleHost.WriteError("--start takes five numbers: r0 (cm), wind (m/s), the still layer's r0 (cm), the scatter's share, its core (arcsec)");
@@ -311,7 +312,7 @@ internal sealed partial class PlanetaryGeometrySubCommands
                 consoleHost.WriteScrollable(string.Create(inv,
                     $"searching the twin's air on the first {trialFrames} frames, at most {maxTrials} twins, from {Describe(start)}"));
                 var trialPath = Path.Combine(output, "trial.ser");
-                var searched = new Progress<TwinTrial>(trial => consoleHost.WriteScrollable($"    {Describe(trial.Knobs)}: {DescribeMismatch(trial.Mismatch)}"));
+                var searched = new SynchronousProgress<TwinTrial>(trial => consoleHost.WriteScrollable($"    {Describe(trial.Knobs)}: {DescribeMismatch(trial.Mismatch)}"));
                 var started = DateTime.UtcNow;
                 (best, trials) = await PlanetaryTwinCalibration.FitAsync(start,
                     async (knobs, token) => (await MakeAndCompare(knobs, trialPath, trialWindow, withTruth: false, token)).Rows, maxTrials, searched, ct);
