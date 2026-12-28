@@ -128,7 +128,7 @@ The page will still exist and still be a page; the target is that it reads like 
   back to painting synchronously -- never to skipping.
 - **`WebGlRenderer.RequestFrame` is `RequestRenderCoalesced` only while a text box has the focus and the pump works**, set at the top of
   `RenderFrame` and null otherwise (#3018; WebGl 3.3 fills new characters in over several frames with it). Typed text is where new characters
-  come from on this page. Set always, the page came up, and each view was first shown, with a glyph atlas lacking its letters: words were
+  come from on this page. It is null too on the first frame of a view just switched to. Set always, the page came up, and each view was first shown, with a glyph atlas lacking its letters: words were
   drawn with letters missing over several frames (`docs/measurements/new-text-frames.md`). It is called inside `Present` and must not draw
   there, and `RequestRenderCoalesced` paints directly while the pump is missing, so a failed schedule turns it off before painting. Without it
   every picture is made at once and nothing recurses.

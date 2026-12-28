@@ -13,8 +13,9 @@ place of the page's own. A visitor of the site today sees no Chinese characters 
 | | Before | After |
 |---|---|---|
 | Desktop, longest frame (median) | 1.4 to 3.3 s | 6 to 8 ms |
-| Web, longest gap between animation frames (median) | 4.0 to 11.9 s | 0.23 to 0.38 s |
-| Web, until every character is drawn (median) | 4.0 to 11.9 s | 4.8 to 17.9 s, **1.2 to 1.5 times longer** |
+| Web, longest gap between animation frames (median) | 4.0 to 12.0 s | 0.25 to 0.38 s |
+| Web, until every character is drawn (median) | 4.1 to 12.0 s | 5.0 to 17.9 s, **1.2 to 1.5 times longer** |
+| Web, loading the page: frames with a character left out | none | none |
 | First Chinese character, managed memory (desktop) | 44.2 MB | 1.4 MB |
 
 The window no longer freezes. On the web it is still not smooth, and the text as a whole now takes longer to appear.
@@ -45,24 +46,26 @@ The planner's search box on the page published as `pages.yml` publishes it (`Lig
 locally, headless bundled Chromium 151. The page's `Fonts/DejaVuSans.ttf` is answered with `NotoSansSC-Regular.ttf`. Each
 round puts 40 or 100 new characters in the field; 15 rounds of each, as above.
 
-Longest gap between animation frames:
+Longest gap between animation frames (median of the three runs' medians, and the worst of all):
 
 | Viewport | New characters | Before, median | worst | After, median | worst |
 |---:|---:|---:|---:|---:|---:|
-| 480 x 900 | 40 | 3950 ms | 5200 ms | 250 ms | 333 ms |
-| 480 x 900 | 100 | 9400 ms | 13350 ms | 233 ms | 333 ms |
-| 1600 x 1000 | 40 | 4617 ms | 5366 ms | 367 ms | 450 ms |
-| 1600 x 1000 | 100 | 11899 ms | 15166 ms | 383 ms | 450 ms |
+| 480 x 900 | 40 | 4000 ms | 6283 ms | 317 ms | 767 ms |
+| 480 x 900 | 100 | 9516 ms | 19949 ms | 250 ms | 483 ms |
+| 1600 x 1000 | 40 | 4567 ms | 6967 ms | 383 ms | 2933 ms |
+| 1600 x 1000 | 100 | 12000 ms | 15199 ms | 383 ms | 2600 ms |
 
-Longest long-animation-frame (median of the three runs' medians, and the worst of all) and the time until every character
-is drawn (the same way):
+Longest long-animation-frame and the time until every character is drawn (the same way):
 
 | Viewport | New characters | Frame before | worst | Frame after | worst | All drawn before | worst | All drawn after | worst |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 480 x 900 | 40 | 3943 ms | 5202 ms | 239 ms | 324 ms | 4.0 s | 5.3 s | 4.8 s | 6.4 s |
-| 480 x 900 | 100 | 9396 ms | 13345 ms | 230 ms | 311 ms | 9.5 s | 13.4 s | 12.2 s | 15.9 s |
-| 1600 x 1000 | 40 | 4587 ms | 5332 ms | 326 ms | 402 ms | 4.6 s | 5.4 s | 6.9 s | 7.8 s |
-| 1600 x 1000 | 100 | 11851 ms | 15120 ms | 336 ms | 402 ms | 11.9 s | 15.3 s | 17.9 s | 21.1 s |
+| 480 x 900 | 40 | 3994 ms | 6200 ms | 317 ms | 478 ms | 4.1 s | 6.3 s | 5.0 s | 8.1 s |
+| 480 x 900 | 100 | 9517 ms | 19079 ms | 234 ms | 439 ms | 9.5 s | 20.0 s | 12.5 s | 16.0 s |
+| 1600 x 1000 | 40 | 4525 ms | 6749 ms | 350 ms | 2266 ms | 4.6 s | 7.1 s | 6.8 s | 18.2 s |
+| 1600 x 1000 | 100 | 11886 ms | 15157 ms | 341 ms | 1177 ms | 12.0 s | 15.3 s | 17.9 s | 36.3 s |
+
+The machine was busy during the third run: the worst figures after, at 1600 px, are all from it. In the other two runs no
+gap after was over 517 ms.
 
 - Before, the page was frozen while it painted: every glyph was made in the one frame that drew them.
 - After, the page reported characters waiting in 39 frames for 40 new characters and in 99 for 100, in every run: **one
@@ -72,12 +75,34 @@ is drawn (the same way):
 - Why the longest gap is a few hundred milliseconds rather than about one glyph and one repaint was not looked into.
 - The memory of the first Chinese character was not measured on the web.
 
+### Loading the page
+
+With the site's own font. A load is a new browser context, so nothing is cached and no glyph is made yet; five loads of
+each view at each width in each of the three runs, so every row is over 15. "Loaded" is when the view is chosen and the
+catalogue's loading notice is gone.
+
+| Viewport, view | Frames painted, before | after | Paint time, median before | after | Loaded after, median before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| 480 x 900, planner | 3 to 6 | 4 to 5 | 927 ms | 956 ms | 8.1 s | 8.7 s |
+| 480 x 900, sky | 7 to 10 | 6 to 10 | 1531 ms | 1384 ms | 9.8 s | 11.5 s |
+| 1600 x 1000, planner | 3 to 4 | 2 to 4 | 994 ms | 1056 ms | 8.0 s | 14.4 s |
+| 1600 x 1000, sky | 4 to 7 | 4 to 7 | 1457 ms | 1485 ms | 8.9 s | 10.0 s |
+
+- **After, none of the 60 loads had a frame with characters waiting**, and neither did the first switch to the other view
+  after any of them. The build before cannot report it: it made every glyph in the frame that drew it.
+- **The load times cannot be compared.** A run's median went from 6.4 s to 22.5 s with how busy the machine was, on both
+  sides. The frame counts and paint times are the like-for-like figures.
+- This is why the page fills text in over several frames only while a text box has the focus. Doing it on every frame
+  took a load from 4 frames to 52 or more, and text read with letters missing ("Cali ornia Nebula") for several seconds.
+  Turning it on once the page was first painted whole still left the first switch of view with 3 to 11 such frames.
+
+
 The desktop and web figures are not comparable with each other: the face, the surface and the runtime differ.
 
 ## What the captures show
 
 Desktop at 760 and 1400 px, web at 480 and 1600 px: the frame in which the text arrives, against the finished one, and
-before against after. The captures are kept outside the repository, with the flight's scratch files.
+before against after; on the web also each view just loaded. The captures are kept outside the repository, with the flight's scratch files.
 
 - **While characters arrive, their place is left free and nothing else moves.** Rows, timestamps, the field and the list
   under it are where the finished frame has them.
@@ -88,6 +113,7 @@ before against after. The captures are kept outside the repository, with the fli
 - The 20 Chinese characters of a desktop row fit on one line at both widths, so these captures do not show the wrapping
   that DIR.Lib 14.14 brought. A long Chinese notification that wraps where it was cut before is checked by
   `ChineseTextWrapsTests`.
+- A view just loaded looks the same before and after at both widths; the sky's captures differ by their clock time.
 - One before capture at 480 px (of three) has no weather strip: the forecast had not arrived when it was taken.
 
 Not covered by any of this: a real input method typing Chinese into a field of the GUI window.
@@ -109,9 +135,11 @@ take the worst figures as noisy.
 - **Before, desktop:** that measurement kept no test program, so it was built again from the source of the commit just
   before the pin change. Its own figures of the day before (40 characters: median 1592 ms, worst 1936 ms; 100: median
   3728 ms, worst 5464 ms; 44.2 MB) agree with these.
-- **After:** this branch. The desktop probe turns `VkRenderer.RasterizeGlyphsInBackground` on (it is off by default for
+- **After:** this branch. The web figures are from the build that fills text in only while a text box has the focus. The desktop probe turns `VkRenderer.RasterizeGlyphsInBackground` on (it is off by default for
   an off-screen renderer) and waits 16 ms between frames, as a window would; the wait is not counted in a frame. The web
-  page takes another frame for glyphs that wait (`WebGlRenderer.RequestFrame`), and reports whether any still do.
+  page sets `WebGlRenderer.RequestFrame` only while a text box has the focus: the renderer then takes another frame for
+  glyphs that wait, and reports how many frames left one waiting. Otherwise every glyph is made in the frame that draws
+  it.
 
 ## Running the probes
 

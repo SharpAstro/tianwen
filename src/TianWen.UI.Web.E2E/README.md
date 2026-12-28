@@ -50,7 +50,8 @@ asserts next to nothing. Point them at a published build (`dotnet publish` with 
   characters that were not drawn before arrive in the planner's search box. The site ships no Chinese face, so the probe
   answers the page's request for `Fonts/DejaVuSans.ttf` with the file the variable names (for example a
   `NotoSansSC-Regular.ttf`). `TIANWEN_PROBE_OUTPUT` names the folder for the screenshots and the report. Numbers and
-  how to run it: `docs/measurements/new-text-frames.md`.
+  how to run it: `docs/measurements/new-text-frames.md`. The same class also measures loading the planner and the sky
+  with the site's own font: frames, paint time and frames with characters waiting.
 
 ### Browser
 
