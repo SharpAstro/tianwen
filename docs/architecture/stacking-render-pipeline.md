@@ -754,6 +754,18 @@ registration transform (dispersion belongs to the optics and the frame's axes, n
 - A frame with too few stars aligns with zero offsets and is counted in the run's one `colour alignment:` log line (median and
   longest red and blue offsets); `--no-colour-align` (`StackingOptions.AlignColours`) switches the whole step off.
 
+**No light is demosaiced whole to be measured.** Its stars are found on the mosaic (`FrameRegistration.FindStarsAsync`), and the second reading
+demosaics only the ground of the stars it looks at, 600 at the most (`Image.DemosaicedChannelOffsetsAsync`). Round each star a square of 64 pixels is
+cut out of the mosaic and demosaiced by itself, and its inner part laid where it stands in the frame. That gives the whole frame's reading to the bit,
+by every demosaic with three planes and in every Bayer phase (`DemosaicedChannelOffsetsTests`): a demosaic looks a few pixels round a photosite, AHD five,
+and the one thing it asks of the whole frame, its two gains, each part is handed. The whole frame is still demosaiced where the parts would be no less
+work (many stars on a small sensor), and where a colour lies more than 7 px off its star, further than a part reaches. Before, every light was
+demosaiced whole twice, by VNG ahead of its star finding and by AHD for this reading, and both pictures were thrown away. The first was a leftover: a
+demosaic could once rescale the frame it was given, so its place before the star finding mattered; it leaves its input alone now. On 40 real lights of 9 megapixels the
+whole run now takes a fifth less processor time, on 80 drizzled ones a quarter less (2026-12-28), and every pixel of the masters and every value of the
+manifests came out the same. A grading
+run (`--grade-only`) reads no colours at all, since it places no frame.
+
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them; `null` for an unmeasured frame), and
 `ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`
