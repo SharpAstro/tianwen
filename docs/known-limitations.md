@@ -1195,6 +1195,17 @@ G / B, against 165 / 69 / 15 masked and 1,858 / 1,696 / 1,283 before). Coverage 
 region's photosites can give, so on these stacks the repair and the mask come out alike. The repair's worth is that the
 master itself is right, for every consumer of it.
 
+### FIXED (2026-12-28): a dark of another temperature dug pits into the sky, or left its warm photosites standing (#455)
+
+A stack subtracted its dark as it was. The ASI294MC has no cooler and an eighth of its photosites are warm in a dark of 240 s at 26 °C; the lights of the Large Magellanic Cloud of 2021-12-11 were taken at
+15 to 17 °C and had a tenth to a third of that warmth. So about 1 % of the red and blue photosites lay five noises too low in every light, and the stack had pits of five to ten pixels all over its red and
+blue, up to 28 noises deep. Of 168 sessions whose dark has a thousand warm photosites, 21 had under 0.8 of its warmth (another temperature; a dark of 120 s for lights of 60 s where no bias was
+at hand; hot pixels the capture program had taken out; photosites that went bad after the lights) and 5 over 1.25, up to 3.3 times on a cooled camera's night that was not cooled. Each light says
+now how much it has (`DarkWarmth`, `stacking-render-pipeline.md`, "Deep-Sky Stacking"). That night's 55 lights stacked again have a grain of 20.3, 40.5 and 16.3 counts in red, green and blue where it was
+30.8, 51.5 and 26.7 by the same program without this, and of a million pixels 113, 66 and 70 lie five spreads too low where 6,026, 537 and 8,230 did.
+
+What stays: the dark's level and its glow are subtracted whole. A level that is off is one number for the frame and goes with the sky; where the flat then divides by a corner's shade a few counts of it remain.
+
 ### FIXED (2026-12-28): dew on the sensor left black rings in a stack (#2573)
 
 The M42 of 2022-12-03 (31 lights of 120 s) began with dew on the sensor: thirty-seven droplets of 6 to 26 photosites, each a lens, its ring at 0.0 to 0.4 of the sky's level about a middle at 2.5.

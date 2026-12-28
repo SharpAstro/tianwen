@@ -143,9 +143,9 @@ namespace TianWen.RemoteClient
             var transport = NodeTransport.OverSocket(socketPath);
 
             var asked = await AskWithReasonAsync(transport, cancellationToken);
-            if (asked.Value is null && named)
+            if (asked.Value is null)
             {
-                asked = await WaitForNamedNodeAsync(transport, socketPath, asked, cancellationToken);
+                asked = await WaitForListeningNodeAsync(transport, socketPath, asked, cancellationToken);
             }
 
             if (asked.Value is { } running)
@@ -205,6 +205,12 @@ namespace TianWen.RemoteClient
             else if (named)
             {
                 return new LocalNode(LocalNodeOutcome.NamedNodeUnreachable, null, null, $"No node answers on {socketPath}: {asked.Error}");
+            }
+            else if (await NodeSocket.IsListeningAsync(socketPath, cancellationToken).ConfigureAwait(false))
+            {
+                // Its lock keeps every other node off this socket: one started now would only end again.
+                return new LocalNode(LocalNodeOutcome.CouldNotStart, null, null,
+                    $"A node listens on {socketPath} but did not answer within {options.ReadyBudget.TotalSeconds:0} s: {asked.Error}");
             }
             else if (options.AnotherAccountProbe is { } probe && await AskAsync(NodeTransport.OverTcp(probe), cancellationToken) is { } service)
             {
@@ -355,13 +361,15 @@ namespace TianWen.RemoteClient
         }
 
         /// <summary>
-        /// Waits for a node on a NAMED socket that did not answer the first ask, for as long as a node this client starts is
-        /// given (<see cref="LocalNodeOptions.ReadyBudget"/>), but only while something listens there. A node that is up and
+        /// Waits for a node that did not answer the first ask, for as long as a node this client starts is given
+        /// (<see cref="LocalNodeOptions.ReadyBudget"/>), but only while something listens on the socket. A node that is up and
         /// slow to answer its first request, as one on a loaded machine is, is waited for rather than reported gone (#1070:
         /// a test's own node, serving, was "No node answers" after one 2 s ask); a socket nothing listens on is answered at
-        /// once. A named socket is only ever connected to, so this wait is the only recovery it has.
+        /// once. A named socket is only ever connected to, so this wait is the only recovery it has. On the client's own socket
+        /// a start went ahead instead: the node started ended again, for the slow one holds the lock, and the slow one was then
+        /// taken for it, whatever build it was, whichever mode it was in and whatever wire it spoke (#3024).
         /// </summary>
-        private async Task<NodeResult<NodeInfoDto>> WaitForNamedNodeAsync(NodeTransport transport, string socketPath,
+        private async Task<NodeResult<NodeInfoDto>> WaitForListeningNodeAsync(NodeTransport transport, string socketPath,
             NodeResult<NodeInfoDto> first, CancellationToken cancellationToken)
         {
             var last = first;

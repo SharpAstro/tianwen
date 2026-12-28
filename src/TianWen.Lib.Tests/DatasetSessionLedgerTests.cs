@@ -84,6 +84,23 @@ public class DatasetSessionLedgerTests
         }
     }
 
+    /// <summary>A session says which program built it (#3017); a line from before that says nothing and is read as ever.</summary>
+    [Fact]
+    public async Task ASessionSaysWhichProgramBuiltIt()
+    {
+        using var folders = new TempFolders();
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.Combine(folders.Create("ledger").FullName, "sessions.jsonl");
+        await File.WriteAllTextAsync(path, """{"SessionId":"older","Fingerprint":"fp","RecipeVersion":5,"CompletedUtc":"2026-10-12T00:00:00+00:00","TileCount":3,"TileDirRelative":"tiles/older"}""" + "\n", ct);
+        await DatasetSessionLedger.AppendAsync(path, new DatasetSessionLedger.SessionLedgerEntry("new", "fp", DatasetSessionLedger.RecipeVersion, DateTimeOffset.UnixEpoch, 4, "tiles/new", BuildInfo.Program), ct);
+
+        var read = await DatasetSessionLedger.ReadAsync(path, cancellationToken: ct);
+
+        read["older"].Program.ShouldBeNull();
+        read["older"].TileCount.ShouldBe(3);
+        read["new"].Program.ShouldBe(BuildInfo.Program);
+    }
+
     private static ImagingSession Session(string dir, string[] lightPaths)
     {
         var lights = ImmutableArray.CreateBuilder<FrameInfo>(lightPaths.Length);

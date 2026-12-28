@@ -24,8 +24,9 @@ namespace TianWen.Lib.Imaging.Sources;
 /// </remarks>
 public static class SourceDetectionWriter
 {
-    /// <summary>The <c>SWCREATE</c> value on every sidecar written here.</summary>
-    public const string SoftwareCreator = "TianWen.Imaging.Sources";
+    /// <summary>The <c>SWCREATE</c> value on every sidecar written here: a name, then the version and commit of the library
+    /// (<see cref="BuildInfo.Program"/>, #3017).</summary>
+    public static string SoftwareCreator { get; } = $"TianWen.Imaging.Sources {BuildInfo.Program}";
 
     /// <summary>Per-pixel segment label, 0 for sky (<c>MAPKIND</c> value).</summary>
     public const string LabelsMapKind = "LABELS";

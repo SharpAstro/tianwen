@@ -543,6 +543,17 @@ public class MasterFrameBuilderTests
         key.TemperatureC.ShouldBeNull();
     }
 
+    /// <summary>A calibration master names the version and commit that built it (#3017), a scan still knows it for ours, and the text has room on one FITS card.</summary>
+    [Fact]
+    public void ACalibrationMasterSaysWhichProgramBuiltIt()
+    {
+        var said = MasterFrameBuilder.ProvenanceHeaders([])["SWCREATE"].Value.ShouldBeOfType<string>();
+
+        said.ShouldBe($"TianWen.Imaging.Calibration.MasterFrameBuilder {BuildInfo.Program}");
+        said.Length.ShouldBeLessThanOrEqualTo(68);
+        IntegrationFitsWriter.IsTianWenProduct(said).ShouldBeTrue();
+    }
+
     [Fact]
     public void MasterGroupKey_EquatesByValue_NotReference()
     {

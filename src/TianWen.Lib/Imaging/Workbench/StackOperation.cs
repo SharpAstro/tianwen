@@ -172,9 +172,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// its hottest photosites instead of none (<see cref="Calibration.BadPixelDetection"/>). Version 8 (2026-12-27): the map takes the camera's dark from after
     /// the night too, for the photosites that went bad in between (<see cref="Dataset.CalibrationResolver.IsAskedAcross"/>). Version 9 (2026-12-28): the sky that goes back into
     /// a master counts each frame by one weight for the whole picture (#3012), the photosites that a droplet of dew lay over have no data in the lights that show it
-    /// (<see cref="Calibration.SensorDroplets"/>, #2573), and a place without data stays one under the warp.</remarks>
+    /// (<see cref="Calibration.SensorDroplets"/>, #2573), and a place without data stays one under the warp. Version 10
+    /// (2026-12-28, #455): a light loses as much of its dark's unevenness as it has (<see cref="Calibration.DarkWarmth"/>), where it lost all of it.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 9, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 10, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

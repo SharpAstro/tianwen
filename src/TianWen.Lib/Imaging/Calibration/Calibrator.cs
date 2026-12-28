@@ -100,6 +100,10 @@ public sealed record Calibrator(
     /// </remarks>
     public CalibrationProvenance? Provenance { get; init; }
 
+    /// <summary>What asks each light how much it has of the dark's warmth, so that no more of it is subtracted (<see cref="DarkWarmth"/>): a camera without a cooler has another temperature every night. Null subtracts
+    /// the dark as it is.</summary>
+    internal DarkWarmth? Warmth { get; init; }
+
     /// <summary>Places of the sensor that something lay on for a part of the run (dew, #2573; <see cref="SensorDroplets"/>). A light that shows one gets no data there: <see cref="float.NaN"/>. Known once
     /// a run's lights are registered, so what measures and registers them calibrates without.</summary>
     public ImmutableArray<SensorPlace> Covered { get; init; } = [];
@@ -172,8 +176,14 @@ public sealed record Calibrator(
     /// As <see cref="Apply(Image)"/>. <paramref name="greensApart"/> is how far apart the two greens stood that were brought to one level, in
     /// a pixel's noise, and 0 where they were on one already.
     /// </summary>
-    internal Image Apply(Image light, out float greensApart)
+    internal Image Apply(Image light, out float greensApart) => Apply(light, out greensApart, out _);
+
+    /// <summary>
+    /// As <see cref="Apply(Image, out float)"/>. <paramref name="warmth"/> is the part of the dark's warmth that this light has, by the warmest photosites that say so; NaN where nothing was asked.
+    /// </summary>
+    internal Image Apply(Image light, out float greensApart, out float warmth)
     {
+        warmth = float.NaN;
         // Ownership arrives with the argument, so every step below can release what it consumed
         // WITHOUT asking whether it owns it -- the answer is always yes. For an intermediate with no
         // ref-counted buffer that release is a no-op and the frame stays readable (convention 2);
@@ -204,6 +214,12 @@ public sealed record Calibrator(
             // to >= 0 after adding the pedestal so the dark-pedestal trick
             // takes effect at the right time.
             var next = result.Subtract(dark, addedPedestal: Pedestal);
+            var scale = ScalesDark ? DarkScale : 1f;
+            if (Warmth?.ReadOn(result, scale) is { } has)
+            {
+                Warmth.Correct(next, result, dark, Pedestal, has, scale);
+                warmth = has.OfTheWarm;
+            }
             result.Release();
             result = next;
         }

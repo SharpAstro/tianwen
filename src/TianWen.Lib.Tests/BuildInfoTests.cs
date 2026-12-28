@@ -25,4 +25,14 @@ public class BuildInfoTests
         v.ShouldBe(version);
         s.ShouldBe(sha);
     }
+
+    /// <summary>What a stack says of the program that made it (#3017).</summary>
+    [Theory]
+    [InlineData("12.0.0", Sha, "12.0.0+3da3ee24")]
+    [InlineData("12.0.0", null, "12.0.0")]
+    public void AProgramIsNamedByItsVersionAndTheBeginningOfItsCommit(string version, string? sha, string program)
+        => BuildInfo.Named(version, sha).ShouldBe(program);
+
+    [Fact]
+    public void TheRunningProgramIsNamedTheSameWay() => BuildInfo.Program.ShouldBe(BuildInfo.Named(BuildInfo.Version, BuildInfo.CommitSha));
 }

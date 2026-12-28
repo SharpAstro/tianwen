@@ -45,6 +45,9 @@ public static class SessionFrameAnalyzer
     {
         /// <summary>What is darker on it than its darkest sky: a droplet on the sensor, or a cloud (<see cref="SensorDroplets.PatchesOn"/>).</summary>
         public DarkPatches Dark { get; init; } = DarkPatches.None;
+
+        /// <summary>The part of its dark's warmth that it has (<see cref="DarkWarmth"/>); NaN where nothing says so.</summary>
+        public float Warmth { get; init; } = float.NaN;
     }
 
     /// <summary>Gate outcome over one session: kept frames in input order + per-reject reasons.</summary>
@@ -84,7 +87,7 @@ public static class SessionFrameAnalyzer
         CancellationToken cancellationToken = default)
     {
         var raw = await frame.LoadFullAsync(cancellationToken);
-        var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
+        var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw, out _, out var warmth);
         // The measure pass is the one place the calibrated pixels are already in hand, so the
         // session bad-pixel accumulator (task #22) piggybacks here rather than costing its own
         // load+calibrate pass. It sees the values the warp/drizzle passes' own Apply emits.
@@ -108,7 +111,7 @@ public static class SessionFrameAnalyzer
             metrics = metrics with { FitFwhmGreen = fit is { } f ? (float)f.Fwhm : float.NaN };
         }
 
-        return new AnalyzedFrame(frame, metrics, stars) { Dark = dark };
+        return new AnalyzedFrame(frame, metrics, stars) { Dark = dark, Warmth = warmth };
     }
 
     /// <summary>
