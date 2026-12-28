@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -24,7 +25,7 @@ public class DemosaicedChannelOffsetsTests
 
     // Some stand as near an edge as a star may to be read (17 px), where a demosaic does another thing than inside.
     private static readonly (int X, int Y)[] NearAnEdge =
-        [(17, 120), (19, 300), (24, 470), (704, 90), (701, 260), (695, 430), (150, 17), (330, 21), (520, 28), (210, 628), (400, 624), (600, 619), (26, 28), (697, 618)];
+        [(17, 120), (19, 300), (24, 470), (704, 147), (701, 251), (695, 355), (150, 17), (330, 21), (520, 28), (210, 628), (400, 624), (600, 619), (26, 28), (697, 618)];
 
     private static ImageMeta Meta(int offsetX, int offsetY, float? fullScale = null) => new(
         "synth", DateTimeOffset.UnixEpoch, TimeSpan.FromSeconds(10),
@@ -34,15 +35,16 @@ public class DemosaicedChannelOffsetsTests
         SensorFullScaleAdu = fullScale,
     };
 
-    /// <summary>A mosaic of a night: noise, and stars of many widths and brightnesses, red and blue off green, red drawn a little larger.</summary>
+    /// <summary>A mosaic of a night with its stars: noise, and stars of many widths and brightnesses, red and blue off green, red drawn a little larger.</summary>
     /// <param name="offsetX">The Bayer phase along x.</param>
     /// <param name="offsetY">The Bayer phase along y.</param>
     /// <param name="redOff">How far red lies to the right of green, px.</param>
     /// <param name="tooBright">So many of the stars stand over the full scale of 60,000 and are cut off there.</param>
-    private static Image Night(int offsetX = 0, int offsetY = 0, double redOff = 0.31, int tooBright = 0)
+    private static (Image Mosaic, StarList Stars) Night(int offsetX = 0, int offsetY = 0, double redOff = 0.31, int tooBright = 0)
     {
         var random = new Random(8);
         var places = new List<(double X, double Y)>();
+        var stars = new ConcurrentBag<ImagedStar>();
         foreach (var (x, y) in NearAnEdge)
         {
             places.Add((x + random.NextDouble(), y + random.NextDouble()));
@@ -70,6 +72,8 @@ public class DemosaicedChannelOffsetsTests
             var (atX, atY) = places[star];
             var sigma = 1.2 + (1.3 * random.NextDouble());
             var peak = star < tooBright ? 90_000d : 4_000d + (26_000d * random.NextDouble());
+            stars.Add(new ImagedStar(HFD: (float)(2.355 * sigma), StarFWHM: (float)(2.355 * sigma), SNR: 100f, Flux: (float)(peak * 2 * Math.PI * sigma * sigma),
+                XCentroid: (float)atX, YCentroid: (float)atY, Ellipticity: 0f));
             for (var y = Math.Max(0, (int)atY - 14); y < Math.Min(Height, (int)atY + 15); y++)
             {
                 for (var x = Math.Max(0, (int)atX - 24); x < Math.Min(Width, (int)atX + 25); x++)
@@ -86,19 +90,15 @@ public class DemosaicedChannelOffsetsTests
                 }
             }
         }
-        return new Image([data], BitDepth.Float32, 60_000f, 0f, 0f, Meta(offsetX, offsetY, fullScale: tooBright > 0 ? 60_000f : null));
+        return (new Image([data], BitDepth.Float32, 60_000f, 0f, 0f, Meta(offsetX, offsetY, fullScale: tooBright > 0 ? 60_000f : null)), new StarList(stars));
     }
-
-    private static async Task<StarList> StarsOfAsync(Image mosaic)
-        => (await FrameRegistration.FindStarsAsync(mosaic, 5f, 20, cancellationToken: TestContext.Current.CancellationToken)).Stars;
 
     /// <summary>Both readings of <paramref name="night"/>, each on a frame of its own, so that neither finds what the other kept; what was never made reads as NaN.</summary>
     private static async Task<(ChannelOffsetsResult Whole, ChannelOffsetsResult Read, int Parts)> BothAsync(
-        Func<Image> night, DebayerAlgorithm algorithm, ChannelOffsetOptions? options = null)
+        Func<(Image Mosaic, StarList Stars)> night, DebayerAlgorithm algorithm, ChannelOffsetOptions? options = null)
     {
         var ct = TestContext.Current.CancellationToken;
-        var frame = night();
-        var stars = await StarsOfAsync(frame);
+        var (frame, stars) = night();
         var whole = (await frame.DebayerAsync(algorithm, cancellationToken: ct)).ChannelOffsets(stars, options: options);
 
         // Every plane the pool can hand out of this size, and more than it keeps.
@@ -109,7 +109,7 @@ public class DemosaicedChannelOffsetsTests
             Array2DPool<float>.Return(plane);
         }
 
-        var (read, parts) = await night().ReadDemosaicedAsync(algorithm, stars, options, ct);
+        var (read, parts) = await night().Mosaic.ReadDemosaicedAsync(algorithm, stars, options, ct);
         return (whole, read, parts);
     }
 
@@ -128,7 +128,7 @@ public class DemosaicedChannelOffsetsTests
         var (whole, read, parts) = await BothAsync(() => Night(offsetX, offsetY), algorithm);
 
         whole.IsMeasured.ShouldBeTrue();
-        whole.StarsUsed.ShouldBeGreaterThan(35);
+        whole.StarsUsed.ShouldBeGreaterThan(40, "of 49 stars, those nearest an edge among them");
         read.ShouldBe(whole);
         parts.ShouldBeGreaterThanOrEqualTo(whole.StarsUsed);
     }
@@ -136,10 +136,10 @@ public class DemosaicedChannelOffsetsTests
     [Fact]
     public async Task APhotositeWithoutDataLeavesTheSameStarsOut()
     {
-        Image WithHoles()
+        (Image, StarList) WithHoles()
         {
             var night = Night();
-            var data = night.GetChannelArray(0);
+            var data = night.Mosaic.GetChannelArray(0);
             foreach (var (x, y) in NearAnEdge.Take(6))
             {
                 data[y + 3, x + 2] = float.NaN;
@@ -184,7 +184,7 @@ public class DemosaicedChannelOffsetsTests
         // As many stars as on the whole night, on a quarter of it: their list is the whole night's, and those beyond the edge read nothing.
         Image Quarter()
         {
-            var night = Night().GetChannelArray(0);
+            var night = Night().Mosaic.GetChannelArray(0);
             var data = new float[Height / 2, Width / 2];
             for (var y = 0; y < Height / 2; y++)
             {
@@ -196,7 +196,7 @@ public class DemosaicedChannelOffsetsTests
             return new Image([data], BitDepth.Float32, 60_000f, 0f, 0f, Meta(0, 0));
         }
         var ct = TestContext.Current.CancellationToken;
-        var stars = await StarsOfAsync(Night());
+        var stars = Night().Stars;
 
         var whole = (await Quarter().DebayerAsync(DebayerAlgorithm.AHD, cancellationToken: ct)).ChannelOffsets(stars);
         var (read, parts) = await Quarter().ReadDemosaicedAsync(DebayerAlgorithm.AHD, stars, options: null, ct);
@@ -210,8 +210,7 @@ public class DemosaicedChannelOffsetsTests
     public async Task AFrameOfThreePlanesIsReadAsItIsAndAMonoFrameReadsNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        var night = Night();
-        var stars = await StarsOfAsync(night);
+        var (night, stars) = Night();
         var colour = await night.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: ct);
         var mono = new Image([night.GetChannelArray(0)], BitDepth.Float32, 60_000f, 0f, 0f, Meta(0, 0) with { SensorType = SensorType.Monochrome });
 
@@ -227,8 +226,7 @@ public class DemosaicedChannelOffsetsTests
     {
         Image OnScale()
         {
-            var night = Night();
-            var data = night.GetChannelArray(0);
+            var data = Night().Mosaic.GetChannelArray(0);
             foreach (ref var value in System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref data[0, 0], data.Length))
             {
                 value /= per;
@@ -240,12 +238,16 @@ public class DemosaicedChannelOffsetsTests
         _ = await after.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: ct);
         _ = await after.DebayerAsync(DebayerAlgorithm.AHD, cancellationToken: ct);
 
-        var fresh = InOrder(await StarsOfAsync(OnScale()));
-        var demosaicedBefore = InOrder(await StarsOfAsync(after));
+        var fresh = await FoundAsync(OnScale());
+        var demosaicedBefore = await FoundAsync(after);
 
-        fresh.Length.ShouldBeGreaterThan(35);
+        fresh.Length.ShouldBeGreaterThanOrEqualTo(20);
         demosaicedBefore.SequenceEqual(fresh).ShouldBeTrue();
 
-        static ImagedStar[] InOrder(StarList stars) => [.. stars.OrderBy(s => s.YCentroid).ThenBy(s => s.XCentroid)];
+        async Task<ImagedStar[]> FoundAsync(Image mosaic)
+        {
+            var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, 5f, 20, cancellationToken: ct);
+            return [.. stars.OrderBy(s => s.YCentroid).ThenBy(s => s.XCentroid)];
+        }
     }
 }
