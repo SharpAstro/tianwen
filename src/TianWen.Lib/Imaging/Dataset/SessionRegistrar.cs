@@ -542,6 +542,11 @@ public static class SessionRegistrar
         // A session that no dark can be subtracted from takes them from another of its camera's, and any session from one taken after its night too (#453).
         IReadOnlyList<Image> hotDarks = calibrator?.Dark is { } subtracted ? [subtracted, .. defectDarks ?? []] : defectDarks ?? [];
         var calibrationMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, calibrator?.Flat, hotPixelSigma, logger);
+        // A camera without a cooler was as warm as the night, and its dark as warm as another: each light says how much of the dark's warmth it has (DarkWarmth).
+        if (calibrator is { Dark: { } itsDark, Warmth: null })
+        {
+            calibrator = calibrator with { Warmth = DarkWarmth.Of(itsDark, session.Lights[0].Meta.SensorType is SensorType.RGGB) };
+        }
         var analyzed = new List<SessionFrameAnalyzer.AnalyzedFrame>(session.Lights.Length);
         var measuredPixels = 0L;
         foreach (var light in session.Lights)
@@ -553,6 +558,8 @@ public static class SessionRegistrar
             measuredPixels += (long)frame.Frame.Width * frame.Frame.Height;
         }
         timings?.Record(StageNames.Measure, measureStart, analyzed.Count, measuredPixels);
+
+        DarkWarmth.Say(logger, [.. analyzed.Select(static a => a.Warmth)], calibrator?.Warmth, session.Id);
 
         // 2. Session-relative quality gate (star-count-led; see SessionFrameAnalyzer doc).
         var gate = SessionFrameAnalyzer.ApplyGate(analyzed, qualityRejectSigma, qualityMaxRejectFraction);
