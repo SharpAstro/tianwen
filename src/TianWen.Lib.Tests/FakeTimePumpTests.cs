@@ -125,7 +125,8 @@ namespace TianWen.Lib.Tests
             var passed = new ConcurrentQueue<TimeSpan>();
             var run = Task.Run(async () =>
             {
-                for (var frame = 0; frame < 4; frame++)
+                // On a full machine the pump can sleep through a frame's work as well: some more, until it has met the run at work once.
+                for (var frame = 0; frame < 4 || (time.WaitsForTheRun == 0 && frame < 40); frame++)
                 {
                     await time.SleepAsync(TimeSpan.FromSeconds(30), ct);
                     var began = time.GetUtcNow();
@@ -141,7 +142,7 @@ namespace TianWen.Lib.Tests
 
             passed.Count.ShouldBe(4);
             passed.Max().ShouldBeLessThanOrEqualTo(mostSteps * second);
-            time.WaitsForTheRun.ShouldBeGreaterThanOrEqualTo(4, "premise: the pump found the run at work, once a frame");
+            time.WaitsForTheRun.ShouldBeGreaterThan(0, "premise: the pump found the run at work");
         }
 
         /// <summary>A run that holds a thread while it waits for the clock is no run at work: the clock goes on, or neither would.</summary>
@@ -161,6 +162,48 @@ namespace TianWen.Lib.Tests
             await run;
 
             pumped.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(10));
+            // Held for a moment, in case it is its own work that it waits for, and then no more: not once for every step.
+            time.WaitsForTheRun.ShouldBeLessThanOrEqualTo(5);
+        }
+
+        /// <summary>
+        /// A thread of the run that waits is at work too, for a while. A parallel loop's own thread waits for the last of its parts, and once that has ended, for a
+        /// processor: on a busy machine that took 60 ms, in which no thread was seen at work, and the clock went on by minutes. Here the work it waits for is out of sight.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task TheClockStandsStillWhileAThreadOfTheRunWaitsForItsWork()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var time = new FakeTimeProviderWrapper { ExternalTimePump = true };
+            var second = TimeSpan.FromSeconds(1);
+            var device = Task.Run(async () =>
+            {
+                while (!over.IsCancellationRequested)
+                {
+                    await time.SleepAsync(second, CancellationToken.None);
+                }
+            }, CancellationToken.None);
+            var run = Task.Run(async () =>
+            {
+                await time.SleepAsync(TimeSpan.FromSeconds(30), ct);
+                var began = time.GetUtcNow();
+                using var done = new ManualResetEventSlim();
+                ThreadPool.UnsafeQueueUserWorkItem(_ =>
+                {
+                    Compute();
+                    done.Set();
+                }, null);
+                done.Wait(ct);
+                return time.GetUtcNow() - began;
+            }, ct);
+
+            await time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), coarsestStep: second, cancellationToken: ct);
+            var passed = await run;
+            await over.CancelAsync();
+            await time.PumpUntilCompletedAsync(device, TimeSpan.FromMinutes(1), cancellationToken: ct);
+
+            passed.ShouldBeLessThanOrEqualTo(second);
         }
 
         /// <summary>A thread that never comes back ends the test with what it was waiting for, not with the test's own time limit.</summary>

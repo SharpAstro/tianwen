@@ -82,12 +82,18 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// <summary>How long the pump waits, in real time, for the run to be done with its work before it fails the test: far above what a busy machine needs for a frame's stars, so only a thread that is stuck runs it out.</summary>
     public TimeSpan RunAtWorkBound { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long, in real time, a thread of the run may only wait before the pump takes it to wait for the clock. A loop's thread that has been woken and has no processor yet waits
+    /// for tens of milliseconds; one that waits for the clock costs this once.
+    /// </summary>
+    private static readonly TimeSpan WaitingThreadBound = TimeSpan.FromSeconds(1);
+
     /// <summary>How often a pump of this provider was about to advance, found the run at work, and waited for it. A test asserts on the count, never on a time.</summary>
     public int WaitsForTheRun { get; private set; }
 
     /// <summary>
-    /// Waits until no thread computes for the run, and gives what it has queued its turn: true then, false after <see cref="RunAtWorkBound"/> or with a cancelled
-    /// <paramref name="cancellationToken"/>.
+    /// Waits until no thread is at work for the run, and gives what it has queued its turn: true then, false after <see cref="RunAtWorkBound"/> or with a cancelled
+    /// <paramref name="cancellationToken"/>. A thread of the pool that only waits is at work for so long as <see cref="WaitingThreadBound"/>.
     /// </summary>
     /// <remarks>
     /// Between two pieces of its work the run has no thread, for as long as the second waits in the pool's queue. So the pool gets its turn after every quiet look,
@@ -98,9 +104,10 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     {
         var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
         var hasWaited = false;
+        long? onlyWaitsSince = null;
         while (true)
         {
-            while (_run.IsAtWork && !isDone())
+            while (_run.Now is var now and not FlowAtWork.Doing.Nothing && !isDone())
             {
                 if (!hasWaited)
                 {
@@ -113,12 +120,25 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
                     return false;
                 }
 
-                await WaitUntilAsync(() => !_run.IsAtWork || isDone(), LookForTheRunAgain, ends, cancellationToken);
+                if (now is FlowAtWork.Doing.Computing)
+                {
+                    onlyWaitsSince = null;
+                }
+                else if (onlyWaitsSince is not { } since)
+                {
+                    onlyWaitsSince = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                }
+                else if (global::System.Diagnostics.Stopwatch.GetElapsedTime(since) > WaitingThreadBound)
+                {
+                    _run.LetTheWaitingBe();
+                }
+
+                await WaitUntilAsync(() => _run.Now is FlowAtWork.Doing.Nothing || isDone(), LookForTheRunAgain, ends, cancellationToken);
             }
 
             var seen = _run.TakenUp;
             await GiveThePoolATurnAsync(isDone, cancellationToken);
-            if (isDone() || cancellationToken.IsCancellationRequested || (_run.TakenUp == seen && !_run.IsAtWork))
+            if (isDone() || cancellationToken.IsCancellationRequested || (_run.TakenUp == seen && _run.Now is FlowAtWork.Doing.Nothing))
             {
                 return true;
             }

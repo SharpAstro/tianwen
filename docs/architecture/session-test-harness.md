@@ -187,9 +187,14 @@ failure. The pump **throws** with the counters on give-up, so do not read a down
 **The clock stands still while the run is at work (#3023).** The run is what a test starts after it has set `ExternalTimePump`. The
 pump knows at any moment whether a thread computes for it, and does not move the clock while one does. `FlowAtWork` marks the run
 with an `AsyncLocal`; the runtime carries the mark into every task, continuation, parallel loop and thread that comes out of the run,
-and calls back on the thread itself when it takes the run's work up and when it puts it down. A thread that waits, for a lock, an
-event or another thread, counts as none: what it waits for may be the clock. After each quiet look the pool gets its turn, for between
-two pieces of its work the run has no thread. A thread that is at work for 30 s of real time fails the test and says so.
+and calls back on the thread itself when it takes the run's work up and when it puts it down. After each quiet look the pool gets its
+turn, for between two pieces of its work the run has no thread. A thread that is at work for 30 s of real time fails the test and says so.
+
+A thread of the pool that only waits inside the run's code counts too, for one second. A parallel loop's own thread waits for the last of
+its parts, and once that has ended, for a processor. With more busy threads than processors that took up to 56 ms, in which no thread
+computed for the run and the pool's queue was empty, and once the clock of `FakeTimePumpTests`' own loop went on by two and a half minutes
+in it. After the second the thread is taken to wait for the clock, and is let be until it takes the run's work up again, so a test that
+holds one at an event pays for it once. A thread that is not the pool's (a device's own loop, a log's writer) says nothing by waiting.
 
 Until then the pump went by the sleepers alone. With nothing parked it moved on after 50 ms of real time, and at once where a guider or a
 camera slept, by up to 5 s a step, so a run that took a second for a frame's stars on a busy machine came back minutes later by the

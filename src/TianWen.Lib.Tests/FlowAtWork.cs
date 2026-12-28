@@ -15,7 +15,25 @@ namespace TianWen.Lib.Tests;
 /// </remarks>
 internal sealed class FlowAtWork
 {
+    /// <summary>What the threads of the flow do.</summary>
+    internal enum Doing
+    {
+        /// <summary>There is none, or what they wait for is none of the flow's own work.</summary>
+        Nothing,
+
+        /// <summary>
+        /// One of the pool's threads waits inside the flow's code. A parallel loop does for the last of its parts, and once that has ended, for a processor: on a machine
+        /// with more busy threads than processors that took up to 60 ms, in which no thread computed for the flow and the pool's queue was empty.
+        /// </summary>
+        Waiting,
+
+        /// <summary>One computes.</summary>
+        Computing,
+    }
+
     private readonly AsyncLocal<bool> _mark;
+
+    // Each thread that carries the flow, and whether it counts while it waits.
     private readonly ConcurrentDictionary<Thread, bool> _threads = new();
     private readonly Action _putDown;
     private long _takenUp;
@@ -30,20 +48,36 @@ internal sealed class FlowAtWork
     /// <summary>How often a thread has taken the flow up so far. Between two pieces of work the flow has no thread for a moment, and only this tells that the second has begun.</summary>
     public long TakenUp => Interlocked.Read(ref _takenUp);
 
-    /// <summary>Whether a thread computes for the flow. One that waits, for a lock, an event or another thread, does not: what it waits for may be the clock itself.</summary>
-    public bool IsAtWork
+    /// <summary>What the flow's threads do right now. A thread that is not the pool's (a device's own loop, a log's writer) says nothing by waiting: it waits for its next task.</summary>
+    public Doing Now
     {
         get
         {
-            foreach (var (thread, _) in _threads)
+            var waits = false;
+            foreach (var (thread, countsWaiting) in _threads)
             {
-                if ((thread.ThreadState & (ThreadState.WaitSleepJoin | ThreadState.Stopped)) == 0)
+                var state = thread.ThreadState;
+                if ((state & (ThreadState.WaitSleepJoin | ThreadState.Stopped)) == 0)
                 {
-                    return true;
+                    return Doing.Computing;
                 }
+
+                waits |= countsWaiting && (state & ThreadState.WaitSleepJoin) != 0;
             }
 
-            return false;
+            return waits ? Doing.Waiting : Doing.Nothing;
+        }
+    }
+
+    /// <summary>The threads that wait now wait for something else than the flow's own work, the clock perhaps: until they take the flow up again, their waiting does not count.</summary>
+    public void LetTheWaitingBe()
+    {
+        foreach (var (thread, countsWaiting) in _threads)
+        {
+            if (countsWaiting && (thread.ThreadState & ThreadState.WaitSleepJoin) != 0)
+            {
+                _threads.TryUpdate(thread, false, true);
+            }
         }
     }
 
@@ -65,7 +99,7 @@ internal sealed class FlowAtWork
 
         if (change.CurrentValue)
         {
-            _threads[Thread.CurrentThread] = true;
+            _threads[Thread.CurrentThread] = Thread.CurrentThread.IsThreadPoolThread;
             Interlocked.Increment(ref _takenUp);
         }
         else if (_threads.TryRemove(Thread.CurrentThread, out _) && _threads.IsEmpty)
