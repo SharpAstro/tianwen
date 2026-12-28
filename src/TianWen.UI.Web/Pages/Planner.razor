@@ -247,6 +247,8 @@
     // Owned by the UI thread only (WASM is single-threaded and every writer is an event handler or the
     // rAF callback), so a plain bool needs no interlocking.
     bool _rafPending;
+    bool _scheduleFailed;
+    View? _lastPaintedView;
     // Counts repaints the coalescing actually skipped, so the win is measurable from the app rather
     // than only from a browser trace. Read by the E2E hook.
     int _rafCoalesced;
@@ -466,14 +468,6 @@
         // `if (firstRender && _ready)` guard in OnAfterRender never fires - the classic
         // "board/menu doesn't show until the first click" init-ordering bug.
         RenderFrame();
-        // Only after that first picture with its list do new characters fill in over several frames (WebGl 3.3): set earlier,
-        // the page came up with letters missing from its own Latin text, since the atlas is empty and every letter is new.
-        // Only while the pump is loaded: RequestFrame is called inside Present and must not draw there, and
-        // RequestRenderCoalesced paints directly while the pump is missing.
-        if (_webGl is not null && _rafModule is not null)
-        {
-            _webGl.RequestFrame = RequestRenderCoalesced;
-        }
         StateHasChanged();
 
         // Comets load after first paint, off the critical path (logs its own failures).
@@ -2286,6 +2280,7 @@
         try
         {
             await _rafModule!.InvokeVoidAsync("schedule", _rafRef);
+            _scheduleFailed = false;
         }
         catch (Exception ex)
         {
@@ -2293,10 +2288,7 @@
             Logger.LogDebug(ex, "rAF repaint schedule failed; falling back to a direct paint");
             // Before the paint: this failure can run inside Present, which calls RequestFrame. Without one every picture is
             // made at once, so nothing asks for another frame and nothing recurses.
-            if (_webGl is not null)
-            {
-                _webGl.RequestFrame = null;
-            }
+            _scheduleFailed = true;
             RenderFrame();
         }
     }
@@ -2317,6 +2309,15 @@
     void RenderFrame()
     {
         if (_webGl is null || _tab is null) return;
+        // New characters fill in over several frames (WebGl 3.3) only while a text box has the focus, which is where new text
+        // comes from here. Anywhere else every picture is made at once: the page comes up, and each view is first shown, with a
+        // glyph atlas that lacks its letters, and spreading those drew words with letters missing. Only while the pump works:
+        // RequestFrame is called inside Present and must not draw there, and RequestRenderCoalesced paints directly without it.
+        // A view just switched to is made at once too, though the box it was switched from may not have lost the focus yet.
+        _webGl.RequestFrame = _focus.Current is not null && _view == _lastPaintedView && _rafModule is not null && !_scheduleFailed
+            ? RequestRenderCoalesced
+            : null;
+        _lastPaintedView = _view;
         _renderFrames++;
         var frameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         double busMs = 0, skyMs = 0, presentMs = 0, overlaySyncMs = 0, textLayerMs = 0;
