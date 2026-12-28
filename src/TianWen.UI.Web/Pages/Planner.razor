@@ -413,6 +413,12 @@
         {
             _rafRef = DotNetObjectReference.Create(this);
             _rafModule = await JS.InvokeAsync<IJSObjectReference>("import", "./raf-pump.js");
+            // New characters then fill in over several frames (WebGl 3.3). Only now: RequestFrame is called inside Present and must
+            // not draw there, and RequestRenderCoalesced paints directly while the pump is missing.
+            if (_webGl is not null)
+            {
+                _webGl.RequestFrame = RequestRenderCoalesced;
+            }
         }
         catch (Exception ex)
         {
@@ -2281,6 +2287,12 @@
         {
             _rafPending = false;
             Logger.LogDebug(ex, "rAF repaint schedule failed; falling back to a direct paint");
+            // Before the paint: this failure can run inside Present, which calls RequestFrame. Without one every picture is
+            // made at once, so nothing asks for another frame and nothing recurses.
+            if (_webGl is not null)
+            {
+                _webGl.RequestFrame = null;
+            }
             RenderFrame();
         }
     }
