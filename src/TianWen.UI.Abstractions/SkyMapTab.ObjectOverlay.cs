@@ -487,7 +487,7 @@ namespace TianWen.UI.Abstractions
                         DrawOverlayCross(sx, sy, c.ArmPxAtDpi1 * dpiScale, color);
                         break;
                     case OverlayCandidateMarker.Circle c:
-                        DrawCircle(sx, sy, c.RadiusPxAtDpi1 * dpiScale, color, 1.5f);
+                        DrawCircle(sx, sy, c.RadiusPx(cand.IsPinned, dpiScale, arcminToPixels), color, 1.5f);
                         break;
                 }
             }

@@ -146,7 +146,7 @@ public static class OverlayEllipseInstances
                         MarkerStrokePx, r, g, b, alpha);
                     break;
                 case OverlayCandidateMarker.Circle c:
-                    var circleArcmin = c.RadiusPxAtDpi1 * dpiScale * pxToArcmin;
+                    var circleArcmin = c.RadiusPx(cand.IsPinned, dpiScale, arcminToPx) * pxToArcmin;
                     Append(instances, cand.UnitVec, circleArcmin, circleArcmin, 0f,
                         MarkerStrokePx, r, g, b, alpha);
                     break;

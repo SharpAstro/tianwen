@@ -1000,8 +1000,13 @@ An object without a name goes by its Messier number where it has one, as its pan
 target is always named, and takes nobody's place; the host's selection is placed first, as before. The 183 stars of the Bright
 Star Catalogue whose row lacks a magnitude ("49 Leo", "10 Vir") were named over half the sky and count as magnitude 5 now.
 
-The markers are as they were: this is about the names. `TheNamesThinOutAsTheMapIsZoomedOut` draws both panes at four fields from the real
-catalogue.
+`TheNamesThinOutAsTheMapIsZoomedOut` draws both panes at four fields from the real catalogue.
+
+**An object of unknown size is a dot zoomed out, and a ring close in** (`OverlayCandidateMarker.Circle.RadiusPx`). SIMBAD has no size for
+1,046 of our 1,352 nebulae, and each was a ring of sixteen pixels in every view, so a thousand rings covered the Milky Way where every
+object of known size was a dot. The owner, looking at the captures: "lets draw them thinned out instead of assuming an arbitrary size".
+From some twenty degrees of field on the ring shrinks, and at ninety it is a dot like the others. It has the colour of its kind either
+way, and answers the pointer as before. A pinned target keeps its ring, inside its halo.
 
 ## Hover highlight: rules in full (moved from CLAUDE.md)
 

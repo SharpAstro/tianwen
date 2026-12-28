@@ -1848,7 +1848,7 @@ public static class OverlayEngine
                     marker = OverlayMarker.Cross(c.ArmPxAtDpi1 * dpiScale);
                     break;
                 case OverlayCandidateMarker.Circle c:
-                    marker = OverlayMarker.Circle(c.RadiusPxAtDpi1 * dpiScale);
+                    marker = OverlayMarker.Circle(c.RadiusPx(cand.IsPinned, dpiScale, arcminToPixels));
                     break;
                 default:
                     continue;
