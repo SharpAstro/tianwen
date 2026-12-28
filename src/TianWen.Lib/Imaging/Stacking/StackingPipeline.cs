@@ -832,8 +832,8 @@ public sealed partial class StackingPipeline(
         var cloudGrades = (options.Graded?.RejectCloud ?? options.RejectCloud) || options.MeasureOnly ? ImmutableDictionary.CreateBuilder<string, LightGrade>(StringComparer.OrdinalIgnoreCase) : null;
         // Each colour frame's red and blue offsets from green, read off the stars this pass already found (#1993), keyed by the
         // light's own path: the register pass, the quality and cloud filters and the starless swap all rebuild the matched
-        // list, and a path survives all of them where an index would not. Null when the option is off.
-        var colourShifts = options.AlignColours ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase) : null;
+        // list, and a path survives all of them where an index would not. Null when the option is off, and in a grading run, which places no frame.
+        var colourShifts = options.AlignColours && !options.MeasureOnly ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase) : null;
         // The same offsets as the stack's DEMOSAIC leaves them (colour demosaics pull red and blue toward green, so a debayered plane
         // holds only part of what the mosaic read: AHD about 80 % of red's, 50 % of blue's), which the strategies that warp debayered
         // planes remove: correcting those by the mosaic's full shift overshoots by the difference (0.05 px on blue in the
@@ -881,22 +881,21 @@ public sealed partial class StackingPipeline(
             {
                 greensApart.Add(apart);
             }
-            // BEFORE DetectAsync, whose internal debayer can rescale the calibrated frame in
-            // place: the accumulator must see the same values the integration producers' own
-            // Apply emits. (The outlier test is scale-invariant per frame, but seeing the
-            // producer's values is the invariant worth stating.)
+            // The accumulator sees the same values the integration producers' own Apply emits.
+            // (The outlier test is scale-invariant per frame, but seeing the producer's values
+            // is the invariant worth stating.)
             if (badPixelAccumulators is { } accumulators && nightOf is { } nights)
             {
                 accumulators[nights[lf]].Accumulate(calibrated);
             }
             darkPatches[lf.Path] = SensorDroplets.PatchesOn(calibrated);
-            // Shared detect site (FrameRegistration.DetectAsync): pre-debayer luminance, which this
+            // Shared detect site (FrameRegistration.FindStarsAsync): pre-debayer luminance, which this
             // path used to reach by detecting on channel 0 of the VNG-debayered frame. That is the
             // interpolated RED plane, and measured on a real session its top-K detections could not
             // produce even 20 mutual matches between consecutive subs where the mono route
             // reproduced at 92%.
-            var (stars, detectDebayered, masked) = await FrameRegistration.DetectMaskedAsync(
-                calibrated, options.CentroidDebayerAlg, options.SnrMin, options.MinStars, knownBad: knownBad, cancellationToken: ct);
+            var (stars, masked) = await FrameRegistration.FindStarsAsync(
+                calibrated, options.SnrMin, options.MinStars, knownBad: knownBad, cancellationToken: ct);
             var metrics = FrameRegistration.MetricsFrom(stars);
             // The colours are read on the CALIBRATED MOSAIC, before any demosaic pulls red and blue toward green
             // (Image.ChannelOffsets: a 0.28 px red shift reads 0.22 px on an AHD frame), with the stars detection just found:
@@ -912,20 +911,13 @@ public sealed partial class StackingPipeline(
                 lightDigests[lf.Path] = digest;
                 recorded = ManifestEntryOf(lf, digest);
             }
-            // The stack's demosaic of this frame, taken only when a strategy that debayers can run (demosaicedShifts is null otherwise) and
-            // never twice: the detection's own debayer is the stack's when both name the same algorithm (a default run: VNG and AHD
-            // differ, so AHD is taken once, here). A frame that is already three planes has nothing to demosaic: the mosaic reading
+            // What the stack's demosaic leaves of this frame's offsets, asked only when a strategy that debayers can run (demosaicedShifts is null
+            // otherwise). No frame is demosaiced whole for it, only the ground of the stars it is read at. A frame that is already three planes
+            // has nothing to demosaic: the mosaic reading
             // IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic reading is on the masked one:
             // that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
-            async Task<ChannelOffsetsResult> DemosaicedReadingAsync()
-            {
-                var demosaiced = !calibrated.IsCfaMosaic
-                    ? calibrated
-                    : options.StackDebayerAlg == options.CentroidDebayerAlg
-                        ? detectDebayered
-                        : await calibrated.DebayerAsync(options.StackDebayerAlg, cancellationToken: ct);
-                return demosaiced.ChannelOffsets(stars);
-            }
+            Task<ChannelOffsetsResult> DemosaicedReadingAsync()
+                => calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: ct);
             if (colourShifts is not null && recorded is not null && recorded.TryGetColourShifts(out var recordedMosaic, out var recordedDemosaiced))
             {
                 colourShifts[lf.Path] = recordedMosaic;

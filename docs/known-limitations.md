@@ -957,7 +957,7 @@ master's file name, so it is recorded rather than done here.
 ### The per-sub width in the PSF store is the registration detector's, and on an OSC frame it does not read seeing
 
 `SessionPsf.SubFwhm` (and the quality gate's `FrameMetrics.MedianFwhm`) come from the one detect site,
-`FrameRegistration.DetectAsync`, which measures on the PRE-DEBAYER mosaic through the mono path, for
+`FrameRegistration.FindStarsAsync`, which measures on the PRE-DEBAYER mosaic through the mono path, for
 registration reasons that stand (a debayered plane manufactures spurious detections; the mosaic keeps
 the choice filter-independent). As a WIDTH on an OSC frame that measure reads a floor: on the Great
 Orion Nebula 2025-10-15 night every sub reads exactly 1.70 px there, the sharp ones and the one both
@@ -1175,7 +1175,7 @@ flipped ones. And every droplet's dark core, which the bad-pixel map did not fla
 
 `BadPixelDetection.BuildMaskFromFlat` now flags a flat photosite over 10% off its own colour's 7x7 neighbourhood
 (this flat's scatter is 0.44%, its 99.99th percentile 1.97%), `BuildMaskFromMasters` unions it with the dark's
-for the stacker and the bake alike, and `FrameRegistration.DetectAsync` reads every masked photosite as its
+for the stacker and the bake alike, and `FrameRegistration.FindStarsAsync` reads every masked photosite as its
 neighbours, so no known defect is a star. A refine pair share does NOT separate such a match on its own: with the
 rings a third of the detections, the false matches still paired 28 to 40% of the stars against 57 to 98% for the
 true ones.

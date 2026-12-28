@@ -81,11 +81,7 @@ namespace TianWen.Lib.Tests
                 File.Exists(path).ShouldBeTrue($"missing: {path}");
                 Image.TryReadFitsFile(path, out var image).ShouldBeTrue($"could not read {path}");
 
-                // ORDER IS LOAD-BEARING and mirrors both pipelines: DebayerAsync can rescale its input
-                // in place, so it participates in what a subsequent pre-debayer detection sees. The
-                // dataset path debayers first and then detects on the pre-debayer image, and its
-                // 314/314 result was measured with the debayer present; doing it the other way round
-                // here would measure something neither pipeline runs.
+                // DebayerAsync leaves its input alone, so the mono detection below reads the mosaic whatever was made of it first.
                 var debayered = await image.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: ct);
                 var monoStars = await Collect(image, ct);      // dataset today (BilinearMono path)
                 var colourStars = await Collect(debayered, ct); // stacking today (interpolated red)

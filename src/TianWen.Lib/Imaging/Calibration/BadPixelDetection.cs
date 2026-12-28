@@ -294,7 +294,7 @@ public static class BadPixelDetection
     /// core in a bright ring, hundreds of times. On the SV605CC Sculptor nights the rings were 15 to 42 of the 100
     /// brightest detections of every calibrated sub, and since they sit where they sit in the reference too, 52 of 154
     /// September subs registered on them at the identity, 50 to 67 px from where their stars were. Masking them keeps
-    /// them out of drizzle, and <see cref="Stacking.FrameRegistration.DetectAsync"/> reads them as their neighbours, so they are
+    /// them out of drizzle, and <see cref="Stacking.FrameRegistration.FindStarsAsync"/> reads them as their neighbours, so they are
     /// no stars. A defect that is real (in the lights as in the flat) is masked as well, which costs it the coverage
     /// the dither brings back and nothing else.</para>
     /// </summary>

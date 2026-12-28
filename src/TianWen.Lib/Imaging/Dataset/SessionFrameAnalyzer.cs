@@ -12,9 +12,8 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// <summary>
 /// Per-frame quality measurement + session-relative gating for the dataset builder.
 /// Measurement is calibrate → <see cref="Image.FindStarsAsync"/> on the pre-debayer image
-/// → median PSF metrics (see <see cref="MeasureAsync"/> for why detection is pre-debayer;
-/// this deliberately no longer mirrors the stacking pipeline, which still detects on a
-/// colour-debayered channel), and
+/// → median PSF metrics. The stars are found where the stacking pipeline finds them
+/// (<see cref="FrameRegistration.FindStarsAsync"/>, which says why detection is pre-debayer), and
 /// the gate decision is the existing pure <see cref="FrameQualityFilter"/> (MAD-based,
 /// relative to the session's own median: absolute thresholds don't transfer across
 /// focal lengths). One path, one implementation.
@@ -73,10 +72,8 @@ public static class SessionFrameAnalyzer
     /// choice independent of the filter, which a per-channel pick cannot: under a dual or quad-band
     /// filter the green photosites carry OIII plus continuum while red carries Ha alone.
     /// Coordinates are unaffected, <c>BilinearMono</c> is full-resolution on the same grid.</para>
-    /// <para>The debayer below is retained deliberately and is not dead weight to be tidied away
-    /// without measuring: <see cref="Image.DebayerAsync"/> can rescale its input in place, so it
-    /// participates in what detection then sees. The 314/314 result was measured with it present.
-    /// </para>
+    /// <para>The demosaic has no part in what detection sees: it is made after the stars are found and leaves the calibrated frame as it was.
+    /// It is made for the width, which is read on its green plane.</para>
     /// </summary>
     public static async Task<AnalyzedFrame> MeasureAsync(
         FrameInfo frame,
@@ -92,13 +89,10 @@ public static class SessionFrameAnalyzer
         var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw, out _, out var warmth);
         // The measure pass is the one place the calibrated pixels are already in hand, so the
         // session bad-pixel accumulator (task #22) piggybacks here rather than costing its own
-        // load+calibrate pass. BEFORE DetectAsync, whose internal debayer can rescale the
-        // calibrated frame in place -- the accumulator must see the values the warp/drizzle
-        // passes' own Apply emits.
+        // load+calibrate pass. It sees the values the warp/drizzle passes' own Apply emits.
         badPixels?.Accumulate(calibrated);
         var dark = SensorDroplets.PatchesOn(calibrated);
-        // The shared detect site. The debayer inside it is retained deliberately (DebayerAsync can
-        // rescale its input in place, so it participates in what detection sees). The masters' known defects
+        // The shared detect site, with the demosaiced frame, whose green plane the width below is read on. The masters' known defects
         // (knownBad, BadPixelDetection.BuildMaskFromMasters) are read as their neighbours there, so none is a star.
         var (stars, debayered) = await FrameRegistration.DetectAsync(
             calibrated, debayerAlgorithm, snrMin, minStars, knownBad: knownBad, cancellationToken: cancellationToken);

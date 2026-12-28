@@ -125,6 +125,11 @@ store's sessions stay as they are; `--rebuild-session` stacks one again.
 whose frames are not scaled to one brightness, that sky could jump from one block of 32 pixels to the next where the night's sky changed much: by nearly
 a pixel's noise on a night of the Orion Nebula, up to ten noises off where it should have been. It is now one smooth sky, made of the frames whose skies are alike.
 
+**A colour stack is measured in much less time** (#3019). To find its stars and to see how far red and blue lie off green, the stacker turned every photo into a full
+colour picture twice, and threw both away. The stars are found on the raw photo, and only the ground round the stars that are read is turned into colour now. A stack of
+40 real photos takes a fifth less processor time, one of 80 drizzled photos a quarter less, and every pixel comes out as before. `--grade-only` reads no colours any
+more, since it places no photo. `--centroid-debayer` has changed nothing for a long time but how long a stack took; it is still taken, and no longer listed.
+
 **No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
 themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the sky
 hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known
