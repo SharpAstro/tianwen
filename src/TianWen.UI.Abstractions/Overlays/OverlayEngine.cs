@@ -1903,24 +1903,41 @@ public static class OverlayEngine
         private OverlayItem[]? _heap;
         private int _count;
 
-        public static LabelOrder Build(IReadOnlyList<OverlayItem> items)
+        private OverlayItem? _first;
+
+        public static LabelOrder Build(IReadOnlyList<OverlayItem> items, CatalogIndex? first = null)
         {
-            var n = items.Count;
-            var heap = ArrayPool<OverlayItem>.Shared.Rent(Math.Max(n, 1));
-            for (var i = 0; i < n; i++)
+            var heap = ArrayPool<OverlayItem>.Shared.Rent(Math.Max(items.Count, 1));
+            OverlayItem? ahead = null;
+            var n = 0;
+            for (var i = 0; i < items.Count; i++)
             {
-                heap[i] = items[i];
+                if (ahead is null && items[i].Index == first)
+                {
+                    ahead = items[i];
+                }
+                else
+                {
+                    heap[n++] = items[i];
+                }
             }
             // Floyd's construction: sift down every internal node, bottom up. O(n), not O(n log n).
             for (var i = (n >> 1) - 1; i >= 0; i--)
             {
                 SiftDown(heap, n, i);
             }
-            return new LabelOrder { _heap = heap, _count = n };
+            return new LabelOrder { _heap = heap, _count = n, _first = ahead };
         }
 
         public bool TryPop([MaybeNullWhen(false)] out OverlayItem item)
         {
+            if (_first is { } ahead)
+            {
+                _first = null;
+                item = ahead;
+                return true;
+            }
+
             var heap = _heap;
             if (heap is null || _count == 0)
             {
@@ -1996,6 +2013,8 @@ public static class OverlayEngine
     /// <param name="pictureMarkWidth">What an item with <see cref="OverlayItem.HasPicture"/> reserves after
     /// its FIRST line for the caller's picture mark (gap included), so the mark is part of the box the
     /// pass collides. Zero, the default, reserves nothing and leaves every box as it was.</param>
+    /// <param name="placeFirst">The object whose label is placed before every other, whatever their priorities: the host's
+    /// selection, which the host leaves the map to name.</param>
     public static void PlaceLabels(
         IReadOnlyList<OverlayItem> items,
         float labelSize,
@@ -2004,7 +2023,8 @@ public static class OverlayEngine
         Action<PlacedLabel> drawLabelLines,
         int maxLabels = MaxOverlayLabels,
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
-        float pictureMarkWidth = 0f)
+        float pictureMarkWidth = 0f,
+        CatalogIndex? placeFirst = null)
     {
         // Iterate in priority order (high -> low) so bright / named / large
         // objects claim their preferred slot first; lower-priority labels drop
@@ -2023,7 +2043,7 @@ public static class OverlayEngine
         }
         var labelCount = 0;
 
-        var order = LabelOrder.Build(items);
+        var order = LabelOrder.Build(items, placeFirst);
         try
         {
             while (order.TryPop(out var item))
@@ -2087,7 +2107,8 @@ public static class OverlayEngine
         Action<PlacedLabel> drawLabelLines,
         int maxLabels = MaxOverlayLabels,
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
-        float pictureMarkWidth = 0f)
+        float pictureMarkWidth = 0f,
+        CatalogIndex? placeFirst = null)
     {
         // A reserved box belongs to something more important than a catalog name (the mount reticle's label, the host's
         // photograph), so it is there before the first label.
@@ -2098,7 +2119,7 @@ public static class OverlayEngine
         }
         var labelCount = 0;
         var tries = 0;
-        var order = LabelOrder.Build(items);
+        var order = LabelOrder.Build(items, placeFirst);
         try
         {
             while (order.TryPop(out var item))
@@ -2156,18 +2177,19 @@ public static class OverlayEngine
         Func<string, float, float> measureText,
         Action<PlacedLabel> drawLabelLines,
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
-        float pictureMarkWidth = 0f)
+        float pictureMarkWidth = 0f,
+        CatalogIndex? placeFirst = null)
     {
         freeSides = items.Count <= (freeSides ? FreeSideExit : FreeSideEnter);
         if (freeSides)
         {
             PlaceLabels(items, labelSize, labelPad, measureText, drawLabelLines,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth);
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst);
         }
         else
         {
             PlaceLabelsBestEffort(items, labelSize, labelPad, measureText, drawLabelLines,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth);
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst);
         }
     }
 

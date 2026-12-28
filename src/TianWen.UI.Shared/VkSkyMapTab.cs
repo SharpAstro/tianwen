@@ -232,7 +232,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     // (2026-11-25). The ground's term is the site's hour angle in 30 s buckets, as the browser build keys its own.
     private readonly record struct OverlayPlacementKey(
         Matrix4x4 View, double Fov, RectF32 Rect, float DpiScale, bool Mirrored, int CandidateVersion,
-        bool ClipBelowHorizon, double LstBucket, float LabelSize, int Reservations);
+        bool ClipBelowHorizon, double LstBucket, float LabelSize, int Reservations, CatalogIndex? PlacedFirst);
 
     private OverlayPlacementKey _overlayPlacementKey;
     private bool _hasOverlayPlacementKey;
@@ -642,7 +642,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         var lstBucket = clipBelowHorizon && site.IsValid ? Math.Round(site.LST * 120.0) / 120.0 : 0.0;
         var placementKey = new OverlayPlacementKey(
             viewMatrix, fov, contentRect, dpiScale, State.MirrorView, _overlayCandidateVersion,
-            clipBelowHorizon, lstBucket, placementLabelSize, ReservationsHash(mountLabelReservation));
+            clipBelowHorizon, lstBucket, placementLabelSize, ReservationsHash(mountLabelReservation), State.HostSelection?.Index);
         var phaseMark = System.Diagnostics.Stopwatch.GetTimestamp();
         var phases = OverlayPhaseMs;
         if (!_hasOverlayPlacementKey || placementKey != _overlayPlacementKey)
@@ -667,7 +667,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
                 var record = _recordOverlayLabel ??= _overlayPlacedLabels.Add;
                 var pictureMarkWidth = PictureMarkAdvance(placementLabelSize);
                 OverlayEngine.PlaceMapLabels(ref _labelsFindFreeSides, _overlayItems, placementLabelSize, 4f, measureText, record,
-                    reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth);
+                    reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth, placeFirst: placementKey.PlacedFirst);
             }
             phases.Place += PhaseElapsed(ref phaseMark);
 #if DEBUG

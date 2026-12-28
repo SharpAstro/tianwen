@@ -713,7 +713,7 @@ public class OverlayEngineTests
     // --- PlaceLabels reserved regions (mount reticle label collision avoidance) ---
 
     private static OverlayItem MakeLabelItem(
-        float screenX, float screenY, int slotHint = 0, float priority = 10f, ulong key = 1, OverlayMarker? marker = null) =>
+        float screenX, float screenY, int slotHint = 0, float priority = 10f, ulong key = 1, OverlayMarker? marker = null, CatalogIndex index = default) =>
         new OverlayItem
         {
             ScreenX = screenX,
@@ -724,6 +724,7 @@ public class OverlayEngineTests
             LabelPriority = priority,
             LabelSlotHint = slotHint,
             StableSortKey = key,
+            Index = index,
         };
 
     [Fact]
@@ -802,6 +803,22 @@ public class OverlayEngineTests
         OverlayEngine.PlaceLabelsBestEffort(TwoOnOneSpotAndOneApart(), labelSize: 10f, labelPad: 4f, (_, _) => 100f, placed.Add, maxLabels);
 
         KeysOf(placed).ShouldBe([2UL, 3UL]);
+    }
+
+    // A host leaves the map to name its selection (#1994), so in a crowded view the selection's label does not give way.
+    [Fact]
+    public void PlaceMapLabels_TheHostsSelectionIsPlacedAheadOfAMoreImportantLabel()
+    {
+        var items = new OverlayItem[OverlayEngine.FreeSideExit + 1];
+        Array.Fill(items, MakeLabelItem(500f, 500f, priority: 9f, key: 1, index: CatalogIndex.NGC1976));
+        items[^1] = MakeLabelItem(502f, 503f, priority: 1f, key: 2, index: CatalogIndex.NGC5194);
+        var placed = new List<PlacedLabel>();
+        var freeSides = false;
+
+        OverlayEngine.PlaceMapLabels(ref freeSides, items, 10f, 4f, (_, _) => 100f, placed.Add, placeFirst: CatalogIndex.NGC5194);
+
+        freeSides.ShouldBeFalse();
+        KeysOf(placed).ShouldBe([2UL]);
     }
 
     /// <summary>

@@ -409,7 +409,7 @@ namespace TianWen.UI.Abstractions
                             _ => EmitSelectAt(objX, objY, InputModifier.None));
                     }
                 },
-                reservedRegions: LabelReservations(), pictureMarkWidth: pictureMarkWidth);
+                reservedRegions: LabelReservations(), pictureMarkWidth: pictureMarkWidth, placeFirst: State.HostSelection?.Index);
             PrimOverlayLabelMs += System.Diagnostics.Stopwatch.GetElapsedTime(labelStart).TotalMilliseconds;
         }
 

@@ -598,9 +598,11 @@ locking the release scope was *"as long as we track everything we skipped in a p
   - **Decided (owner, 2026-10-27, #709): the catalogue search applies the overlay's MAGNITUDE cutoff.**
     A catalogue click names only what the overlay draws at that field of view, through
     `OverlayEngine.GetExtendedMagCutoff` / `GetStarMagCutoff` (with the constellation-figure floor, and
-    an object with no magnitude passing) at the SAME field the overlay's gather uses
-    (`OverlayEngine.ViewFieldArcmin`); the hover wash and the right-click menu share the resolver, so
-    they take it too. Pinned by `ViewerObjectSelectionTests.ATapNeverNamesAnObjectFainterThanTheFieldsCutoff`.
+    `OverlayEngine.PassesMagnitudeCutoff` saying which objects with no magnitude pass) at the SAME field
+    the overlay's gather uses (`OverlayEngine.ViewFieldArcmin`); the hover wash and the right-click menu
+    share the resolver, so they take it too. Pinned by
+    `ViewerObjectSelectionTests.ATapNeverNamesAnObjectFainterThanTheFieldsCutoff` and
+    `ATapNamesAStarOfUnknownBrightnessOnlyOnANarrowField`.
     Clicking a STAR is a different resolver (below), which takes no cutoff.
 - ~~**Clicking a STAR is a different resolver.**~~ **DONE 2026-10-27 (#708).** The frame's stars
   (`IPreviewSource.Findings.Stars`) are DETECTED CENTROIDS, not catalogue entries, so it is a
@@ -962,6 +964,8 @@ one spot.
 - **An object's name gives way to a planet's, a comet's and a radiant's** (`SkyMapTab.LabelReservations`), which are drawn before it and
   look at nothing: "Uranus" stood on "IC 2016" in the same view. The names of the constellations and the grid's numbers are a dim
   ground under all of them and stay as they are.
+- **The host's selection is placed first** (`placeFirst`, `SkyMapState.HostSelection`): the viewer draws no name beside the ring of
+  an object the map names, so that label does not give way to a more important one.
 - **A label begins outside its marker.** The circle and the cross grow with the screen's density, and the gap did not: at 175 % a name
   began inside its circle.
 - **A star of unknown brightness counts as a faint one** where no star catalogue lists it (`OverlayEngine.PassesMagnitudeCutoff`, asked by
