@@ -61,6 +61,14 @@ original subs, so the `STACK_N` check alone misses them, and they silently
 re-stack into a ghost master). The `ScanSummary` is reported on the progress
 channel -- silent re-ingestion was the footgun this closes.
 
+**Which program made it (#3017).** `SWCREATE` of a stack, of its maps and of a calibration
+master is the writer's name, then the library's version and commit
+(`TianWen.Imaging.Stacking.Integrator 12.0.0+e78565da`, `BuildInfo.Program`); the manifest's
+`CreatedBy` and a dataset session's `Program` in `stats/sessions.jsonl` say the same. Before
+2026-12-28 they had the name alone, and of two stacks of one night only the folder told which
+of four fixes that had landed within 26 hours was in it. The card says what made a file; it
+decides nothing: a step runs again by its own version, a session by its recipe.
+
 **What kind a frame is: its own word, else its folder's (2026-12-22).** The scan
 (`StackingPipeline.ScanFramesAsync`, the one the stack, the workbench's import page, its inspections and the grade read)
 takes `FRAMETYP` or `IMAGETYP` where the file states one it knows. A file that states none takes the kind the name of its folder
@@ -1202,6 +1210,15 @@ per rule and points here.
   cloud does none of these, nor does M42's own dark bay. A place whose sky fewer than two other lights see stays as it is: a hole would be no better than a shadow. From there on the run's calibrator
   carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
+- **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark
+  current, which roughly doubles with every 6 degrees and grows with the exposure. No header has to say how much of that a light has, and no bias is needed: what a photosite has over those of its own colour
+  beside it knows no offset, in the dark or in the light, so the light is asked. By classes of what the dark's photosites have over their neighbours, each 2.5 times the last (the warmest grow slowest
+  with the temperature), up to 20,000 of each say by their clipped mean what part of it the light has, and that part is subtracted; the dark's level and glow are, as ever, whole. On the Large Magellanic
+  Cloud of 2021-12-11, taken at 15 to 17 °C with a dark of 26, a light had 0.1 to 0.3 of its dark's warmth. With the whole dark 27,000 to 32,000 of the 2.9 million red photosites and as many blue
+  ones lay five noises too low in every light, and now 85 to 136; the mean of six lights has a quarter less grain (119 to 91 counts in red). The first class is what does not stand out in the dark: there the part says how much of the
+  dark's grain is the camera's own pattern, which is in every light and goes, and how much is the few darks' noise, which is in none and stayed in the stack before. A dark with fewer than 500 warm
+  photosites is subtracted as it is. It takes 60 ms a light of 12 million photosites, and 4 s once a dark. Which dark a light gets is not touched by it: the exposure band that keeps mislabelled dark flats
+  out stands (`CalibrationResolver`), and so does the bias that scales a dark's level where the bake has one.
 - **A light's `CALSTAT` is a read guard** (#466, `PreCalibration`, `ImageMeta.PreCalibrated`): a correction its own
   software already applied (B, D, F) is never applied again, in the bake (`CalibrationResolver.Choose`) or `stack`;
   the provenance records the letters (`CalibrationProvenance.PreCalibrated`), so such a session reads calibrated.

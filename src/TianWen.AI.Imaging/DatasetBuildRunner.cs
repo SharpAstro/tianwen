@@ -9,6 +9,7 @@ using System.Collections.Frozen;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -879,7 +880,7 @@ public static class DatasetBuildRunner
                 {
                     var entry = new DatasetSessionLedger.SessionLedgerEntry(
                         session.Id, fingerprint, DatasetSessionLedger.RecipeVersion, DateTimeOffset.UtcNow,
-                        exportedTiles, exportedDir);
+                        exportedTiles, exportedDir, BuildInfo.Program);
                     await DatasetSessionLedger.RecordBestEffortAsync(ledgerPath, entry, logger, cancellationToken);
                     ledger[session.Id] = entry;
                 }

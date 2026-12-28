@@ -144,7 +144,15 @@ public class IntegrationFitsWriterTests : IDisposable
         hdu.Header.GetDoubleValue("REJ_RATE", -1.0).ShouldBeGreaterThan(0.0);
         // Custom SWCREATE overrides the ImageMeta default (which is empty
         // for our synthetic frames, but extras-supplied header wins regardless).
-        hdu.Header.GetStringValue("SWCREATE").ShouldContain("Integrator");
+        // It names the version and the commit too (#3017), and a scan still knows it for ours.
+        hdu.Header.GetStringValue("SWCREATE").ShouldBe(IntegrationFitsWriter.SoftwareCreator);
+        IntegrationFitsWriter.SoftwareCreator.ShouldBe($"TianWen.Imaging.Stacking.Integrator {BuildInfo.Program}");
+        IntegrationFitsWriter.IsTianWenMaster(masterPath).ShouldBeTrue();
+        var map = IntegrationFitsWriter.ExistingSidecarPath(IntegrationFitsWriter.RejectionPathFor(masterPath)).ShouldNotBeNull();
+        using (var opened = Image.OpenFits(map))
+        {
+            opened.ReadFirstImageHdu().ShouldNotBeNull().Header.GetStringValue("SWCREATE").ShouldBe(IntegrationFitsWriter.SoftwareCreator);
+        }
         // A freshly integrated master was not modified by anything.
         hdu.Header.GetStringValue("SWMODIFY").ShouldBeNull();
     }

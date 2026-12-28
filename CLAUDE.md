@@ -315,11 +315,13 @@ the planetary stacker.
   drizzled unasked, for a masked photosite would leave a hole.
 - **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates
   through that calibrator.
+- **A light loses as much of its dark's unevenness as it says it has** (`DarkWarmth`, carried by `Calibrator.Warmth`, #455), never what a header's temperature would make of it.
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
   scan guesses a kind of its own.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
+- **A stack, its maps and a calibration master name the program that wrote them** (`SWCREATE`: the writer, then `BuildInfo.Program`, #3017), and so does a new writer; the card decides nothing.
 - **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere: by a shift, the frame's, and by how much larger
   the lens draws a colour, the run's (`ColourMagnification`, #2916). It is read off all the stars together (`ColourSums`); no star is left out for what its
   red or blue says.
