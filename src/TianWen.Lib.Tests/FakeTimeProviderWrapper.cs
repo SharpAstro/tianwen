@@ -86,7 +86,7 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// How long, in real time, a thread of the run may only wait before the pump takes it to wait for the clock. A loop's thread that has been woken and has no processor yet waits
     /// for tens of milliseconds; one that waits for the clock costs this once.
     /// </summary>
-    private static readonly TimeSpan WaitingThreadBound = TimeSpan.FromSeconds(1);
+    public TimeSpan WaitingThreadBound { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>How often a pump of this provider was about to advance, found the run at work, and waited for it. A test asserts on the count, never on a time.</summary>
     public int WaitsForTheRun { get; private set; }

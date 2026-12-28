@@ -71,27 +71,32 @@ namespace TianWen.Lib.Tests
         /// <summary>Computes, and neither sleeps nor waits, for <see cref="WorkTakes"/> of real time.</summary>
         private static void Compute()
         {
-            var data = new byte[1 << 16];
             var began = Stopwatch.GetTimestamp();
-            while (Stopwatch.GetElapsedTime(began) < WorkTakes)
+            ComputeWhile(() => Stopwatch.GetElapsedTime(began) < WorkTakes);
+        }
+
+        private static void ComputeWhile(Func<bool> goesOn)
+        {
+            var data = new byte[1 << 16];
+            while (goesOn())
             {
                 SHA256.HashData(data, data.AsSpan(0, SHA256.HashSizeInBytes));
             }
         }
 
-        private static Task ComputeAsync(WorkPlace place, CancellationToken ct)
+        private static Task ComputeAsync(WorkPlace place, Action work, CancellationToken ct)
         {
             switch (place)
             {
                 case WorkPlace.AParallelLoop:
-                    Parallel.For(0, 4, static _ => Compute());
+                    Parallel.For(0, 4, _ => work());
                     return Task.CompletedTask;
                 case WorkPlace.ATaskOfThePool:
-                    return Task.Run(Compute, ct);
+                    return Task.Run(work, ct);
                 case WorkPlace.AThreadOfItsOwn:
-                    return Task.Factory.StartNew(Compute, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                    return Task.Factory.StartNew(work, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
                 default:
-                    Compute();
+                    work();
                     return Task.CompletedTask;
             }
         }
@@ -101,14 +106,17 @@ namespace TianWen.Lib.Tests
         /// slept, so a run that took a second for a frame's stars on a busy machine was minutes late by the clock, and each time another test met a night that nobody
         /// had planned.
         /// </summary>
+        /// <remarks>
+        /// The clock is read on the thread that computes, as it begins and as it ends. Before it begins, while one thread hands the work to another that the machine has yet to schedule, none is at work and the clock goes on: on a
+        /// full machine of CI four steps fell into that. One step may fall into the work itself: the one that the pump had decided on as it began.
+        /// </remarks>
         /// <param name="place">Where the run computes.</param>
-        /// <param name="mostSteps">Where one thread hands the work to another there is none at work for a moment, in which a step may still fall.</param>
         [Theory(Timeout = 60_000)]
-        [InlineData(WorkPlace.ItsOwnThread, 0)]
-        [InlineData(WorkPlace.AParallelLoop, 1)]
-        [InlineData(WorkPlace.ATaskOfThePool, 1)]
-        [InlineData(WorkPlace.AThreadOfItsOwn, 1)]
-        public async Task TheClockStandsStillWhileTheRunComputes(WorkPlace place, int mostSteps)
+        [InlineData(WorkPlace.ItsOwnThread)]
+        [InlineData(WorkPlace.AParallelLoop)]
+        [InlineData(WorkPlace.ATaskOfThePool)]
+        [InlineData(WorkPlace.AThreadOfItsOwn)]
+        public async Task TheClockStandsStillWhileTheRunComputes(WorkPlace place)
         {
             var ct = TestContext.Current.CancellationToken;
             using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -129,9 +137,12 @@ namespace TianWen.Lib.Tests
                 for (var frame = 0; frame < 4 || (time.WaitsForTheRun == 0 && frame < 40); frame++)
                 {
                     await time.SleepAsync(TimeSpan.FromSeconds(30), ct);
-                    var began = time.GetUtcNow();
-                    await ComputeAsync(place, ct);
-                    passed.Enqueue(time.GetUtcNow() - began);
+                    await ComputeAsync(place, () =>
+                    {
+                        var began = time.GetUtcNow();
+                        Compute();
+                        passed.Enqueue(time.GetUtcNow() - began);
+                    }, ct);
                 }
             }, ct);
 
@@ -140,8 +151,8 @@ namespace TianWen.Lib.Tests
             await over.CancelAsync();
             await time.PumpUntilCompletedAsync(device, TimeSpan.FromMinutes(1), cancellationToken: ct);
 
-            passed.Count.ShouldBe(4);
-            passed.Max().ShouldBeLessThanOrEqualTo(mostSteps * second);
+            passed.Count.ShouldBeGreaterThanOrEqualTo(4);
+            passed.Max().ShouldBeLessThanOrEqualTo(second);
             time.WaitsForTheRun.ShouldBeGreaterThan(0, "premise: the pump found the run at work");
         }
 
@@ -154,14 +165,14 @@ namespace TianWen.Lib.Tests
             var run = Task.Run(() =>
             {
                 using var rang = new ManualResetEventSlim();
-                using var alarm = time.System.CreateTimer(_ => rang.Set(), null, TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
+                using var alarm = time.System.CreateTimer(_ => rang.Set(), null, TimeSpan.FromMinutes(1), Timeout.InfiniteTimeSpan);
                 rang.Wait(ct);
             }, ct);
 
             var pumped = await time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct);
             await run;
 
-            pumped.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(10));
+            pumped.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(1));
             // Held for a moment, in case it is its own work that it waits for, and then no more: not once for every step.
             time.WaitsForTheRun.ShouldBeLessThanOrEqualTo(5);
         }
@@ -175,7 +186,8 @@ namespace TianWen.Lib.Tests
         {
             var ct = TestContext.Current.CancellationToken;
             using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var time = new FakeTimeProviderWrapper { ExternalTimePump = true };
+            // A pool that is full takes the work up when it can: how long a waiting thread counts must not end before that.
+            var time = new FakeTimeProviderWrapper { ExternalTimePump = true, WaitingThreadBound = TimeSpan.FromSeconds(20) };
             var second = TimeSpan.FromSeconds(1);
             var device = Task.Run(async () =>
             {
@@ -212,11 +224,19 @@ namespace TianWen.Lib.Tests
         {
             var ct = TestContext.Current.CancellationToken;
             var time = new FakeTimeProviderWrapper { ExternalTimePump = true, RunAtWorkBound = WorkTakes / 4 };
-            var run = Task.Run(Compute, ct);
+            // It computes until the test has its answer, however late the pump comes to look on a full machine.
+            var isAnswered = new StrongBox<bool>();
+            var run = Task.Run(() => ComputeWhile(() => !Volatile.Read(ref isAnswered.Value) && !ct.IsCancellationRequested), ct);
+            try
+            {
+                var stuck = await Should.ThrowAsync<TimeoutException>(() => time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct));
 
-            var stuck = await Should.ThrowAsync<TimeoutException>(() => time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct));
-
-            stuck.Message.ShouldContain("at work for the run");
+                stuck.Message.ShouldContain("at work for the run");
+            }
+            finally
+            {
+                Volatile.Write(ref isAnswered.Value, true);
+            }
             await run;
         }
 
