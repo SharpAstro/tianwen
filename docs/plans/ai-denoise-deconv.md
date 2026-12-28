@@ -77,7 +77,8 @@ gated by metrics and training signal right now, not by calibration matching.
   `calgated` set WAS temperature-gated, which is why it kept fewer sessions; this one trades that for
   coverage.
 - **The temperature half of dark scaling is still uncompensated** (§ the pre-rebake checklist, item
-  2). Exposure is scaled; temperature is not. Dark current roughly doubles per 6 C.
+  2). Exposure is scaled; temperature is not. Dark current roughly doubles per 6 C. Compensated since 2026-12-28 for
+  what it shows by: each light says how much of its dark's warm photosites it has and loses no more (`DarkWarmth`, #455).
 - **Its binary predates the skip and timing stores**, so `stats/skipped-sessions.jsonl` holds only
   HIP 42861 and `stats/session-timings.jsonl` only one session. Both are populated properly by the
   next bake.

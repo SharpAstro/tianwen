@@ -637,8 +637,8 @@ when the stack runs, already in the masters folder, already applied (the lights'
   (`PlanLightGroups`: per rounded degree unless a temperature tolerance joins them, the include and exclude filters, the pier-side split,
   groups under four lights left out as ghosts), and per group the dark, flat and bias it takes (`ChooseFor` over `Match`: the CALSTAT read
   guard first, then the resolver's gates and penalties as the stack adds them). The inspector reads the same routines. It is not the
-  dataset bake (`CalibrationResolver.Choose`): **the stack never scales a dark**, so a dark inside the exposure band goes on as it is and
-  the reasons say how far its dark current is off; **a bias stands in only where no dark fits**, to take the offset out before the flat
+  dataset bake (`CalibrationResolver.Choose`): **the stack scales no dark's level**, so a dark inside the exposure band goes on with the level it has and
+  the reasons say how far its dark current is off; of its warm photosites a light loses as much as it has (`DarkWarmth`, #455), whatever the headers say; **a bias stands in only where no dark fits**, to take the offset out before the flat
   divides; **a flat of another filter is priced, not refused**, so a group with none of its own filter takes another's, said with its fix
   (`CalibrationPick.NeedsAttention`).
 - **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the project's masters folder
