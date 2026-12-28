@@ -61,10 +61,7 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
             $"probe: set {FontVariable} to a font file with Chinese characters, such as NotoSansSC-Regular.ttf");
         var font = await File.ReadAllBytesAsync(fontPath!, TestContext.Current.CancellationToken);
 
-        var folder = Environment.GetEnvironmentVariable("TIANWEN_PROBE_OUTPUT") is { Length: > 0 } named
-            ? named
-            : Path.Combine(AppContext.BaseDirectory, "new-text-frames");
-        Directory.CreateDirectory(folder);
+        var folder = OutputFolder();
         Say($"[newtext] {fixture.BaseUrl}; the page's Fonts/DejaVuSans.ttf is answered with {Path.GetFileName(fontPath)}");
 
         foreach (var (width, height) in Viewports)
@@ -76,15 +73,83 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
         Say($"[newtext] screenshots and report in {folder}");
     }
 
+    /// <summary>
+    /// What a first load costs with the site's own font, and whether any frame of it showed text with characters still to
+    /// come (#3018: <c>RequestFrame</c> is set only after the loaded page was painted whole, so there must be none). Then
+    /// the frames that wait when the other view is opened for the first time.
+    /// </summary>
+    [Fact]
+    public async Task MeasureLoadAsync()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("TIANWEN_WEB_PROBE") == "1",
+            "probe: set TIANWEN_WEB_PROBE=1 (and point TIANWEN_WEB_BASEURL at a published build)");
+        var folder = OutputFolder();
+        Say($"[load] {fixture.BaseUrl}; the site's own font");
+
+        foreach (var (width, height) in Viewports)
+        {
+            foreach (var (name, query, other) in new[] { ("planner", "?e2e=1", "sky"), ("sky", "?view=sky&e2e=1", "planner") })
+            {
+                await MeasureLoadOfAsync(width, height, name, query, other, folder);
+            }
+        }
+
+        await File.WriteAllTextAsync(Path.Combine(folder, "web-load-report.txt"), _report.ToString(), TestContext.Current.CancellationToken);
+    }
+
+    private async Task MeasureLoadOfAsync(int width, int height, string view, string query, string other, string folder)
+    {
+        for (var round = 0; round < Rounds; round++)
+        {
+            // A context of its own each time: nothing cached, so every load is a first load with an empty atlas.
+            await using var context = await NewContextAsync(width, height);
+            var page = await context.NewPageAsync();
+            var loading = Stopwatch.StartNew();
+            await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Expect(page.Locator($"[data-view={view}]")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("\\bactive\\b"), new() { Timeout = BootTimeout });
+            await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+            var loadedMs = loading.Elapsed.TotalMilliseconds;
+            if (round == 0)
+            {
+                await page.Locator("#planner").ScreenshotAsync(new LocatorScreenshotOptions { Path = Path.Combine(folder, $"web-load-{view}-{width}.png") });
+            }
+
+            await page.WaitForTimeoutAsync(SettleMs);
+            var loaded = await StatsAsync(page);
+            await page.Locator($"[data-view={other}]").ClickAsync();
+            await page.WaitForTimeoutAsync(SettleMs);
+            var switched = await StatsAsync(page);
+
+            var waitedLoading = WaitFrames(loaded);
+            Say($"[load] {width} x {height}, {view}, load {round + 1}: loaded after {Ms(loadedMs)} ms, {loaded.GetProperty("frames").GetInt32()} frames, " +
+                $"{Ms(loaded.GetProperty("renderMs").GetDouble())} ms of paint, {waitedLoading} frames with characters waiting; " +
+                $"first switch to {other}: {(waitedLoading < 0 ? -1 : WaitFrames(switched) - waitedLoading)} frames with characters waiting " +
+                $"(-1: the page reports none)");
+        }
+
+        static int WaitFrames(JsonElement stats) => stats.TryGetProperty("glyphWaitFrames", out var waited) ? waited.GetInt32() : -1;
+    }
+
+    private static string OutputFolder()
+    {
+        var folder = Environment.GetEnvironmentVariable("TIANWEN_PROBE_OUTPUT") is { Length: > 0 } named
+            ? named
+            : Path.Combine(AppContext.BaseDirectory, "new-text-frames");
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    private Task<IBrowserContext> NewContextAsync(int width, int height) => fixture.Browser.NewContextAsync(new BrowserNewContextOptions
+    {
+        ViewportSize = new ViewportSize { Width = width, Height = height },
+        Permissions = ["geolocation"],
+        Geolocation = new Geolocation { Latitude = 47.5f, Longitude = 11.0f },
+        ServiceWorkers = ServiceWorkerPolicy.Block,
+    });
+
     private async Task MeasureViewportAsync(int width, int height, byte[] font, string folder)
     {
-        await using var context = await fixture.Browser.NewContextAsync(new BrowserNewContextOptions
-        {
-            ViewportSize = new ViewportSize { Width = width, Height = height },
-            Permissions = ["geolocation"],
-            Geolocation = new Geolocation { Latitude = 47.5f, Longitude = 11.0f },
-            ServiceWorkers = ServiceWorkerPolicy.Block,
-        });
+        await using var context = await NewContextAsync(width, height);
         var fontRequests = 0;
         await context.RouteAsync("**/Fonts/DejaVuSans.ttf", route =>
         {

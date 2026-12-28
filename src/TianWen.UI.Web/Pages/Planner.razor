@@ -415,12 +415,6 @@
         {
             _rafRef = DotNetObjectReference.Create(this);
             _rafModule = await JS.InvokeAsync<IJSObjectReference>("import", "./raf-pump.js");
-            // New characters then fill in over several frames (WebGl 3.3). Only now: RequestFrame is called inside Present and must
-            // not draw there, and RequestRenderCoalesced paints directly while the pump is missing.
-            if (_webGl is not null)
-            {
-                _webGl.RequestFrame = RequestRenderCoalesced;
-            }
         }
         catch (Exception ex)
         {
@@ -472,6 +466,14 @@
         // `if (firstRender && _ready)` guard in OnAfterRender never fires - the classic
         // "board/menu doesn't show until the first click" init-ordering bug.
         RenderFrame();
+        // Only after that first picture with its list do new characters fill in over several frames (WebGl 3.3): set earlier,
+        // the page came up with letters missing from its own Latin text, since the atlas is empty and every letter is new.
+        // Only while the pump is loaded: RequestFrame is called inside Present and must not draw there, and
+        // RequestRenderCoalesced paints directly while the pump is missing.
+        if (_webGl is not null && _rafModule is not null)
+        {
+            _webGl.RequestFrame = RequestRenderCoalesced;
+        }
         StateHasChanged();
 
         // Comets load after first paint, off the critical path (logs its own failures).
