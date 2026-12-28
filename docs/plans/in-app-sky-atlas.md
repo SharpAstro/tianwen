@@ -993,6 +993,9 @@ magnitude. Four rules, all in `OverlayEngine.PlaceMapLabels` and what it is give
 - **One name serves two objects side by side**: "Eagle Nebula" stood at the nebula and at the cluster in it. Where the label has a second
   line with the number, both are written.
 
+Only an object in the pane is named. The items hold what lies up to a hundred pixels beside it too, whose circles may reach in, and on a
+phone those are half of all. And no name is cut off at the edge: where its own side would be, it stands on the other.
+
 An object without a name goes by its Messier number where it has one, as its panel's title already did: "M22", not "NGC 6656". A pinned
 target is always named, and takes nobody's place; the host's selection is placed first, as before. The 183 stars of the Bright
 Star Catalogue whose row lacks a magnitude ("49 Leo", "10 Vir") were named over half the sky and count as magnitude 5 now.

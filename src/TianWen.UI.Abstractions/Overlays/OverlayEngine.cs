@@ -2096,7 +2096,7 @@ public static class OverlayEngine
                 for (var p = 0; p < 4; p++)
                 {
                     var (lx, ly) = LabelCorner(item, item.LabelSlotHint + p, maxLineW, totalH, labelPad);
-                    if (IsSeenIn(pane, lx, ly, maxLineW, totalH) && IsFree(placedLabels, lx, ly, maxLineW, totalH))
+                    if (IsSeenWhole(pane, lx, ly, maxLineW, totalH) && IsFree(placedLabels, lx, ly, maxLineW, totalH))
                     {
                         drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
                         placedLabels.Add((lx, ly, maxLineW, totalH));
@@ -2123,7 +2123,8 @@ public static class OverlayEngine
     /// <summary>
     /// The labels of a crowded map: each item's label goes to the side its <see cref="OverlayItem.LabelSlotHint"/> says (a pure
     /// function of the catalog index) and to no other, and gives way where a more important label already stands. So a label is drawn
-    /// or not, but never jumps to another side while the map is panned, and no label is drawn over another.
+    /// or not, but never jumps to another side while the map is panned, and no label is drawn over another. The one exception is the
+    /// pane's edge: a name that would be cut off there goes to the side where it is seen whole.
     /// </summary>
     /// <remarks>
     /// <para>Until 2026-12-28 there was no test between labels at all ("Stellarium-style"), for its O(N^2) cost over the hundreds of
@@ -2175,8 +2176,7 @@ public static class OverlayEngine
 
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
                 var totalH = labelSize * 1.2f * item.LabelLines.Count;
-                var (lx, ly) = LabelCorner(item, item.LabelSlotHint, maxLineW, totalH, labelPad);
-                if (!IsSeenIn(pane, lx, ly, maxLineW, totalH))
+                if (!TrySideSeenWhole(pane, item, maxLineW, totalH, labelPad, out var lx, out var ly))
                 {
                     continue;
                 }
@@ -2226,11 +2226,20 @@ public static class OverlayEngine
     private static bool IsIn(RectF32 pane, OverlayItem item)
         => pane.Width <= 0f || pane.Contains(item.ScreenX, item.ScreenY);
 
-    /// <summary>Whether at least half of a label would be seen in the pane.</summary>
-    private static bool IsSeenIn(RectF32 pane, float x, float y, float w, float h)
+    /// <summary>Whether all of a label would be seen in the pane.</summary>
+    private static bool IsSeenWhole(RectF32 pane, float x, float y, float w, float h)
+        => pane.Width <= 0f || (x >= pane.X && y >= pane.Y && x + w <= pane.X + pane.Width && y + h <= pane.Y + pane.Height);
+
+    /// <summary>The object's own side, or where the pane ends there the opposite one, or right or left of it. Where a label stands follows
+    /// from the object and the pane alone, never from its neighbours.</summary>
+    private static bool TrySideSeenWhole(RectF32 pane, OverlayItem item, float w, float h, float labelPad, out float x, out float y)
     {
-        var (seenW, seenH) = (MathF.Min(x + w, pane.X + pane.Width) - MathF.Max(x, pane.X), MathF.Min(y + h, pane.Y + pane.Height) - MathF.Max(y, pane.Y));
-        return pane.Width <= 0f || (seenW > 0f && seenH > 0f && seenW * seenH >= 0.5f * w * h);
+        (x, y) = LabelCorner(item, item.LabelSlotHint, w, h, labelPad);
+        for (var other = 0; other < 3 && !IsSeenWhole(pane, x, y, w, h); other++)
+        {
+            (x, y) = LabelCorner(item, other == 0 ? item.LabelSlotHint ^ 1 : other - 1, w, h, labelPad);
+        }
+        return IsSeenWhole(pane, x, y, w, h);
     }
 
     /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw, and never for fewer than

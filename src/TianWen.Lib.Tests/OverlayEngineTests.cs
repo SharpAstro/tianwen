@@ -891,6 +891,7 @@ public class OverlayEngineTests
     }
 
     private static readonly RectF32 s_desk = new(0f, 0f, 1400f, 900f);
+    private static readonly RectF32 s_phone = new(0f, 0f, 390f, 620f);
 
     private static readonly MapLabelLimits s_noLimits = new(OverlayEngine.MaxOverlayLabels, 0f, default);
 
@@ -925,7 +926,7 @@ public class OverlayEngineTests
     public void ASmallPaneNamesFewerObjectsAndADenserScreenTheSame()
     {
         var desk = MapLabelLimits.For(60.0, s_desk, 1f);
-        MapLabelLimits.For(60.0, new RectF32(0f, 0f, 390f, 620f), 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
+        MapLabelLimits.For(60.0, s_phone, 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
 
         var dense = MapLabelLimits.For(60.0, new RectF32(0f, 0f, 2800f, 1800f), 2f);
         dense.MaxLabels.ShouldBe(desk.MaxLabels);
@@ -969,17 +970,26 @@ public class OverlayEngineTests
     [Theory]
     [MemberData(nameof(BothWays))]
     public void ANameOutsideThePaneTakesNobodysPlace(bool freeSides)
-        => Placed(freeSides, new(2, 0f, new RectF32(0f, 0f, 390f, 620f)),
+        => Placed(freeSides, new(2, 0f, s_phone),
             MakeLabelItem(-60f, 100f, slotHint: 1, priority: 9f, key: 1), MakeLabelItem(-5f, 200f, slotHint: 0, priority: 8f, key: 2),
             MakeLabelItem(100f, 300f, priority: 7f, key: 3), MakeLabelItem(100f, 500f, priority: 6f, key: 4), MakeLabelItem(100f, 600f, priority: 5f, key: 5))
             .ShouldBe([3UL, 4UL]);
 
-    [Fact]
-    public void AtTheEdgeAFreeSideIsOneWhereTheNameIsSeen()
+    /// <summary>"uck Cluster" stood at the left edge of a phone. The label is a hundred wide, and begins ten from its object.</summary>
+    [Theory]
+    [InlineData(1, 30f, 40f)] // left of an object by the left edge: on its right
+    [InlineData(0, 370f, 260f)]
+    [InlineData(2, 30f, 40f)] // above it, half its width would be past the edge, and below it too
+    [InlineData(1, 130f, 20f)] // its own side, where that is seen
+    public void AtTheEdgeOfThePaneANameStandsWhereItIsSeenWhole(int side, float x, float expected)
     {
+        var item = MakeLabelItem(x, 100f, side);
         var placed = new List<PlacedLabel>();
-        OverlayEngine.PlaceLabels([MakeLabelItem(30f, 100f, slotHint: 1)], 10f, 4f, (_, _) => 100f, placed.Add, pane: new RectF32(0f, 0f, 390f, 620f));
-        placed.ShouldHaveSingleItem().X.ShouldBe(-20f, "above the object: on its own side, the left, a fifth of it would be seen");
+
+        OverlayEngine.PlaceLabels([item], 10f, 4f, (_, _) => 100f, placed.Add, pane: s_phone);
+        OverlayEngine.PlaceLabelsBestEffort([item], 10f, 4f, (_, _) => 100f, placed.Add, pane: s_phone);
+
+        placed.ConvertAll(l => l.X).ShouldBe([expected, expected], "one from each way of placing");
     }
 
     /// <summary>"Eagle Nebula" stood twice on the map, at the nebula and at the cluster in it, and "Network Nebula" at each half of the Veil's east.</summary>

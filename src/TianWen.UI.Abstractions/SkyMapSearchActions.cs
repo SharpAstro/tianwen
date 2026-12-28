@@ -1172,7 +1172,7 @@ public static class SkyMapSearchActions
                         if (o.ObjectType.IsStar)
                         {
                             // One that only a catalogue of nebulae lists is no star of the field: the overlay draws it, by its own rule.
-                            if (!OverlayEngine.PassesMagnitudeCutoff(in o, float.IsNaN(vMag) ? starMagCutoff : magLimit)) continue;
+                            if (!OverlayEngine.PassesMagnitudeCutoff(in o, OverlayEngine.IsFaintStarWithoutMagnitude(in o) ? starMagCutoff : magLimit)) continue;
                         }
                         else if (!IsDsoLayerClickable(o.ObjectType, o.Index, idx, skyMap, db, pinnedCatalogIndices))
                         {

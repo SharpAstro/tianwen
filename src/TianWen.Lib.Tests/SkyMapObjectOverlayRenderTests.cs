@@ -249,6 +249,7 @@ public sealed class SkyMapObjectOverlayRenderTests
 
         var (near, mid, wide, all) = (Names(30.0), Names(60.0), Names(90.0), Names(150.0));
 
+        TestContext.Current.TestOutputHelper?.WriteLine($"{pane}: {near.Length} names at 30 degrees, {mid.Length} at 60, {wide.Length} at 90, {all.Length} at 150");
         mid.Length.ShouldBeLessThan(near.Length, string.Join(", ", near));
         wide.Length.ShouldBeLessThan(mid.Length, string.Join(", ", mid));
         all.Length.ShouldBeLessThan(wide.Length, string.Join(", ", wide));

@@ -17,7 +17,7 @@ namespace TianWen.UI.Abstractions.Overlays;
 /// <param name="MaxLabels">The most names in the view. Pinned objects are named beside them.</param>
 /// <param name="MinNumberedArcmin">The size from which an object with a number and no name is labelled, in arcminutes.</param>
 /// <param name="Pane">Where the map is drawn. Objects beside it are among the items, for what is drawn of them may reach in, and on a
-/// phone they are half of all. Those are not named, nor is a name written of which less than half would be seen: neither takes a place.</param>
+/// phone they are half of all. Those are not named and take no place, and no name is cut off at the pane's edge.</param>
 public readonly record struct MapLabelLimits(int MaxLabels, float MinNumberedArcmin, RectF32 Pane)
 {
     /// <summary>The widest field, in degrees, that may have all <see cref="OverlayEngine.MaxOverlayLabels"/> names.</summary>
