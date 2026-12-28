@@ -176,6 +176,9 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// </summary>
     internal bool ForceLiveSimbadMergeWithCapture { get; init; }
 
+    /// <summary>The objects as the catalogues name them, without <see cref="ObjectNameTable"/>: for the tool that writes that table.</summary>
+    internal bool WithoutObjectNames { get; init; }
+
     public IReadOnlyCollection<string> CommonNames => _objectsByCommonName.Keys;
 
     public IReadOnlySet<Catalog> Catalogs => GetOrRebuildIndex(ref _completeCatalogCache, RebuildCatalogCache);
@@ -794,14 +797,33 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         _lastInitPhaseTimings.Add(("hd-hip-cross", phaseSw.Elapsed));
 
         // The names people use and no catalogue has, last: a name one of the catalogues brings is that catalogue's, and the SIMBAD
-        // merge's snapshot was baked without these. Into the names the catalogue answers to, not into the objects (ObjectNameTable).
+        // merge's snapshot was baked without these. Into the names the catalogue answers to, and of an object's own only the one it is
+        // shown by (ObjectNameTable).
         phaseSw.Restart();
-        foreach (var (name, index) in await namesTask)
+        var usual = new Dictionary<string, List<CatalogIndex>>(StringComparer.Ordinal);
+        foreach (var (name, index, isUsual) in await namesTask)
         {
-            if (!_objectsByCommonName.ContainsKey(name) && ResolveToDirectIndex(index) is var named && named != 0)
+            if (ResolveToDirectIndex(index) is not (var named and not 0))
+            {
+                continue;
+            }
+
+            if (isUsual)
+            {
+                if (!usual.TryGetValue(name, out var objects))
+                {
+                    usual[name] = objects = [];
+                }
+                objects.Add(named);
+            }
+            else if (!_objectsByCommonName.ContainsKey(name))
             {
                 _objectsByCommonName.AddLookupEntry(name, named);
             }
+        }
+        foreach (var (name, objects) in usual)
+        {
+            ShowAs(name, objects);
         }
         _lastInitPhaseTimings.Add((_objectNamesUnreadable ? "object-names:unreadable" : "object-names", phaseSw.Elapsed));
 
@@ -913,8 +935,13 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// The names of <see cref="ObjectNameTable"/>, or none where the file is not there, did not arrive or cannot be read: an enrichment
     /// the catalogue goes without, as it does without its articles (<see cref="ReadObjectArticlesAsync"/>).
     /// </summary>
-    private async Task<List<(string Name, CatalogIndex Index)>> ReadObjectNamesAsync(CancellationToken cancellationToken)
+    private async Task<List<ObjectNameTable.Row>> ReadObjectNamesAsync(CancellationToken cancellationToken)
     {
+        if (WithoutObjectNames)
+        {
+            return [];
+        }
+
         try
         {
             using var stream = await _dataFiles.OpenAsync(ObjectNameTable.FileName, cancellationToken);
@@ -930,6 +957,39 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     }
 
     private volatile bool _objectNamesUnreadable;
+
+    /// <summary>
+    /// The objects are shown by this name from here on, and the name leads to them alone. Another object a catalogue gave it to loses
+    /// it: SIMBAD has "Cave Nebula" on Cederblad 201, nine degrees from the Cave, and the map wrote it at both.
+    /// </summary>
+    private void ShowAs(string name, List<CatalogIndex> objects)
+    {
+        if (_objectsByCommonName.TryGetLookupEntries(name, out var having))
+        {
+            _objectsByCommonName.Remove(name);
+            foreach (var index in having)
+            {
+                var named = ResolveToDirectIndex(index);
+                if (objects.Contains(named))
+                {
+                    _objectsByCommonName.AddLookupEntry(name, index); // the object, or another number of it
+                }
+                else if (_objectsByIndex.TryGetValue(named, out var wrong))
+                {
+                    _objectsByIndex[named] = wrong with { CommonNames = wrong.CommonNames.Where(n => n != name).ToHashSet() };
+                }
+            }
+        }
+
+        foreach (var index in objects)
+        {
+            if (_objectsByIndex.TryGetValue(index, out var obj))
+            {
+                _objectsByIndex[index] = obj with { CommonNames = new NamesWithUsual(name, obj.CommonNames) };
+                _objectsByCommonName.AddLookupEntry(name, index);
+            }
+        }
+    }
 
     /// <summary>
     /// Hot phase: decompresses the small (~1.2 MB) HIP→TYC and HD→TYC cross-reference arrays.

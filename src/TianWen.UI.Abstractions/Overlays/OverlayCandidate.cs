@@ -71,6 +71,9 @@ public readonly record struct OverlayCandidate
     /// time, once per candidate, not per frame.
     /// </summary>
     public bool HasPicture { get; init; }
+
+    /// <summary>See <see cref="OverlayItem.NumberedArcmin"/>.</summary>
+    public float? NumberedArcmin { get; init; }
 }
 
 /// <summary>Marker payload that still requires the current view matrix (for screen PA)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using DIR.Lib;
 using Shouldly;
@@ -177,6 +178,44 @@ public class OverlayEngineTests
 
         lines.Count.ShouldBe(1);
         lines[0].ShouldBe(CatalogIndex.NGC1976.ToCanonical());
+    }
+
+    /// <summary>M22 was "NGC 6656" on the map and "M22" in its panel. A Caldwell number is no such name.</summary>
+    [Theory]
+    [InlineData(0.3f, "M42")]
+    [InlineData(0.7f, "M42|NGC 1976")]
+    [InlineData(1.5f, "M42|NGC 1976")]
+    public void AnObjectWithoutANameGoesByItsMessierNumber(float zoom, string expected)
+    {
+        var obj = MakeObject(CatalogIndex.NGC1976);
+        var db = new FakeCelestialObjectDB(obj, crossIndices: new HashSet<CatalogIndex> { CatalogIndex.M042 });
+        OverlayEngine.BuildOverlayLabel(obj, obj.Index, db, zoom).ShouldBe(expected.Split('|'));
+
+        var caldwell = MakeObject(CatalogIndex.NGC6302);
+        OverlayEngine.BuildOverlayLabel(caldwell, caldwell.Index, new FakeCelestialObjectDB(caldwell, new HashSet<CatalogIndex> { CatalogIndex.C069 }), 0.3f)
+            .ShouldBe([CatalogIndex.NGC6302.ToCanonical()]);
+    }
+
+    /// <summary>Over a quarter of the sky the number of a bright cluster came before a great nebula, none of which has a magnitude.</summary>
+    [Fact]
+    public void ANameOutweighsANumber()
+    {
+        static CelestialObjectShape Size(double arcmin) => new((Half)arcmin, (Half)arcmin, Half.NaN);
+        var db = new FakeCelestialObjectDB();
+        float Weight(CatalogIndex index, double mag, double arcmin, string? name, params CatalogIndex[] cross)
+        {
+            var obj = MakeObject(index, ObjectType.HIIReg, name is null ? null : new HashSet<string> { name }) with { V_Mag = (Half)mag };
+            db.AddObject(obj, new HashSet<CatalogIndex>(cross), Size(arcmin));
+            return OverlayEngine.ComputeLabelPriority(obj, index, db);
+        }
+
+        var nebula = Weight(CatalogIndex.NGC3372, double.NaN, 120, "Carina Nebula");
+        var cluster = Weight(CatalogIndex.NGC7331, 4.6, 27, null);
+
+        nebula.ShouldBeGreaterThan(cluster);
+        Weight(CatalogIndex.NGC7293, 4.6, 27, "LDN 1551 IRS 5").ShouldBe(cluster, "a designation among the names is no name");
+        Weight(CatalogIndex.NGC1976, 4.6, 27, null, CatalogIndex.M042).ShouldBeInRange(cluster + 1f, nebula, "a Messier number is something between");
+        Weight(CatalogIndex.NGC6164, double.NaN, 120, null).ShouldBeGreaterThan(Weight(CatalogIndex.NGC1333, double.NaN, 1, null), "without a magnitude the larger one");
     }
 
     /// <summary>
@@ -713,18 +752,21 @@ public class OverlayEngineTests
     // --- PlaceLabels reserved regions (mount reticle label collision avoidance) ---
 
     private static OverlayItem MakeLabelItem(
-        float screenX, float screenY, int slotHint = 0, float priority = 10f, ulong key = 1, OverlayMarker? marker = null, CatalogIndex index = default) =>
+        float screenX, float screenY, int slotHint = 0, float priority = 10f, ulong key = 1, OverlayMarker? marker = null, CatalogIndex index = default,
+        string[]? lines = null, bool pinned = false, float? numbered = null) =>
         new OverlayItem
         {
             ScreenX = screenX,
             ScreenY = screenY,
             ObjectType = ObjectType.Star,
             Marker = marker ?? new OverlayMarker { Kind = OverlayMarkerKind.Cross },
-            LabelLines = ["X"],
+            LabelLines = lines ?? ["X" + key],
             LabelPriority = priority,
             LabelSlotHint = slotHint,
             StableSortKey = key,
             Index = index,
+            IsPinned = pinned,
+            NumberedArcmin = numbered,
         };
 
     [Fact]
@@ -815,7 +857,7 @@ public class OverlayEngineTests
         var placed = new List<PlacedLabel>();
         var freeSides = false;
 
-        OverlayEngine.PlaceMapLabels(ref freeSides, items, 10f, 4f, (_, _) => 100f, placed.Add, placeFirst: CatalogIndex.NGC5194);
+        OverlayEngine.PlaceMapLabels(ref freeSides, in s_noLimits, items, 10f, 4f, (_, _) => 100f, placed.Add, placeFirst: CatalogIndex.NGC5194);
 
         freeSides.ShouldBeFalse();
         KeysOf(placed).ShouldBe([2UL]);
@@ -830,7 +872,7 @@ public class OverlayEngineTests
     {
         var placed = new List<PlacedLabel>();
         var freeSides = false;
-        OverlayEngine.PlaceMapLabels(ref freeSides, TwoOnOneSpotAndOneApart(), 10f, 4f, (_, _) => 100f, placed.Add);
+        OverlayEngine.PlaceMapLabels(ref freeSides, in s_noLimits, TwoOnOneSpotAndOneApart(), 10f, 4f, (_, _) => 100f, placed.Add);
         freeSides.ShouldBeTrue();
         KeysOf(placed).ShouldBe([2UL, 1UL, 3UL]);
 
@@ -838,7 +880,7 @@ public class OverlayEngineTests
         {
             var items = new OverlayItem[count];
             Array.Fill(items, MakeLabelItem(500f, 500f));
-            OverlayEngine.PlaceMapLabels(ref freeSides, items, 10f, 4f, (_, _) => 100f, _ => { });
+            OverlayEngine.PlaceMapLabels(ref freeSides, in s_noLimits, items, 10f, 4f, (_, _) => 100f, _ => { });
             return freeSides;
         }
 
@@ -847,6 +889,85 @@ public class OverlayEngineTests
         With(OverlayEngine.FreeSideEnter + 1).ShouldBeFalse("on the way down too");
         With(OverlayEngine.FreeSideEnter).ShouldBeTrue();
     }
+
+    private static readonly MapLabelLimits s_noLimits = new(OverlayEngine.MaxOverlayLabels, 0f);
+
+    // --- MapLabelLimits: fewer names the further a map is zoomed out ---
+
+    /// <summary>A map drew up to 80 names at every zoom, over a quarter of the sky as over ten degrees of it (reported 2026-12-29).</summary>
+    [Theory]
+    [InlineData(1.0, 80)]
+    [InlineData(10.0, 80)]
+    [InlineData(20.0, 49)]
+    [InlineData(30.0, 37)]
+    [InlineData(60.0, 23)]
+    [InlineData(90.0, 17)]
+    [InlineData(180.0, 11)]
+    public void AMapNamesFewerObjectsTheWiderItsField(double fov, int names)
+        => MapLabelLimits.For(fov, 1400f, 900f, 1f).MaxLabels.ShouldBe(names);
+
+    [Fact]
+    public void ZoomingOutNeverBringsANameBack()
+    {
+        var last = MapLabelLimits.For(0.1, 1400f, 900f, 1f);
+        for (var fov = 0.2; fov <= 180.0; fov *= 1.05)
+        {
+            var limits = MapLabelLimits.For(fov, 1400f, 900f, 1f);
+            limits.MaxLabels.ShouldBeLessThanOrEqualTo(last.MaxLabels, $"{fov} degrees");
+            limits.MinNumberedArcmin.ShouldBeGreaterThan(last.MinNumberedArcmin, $"{fov} degrees");
+            last = limits;
+        }
+    }
+
+    [Fact]
+    public void ASmallPaneNamesFewerObjectsAndADenserScreenTheSame()
+    {
+        var desk = MapLabelLimits.For(60.0, 1400f, 900f, 1f);
+        MapLabelLimits.For(60.0, 390f, 620f, 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
+
+        var dense = MapLabelLimits.For(60.0, 2800f, 1800f, 2f);
+        dense.MaxLabels.ShouldBe(desk.MaxLabels);
+        dense.MinNumberedArcmin.ShouldBe(desk.MinNumberedArcmin, tolerance: 0.01f);
+    }
+
+    // The two ways a map places its labels (OverlayEngine.PlaceMapLabels), by how many other objects are in view.
+    public static TheoryData<bool> BothWays => new(true, false);
+
+    private static List<ulong> Placed(bool freeSides, MapLabelLimits limits, params OverlayItem[] items)
+    {
+        // Under the ground of what is asked: they fill the view, and none has a label.
+        OverlayItem[] all = freeSides ? items : [.. items, .. Enumerable.Repeat(MakeLabelItem(0f, 0f, priority: -1f, key: 99, lines: []), OverlayEngine.FreeSideExit)];
+        var placed = new List<PlacedLabel>();
+        var way = freeSides;
+        OverlayEngine.PlaceMapLabels(ref way, in limits, all, 10f, 4f, (_, _) => 100f, placed.Add);
+        way.ShouldBe(freeSides);
+        return KeysOf(placed);
+    }
+
+    [Theory]
+    [MemberData(nameof(BothWays))]
+    public void APinnedObjectIsNamedBesideTheOthers(bool freeSides)
+        => Placed(freeSides, new(1, 0f),
+            MakeLabelItem(100f, 100f, priority: 109f, key: 1, pinned: true), MakeLabelItem(100f, 300f, priority: 108f, key: 2, pinned: true),
+            MakeLabelItem(100f, 500f, priority: 9f, key: 3), MakeLabelItem(100f, 700f, priority: 8f, key: 4))
+            .ShouldBe([1UL, 2UL, 3UL], "what a person pinned is named, and takes nobody's place");
+
+    [Theory]
+    [MemberData(nameof(BothWays))]
+    public void ANumberIsWrittenWhereTheObjectIsLargeEnoughToSee(bool freeSides)
+        => Placed(freeSides, new(80, 10f),
+            MakeLabelItem(100f, 100f, priority: 9f, key: 1, numbered: 9f), MakeLabelItem(100f, 300f, priority: 8f, key: 2, numbered: 11f),
+            MakeLabelItem(100f, 500f, priority: 107f, key: 3, numbered: 1f, pinned: true), MakeLabelItem(100f, 700f, priority: 1f, key: 4))
+            .ShouldBe([3UL, 2UL, 4UL], "one with a name is not asked for its size, nor is a pinned one");
+
+    /// <summary>"Eagle Nebula" stood twice on the map, at the nebula and at the cluster in it, and "Network Nebula" at each half of the Veil's east.</summary>
+    [Theory]
+    [MemberData(nameof(BothWays))]
+    public void OneNameServesTwoObjectsSideBySide(bool freeSides)
+        => Placed(freeSides, s_noLimits,
+            MakeLabelItem(500f, 500f, 0, 9f, 1, lines: ["Eagle Nebula"]), MakeLabelItem(500f, 540f, 0, 8f, 2, lines: ["Eagle Nebula"]),
+            MakeLabelItem(500f, 900f, 0, 7f, 3, lines: ["Eagle Nebula"]), MakeLabelItem(500f, 580f, 0, 6f, 4, lines: ["Eagle Nebula", "IC 4703"]))
+            .ShouldBe([1UL, 3UL, 4UL], "far apart it is written at both, and so it is where a second line says which is which");
 
     /// <summary>
     /// A circle or a cross grows with the screen's density and the gap to its label did not: at 175 % a label began inside its circle.
@@ -876,7 +997,8 @@ public class OverlayEngineTests
     // --- PassesMagnitudeCutoff: what is bright enough for a field ---
 
     [Theory]
-    [InlineData("HR 1", ObjectType.Star, 1.0, true)]             // a bright star whose row lacks the number
+    [InlineData("HR 1", ObjectType.Star, 1.0, false)]            // a star the eye sees, whose row lacks the number, is none of the brightest
+    [InlineData("HR 1", ObjectType.Star, 5.5, true)]
     [InlineData("HH 30", ObjectType.YSO, 1.0, false)]            // the star behind a jet
     [InlineData("HH 30", ObjectType.YSO, 5.5, false)]
     [InlineData("HH 30", ObjectType.YSO, 7.0, true)]             // the narrowest fields show it

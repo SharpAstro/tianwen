@@ -31,19 +31,30 @@ public readonly record struct CelestialObject(
 )
 {
     /// <summary>
-    /// Returns the preferred display name. Prefers IAU proper names over Bayer
+    /// Returns the preferred display name: the one people call the object by where that was decided
+    /// (<see cref="NamesWithUsual"/>). Else it prefers IAU proper names over Bayer
     /// designations over Flamsteed numbers (so "Rigel" beats "bet Ori A" beats
     /// "19 Ori"); among names of equal priority the longer one wins so DSOs
     /// still get their descriptive form (e.g. "Eta Carinae Nebula" over "Keyhole").
     /// Falls back to the canonical catalog designation when there are no common names.
     /// </summary>
-    public readonly string DisplayName => CommonNames.Count > 0
-        ? CommonNames
+    public readonly string DisplayName => CommonNames switch
+    {
+        NamesWithUsual names => names.Usual,
+        { Count: > 0 } names => names
             .OrderBy(NamePriority)
             .ThenByDescending(n => n.Length)
             .ThenBy(n => n)
-            .First()
-        : Index.ToCanonical();
+            .First(),
+        _ => Index.ToCanonical(),
+    };
+
+    /// <summary>
+    /// Whether <see cref="DisplayName"/> is a name and not another number: "Vega", "Heart Nebula", "47 Tucanae" are, while SIMBAD lists
+    /// "49 Leo", "LDN 1448-mm" and "Cr 121" among an object's names too.
+    /// </summary>
+    public readonly bool HasProperName => CommonNames is NamesWithUsual
+        || (CommonNames.Count > 0 && DisplayName is var name && NamePriority(name) == 1 && !name.Any(char.IsAsciiDigit));
 
     /// <summary>
     /// Priority for a common name (lower = preferred). IAU proper names (capital

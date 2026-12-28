@@ -229,6 +229,40 @@ public sealed class SkyMapObjectOverlayRenderTests
         => a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
 
     /// <summary>
+    /// The map had room for 80 names at every zoom and used it: over a quarter of the sky there were sixty, most of them bare numbers
+    /// (reported 2026-12-29). Zoomed out it names fewer, and what it names is what people know.
+    /// </summary>
+    [Theory]
+    [InlineData("desk", 1400, 900)]
+    [InlineData("phone", 390, 620)]
+    public async Task TheNamesThinOutAsTheMapIsZoomedOut(string pane, int width, int height)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var renderer = new RgbaImageRenderer(width, height);
+
+        string[] Names(double fov)
+        {
+            var tab = At(renderer, db, 6, 18.0, 10.0, fov, 1f, out _);
+            HomeSharingTests.Keep(renderer, $"names-{pane}-{fov:0}");
+            return LabelsOf(tab);
+        }
+
+        var (near, mid, wide, all) = (Names(20.0), Names(45.0), Names(90.0), Names(150.0));
+
+        mid.Length.ShouldBeLessThan(near.Length, string.Join(", ", near));
+        wide.Length.ShouldBeLessThan(mid.Length, string.Join(", ", mid));
+        all.Length.ShouldBeLessThanOrEqualTo(wide.Length, string.Join(", ", wide));
+        all.Length.ShouldBeInRange(3, 12, string.Join(", ", all));
+        foreach (var names in new[] { wide, all })
+        {
+            names.Where(n => n.Any(char.IsAsciiDigit) && !(n[0] == 'M' && n.Skip(1).All(char.IsAsciiDigit))).ShouldBeEmpty("a bare number: " + string.Join(", ", names));
+            names.ShouldBeUnique();
+        }
+        wide.ShouldContain("Vega");
+        wide.ShouldContain("Eagle Nebula");
+    }
+
+    /// <summary>
     /// A planet's name is drawn before the objects' names, by a routine that looks at nothing: in the reported view "Uranus" stood on
     /// "IC 2016". An object's name gives way to it, and to a comet's and a radiant's, which come the same way.
     /// </summary>

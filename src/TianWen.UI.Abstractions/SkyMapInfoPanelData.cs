@@ -141,7 +141,7 @@ public readonly record struct SkyMapInfoPanelData(
     /// The Messier number of the object, else its Caldwell number: the index itself when it is one, or a
     /// cross-index alias. Null when it has neither, or with no catalogue to consult.
     /// </summary>
-    private static CatalogIndex? PopularDesignation(CatalogIndex index, ICelestialObjectDB? db)
+    internal static CatalogIndex? PopularDesignation(CatalogIndex index, ICelestialObjectDB? db)
     {
         var own = index.ToCatalog();
         if (own == Catalog.Messier)

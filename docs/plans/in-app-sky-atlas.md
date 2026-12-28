@@ -940,7 +940,7 @@ one spot.
 **The search.**
 
 - It runs at every letter, from the second on, on every host (`SkyMapSearchInteraction`, `SkyMapSearchActions.FilterResults`). The two
-  names were not in the catalogue: where they come from now, and why the map does not write them, is
+  names were not in the catalogue: where they come from now, and which of them the map writes, is
   `docs/plans/object-imagery.md`, "The names people use".
 - **An empty list says why it is empty**: nothing typed yet, a catalogue still loading, or nothing found. "Type to search catalog..."
   stood there for all three, so the search looked as if it had not run.
@@ -972,7 +972,33 @@ one spot.
   the atlas, the viewer's overlay and the pointer). An object without a magnitude passes at every field, which is right for a large
   nebula and put the infrared star behind a jet of Lynds 1551 on a map twenty degrees wide, where a star has to be of the first
   magnitude. 821 entries, most of them stars that an observer once took for a nebula and that kept their NGC or IC number, wait
-  now for a field under half a degree. A bright star whose row lacks the number is in a star catalogue and stays.
+  now for a field under half a degree. A star of a star catalogue whose row lacks the number counts as magnitude 5 since 2026-12-29
+  (below).
+
+## Fewer names zoomed out (2026-12-29)
+
+Reported by the owner: "we need to revisit on how many object names we show, it should collapse faster when zooming out". A map had room
+for 80 names (`OverlayEngine.MaxOverlayLabels`) at every zoom, and used it: 90 degrees about Hercules, on 1400 by 900 pixels, had 80, and 47
+of them were bare numbers (NGC 7082, NGC 6633, "nu.02 Sco"), while the North America Nebula came after them all, for nobody gave it a
+magnitude. Four rules, all in `OverlayEngine.PlaceMapLabels` and what it is given, so every host has them:
+
+- **The room shrinks with the field** (`MapLabelLimits.For`): 80 names up to 10 degrees, then 49 at 20, 37 at 30, 23 at 60, 17 at 90 and
+  11 over the whole sky, and fewer on a small pane (by the square root of its area: a phone has 8 at 90 degrees). There is no step in
+  it, so names go one at a time, the least important first, and come back in the same order.
+- **A bare number is written only where the object can be seen**, six design units across (`OverlayItem.NumberedArcmin`). An object without
+  a size counts as five arcminutes. A name, a Messier number and a star's label are not asked for a size.
+- **A name outweighs a number** (`ComputeLabelPriority`): ten points for a name, three for a Messier number, none for a designation that
+  SIMBAD lists among the names ("LDN 1448-mm", `CelestialObject.HasProperName`). It was six for any of them. An object without a magnitude
+  counts by its size, for the great nebulae are the ones without.
+- **One name serves two objects side by side**: "Eagle Nebula" stood at the nebula and at the cluster in it. Where the label has a second
+  line with the number, both are written.
+
+An object without a name goes by its Messier number where it has one, as its panel's title already did: "M22", not "NGC 6656". A pinned
+target is always named, and takes nobody's place; the host's selection is placed first, as before. The 183 stars of the Bright
+Star Catalogue whose row lacks a magnitude ("49 Leo", "10 Vir") were named over half the sky and count as magnitude 5 now.
+
+The markers are as they were: this is about the names. `TheNamesThinOutAsTheMapIsZoomedOut` draws both panes at four fields from the real
+catalogue.
 
 ## Hover highlight: rules in full (moved from CLAUDE.md)
 

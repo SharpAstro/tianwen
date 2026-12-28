@@ -201,7 +201,7 @@ public class CelestialObjectDBTests
     [InlineData("Carina Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
     [InlineData("eta Car Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
     [InlineData("Keyhole Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
-    [InlineData("Cave Nebula", CatalogIndex.C009, CatalogIndex.Ced0201, CatalogIndex.DG0179)]
+    [InlineData("Cave Nebula", CatalogIndex.C009)] // SIMBAD has it on Ced 201 (DG 179) too, nine degrees away: ObjectNameTable
     [InlineData("Coalsack Nebula", CatalogIndex.C099)]
     [InlineData("tet01 Eri", CatalogIndex.HD018622, CatalogIndex.HR0897)]
     [InlineData("Trifid Nebula", CatalogIndex.NGC6514, CatalogIndex.M020, CatalogIndex.Cr360)]
@@ -242,7 +242,7 @@ public class CelestialObjectDBTests
     [InlineData(CatalogIndex.HD035411, "28 Ori", "eta Ori")]
     [InlineData(CatalogIndex.C009, "Cave Nebula")]
     [InlineData(CatalogIndex.Sh2_0155, "Cave Nebula")]
-    [InlineData(CatalogIndex.Ced0201, "Cave Nebula")]
+    [InlineData(CatalogIndex.Ced0201)] // no Cave, whatever SIMBAD says
     public async Task GivenACatalogIndexWhenTryingToGetCommonNamesThenTheyAreFound(CatalogIndex catalogIndex, params string[] expectedNames)
     {
         // given

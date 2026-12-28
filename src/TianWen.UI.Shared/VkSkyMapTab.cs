@@ -666,7 +666,8 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
                 var measureText = _measureOverlayLabel ??= MeasureLabelRun;
                 var record = _recordOverlayLabel ??= _overlayPlacedLabels.Add;
                 var pictureMarkWidth = PictureMarkAdvance(placementLabelSize);
-                OverlayEngine.PlaceMapLabels(ref _labelsFindFreeSides, _overlayItems, placementLabelSize, 4f, measureText, record,
+                var limits = MapLabelLimits.For(fov, contentRect.Width, contentRect.Height, dpiScale);
+                OverlayEngine.PlaceMapLabels(ref _labelsFindFreeSides, in limits, _overlayItems, placementLabelSize, 4f, measureText, record,
                     reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth, placeFirst: placementKey.PlacedFirst);
             }
             phases.Place += PhaseElapsed(ref phaseMark);

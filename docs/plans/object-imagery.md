@@ -246,14 +246,36 @@ of the 103 are found. `ObjectNameTable` holds the rules:
 - **An article of a star gives none**, even where a nebula carries it too: Antares lights Ced 132, and is not its name.
 - **An article of several objects** gives its names to the one the catalogue already calls by its title (the Tarantula's lies on NGC
   2069, and the name is NGC 2070's), else to the one its title designates, else to the first of the NGC.
-- **They are for the search** (the atlas's and the planner's), not among an object's own `CommonNames`. An object may have five, and
-  nothing says which is the usual one, while a common name is what the map writes and what weighs in the planner's score and in which
-  labels are drawn. So the map and the panel still say IC 2177, and a row of the search says the object's own name where that fits
-  what was typed as well: "horse" finds the "Horsehead Nebula", not the "Horse head nebula".
+- **They are for the search** (the atlas's and the planner's), but for the one an object is shown by (next section). A row of the search
+  says the object's own name where that fits what was typed as well: "horse" finds the "Horsehead Nebula", not the "Horse head nebula".
 
-**What it does not reach** is the other 53: objects known only by a Sharpless, dark-cloud, van den Bergh or cometary-globule number (the
-Tulip, the Flying Bat, the Lobster Claw, Wolf's Cave, Simeis 147), which the article bake does not ask for, and parts with an article of
-their own (the Elephant's Trunk, the Tadpoles, the Cone).
+**What the articles do not reach** is the other 53: objects known only by a Sharpless, dark-cloud, van den Bergh or cometary-globule
+number (the Tulip, the Flying Bat, the Lobster Claw, Wolf's Cave, Simeis 147), which the article bake does not ask for, and parts with an
+article of their own (the Elephant's Trunk, the Tadpoles, the Cone). 40 of them are kept by hand since (below); the rest is not in the
+catalogue (the Soap Bubble, McNeil's Nebula, the Boomerang, Jones 1, Stock 2) or no object of its own (Pickering's Triangle).
+
+### The one name an object is shown by (2026-12-29)
+
+The map and the panel wrote what the catalogues call an object, and where they gave several names the longest won. So M17 was the
+"Checkmark Nebula", M45 the "Seven Sisters", M11 "Amas de l'Ecu de Sobieski", NGC 253 the "Sculptor Filament" and 47 Tucanae "ksi Tuc", and
+the Seagull stayed IC 2177.
+
+**`ObjectNameTable.Usual` says what people call it**, one name for each of 133 objects, picked by hand (`ObjectNameTable.ByHand.cs`). A star
+marks it in `object_names.tsv`. It joins the object's own names in front (`NamesWithUsual`), so everything that asks for
+`CelestialObject.DisplayName` has it: the map, the panel, the viewer's overlay, the planner's rows and a target's name.
+
+- **Only a name in common use is there.** The articles know hundreds more, most of them one author's: the "Termite Hole Cluster", the
+  "Hoopskirt Cluster". Those are found by the search, and M93 stays M93.
+- **A name with no article of ours has its source beside it**: NASA's picture of the day or ESO. `ForTheSearch` holds the ones people
+  look for a group or a part by (Leo Triplet, Markarian's Chain, the Cone, the Pillars of Creation), which lead to the object it is in.
+- **A usual name is taken from whatever else has it.** SIMBAD gives "Cave Nebula" to Cederblad 201 too, nine degrees from the Cave, and the
+  map wrote it at both; OpenNGC calls M17 the "Lobster Nebula", which NASA and ESO call NGC 6357. All 920 names of the catalogue were
+  compared with the place of the article Wikipedia has under the name: 675 have one with a place, and of these two only were on
+  another object than people mean.
+- **Two things follow from it.** A named object counts three times as much in the planner's score, a named dark nebula may be proposed
+  as a target at all, and a companion in the frame needs a name (`ObservationScheduler`, `FramingPlanner`), so tonight's list has the
+  Heart and the Soul before a nebula nobody named. And a new target is called by its name, folder included: "Seagull Nebula" where it was
+  "IC 2177".
 
 ## Design
 
