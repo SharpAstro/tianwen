@@ -166,6 +166,21 @@ public class DemosaicedChannelOffsetsTests
         parts.ShouldBeGreaterThan(12, "the ten that are cut off have their ground, and are no use");
     }
 
+    // A part reaches 7 px off its star, for every law on the way to the settled one. Red here lies 3.5 and the lens's share.
+    [Theory]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    public async Task AColourPixelsOffItsStarsIsStillReadFromTheParts(DebayerAlgorithm algorithm)
+    {
+        var options = new ChannelOffsetOptions { MaxOffsetPx = 12f };
+
+        var (whole, read, parts) = await BothAsync(() => Night(redOff: 3.5), algorithm, options);
+
+        whole.Red.Dx.ShouldBeGreaterThan(3d);
+        read.ShouldBe(whole);
+        parts.ShouldBeGreaterThan(0);
+    }
+
     [Fact]
     public async Task AColourFurtherOffThanAPartReachesIsReadOnTheWholeFrame()
     {

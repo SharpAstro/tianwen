@@ -138,23 +138,8 @@ public static class FrameRegistration
         BitMatrix[]? knownBad = null,
         CancellationToken cancellationToken = default)
     {
-        var (stars, debayered, _) = await DetectMaskedAsync(
-            calibrated, debayerAlgorithm, snrMin, minStars, spikeGuard, knownBad, cancellationToken);
-        return (stars, debayered);
-    }
-
-    /// <summary><see cref="DetectAsync"/> that also hands back the frame the stars were found on, as <see cref="FindStarsAsync"/> does.</summary>
-    public static async Task<(StarList Stars, Image Debayered, Image Masked)> DetectMaskedAsync(
-        Image calibrated,
-        DebayerAlgorithm debayerAlgorithm,
-        float snrMin,
-        int minStars,
-        SpikeGuard spikeGuard = SpikeGuard.PeakShare,
-        BitMatrix[]? knownBad = null,
-        CancellationToken cancellationToken = default)
-    {
-        var (stars, masked) = await FindStarsAsync(calibrated, snrMin, minStars, spikeGuard, knownBad, cancellationToken);
-        return (stars, await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken), masked);
+        var (stars, _) = await FindStarsAsync(calibrated, snrMin, minStars, spikeGuard, knownBad, cancellationToken);
+        return (stars, await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken));
     }
 
     /// <summary>

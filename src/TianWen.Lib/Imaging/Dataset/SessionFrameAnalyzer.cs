@@ -70,10 +70,8 @@ public static class SessionFrameAnalyzer
     /// choice independent of the filter, which a per-channel pick cannot: under a dual or quad-band
     /// filter the green photosites carry OIII plus continuum while red carries Ha alone.
     /// Coordinates are unaffected, <c>BilinearMono</c> is full-resolution on the same grid.</para>
-    /// <para>The debayer below is retained deliberately and is not dead weight to be tidied away
-    /// without measuring: <see cref="Image.DebayerAsync"/> can rescale its input in place, so it
-    /// participates in what detection then sees. The 314/314 result was measured with it present.
-    /// </para>
+    /// <para>The demosaic has no part in what detection sees: it is made after the stars are found and leaves the calibrated frame as it was.
+    /// It is made for the width, which is read on its green plane.</para>
     /// </summary>
     public static async Task<AnalyzedFrame> MeasureAsync(
         FrameInfo frame,

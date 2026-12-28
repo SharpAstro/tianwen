@@ -88,7 +88,7 @@ to a group of lights (an unknown camera on either side is no difference), as the
 only where two would otherwise share one, so a folder of one camera keeps the names it always had.
 
 **Registration, and what a master's width is made of (2026-09-07).** Detection runs once per light on
-the pre-debayer mosaic (`FrameRegistration.DetectAsync`), where a single warm photosite is refused by
+the pre-debayer mosaic (`FrameRegistration.FindStarsAsync`), where a single warm photosite is refused by
 its peak-photosite share of the 3 by 3 flux (`Image.SinglePhotositeFractionMax`, measured 0.92 to 0.99
 for warm pixels against 0.15 to 0.41 for stars); the bulk affine is a RANSAC over quad centres
 (`StarReferenceTable`), and `RegistrationRefiner.RefineRigid` closes its residual with a Procrustes over
@@ -1156,7 +1156,7 @@ per rule and points here.
   alone). A steady defect keeps the flat's value. **The flat recipe is in `InputSetFingerprint` (`FlatRecipe`)**, so a
   change to it rebuilds cached flats. **Behind it, the master's remaining defects are masked and no known defect is a
   star** (`BadPixelDetection.BuildMaskFromMasters`, ONE call for the stacker and the dataset registrar;
-  `FrameRegistration.DetectAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
+  `FrameRegistration.FindStarsAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
   it registers a sub at the identity. Condensation in the SV605CC flats of 2026-10-17 did that to 52 of 154 subs.
 - **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
   photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it

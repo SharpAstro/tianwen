@@ -51,7 +51,7 @@ public partial class Image
 
     // So far off its star a colour may lie: the sums take their ground round that place (ColourSums.Ground), and a star's own place, its centroid in green, stands
     // up to two pixels from the detector's, rounded, which the part is laid round.
-    private const double StarPartReach = (StarPart / 2) - 1 - StarPartCut - ColourSums.Ground - 2;
+    private const double StarPartReach = (StarPart / 2) - 1 - StarPartCut - ColourSums.Ground - (ChannelOffsetMaxReferenceMove + 0.5);
 
     // The fewest stars worth another round, where some of the brightest were no use.
     private const int LeastMoreStars = 32;
