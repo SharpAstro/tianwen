@@ -222,6 +222,39 @@ candidate for the same object; the part's own verification carries it, and a lis
 | Retitled | 41: NGC 6960 and C34 to Veil Nebula, NGC 6820/6823 to their joint article, Alpha Centauri A/B, NGC 2237 to Rosette Nebula |
 | Caldwell without an article | C40, C41, C74 (C33 and C34 recovered) |
 
+### The names people use (2026-12-28)
+
+Reported from the web atlas: "Seagull" and "Thor's Helmet" typed into the search found nothing. The names of the catalogue come from
+OpenNGC and SIMBAD, and neither has these two. OpenNGC has 175 names, 403 with SIMBAD's `NAME ` identifiers (the bright stars' not
+counted), and of 208 nicknames in common use, picked by hand, 103 were missing: Heart, Soul, Pacman, Running Chicken, Skull, Prawn, 47 Tucanae.
+
+The article table already held the answer. The article verified for IC 2177 is titled "IC 2177", and Wikipedia forwards "Seagull
+Nebula" to it; the one for NGC 2359 is forwarded to from "Thor's Helmet", "Duck Head Nebula" and "Flying Eye Nebula". An article that
+was verified by position is about our object, and so is every title that leads to it. (Wikidata's own aliases are the poorer source: it
+has none for IC 2177.)
+
+`tools/bake-object-imagery --names` reads the table as it stands, asks for those titles (`prop=redirects`) and writes
+**`object_names.tsv`**, a name and a designation on a line, so that a review reads what a bake brought: 573 names of 308 objects, and 50
+of the 103 are found. `ObjectNameTable` holds the rules:
+
+- **What is no name is left out**: a designation in any of its spellings, a title with a word in brackets, an abbreviation, and what
+  the catalogue calls the object already. The rest that is wrong was found by reading the list and is struck by hand with its reason
+  (`Struck`): the sections of an article ("Distance to the Pleiades"), a star or a pillar of dust in the object, the galaxies about it, a
+  telescope, a song, a place in a novel, the misspellings. A name is struck in all its spellings. A rule that dropped
+  every name a letter or two from another was tried and lost the right ones with the wrong: "Eta Carinae Nebula" for "Eta Carina
+  Nebula", "Virgo A" for "Vir A".
+- **An article of a star gives none**, even where a nebula carries it too: Antares lights Ced 132, and is not its name.
+- **An article of several objects** gives its names to the one the catalogue already calls by its title (the Tarantula's lies on NGC
+  2069, and the name is NGC 2070's), else to the one its title designates, else to the first of the NGC.
+- **They are for the search** (the atlas's and the planner's), not among an object's own `CommonNames`. An object may have five, and
+  nothing says which is the usual one, while a common name is what the map writes and what weighs in the planner's score and in which
+  labels are drawn. So the map and the panel still say IC 2177, and a row of the search says the object's own name where that fits
+  what was typed as well: "horse" finds the "Horsehead Nebula", not the "Horse head nebula".
+
+**What it does not reach** is the other 53: objects known only by a Sharpless, dark-cloud, van den Bergh or cometary-globule number (the
+Tulip, the Flying Bat, the Lobster Claw, Wolf's Cave, Simeis 147), which the article bake does not ask for, and parts with an article of
+their own (the Elephant's Trunk, the Tadpoles, the Cone).
+
 ## Design
 
 ### P0: the identity bake (the part that replaces guessing)
@@ -258,6 +291,7 @@ an object absent from the table gets no link rather than a dead one.
   reaches it.
 - `ObjectArticle` (Wikidata item, title, `Url`) and `ObjectArticleImage` (file name, licence, artist,
   credit, attribution flag, size, `FilePageUrl`) are the public shape P1 consumes.
+- `object_names.tsv` beside it holds the names for the search, from the same tool ("The names people use" above).
 - `tools/bake-object-imagery` is run by hand and its output committed. The table is binary, so the bake's
   stdout report is the review: coverage, Messier and Caldwell misses, licences, and every index added,
   removed or retitled since the table it replaced.

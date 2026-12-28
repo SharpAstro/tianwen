@@ -400,8 +400,8 @@ namespace TianWen.UI.Abstractions
 
                 // The overlay's magnitude gate too (#709, the owner's decision): what you see is what
                 // you can click. Same cutoff functions at the same field (ViewFieldArcmin), the same
-                // constellation-figure floor for a star, and an object with no magnitude passes, as it
-                // does in the overlay.
+                // constellation-figure floor for a star, and the overlay's own rule for an object with no
+                // magnitude (OverlayEngine.PassesMagnitudeCutoff).
                 var cutoff = isStar ? starMagCutoff : extendedMagCutoff;
                 if (isStar && cutoff < OverlayEngine.FigureStarMagCutoff
                     && OverlayEngine.IsConstellationFigureStar(index,
@@ -409,7 +409,7 @@ namespace TianWen.UI.Abstractions
                 {
                     cutoff = OverlayEngine.FigureStarMagCutoff;
                 }
-                if (!Half.IsNaN(candidate.V_Mag) && (double)candidate.V_Mag > cutoff)
+                if (!OverlayEngine.PassesMagnitudeCutoff(in candidate, cutoff))
                 {
                     continue;
                 }

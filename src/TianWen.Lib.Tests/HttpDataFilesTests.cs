@@ -380,6 +380,7 @@ public class HttpDataFilesTests
         db.TryLookupByIndex(m42, out _).ShouldBeTrue();
         CatalogUtils.TryGetCleanedUpCatalogName("NGC 1976", out var ngc1976).ShouldBeTrue();
         db.TryGetArticle(ngc1976, out _).ShouldBe(reference.TryGetArticle(ngc1976, out _));
+        db.TryResolveCommonName("Seagull Nebula", out _).ShouldBeTrue("the names people use come the same way (ObjectNameTable)");
 
         // Each file crossed the web once, however often the database asked for it.
         handler.Requests.Count.ShouldBe(sky.Length + 1);

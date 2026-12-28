@@ -712,17 +712,19 @@ public class OverlayEngineTests
 
     // --- PlaceLabels reserved regions (mount reticle label collision avoidance) ---
 
-    private static OverlayItem MakeLabelItem(float screenX, float screenY, int slotHint = 0) =>
+    private static OverlayItem MakeLabelItem(
+        float screenX, float screenY, int slotHint = 0, float priority = 10f, ulong key = 1, OverlayMarker? marker = null, CatalogIndex index = default) =>
         new OverlayItem
         {
             ScreenX = screenX,
             ScreenY = screenY,
             ObjectType = ObjectType.Star,
-            Marker = new OverlayMarker { Kind = OverlayMarkerKind.Cross },
+            Marker = marker ?? new OverlayMarker { Kind = OverlayMarkerKind.Cross },
             LabelLines = ["X"],
-            LabelPriority = 10f,
+            LabelPriority = priority,
             LabelSlotHint = slotHint,
-            StableSortKey = 1,
+            StableSortKey = key,
+            Index = index,
         };
 
     [Fact]
@@ -779,6 +781,124 @@ public class OverlayEngineTests
         placed.Count.ShouldBe(1);
         placed[0].X.ShouldBe(450f); // below slot: cx - maxLineW/2
         placed[0].Y.ShouldBe(510f); // cy + labelPad + 6
+    }
+
+    // Three objects, two of them on one spot: what the browser's map drew over each other at every zoom (2026-12-28).
+    private static OverlayItem[] TwoOnOneSpotAndOneApart() =>
+    [
+        MakeLabelItem(500f, 500f, priority: 1f, key: 1),
+        MakeLabelItem(502f, 503f, priority: 9f, key: 2),
+        MakeLabelItem(500f, 800f, priority: 0f, key: 3),
+    ];
+
+    private static List<ulong> KeysOf(List<PlacedLabel> placed) => placed.ConvertAll(l => l.Item.StableSortKey);
+
+    [Theory]
+    [InlineData(OverlayEngine.MaxOverlayLabels)]
+    [InlineData(2)] // the one that gives way takes no place of the cap
+    public void PlaceLabelsBestEffort_TwoOnOneSpot_TheMoreImportantOneStands(int maxLabels)
+    {
+        var placed = new List<PlacedLabel>();
+
+        OverlayEngine.PlaceLabelsBestEffort(TwoOnOneSpotAndOneApart(), labelSize: 10f, labelPad: 4f, (_, _) => 100f, placed.Add, maxLabels);
+
+        KeysOf(placed).ShouldBe([2UL, 3UL]);
+    }
+
+    // A host leaves the map to name its selection (#1994), so in a crowded view the selection's label does not give way.
+    [Fact]
+    public void PlaceMapLabels_TheHostsSelectionIsPlacedAheadOfAMoreImportantLabel()
+    {
+        var items = new OverlayItem[OverlayEngine.FreeSideExit + 1];
+        Array.Fill(items, MakeLabelItem(500f, 500f, priority: 9f, key: 1, index: CatalogIndex.NGC1976));
+        items[^1] = MakeLabelItem(502f, 503f, priority: 1f, key: 2, index: CatalogIndex.NGC5194);
+        var placed = new List<PlacedLabel>();
+        var freeSides = false;
+
+        OverlayEngine.PlaceMapLabels(ref freeSides, items, 10f, 4f, (_, _) => 100f, placed.Add, placeFirst: CatalogIndex.NGC5194);
+
+        freeSides.ShouldBeFalse();
+        KeysOf(placed).ShouldBe([2UL]);
+    }
+
+    /// <summary>
+    /// With few objects a label looks for a free side, so both of the two on one spot have their names; in a crowded view it keeps its
+    /// side. Which of the two it is changes at one count going down and at another going up, or a pinch would flip them all.
+    /// </summary>
+    [Fact]
+    public void PlaceMapLabels_AFewObjectsFindFreeSides_AndTheWayDoesNotFlipAtOneCount()
+    {
+        var placed = new List<PlacedLabel>();
+        var freeSides = false;
+        OverlayEngine.PlaceMapLabels(ref freeSides, TwoOnOneSpotAndOneApart(), 10f, 4f, (_, _) => 100f, placed.Add);
+        freeSides.ShouldBeTrue();
+        KeysOf(placed).ShouldBe([2UL, 1UL, 3UL]);
+
+        bool With(int count)
+        {
+            var items = new OverlayItem[count];
+            Array.Fill(items, MakeLabelItem(500f, 500f));
+            OverlayEngine.PlaceMapLabels(ref freeSides, items, 10f, 4f, (_, _) => 100f, _ => { });
+            return freeSides;
+        }
+
+        With(OverlayEngine.FreeSideExit).ShouldBeTrue("on the way up it holds on");
+        With(OverlayEngine.FreeSideExit + 1).ShouldBeFalse();
+        With(OverlayEngine.FreeSideEnter + 1).ShouldBeFalse("on the way down too");
+        With(OverlayEngine.FreeSideEnter).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A circle or a cross grows with the screen's density and the gap to its label did not: at 175 % a label began inside its circle.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 4f, false)] // the gap of ten stays where the marker is smaller
+    [InlineData(0, 14f, false)]
+    [InlineData(1, 14f, true)]
+    [InlineData(2, 30f, false)]
+    [InlineData(3, 30f, true)]
+    public void ALabelBeginsOutsideItsMarker(int side, float reach, bool cross)
+    {
+        var item = MakeLabelItem(500f, 500f, side, marker: cross ? OverlayMarker.Cross(reach) : OverlayMarker.Circle(reach));
+        var placed = new List<PlacedLabel>();
+
+        OverlayEngine.PlaceLabels([item], 10f, 4f, (_, _) => 100f, placed.Add);
+        OverlayEngine.PlaceLabelsBestEffort([item], 10f, 4f, (_, _) => 100f, placed.Add);
+
+        placed.Count.ShouldBe(2, "one from each way of placing");
+        foreach (var (_, x, y, w, h) in placed)
+        {
+            var away = side switch { 0 => x - 500f, 1 => 500f - (x + w), 2 => 500f - (y + h), _ => y - 500f };
+            away.ShouldBeGreaterThanOrEqualTo(MathF.Max(reach, 10f));
+        }
+    }
+
+    // --- PassesMagnitudeCutoff: what is bright enough for a field ---
+
+    [Theory]
+    [InlineData("HR 1", ObjectType.Star, 1.0, true)]             // a bright star whose row lacks the number
+    [InlineData("HH 30", ObjectType.YSO, 1.0, false)]            // the star behind a jet
+    [InlineData("HH 30", ObjectType.YSO, 5.5, false)]
+    [InlineData("HH 30", ObjectType.YSO, 7.0, true)]             // the narrowest fields show it
+    [InlineData("NGC 1554", ObjectType.DoubleStar, 1.0, false)]  // stars once taken for a nebula
+    [InlineData("NGC 7000", ObjectType.HIIReg, 1.0, true)]       // the large nebulae have no magnitude
+    [InlineData("NGC 869", ObjectType.Association, 1.0, true)]   // no star, though its type carries the star sign
+    public void AStarOfNoStarCatalogueWithoutAMagnitudeIsAFaintOne(string designation, ObjectType type, double cutoff, bool passes)
+    {
+        CatalogUtils.TryGetCleanedUpCatalogName(designation, out var index).ShouldBeTrue();
+        var obj = MakeObject(index, type) with { V_Mag = Half.NaN };
+
+        OverlayEngine.PassesMagnitudeCutoff(in obj, cutoff).ShouldBe(passes);
+    }
+
+    [Theory]
+    [InlineData(0.5, true)]
+    [InlineData(1.5, false)]
+    public void AMagnitudeIsComparedWithTheCutoff(double magnitude, bool passes)
+    {
+        var obj = MakeObject(CatalogIndex.NGC1976) with { V_Mag = (Half)magnitude };
+
+        OverlayEngine.PassesMagnitudeCutoff(in obj, cutoff: 1.0).ShouldBe(passes);
     }
 
     [Fact]

@@ -794,6 +794,35 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// <b>A star without a magnitude that no star catalogue lists is a faint one to the click too.</b> HH 30's star
+        /// waits for a field under half a degree, as it does in the overlay.
+        /// </summary>
+        [Theory]
+        [InlineData(1.0, false)]
+        [InlineData(0.4, true)]
+        public async Task ATapNamesAStarOfUnknownBrightnessOnlyOnANarrowField(double fovDeg, bool named)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var db = await SharedCatalogDB.InitAsync(ct);
+            db.TryLookupByIndex("HH 30", out var star).ShouldBeTrue();
+            Half.IsNaN(star.V_Mag).ShouldBeTrue();
+
+            // The field is the short side of the image area, which a first paint measures.
+            var (probe, probeState, probeDoc, _) = await NewViewerOnAsync(renderer, star.Index, ct);
+            probe.Render(probeDoc, probeState);
+            var shortSide = Math.Min(probe.ImageArea.Width, probe.ImageArea.Height);
+
+            var (viewer, state, document, _) = await NewViewerOnAsync(renderer, star.Index, ct, scaleDeg: fovDeg / shortSide);
+            viewer.Render(document, state);
+            var (x, y) = ObjectOnScreen(viewer, state);
+
+            TapAt(viewer, x, y);
+
+            (state.SelectedObject?.Index == star.Index).ShouldBe(named, state.SelectedObject?.Name);
+        }
+
+        /// <summary>
         /// The highlight is drawn, and drawn with the OVERLAY OFF -- the resolver needs only a WCS and
         /// the catalogue, so an object can be selected at every rung of the context ladder, and a
         /// selection that draws nothing cannot be told from a click that missed.

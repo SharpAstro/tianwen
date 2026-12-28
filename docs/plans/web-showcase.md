@@ -484,7 +484,7 @@ the no-op base). All three now work on web, built by SHARING the desktop logic, 
   differs (CPU primitives vs the Vulkan instanced-ellipse pipeline, which WebGL has no analogue for; a
   hand-maintained mirror exactly like `TryDrawShapeMarker` mirrors the GPU selection ellipse). Ellipses
   are traced via `OverlayEngine.ComputeEllipseScreenAxes` (true sky PA, from the candidate, the
-  projected `OverlayItem` drops PA), stars as crosses, labels via `PlaceLabelsBestEffort`. Candidate
+  projected `OverlayItem` drops PA), stars as crosses, labels via `PlaceMapLabels` (since 2026-12-28). Candidate
   gather is cached on a quantized-centre/FOV/layer/pins key (synchronous, single-threaded WASM has no
   background thread, so unlike VkSkyMapTab's async gather it walks inline, but only on a meaningful view
   change; panning within a cell just re-projects). `WebSkyMapTab` overrides `RenderObjectOverlay` to

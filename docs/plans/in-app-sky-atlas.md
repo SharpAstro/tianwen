@@ -598,9 +598,11 @@ locking the release scope was *"as long as we track everything we skipped in a p
   - **Decided (owner, 2026-10-27, #709): the catalogue search applies the overlay's MAGNITUDE cutoff.**
     A catalogue click names only what the overlay draws at that field of view, through
     `OverlayEngine.GetExtendedMagCutoff` / `GetStarMagCutoff` (with the constellation-figure floor, and
-    an object with no magnitude passing) at the SAME field the overlay's gather uses
-    (`OverlayEngine.ViewFieldArcmin`); the hover wash and the right-click menu share the resolver, so
-    they take it too. Pinned by `ViewerObjectSelectionTests.ATapNeverNamesAnObjectFainterThanTheFieldsCutoff`.
+    `OverlayEngine.PassesMagnitudeCutoff` saying which objects with no magnitude pass) at the SAME field
+    the overlay's gather uses (`OverlayEngine.ViewFieldArcmin`); the hover wash and the right-click menu
+    share the resolver, so they take it too. Pinned by
+    `ViewerObjectSelectionTests.ATapNeverNamesAnObjectFainterThanTheFieldsCutoff` and
+    `ATapNamesAStarOfUnknownBrightnessOnlyOnANarrowField`.
     Clicking a STAR is a different resolver (below), which takes no cutoff.
 - ~~**Clicking a STAR is a different resolver.**~~ **DONE 2026-10-27 (#708).** The frame's stars
   (`IPreviewSource.Findings.Stars`) are DETECTED CENTROIDS, not catalogue entries, so it is a
@@ -929,6 +931,48 @@ drawn as a stray line from its other end towards the culled vertex's out-of-volu
 across the view, one level dark and unnoticed until a test held the grid to drawing NOTHING on the
 ground (`SkyMapHorizonCullGpuTests`). `skymap_line.vert` marks a culled vertex (`vProjected`) and the
 fragment stage discards the segment.
+
+## The search and the labels (2026-12-28)
+
+Two reports from the web atlas in one evening: "Seagull" and "Thor's Helmet" found nothing, and round the Hyades a heap of names lay on
+one spot.
+
+**The search.**
+
+- It runs at every letter, from the second on, on every host (`SkyMapSearchInteraction`, `SkyMapSearchActions.FilterResults`). The two
+  names were not in the catalogue: where they come from now, and why the map does not write them, is
+  `docs/plans/object-imagery.md`, "The names people use".
+- **An empty list says why it is empty**: nothing typed yet, a catalogue still loading, or nothing found. "Type to search catalog..."
+  stood there for all three, so the search looked as if it had not run.
+- **The index is built from a loaded catalogue only** (`ICelestialObjectDB.IsInitialized`). The window can be open before that, and an
+  index of the few entries there were by then would have stayed for the session.
+- **A row says the object's own name where one fits as well** as the name that was found: "horse" finds the "Horsehead Nebula", not the
+  "Horse head nebula", which comes first by the alphabet.
+- **A name is found by any part of it, at every letter** (`SkyMapSearchState.Names`). It was only where nothing BEGAN with the same
+  letters, so one name could hide a hundred: with "Galaxy Cen A" in the catalogue, "galaxy" would have listed that and no other. The
+  designations are too many for this and are still looked through only where nothing begins with what was typed. (Of 259,000 entries
+  6,300 are names. A search costs 0.2 to 1.7 ms on a desktop, and 4 to 7 ms where the designations are looked through.)
+- **An apostrophe may be curly, or left out.** The index is compared letter by letter, so "cats eye" found nothing. A query's
+  apostrophes are straightened, and names are compared without them.
+
+**The labels.**
+
+- **Every host places them by `OverlayEngine.PlaceMapLabels`.** With few objects in view a label looks for a free side of its object; in
+  a crowded view it keeps its own side, so that it does not jump about under a pan, and gives way where a more important one stands.
+  **No label is drawn over another in either.** The desktop had the choice and the browser only the second way, which until then drew
+  every label at its side whatever stood there.
+- **An object's name gives way to a planet's, a comet's and a radiant's** (`SkyMapTab.LabelReservations`), which are drawn before it and
+  look at nothing: "Uranus" stood on "IC 2016" in the same view. The names of the constellations and the grid's numbers are a dim
+  ground under all of them and stay as they are.
+- **The host's selection is placed first** (`placeFirst`, `SkyMapState.HostSelection`): the viewer draws no name beside the ring of
+  an object the map names, so that label does not give way to a more important one.
+- **A label begins outside its marker.** The circle and the cross grow with the screen's density, and the gap did not: at 175 % a name
+  began inside its circle.
+- **A star of unknown brightness counts as a faint one** where no star catalogue lists it (`OverlayEngine.PassesMagnitudeCutoff`, asked by
+  the atlas, the viewer's overlay and the pointer). An object without a magnitude passes at every field, which is right for a large
+  nebula and put the infrared star behind a jet of Lynds 1551 on a map twenty degrees wide, where a star has to be of the first
+  magnitude. 821 entries, most of them stars that an observer once took for a nebula and that kept their NGC or IC number, wait
+  now for a field under half a degree. A bright star whose row lacks the number is in a star catalogue and stays.
 
 ## Hover highlight: rules in full (moved from CLAUDE.md)
 

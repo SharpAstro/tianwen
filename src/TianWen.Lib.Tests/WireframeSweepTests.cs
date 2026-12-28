@@ -42,8 +42,8 @@ namespace TianWen.Lib.Tests;
 /// profile's names, not the discovered or connected device rows). DSN-1 v4's stateful controls are swept in the states that
 /// open them: the Session tab running (the Warn banner, locked switches), the polar setup, and each question asked in place
 /// after the press a host routes (a cooled camera's switch turned off, with its device rows shown through the tab's
-/// reachability seam; an OTA's Remove; the Sun's Goto; a running session's Abort). The map's own text is judged only where the overlay engine placed it with collision
-/// avoidance (<c>SkyMapTab.PlacedMapLabels</c>); the best-effort placer the CPU map uses overlaps by design and stays
+/// reachability seam; an OTA's Remove; the Sun's Goto; a running session's Abort). The map's own text is judged only where a painter promised that nothing drawn after
+/// it covers it (<c>SkyMapTab.PlacedMapLabels</c>); the map's labels, which a panel may cover, stay
 /// out, see <c>SkyChromeOnly</c>. What the sweep cannot see: anything a GPU pipeline draws (the GPU atlas's labels
 /// included), and any state the scenarios below do not put on screen. The sweep is written up in
 /// docs/architecture/widgets-and-controls.md, "The wireframe sweep".
@@ -127,6 +127,15 @@ public class WireframeSweepTests
             search.Interaction = new SkyMapSearchInteraction(search, db, commit: () => { }, close: () => { }, requestRedraw: () => { });
             SkyMapSearchActions.OpenSearch(search, db, new TextInputFocus());
             search.SearchInput.OnTextChanged?.Invoke("NGC 7");
+        }),
+        // The same window over a name nobody knows: the sentence that says so and what to type instead.
+        ["sky map, search finds nothing"] = SkyMap((tab, planner, db) =>
+        {
+            var search = tab.State.Search;
+            search.Interaction = new SkyMapSearchInteraction(search, db, commit: () => { }, close: () => { }, requestRedraw: () => { });
+            SkyMapSearchActions.OpenSearch(search, db, new TextInputFocus());
+            search.SearchInput.Text = "Nebula of my grandmother";
+            search.SearchInput.OnTextChanged?.Invoke(search.SearchInput.Text);
         }),
         // The layer palette with its key hints, over a map with the search closed.
         ["sky map, layer palette"] = SkyMap((tab, _, _) => tab.State.ShowLayerPalette = true),
@@ -564,6 +573,7 @@ public class WireframeSweepTests
     {
         ["session"] = ["M8", "M42", "Start Session"],
         ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
+        ["sky map, search finds nothing"] = ["Nothing", "found.", "Sh2-101."],
         ["live session, a prompt asks"] = ["Manual flat panel", "Skip", "Continue"],
         ["live session, observing"] = ["Observing", "40s left", "Downloading #24\u2026", "Abort"],
         ["live session, focused"] = ["Calibrating Guider", "40s left", "Downloading #24\u2026", "Abort"],
@@ -691,13 +701,12 @@ public class WireframeSweepTests
     // What the map draws lies where the sky puts it: a constellation's name runs off the edge, a grid label sits
     // under the layer palette, and none of that is a layout. The map is drawn first, so everything before the
     // first control that is not of the map is the map, and the rules are asked of the chrome after it.
-    // Of the map's own text, one kind is judged: a catalogue label the overlay engine placed WITH collision avoidance
-    // (OverlayEngine.PlaceLabels), whose promise is that no two overlap and none lies under what is drawn after it. The
-    // map's own placer is the best-effort one (PlaceLabelsBestEffort: Stellarium-style, overlaps accepted by design, and a
-    // label under a panel is covered, not cut), so those stay out, as do the planet, comet and constellation names, the grid
-    // numbers and everything a GPU pipeline draws, which this renderer does not see. SkyMapTab.PlacedMapLabels says which
-    // placer put each label where. Today the atlas places every label best-effort, so no swept frame holds a Collision entry
-    // and the judgement is mechanism-only until a painter records one; TheCollisionPlacedLabelJudgementBites drives it.
+    // Of the map's own text, one kind is judged: a catalogue label recorded as LabelPlacement.Collision, whose promise is that no
+    // two overlap and none lies under what is drawn after it. The map's own labels (OverlayEngine.PlaceMapLabels) promise the first
+    // half only, since a label under a panel is covered, not cut, so those stay out here and SkyMapObjectOverlayRenderTests holds
+    // them apart. So do the planet, comet and constellation names, the grid numbers and everything a GPU pipeline draws, which this
+    // renderer does not see. No swept frame holds a Collision entry, and the judgement is mechanism-only until a painter records
+    // one; TheCollisionPlacedLabelJudgementBites drives it.
     private static WireframeOptions SkyChromeOnly(WireframeFrame frame)
         => SkyChromeOnly(frame, _sky?.PlacedMapLabels ?? []);
 
@@ -1505,8 +1514,8 @@ public class WireframeSweepTests
                     && action.EndsWith("PanelBackground", StringComparison.Ordinal);
     }
 
-    // Two map texts that overlap, as the best-effort placer lets them. Judged only when the engine says it placed them with
-    // collision avoidance, whose promise they would break.
+    // Two map texts that overlap. Judged only when they are recorded as placed with collision avoidance, whose promise they
+    // would break.
     private static (WireframeFrame Frame, SkyMapTab<RgbaImage>.PlacedMapLabel[] Boxes) OverlappingMapLabels(
         SkyMapTab<RgbaImage>.LabelPlacement placement)
     {

@@ -592,15 +592,14 @@ measured where it stands".
 
 **The Sky Map's own text.** The map draws where the sky puts things, so most of its text is not a layout: a constellation name
 runs off the edge, a grid number sits under the palette. `SkyChromeOnly` keeps everything painted before the first control
-that is not of the map out of the judgement, with one exception: a catalogue label that `OverlayEngine.PlaceLabels` placed.
-That placer promises no two labels overlap and none lies under what is drawn after it, so the promise is checked.
-`PlaceLabelsBestEffort`, which the CPU atlas uses, is Stellarium-style: labels overlap by design and one under a panel is
-covered, not cut, so it stays out, as do the planet, comet and constellation names, the grid numbers and everything a GPU
-pipeline draws. `SkyMapTab.PlacedMapLabels` records which placer put each label where, and each entry carries its
-`LabelPlacement`. Today the CPU map records only best-effort labels, so the collision-placed judgement has nothing to judge
-on this renderer until a painter that places with collision avoidance records `LabelPlacement.Collision` entries (the viewer's
-overlay engine and the GPU atlas place that way, and neither records here, nor does the sweep see the GPU one). The mechanism
-is in place and the doc says so rather than pretending.
+that is not of the map out of the judgement, with one exception: a catalogue label recorded as `LabelPlacement.Collision`,
+whose promise is that no two overlap and none lies under what is drawn after it. The map's own labels
+(`OverlayEngine.PlaceMapLabels`, the one way of every host) promise the first half only: one under a panel is covered, not cut. So
+they stay out here, and `SkyMapObjectOverlayRenderTests.NoLabelStandsOverAnother` holds them apart over views of the real sky. The
+planet, comet and constellation names, the grid numbers and everything a GPU pipeline draws stay out too.
+`SkyMapTab.PlacedMapLabels` records each label with its `LabelPlacement`. No painter records a `Collision` entry today, so the
+sweep's own judgement has nothing to judge on this renderer until one does. The mechanism is in place and the doc says so rather
+than pretending.
 
 **Adding a tab or a state.** Add a `Draw` to `Scenarios` under the name the report will use (a tab-wide state is its own
 entry, such as `sky map, search open`), putting the state on screen the way a user would (open the popover through its

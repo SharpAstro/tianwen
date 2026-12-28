@@ -23,6 +23,10 @@ public static class SkyMapSearchActions
     /// <summary>Max rows shown in the Object-tab results list.</summary>
     public const int MaxResults = 30;
 
+    /// <summary>Whether enough is typed to be looked for: two letters, an apostrophe not counted.</summary>
+    internal static bool IsEnoughToLookFor(string typed)
+        => !string.IsNullOrWhiteSpace(typed) && WithoutApostrophes(WithStraightApostrophes(typed)).Length >= 2;
+
     // Pixel distance (screen-space) within which a click on the sky map snaps
     // to a nearby catalog object. 20 px matches Stellarium's default feel; 
     // precise enough for stars, forgiving enough for DSO clicks.
@@ -52,20 +56,27 @@ public static class SkyMapSearchActions
         SkyMapSearchState search, ICelestialObjectDB db, TextInputFocus focus, ICometRepository? comets = null)
     {
         search.IsOpen = true;
-
-        // Build the index once per catalog load. The autocomplete list is canonical + common names
-        // (~200 K entries); comets add a few thousand more. Rebuild if comets arrived after the first open.
-        var cometsPending = comets is { All.Length: > 0 } && search.CometEntries.Count == 0;
-        if (search.SearchIndex.IsDefaultOrEmpty || cometsPending)
-        {
-            search.SearchIndex = BuildSearchIndex(search, db, comets);
-        }
+        EnsureSearchIndex(search, db, comets);
 
         // Seeded with the box's own value, which is what selects it: opening a search means "search for
         // something else", so the first keystroke should replace what is in there rather than append to
         // it. One call, because seeding and selecting are one act -- this used to be a Focus followed by
         // the caller's own SelectAll, which is the arrangement DIR.Lib 9.2 closed.
         focus.Focus(search.SearchInput, search.SearchInput.Text);
+    }
+
+    // Build the index once per catalog load. The autocomplete list is canonical + common names
+    // (~200 K entries); comets add a few thousand more. Rebuild if comets arrived after the first open.
+    // Never from a catalog that is still loading (ICelestialObjectDB.IsInitialized says why): the window can be
+    // open by then, and an index of the few entries there were would have stayed for the whole session. So the
+    // first letter after the load asks here too.
+    private static void EnsureSearchIndex(SkyMapSearchState search, ICelestialObjectDB db, ICometRepository? comets)
+    {
+        var cometsPending = comets is { All.Length: > 0 } && search.CometEntries.Count == 0;
+        if (db.IsInitialized && (search.SearchIndex.IsDefaultOrEmpty || cometsPending))
+        {
+            search.SearchIndex = BuildSearchIndex(search, db, comets);
+        }
     }
 
     // Merge the catalog autocomplete list with comet designations + common names, keeping the result sorted
@@ -106,21 +117,39 @@ public static class SkyMapSearchActions
             {
                 AddCometKey($"{canonical} ({commonName})", idx, display);
                 AddCometKey($"{canonical}/{commonName}", idx, display);
-                aliases.Add((commonName, idx, display));
+                aliases.Add((WithoutApostrophes(commonName), idx, display));
             }
         }
         search.CometAliases = aliases.DrainToImmutable();
+
+        var names = ImmutableArray.CreateBuilder<(string Bare, string Name)>();
+        foreach (var name in db.CommonNames)
+        {
+            names.Add((WithoutApostrophes(name), name));
+        }
 
         // Meteor showers are events in a static table, not in the DB: their names go in the index and resolve through
         // MeteorShowerIdentity (a real catalogue entry of the same spelling still wins, as for a comet).
         foreach (var shower in MeteorShowerTable.All)
         {
             entries.Add(shower.Name);
+            names.Add((WithoutApostrophes(shower.Name), shower.Name));
         }
 
         entries.Sort(StringComparer.OrdinalIgnoreCase);
+        search.Names = names.DrainToImmutable();
         return [.. entries];
     }
+
+    /// <summary>
+    /// What was typed, with every kind of apostrophe as the straight one the names are stored with: a tablet's keyboard types the
+    /// curly one by itself.
+    /// </summary>
+    private static string WithStraightApostrophes(string typed)
+        => typed.Replace('\u2019', '\'').Replace('\u2018', '\'').Replace('\u02BC', '\'').Replace('\u00B4', '\'').Replace('`', '\'');
+
+    // A person leaves the sign out as often as not, so the names are compared without it on both sides.
+    private static string WithoutApostrophes(string name) => name.Replace("'", "");
 
     /// <summary>Close the modal. Keeps the info panel so the user still sees the selection.</summary>
     /// <param name="focus">
@@ -142,7 +171,7 @@ public static class SkyMapSearchActions
     }
 
     /// <summary>
-    /// Resolve the search results for <paramref name="query"/> from the catalog + comet index. With
+    /// Resolve the search results for <paramref name="typed"/> from the catalog + comet index. With
     /// Tycho-2 in the catalog the index is ~2.5M entries; we exploit the fact that
     /// <see cref="ICelestialObjectDB.CreateAutoCompleteList"/> returns its entries sorted
     /// ordinal-ignore-case to binary-search the prefix range in O(log N), then scan the contiguous prefix
@@ -152,12 +181,15 @@ public static class SkyMapSearchActions
     /// <see cref="SkyMapSearchInteraction.Query"/>; the shared <see cref="DIR.Lib.SearchInteraction{TResult}"/>
     /// owns the result list, selected index, and scroll reset.
     /// </summary>
-    public static ImmutableArray<SkyMapSearchResult> FilterResults(SkyMapSearchState search, ICelestialObjectDB db, string query)
+    public static ImmutableArray<SkyMapSearchResult> FilterResults(SkyMapSearchState search, ICelestialObjectDB db, string typed)
     {
-        if (string.IsNullOrWhiteSpace(query) || query.Length < 2)
+        if (!IsEnoughToLookFor(typed))
         {
             return [];
         }
+
+        var query = WithStraightApostrophes(typed);
+        var bare = WithoutApostrophes(query);
 
         // Virtual TYC path: the ~2.5M Tycho-2 stars deliberately don't appear in
         // the autocomplete list (would balloon the sort to ~5M entries with ~120MB
@@ -169,6 +201,7 @@ public static class SkyMapSearchActions
             return tycResults;
         }
 
+        EnsureSearchIndex(search, db, comets: null);
         var index = search.SearchIndex;
         var candidates = new List<(string Entry, int Score)>(capacity: MaxResults * 2);
 
@@ -220,27 +253,37 @@ public static class SkyMapSearchActions
         //     Emits the DISPLAY string, so the resolve below finds it in CometEntries unchanged.
         foreach (var (alias, _, display) in search.CometAliases)
         {
-            var score = alias.Length == query.Length && alias.Equals(query, StringComparison.OrdinalIgnoreCase) ? 100
-                : alias.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 90
-                : alias.Contains(query, StringComparison.OrdinalIgnoreCase) ? 40
-                : 0;
+            var score = NameScore(alias, bare);
             if (score > 0)
             {
                 candidates.Add((display, score));
             }
         }
 
+        // 1c. All the names there are, ALWAYS too and for the same reason: "The Running Man Nebula" must not stand hidden behind
+        //     the "Running Man Cluster" for not beginning with the words. Anywhere in the name, and with no apostrophe on either
+        //     side ("thors helmet"), which the scans above, letter by letter, cannot do.
+        foreach (var (withoutApostrophes, name) in search.Names)
+        {
+            var score = NameScore(withoutApostrophes, bare);
+            if (score > 0)
+            {
+                candidates.Add((name, score));
+            }
+        }
+
         // 2. Substring fallback: only run when prefix yielded nothing -- with
-        //    millions of entries a Contains scan is hundreds of ms, so we skip
-        //    it when the prefix already produced anything useful.
-        if (candidates.Count == 0)
+        //    259,000 entries a Contains scan is 4 to 7 ms on a desktop (2026-12-28), against 2 ms at most for all of the above, so we skip
+        //    it when the prefix already produced anything useful. A part of a name, from 1b or 1c, does not count as
+        //    that: "1157" is a part of "LDN 1157 IRS", and of a hundred designations.
+        if (candidates.TrueForAll(static c => c.Score <= PartOfNameScore))
         {
             for (var i = 0; i < index.Length; i++)
             {
                 var entry = index[i];
                 if (entry.Contains(query, StringComparison.OrdinalIgnoreCase))
                 {
-                    candidates.Add((entry, 40));
+                    candidates.Add((entry, PartOfNameScore));
                     if (candidates.Count >= MaxResults * 2)
                     {
                         break;
@@ -273,7 +316,7 @@ public static class SkyMapSearchActions
             {
                 if (!seenIndices.Add(obj.Index)) continue;
                 results.Add(new SkyMapSearchResult(
-                    Display: entry,
+                    Display: obj.CommonNames.Contains(entry) ? entry : OwnNameThatFits(obj, bare, NameScore(WithoutApostrophes(entry), bare)) ?? entry,
                     Index: obj.Index,
                     ObjType: obj.ObjectType,
                     VMag: (float)obj.V_Mag));
@@ -335,7 +378,7 @@ public static class SkyMapSearchActions
             return false;
         }
 
-        var trimmed = token.Trim();
+        var trimmed = WithStraightApostrophes(token.Trim());
         if (CometSearchKeys.TryResolve(comets, trimmed, out var cometIndex, out var cometDisplay))
         {
             return CommitResult(search, skyMap, db,
@@ -397,6 +440,35 @@ public static class SkyMapSearchActions
             }
             candidates.Add((entry, score));
         }
+    }
+
+    /// <summary>How well a name answers a query, in the scale of <see cref="ScanPrefix"/>: the whole name, its beginning, a part of it, or 0.</summary>
+    private static int NameScore(string name, string query)
+        => name.Length == query.Length && name.Equals(query, StringComparison.OrdinalIgnoreCase) ? 100
+            : name.StartsWith(query, StringComparison.OrdinalIgnoreCase) ? 90
+            : name.Contains(query, StringComparison.OrdinalIgnoreCase) ? PartOfNameScore
+            : 0;
+
+    /// <summary>The score of an entry that holds the query and does not begin with it.</summary>
+    private const int PartOfNameScore = 40;
+
+    /// <summary>
+    /// The first of the object's own names that answers the query at least so well, or null. The index holds names an object does not
+    /// have itself too (<see cref="ICelestialObjectDB.TryResolveCommonName"/>), and one of those must not stand in the row for the
+    /// name everyone knows: "horse" found "Horse head nebula" before "Horsehead Nebula".
+    /// </summary>
+    private static string? OwnNameThatFits(in CelestialObject obj, string bareQuery, int atLeast)
+    {
+        string? first = null;
+        foreach (var name in obj.CommonNames)
+        {
+            if (NameScore(WithoutApostrophes(name), bareQuery) is var score && score > 0 && score >= atLeast
+                && (first is null || string.Compare(name, first, StringComparison.OrdinalIgnoreCase) < 0))
+            {
+                first = name;
+            }
+        }
+        return first;
     }
 
     /// <summary>
@@ -899,6 +971,7 @@ public static class SkyMapSearchActions
         // and a click there selected a cluster nobody could see. A pinned target is drawn whatever
         // its magnitude (a planned landmark) and stays clickable the same way.
         var magCutoff = OverlayEngine.GetExtendedMagCutoff(skyMap.FieldOfViewDeg * 60.0);
+        var starMagCutoff = OverlayEngine.GetStarMagCutoff(skyMap.FieldOfViewDeg * 60.0);
 
         // A copy for the local function below: an `in` parameter cannot be captured.
         var view = viewMatrix;
@@ -919,7 +992,7 @@ public static class SkyMapSearchActions
                 return;
             }
 
-            if (!Half.IsNaN(o.V_Mag) && (double)o.V_Mag > magCutoff
+            if (!OverlayEngine.PassesMagnitudeCutoff(in o, OverlayEngine.IsFaintStarWithoutMagnitude(in o) ? starMagCutoff : magCutoff)
                 && !IsPinned(o.Index, idx, pinnedCatalogIndices))
             {
                 return;
@@ -1098,7 +1171,8 @@ public static class SkyMapSearchActions
                         vMag = (float)o.V_Mag;
                         if (o.ObjectType.IsStar)
                         {
-                            if (!float.IsNaN(vMag) && vMag > magLimit) continue;
+                            // One that only a catalogue of nebulae lists is no star of the field: the overlay draws it, by its own rule.
+                            if (!OverlayEngine.PassesMagnitudeCutoff(in o, float.IsNaN(vMag) ? starMagCutoff : magLimit)) continue;
                         }
                         else if (!IsDsoLayerClickable(o.ObjectType, o.Index, idx, skyMap, db, pinnedCatalogIndices))
                         {

@@ -35,6 +35,7 @@ public class MeteorShowerSearchAndPinTests
     {
         var db = Substitute.For<ICelestialObjectDB>();
         db.CreateAutoCompleteList().Returns([]);
+        db.IsInitialized.Returns(true); // empty, and loaded: from one that is still loading the atlas's search builds no index
         return db;
     }
 
@@ -99,7 +100,8 @@ public class MeteorShowerSearchAndPinTests
 
         search.SearchIndex.ShouldContain("Perseids");
         var hits = SkyMapSearchActions.FilterResults(search, db, "Perseids");
-        var hit = hits.ShouldHaveSingleItem();
+        hits.Select(h => h.Display).ShouldBe(["Perseids", "September epsilon Perseids"], "the shower of the name, then the one whose name holds it");
+        var hit = hits[0];
         hit.ObjType.ShouldBe(ObjectType.MeteorShower);
         hit.Index.ShouldBe(MeteorShowerIdentity.IndexOf(Perseids));
 
