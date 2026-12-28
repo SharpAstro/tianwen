@@ -115,6 +115,10 @@ Canonical example: `AppSignalHandler.PollCameraTelemetry` and `EquipmentTabState
   and whatever `b` was cleaning up unfinished. Canonical use:
   `PulseGuideTargetExtensions.PulseGuideAsync`, where `b` is the pulse on the other mount axis and
   dropping it leaves that axis running.
+- **A verb of the command line reports through `SynchronousProgress<T>`, never `Progress<T>`** (#3026). A console program has
+  no synchronization context, so `Progress<T>` posts every line to the thread pool: two lines come in whatever order the pool
+  takes them, and one still waiting there when the verb returns comes after its last word or never. On a busy machine a verb
+  that failed on a photo said "failed 1" without the line that says why. `AVerbSaysItsLinesInOrderTests` reads the sources.
 - **Never build the value for a `CompareExchange` inside the call.** An argument is evaluated before
   the call it is passed to, so `Interlocked.CompareExchange(ref _task, Task.Run(Work), null)` starts
   `Work` on **every** racing caller, not just the CAS winner. The losers return the winner's task and
