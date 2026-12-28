@@ -531,6 +531,13 @@ may answer: a packet that is cut short, or is no answer, no longer ends the sear
 now, as those for arm64 are, and run there and on anything newer. In the Linux and macOS downloads every program is marked as executable, so none needs a
 `chmod` first; without the mark on `tianwen-server` the GUI and the command line could not start it, in the Mac's disk image either.
 
+**A node that answers late is waited for.** On a busy computer the node of the last version could take longer than two
+seconds to answer the app after an update, and the app then went on with it as if it had started a new one. It is waited for
+now, and replaced as it should be, and the new node waits until the old one has let go. One that never answers is named as that.
+
+**A command says its last lines.** What a long command of `tianwen` reports could come out of order, and its last lines, the
+reason of a failure among them, could be missing.
+
 **A stack says which TianWen made it.** `SWCREATE` in the header of a stack, of its maps and of a calibration master names the version and the commit after the
 writer, and so do a stack's manifest and a dataset session's record (#3017). For who extends the library: `IntegrationFitsWriter.SoftwareCreator`,
 `MasterFrameBuilder.SoftwareCreator` and `SourceDetectionWriter.SoftwareCreator` are properties now and no constants.

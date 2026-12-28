@@ -1,4 +1,5 @@
 using System;
+using TianWen.Lib;
 using TianWen.Lib.Imaging.Enhancement;
 
 namespace TianWen.Cli;
@@ -24,7 +25,7 @@ internal static class EnhanceProgressConsole
     {
         var lastStep = -1;
         var lastPct = -1;
-        return new Progress<EnhanceProgress>(p =>
+        return new SynchronousProgress<EnhanceProgress>(p =>
         {
             // Step transition: always announce the new step and reset the sub-step
             // rate-limit so the next step's ticks print from scratch.

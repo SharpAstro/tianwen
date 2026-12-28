@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Hosting;
@@ -287,6 +288,44 @@ public class LocalNodeLauncherTests : IDisposable
         started.NodeId.ShouldNotBe("impostor");
         Path.TrimEndingDirectorySeparator(started.InstallFolder.ShouldNotBeNull())
             .ShouldBe(Path.TrimEndingDirectorySeparator(options.ServerDirectory), "the node started is this client's build");
+    }
+
+    /// <summary>
+    /// The same node, up but slow to answer its first ask, as a loaded machine makes one. The client gave up after that ask and started a node, which ended
+    /// again, for the slow one holds the lock; and the slow one was then taken for the one started (#3024). Told to stop, it still has that first answer to give, and
+    /// its lock with it: the node that follows waits for that (<see cref="NodeHolder.TakeLockAsync"/>).
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnIdleNodeOfAnotherBuildThatIsSlowToAnswerIsReplacedAllTheSame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (options, folder) = Isolated();
+        await using var stop = new StopsNodes(options.SocketPath);
+        await using var other = await ImpostorNode.StartAsync(options.SocketPath, NodeWire.Version, holdsHardware: false, ct,
+            firstAnswerDelay: TimeSpan.FromSeconds(6), installFolder: Path.Combine(folder, "another-install"), buildWrittenUtc: DateTimeOffset.UtcNow);
+
+        var node = await Launcher(options).FindOrStartAsync(ct);
+
+        node.Outcome.ShouldBeOneOf([LocalNodeOutcome.Started, LocalNodeOutcome.StartedWithTheClient], node.Message);
+        other.ShutdownRequests.ShouldBe(1);
+        node.Node.ShouldNotBeNull().NodeId.ShouldNotBe("impostor");
+    }
+
+    /// <summary>What listens on the socket and never answers holds its lock, so no node could be started there: the client says what it met, and starts none.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ANodeThatListensAndNeverAnswersIsReportedAsThat()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (options, _) = Isolated();
+        Directory.CreateDirectory(Path.GetDirectoryName(options.SocketPath).ShouldNotBeNull());
+        using var silent = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        silent.Bind(new UnixDomainSocketEndPoint(options.SocketPath));
+        silent.Listen();
+
+        var node = await Launcher(options with { ReadyBudget = TimeSpan.FromSeconds(1) }).FindOrStartAsync(ct);
+
+        node.Outcome.ShouldBe(LocalNodeOutcome.CouldNotStart, node.Message);
+        node.Message.ShouldContain($"listens on {options.SocketPath} but did not answer");
     }
 
     [Fact(Timeout = 120_000)]
