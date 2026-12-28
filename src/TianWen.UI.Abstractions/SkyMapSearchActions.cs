@@ -971,6 +971,7 @@ public static class SkyMapSearchActions
         // and a click there selected a cluster nobody could see. A pinned target is drawn whatever
         // its magnitude (a planned landmark) and stays clickable the same way.
         var magCutoff = OverlayEngine.GetExtendedMagCutoff(skyMap.FieldOfViewDeg * 60.0);
+        var starMagCutoff = OverlayEngine.GetStarMagCutoff(skyMap.FieldOfViewDeg * 60.0);
 
         // A copy for the local function below: an `in` parameter cannot be captured.
         var view = viewMatrix;
@@ -991,7 +992,7 @@ public static class SkyMapSearchActions
                 return;
             }
 
-            if (!Half.IsNaN(o.V_Mag) && (double)o.V_Mag > magCutoff
+            if (!OverlayEngine.PassesMagnitudeCutoff(in o, OverlayEngine.IsFaintStarWithoutMagnitude(in o) ? starMagCutoff : magCutoff)
                 && !IsPinned(o.Index, idx, pinnedCatalogIndices))
             {
                 return;
@@ -1170,7 +1171,8 @@ public static class SkyMapSearchActions
                         vMag = (float)o.V_Mag;
                         if (o.ObjectType.IsStar)
                         {
-                            if (!float.IsNaN(vMag) && vMag > magLimit) continue;
+                            // One that only a catalogue of nebulae lists is no star of the field: the overlay draws it, by its own rule.
+                            if (!OverlayEngine.PassesMagnitudeCutoff(in o, float.IsNaN(vMag) ? starMagCutoff : magLimit)) continue;
                         }
                         else if (!IsDsoLayerClickable(o.ObjectType, o.Index, idx, skyMap, db, pinnedCatalogIndices))
                         {

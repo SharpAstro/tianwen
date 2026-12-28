@@ -43,6 +43,9 @@ public sealed class SkyMapObjectOverlayRenderTests
             bool showAllOverlays)
             => RenderObjectOverlayPrimitive(db, contentRect, baseFontSize,
                 site, clipBelowHorizon, plannerState, showAllOverlays);
+
+        // The names the last frame drew before the objects': planets, comets, radiants.
+        public RectF32[] NamesBefore => [.. LabelReservations().Select(r => new RectF32(r.X, r.Y, r.W, r.H))];
     }
 
     [Fact]
@@ -174,5 +177,96 @@ public sealed class SkyMapObjectOverlayRenderTests
         tab.Render(state, content, time);
         tab.OverlayLabelsPending.ShouldBeTrue("a pan is motion just as much as a zoom is");
         LabelRegions().ShouldBe(0);
+    }
+
+    // The middle of a night of this month at the test site, and the map looking at one place of it, at rest.
+    private static OverlayTestSkyMapTab At(
+        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night)
+    {
+        night = new DateTimeOffset(2026, month, 21, 0, 0, 0, TimeSpan.FromHours(1));
+        var state = new PlannerState { ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
+        var time = new FakeTimeProviderWrapper(night);
+        var content = new RectF32(0, 0, renderer.Width, renderer.Height);
+        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true };
+        tab.State.ShowObjectOverlay = true;
+        tab.Render(state, content, time);
+        (tab.State.CenterRA, tab.State.CenterDec, tab.State.FieldOfViewDeg) = (ra, dec, fov);
+        tab.Render(state, content, time); // the view moved, so this frame has no labels
+        tab.Render(state, content, time);
+        return tab;
+    }
+
+    private static string[] LabelsOf(OverlayTestSkyMapTab tab)
+        => [.. tab.GetRegisteredRegions().Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action)
+            .Where(a => a.StartsWith("SkyMapObjectLabel:", StringComparison.Ordinal)).Select(a => a["SkyMapObjectLabel:".Length..])];
+
+    /// <summary>
+    /// The browser's map drew every label at its own fixed side whether another stood there or not. In the reported view (2026-12-28,
+    /// twenty degrees about the Hyades at 175 %) six names lay on Lynds 1551 and three on T Tauri, and none could be read.
+    /// </summary>
+    [Theory]
+    [InlineData("hyades", 12, 4.5, 16.0, 20.0, 1.75f)] // the report
+    [InlineData("hyades-100", 12, 4.5, 16.0, 20.0, 1f)]
+    [InlineData("lynds-1551", 12, 4.526, 18.13, 0.45, 1.75f)] // narrow enough for the stars behind its jets
+    [InlineData("orion", 12, 5.6, -3.0, 25.0, 1.5f)]
+    [InlineData("sagittarius", 6, 18.0, -24.0, 30.0, 1.5f)]
+    [InlineData("half-the-sky", 6, 18.0, 20.0, 90.0, 1f)] // crowded: the labels keep their sides, and give way
+    public async Task NoLabelStandsOverAnother(string name, int month, double ra, double dec, double fov, float dpi)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var renderer = new RgbaImageRenderer(1400, 900);
+
+        var tab = At(renderer, db, month, ra, dec, fov, dpi, out _);
+        HomeSharingTests.Keep(renderer, "labels-" + name);
+
+        var boxes = tab.PlacedMapLabels.ConvertAll(l => l.Box);
+        boxes.Count.ShouldBeGreaterThan(3, "labels are what this is about");
+        boxes.Where((box, i) => boxes.Skip(i + 1).Any(other => Overlap(box, other))).Count()
+            .ShouldBe(0, $"labels over another, of {boxes.Count}: {string.Join(", ", LabelsOf(tab))}");
+    }
+
+    private static bool Overlap(RectF32 a, RectF32 b)
+        => a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+    /// <summary>
+    /// A planet's name is drawn before the objects' names, by a routine that looks at nothing: in the reported view "Uranus" stood on
+    /// "IC 2016". An object's name gives way to it, and to a comet's and a radiant's, which come the same way.
+    /// </summary>
+    [Fact]
+    public async Task AnObjectsNameGivesWayToAPlanets()
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var renderer = new RgbaImageRenderer(1400, 900);
+
+        var tab = At(renderer, db, 12, 4.5, 16.0, 20.0, 1.75f, out _);
+
+        var uranus = tab.NamesBefore.ShouldHaveSingleItem();
+        tab.PlacedMapLabels.Count.ShouldBeGreaterThan(3);
+        tab.PlacedMapLabels.Where(l => Overlap(l.Box, uranus)).ShouldBeEmpty(string.Join(", ", LabelsOf(tab)));
+    }
+
+    /// <summary>
+    /// The stars behind the jets of Lynds 1551 have no magnitude in the catalogue, and one without a magnitude was drawn at every
+    /// field, where a star has to be of the first magnitude. They wait for a narrow field, for the eye and for the pointer alike.
+    /// </summary>
+    [Theory]
+    [InlineData(20.0, false)]
+    [InlineData(0.45, true)]
+    public async Task AStarOfUnknownBrightnessWaitsForANarrowField(double fov, bool shown)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex("HH 30", out var star).ShouldBeTrue();
+        star.ObjectType.IsStar.ShouldBeTrue("the catalogue has the star under the jet's number");
+        Half.IsNaN(star.V_Mag).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+
+        var tab = At(renderer, db, 12, star.RA, star.Dec, fov, 1.75f, out var night);
+
+        LabelsOf(tab).Contains(star.DisplayName).ShouldBe(shown, string.Join(", ", LabelsOf(tab)));
+        var search = new SkyMapSearchState();
+        SkyMapSearchActions.SelectObjectByClick(search, tab.State, db, 48.0, 11.0, night, SiteContext.Create(48.0, 11.0, night),
+            renderer.Width / 2f, renderer.Height / 2f, tab.State.CurrentViewMatrix,
+            SkyMapProjection.PixelsPerRadian(renderer.Height, fov), renderer.Width / 2f, renderer.Height / 2f, preferPointSource: true);
+        (search.InfoPanel?.Index == star.Index).ShouldBe(shown, search.InfoPanel?.Name);
     }
 }

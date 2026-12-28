@@ -953,6 +953,23 @@ one spot.
 - **An apostrophe may be curly, or left out.** The index is compared letter by letter, so "cats eye" found nothing. A query's
   apostrophes are straightened, and names are compared without them.
 
+**The labels.**
+
+- **Every host places them by `OverlayEngine.PlaceMapLabels`.** With few objects in view a label looks for a free side of its object; in
+  a crowded view it keeps its own side, so that it does not jump about under a pan, and gives way where a more important one stands.
+  **No label is drawn over another in either.** The desktop had the choice and the browser only the second way, which until then drew
+  every label at its side whatever stood there.
+- **An object's name gives way to a planet's, a comet's and a radiant's** (`SkyMapTab.LabelReservations`), which are drawn before it and
+  look at nothing: "Uranus" stood on "IC 2016" in the same view. The names of the constellations and the grid's numbers are a dim
+  ground under all of them and stay as they are.
+- **A label begins outside its marker.** The circle and the cross grow with the screen's density, and the gap did not: at 175 % a name
+  began inside its circle.
+- **A star of unknown brightness counts as a faint one** where no star catalogue lists it (`OverlayEngine.PassesMagnitudeCutoff`, asked by
+  the atlas, the viewer's overlay and the pointer). An object without a magnitude passes at every field, which is right for a large
+  nebula and put the infrared star behind a jet of Lynds 1551 on a map twenty degrees wide, where a star has to be of the first
+  magnitude. 821 entries, most of them stars that an observer once took for a nebula and that kept their NGC or IC number, wait
+  now for a field under half a degree. A bright star whose row lacks the number is in a star catalogue and stays.
+
 ## Hover highlight: rules in full (moved from CLAUDE.md)
 
 **A hover highlight and the click MUST come from one resolver, or they will disagree.**

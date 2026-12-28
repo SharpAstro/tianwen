@@ -66,6 +66,7 @@ namespace TianWen.UI.Abstractions
         private readonly List<OverlayCandidate> _primOverlayCandidates = [];
         private readonly List<OverlayItem> _primOverlayItems = [];
         private bool _primOverlayHasKey;
+        private bool _primLabelsFindFreeSides; // which way the last placement went (OverlayEngine.PlaceMapLabels)
         private PrimOverlayKey _primOverlayKey;
 
         // The pinned set is asked for twice per frame (the comet layer and the overlay pass) and
@@ -179,16 +180,33 @@ namespace TianWen.UI.Abstractions
         /// <inheritdoc cref="PrimOverlayProjectMs"/>
         internal double PrimOverlayLabelMs { get; private set; }
 
+        // The names this frame has drawn before the objects' (the planets', the comets' and the radiants'), with the corner and the
+        // size of each. Measured in LabelReservations, so a frame that places no label (the browser's, while the view moves) pays nothing.
+        private readonly List<(string Name, float X, float Y, float Size)> _namesDrawn = [];
+        private readonly List<(float X, float Y, float W, float H)> _labelReservations = [];
+
         /// <summary>
-        /// The host's own content as a label reservation, or null when nothing covers the map. Both
+        /// What an object's name gives way to on every surface, good for this frame: the host's own content where it covers the map,
+        /// and the names drawn already, whose layers look at nothing ("Uranus" stood on "IC 2016", 2026-12-28). Both
         /// overlay paths build it here so a label cannot be kept clear on one surface and sliced on
         /// the other. See <see cref="SkyMapState.OccludedByHost"/> for why a marker may go under the
         /// photograph and a name may not.
         /// </summary>
-        protected IReadOnlyList<(float X, float Y, float W, float H)>? HostOccluderReservation
-            => State.OccludedByHost is { } r && r.Width > 0f && r.Height > 0f
-                ? [(r.X, r.Y, r.Width, r.Height)]
-                : null;
+        protected IReadOnlyList<(float X, float Y, float W, float H)> LabelReservations()
+        {
+            _labelReservations.Clear();
+            if (State.OccludedByHost is { } r && r.Width > 0f && r.Height > 0f)
+            {
+                _labelReservations.Add((r.X, r.Y, r.Width, r.Height));
+            }
+            foreach (var (name, x, y, size) in _namesDrawn)
+            {
+                // In whole pixels: a planet creeps on with the clock, and must not have every label placed anew at each frame
+                // (the desktop places them when a box has changed).
+                _labelReservations.Add((MathF.Floor(x), MathF.Floor(y), MathF.Ceiling(MeasureLabelRun(name, size)) + 1f, MathF.Ceiling(size * 1.2f) + 1f));
+            }
+            return _labelReservations;
+        }
 
         /// <summary>
         /// The cache key for a given view, for tests that need to count key changes across a gesture
@@ -326,7 +344,7 @@ namespace TianWen.UI.Abstractions
                 arcminToPixels, ppr, cxView, cyView, dpiScale, fovAlpha, clipBelowHorizon, site);
             PrimOverlayMarkerMs += System.Diagnostics.Stopwatch.GetElapsedTime(markerStart).TotalMilliseconds;
 
-            // Pass 2: labels via the shared best-effort placement (stable slots) + DrawText, over the
+            // Pass 2: labels via the map's shared placement (OverlayEngine.PlaceMapLabels) + DrawText, over the
             // items projected once above -- skipped entirely while the view is moving, which is where
             // roughly half of a gesture's frame time was going.
             OverlayLabelsPending = viewMoved;
@@ -339,7 +357,7 @@ namespace TianWen.UI.Abstractions
             var lineH = labelSize * 1.2f;
             var pictureMarkWidth = PictureMarkAdvance(labelSize);
             var labelStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            OverlayEngine.PlaceLabelsBestEffort(_primOverlayItems, labelSize, 4f, MeasureLabelRun,
+            OverlayEngine.PlaceMapLabels(ref _primLabelsFindFreeSides, _primOverlayItems, labelSize, 4f, MeasureLabelRun,
                 label =>
                 {
                     var (item, lx, ly, maxLineW, labelH) = label;
@@ -391,7 +409,7 @@ namespace TianWen.UI.Abstractions
                             _ => EmitSelectAt(objX, objY, InputModifier.None));
                     }
                 },
-                reservedRegions: HostOccluderReservation, pictureMarkWidth: pictureMarkWidth);
+                reservedRegions: LabelReservations(), pictureMarkWidth: pictureMarkWidth);
             PrimOverlayLabelMs += System.Diagnostics.Stopwatch.GetElapsedTime(labelStart).TotalMilliseconds;
         }
 

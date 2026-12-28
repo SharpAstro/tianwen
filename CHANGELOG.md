@@ -99,6 +99,12 @@ found nothing, since the catalogues the names come from do not have them. 572 na
 too, from the titles English Wikipedia forwards to each object's article; the map and the panel still say IC 2177 and NGC 2359. The atlas
 finds a name by any part of it, with its apostrophe curly, straight or left out ("cats eye"), and says so when it finds nothing.
 
+**The names of the atlas's objects no longer lie over each other** (#3027). The web atlas put every label at a fixed side of its object
+whether one stood there or not, so six names lay on one spot at Lynds 1551. It places them as the desktop does now, and in a crowded view,
+on both, the less important label gives way, as every one does to a planet's, a comet's and a meteor shower's name. A label no longer
+begins inside its own circle on a screen of high density, and the faint stars without a magnitude behind such nebulae show only where the
+view is narrower than half a degree.
+
 **A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
 beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
 so a galaxy's protected core keeps them, and the training's truth plates do too.

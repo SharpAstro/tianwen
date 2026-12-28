@@ -569,8 +569,37 @@ public static class OverlayEngine
         > 120.0 => 2.5,   // 2-5 degrees: naked-eye bright
         > 60.0 => 4.0,    // 1-2 degrees: moderate
         > 30.0 => 5.5,    // 0.5-1 degrees
-        _ => 7.0           // < 0.5 degrees: show fainter stars
+        _ => FaintestStarMagCutoff // < 0.5 degrees: show fainter stars
     };
+
+    /// <summary>
+    /// Whether an object is bright enough for a field with this magnitude cutoff: the one rule of the viewer's overlay, the map's
+    /// gather and what the map's pointer lands on.
+    /// </summary>
+    /// <remarks>
+    /// <para>An object nobody gave a magnitude passes at every field, because the large nebulae have none, and so does a star of a star
+    /// catalogue, a bright one whose row lacks the number (481 of the Bright Star Catalogue's).</para>
+    /// <para><b>A star only a catalogue of nebulae or clusters lists, and without a magnitude, is a faint one</b>: the infrared source
+    /// that drives a jet (HH 30 IRS, LDN 1551 IRS 5), or the star an observer once took for a nebula (NGC 1554). It passed at every field
+    /// too, and put "LDN 1551 IRS 5 3rd Component" on a map twenty degrees wide where a star has to be brighter than magnitude 1
+    /// (reported 2026-12-28). It now waits for the cutoff of the narrowest fields.</para>
+    /// </remarks>
+    public static bool PassesMagnitudeCutoff(in CelestialObject obj, double cutoff)
+        => !Half.IsNaN(obj.V_Mag)
+            ? (double)obj.V_Mag <= cutoff
+            : !IsFaintStarWithoutMagnitude(in obj) || cutoff >= FaintestStarMagCutoff;
+
+    /// <summary>
+    /// A star without a magnitude that no star catalogue lists: see <see cref="PassesMagnitudeCutoff"/>. An association, a cluster and
+    /// a stream carry the star sign in their type too and are no star.
+    /// </summary>
+    public static bool IsFaintStarWithoutMagnitude(in CelestialObject obj)
+        => Half.IsNaN(obj.V_Mag) && IsStarType(obj.ObjectType) && !IsExtendedObjectType(obj.ObjectType)
+            && obj.ObjectType is not (ObjectType.ClusterStar or ObjectType.Stream)
+            && obj.Index.ToCatalog() is not (Catalog.HR or Catalog.HD or Catalog.HIP or Catalog.Tycho2 or Catalog.Pl);
+
+    // The star cutoff of the narrowest fields (GetStarMagCutoff): what a star of unknown brightness has to wait for.
+    private const double FaintestStarMagCutoff = 7.0;
 
     /// <summary>
     /// The faintest a CONSTELLATION-FIGURE star may be and still be drawn, whatever the field of view.
@@ -850,7 +879,7 @@ public static class OverlayEngine
                         effectiveMagCutoff = FigureStarMagCutoff;
                     }
 
-                    if (!Half.IsNaN(obj.V_Mag) && (double)obj.V_Mag > effectiveMagCutoff)
+                    if (!PassesMagnitudeCutoff(in obj, effectiveMagCutoff))
                     {
                         continue;
                     }
@@ -1357,7 +1386,7 @@ public static class OverlayEngine
                     // so nearly every object paid for a cross-index lookup and was then dropped on
                     // magnitude.
                     var effectiveMagCutoffEarly = isStar ? starMagCutoff : magCutoff;
-                    var magPasses = Half.IsNaN(obj.V_Mag) || (double)obj.V_Mag <= effectiveMagCutoffEarly;
+                    var magPasses = PassesMagnitudeCutoff(in obj, effectiveMagCutoffEarly);
                     var typePasses = isExtended || isStar;
 
                     // A pinned target bypasses both gates. Answered against the pre-expanded closure
@@ -2004,41 +2033,17 @@ public static class OverlayEngine
                     continue;
                 }
 
-                var cx = item.ScreenX;
-                var cy = item.ScreenY;
-
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
                 var lineH = labelSize * 1.2f;
                 var totalH = lineH * item.LabelLines.Count;
 
-                (float X, float Y)[] positions =
-                [
-                    (cx + labelPad + 6f, cy - totalH / 2f),                 // 0 = right
-                    (cx - maxLineW - labelPad - 6f, cy - totalH / 2f),      // 1 = left
-                    (cx - maxLineW / 2f, cy - totalH - labelPad - 6f),      // 2 = above
-                    (cx - maxLineW / 2f, cy + labelPad + 6f),               // 3 = below
-                ];
-
                 // Start from the item's stable preferred slot so the same object keeps
                 // the same label side across frames: otherwise panning causes labels to
                 // fight for position 0 and reshuffle every frame.
-                var startSlot = item.LabelSlotHint & 3;
-
                 for (var p = 0; p < 4; p++)
                 {
-                    var posIdx = (startSlot + p) & 3;
-                    var (lx, ly) = positions[posIdx];
-                    var overlaps = false;
-                    foreach (var (px, py, pw, ph) in placedLabels)
-                    {
-                        if (lx < px + pw && lx + maxLineW > px && ly < py + ph && ly + totalH > py)
-                        {
-                            overlaps = true;
-                            break;
-                        }
-                    }
-
-                    if (!overlaps)
+                    var (lx, ly) = LabelCorner(item, item.LabelSlotHint + p, maxLineW, totalH, labelPad);
+                    if (IsFree(placedLabels, lx, ly, maxLineW, totalH))
                     {
                         drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
                         placedLabels.Add((lx, ly, maxLineW, totalH));
@@ -2062,18 +2067,17 @@ public static class OverlayEngine
     }
 
     /// <summary>
-    /// Stellarium-style best-effort label placement: each item is drawn at the
-    /// slot dictated by its <see cref="OverlayItem.LabelSlotHint"/> (a deterministic
-    /// function of the catalog index), with no inter-label collision check. Labels
-    /// that happen to overlap simply overlap, which is what Stellarium does. The
-    /// advantage is O(N) time and rock-stable placement under panning (the slot is
-    /// a function of the item alone, so it never reshuffles frame-to-frame).
+    /// The labels of a crowded map: each item's label goes to the side its <see cref="OverlayItem.LabelSlotHint"/> says (a pure
+    /// function of the catalog index) and to no other, and gives way where a more important label already stands. So a label is drawn
+    /// or not, but never jumps to another side while the map is panned, and no label is drawn over another.
     /// </summary>
     /// <remarks>
-    /// The FITS viewer keeps <see cref="PlaceLabels"/> because far fewer objects
-    /// are in frame and overlapping labels materially hurt readability there; on
-    /// the sky map, a full-FOV scan can return hundreds of candidates and the
-    /// O(N^2) collision scan dominates the overlay cost.
+    /// <para>Until 2026-12-28 there was no test between labels at all ("Stellarium-style"), for its O(N^2) cost over the hundreds of
+    /// candidates of a wide field. That cost is not there to save: a label is tested against the labels DRAWN, at most
+    /// <paramref name="maxLabels"/> of them, and what a label costs is measuring its text. The browser placed every label this way at
+    /// every zoom, and around Lynds 1551 six of them stood on one spot, none of them readable.</para>
+    /// <para>A label that gives way takes no place of the cap, so the next one gets it. Only so many are looked at
+    /// (<see cref="LabelTriesPerPlace"/> for each place), which bounds a field where nearly all of them stand on one spot.</para>
     /// </remarks>
     public static void PlaceLabelsBestEffort(
         IReadOnlyList<OverlayItem> items,
@@ -2085,67 +2089,36 @@ public static class OverlayEngine
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
         float pictureMarkWidth = 0f)
     {
+        // A reserved box belongs to something more important than a catalog name (the mount reticle's label, the host's
+        // photograph), so it is there before the first label.
+        var placedLabels = new List<(float X, float Y, float W, float H)>();
+        if (reservedRegions is { Count: > 0 })
+        {
+            placedLabels.AddRange(reservedRegions);
+        }
         var labelCount = 0;
+        var tries = 0;
         var order = LabelOrder.Build(items);
         try
         {
             while (order.TryPop(out var item))
             {
-                if (labelCount >= maxLabels || item.LabelLines.Count == 0)
+                if (labelCount >= maxLabels || tries >= maxLabels * (long)LabelTriesPerPlace || item.LabelLines.Count == 0)
                 {
                     break;
                 }
+                tries++;
 
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
-                var lineH = labelSize * 1.2f;
-                var totalH = lineH * item.LabelLines.Count;
-
-                // Slot is a pure function of the catalog index (see OverlayItem.LabelSlotHint),
-                // so a given object always labels on the same side across frames.
-                var slot = item.LabelSlotHint & 3;
-                float lx, ly;
-                switch (slot)
+                var totalH = labelSize * 1.2f * item.LabelLines.Count;
+                var (lx, ly) = LabelCorner(item, item.LabelSlotHint, maxLineW, totalH, labelPad);
+                if (!IsFree(placedLabels, lx, ly, maxLineW, totalH))
                 {
-                    case 1: // left
-                        lx = item.ScreenX - maxLineW - labelPad - 6f;
-                        ly = item.ScreenY - totalH / 2f;
-                        break;
-                    case 2: // above
-                        lx = item.ScreenX - maxLineW / 2f;
-                        ly = item.ScreenY - totalH - labelPad - 6f;
-                        break;
-                    case 3: // below
-                        lx = item.ScreenX - maxLineW / 2f;
-                        ly = item.ScreenY + labelPad + 6f;
-                        break;
-                    default: // 0 = right
-                        lx = item.ScreenX + labelPad + 6f;
-                        ly = item.ScreenY - totalH / 2f;
-                        break;
-                }
-
-                // Best-effort placement has no inter-label collision check (overlapping labels
-                // are accepted, Stellarium-style), but a reserved box belongs to something more
-                // important than a catalog name (the mount reticle label); drop the few labels
-                // that would land on it rather than letting them bury it.
-                if (reservedRegions is { Count: > 0 })
-                {
-                    var blocked = false;
-                    foreach (var (px, py, pw, ph) in reservedRegions)
-                    {
-                        if (lx < px + pw && lx + maxLineW > px && ly < py + ph && ly + totalH > py)
-                        {
-                            blocked = true;
-                            break;
-                        }
-                    }
-                    if (blocked)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
+                placedLabels.Add((lx, ly, maxLineW, totalH));
                 labelCount++;
             }
         }
@@ -2153,6 +2126,85 @@ public static class OverlayEngine
         {
             order.Dispose();
         }
+    }
+
+    /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw.</summary>
+    private const int LabelTriesPerPlace = 4;
+
+    /// <summary>At or under so many objects in view, a map's labels start to look for a free side (<see cref="PlaceMapLabels"/>).</summary>
+    internal const int FreeSideEnter = 60;
+
+    /// <summary>Over so many objects in view they stop. Apart from <see cref="FreeSideEnter"/>, so a pinch that hovers about one
+    /// count does not flip every label between the two ways.</summary>
+    internal const int FreeSideExit = 100;
+
+    /// <summary>
+    /// The sky map's labels, placed the one way every host places them: with few objects in view a label looks for a free side of its
+    /// object (<see cref="PlaceLabels"/>), in a crowded view it keeps its own side or gives way (<see cref="PlaceLabelsBestEffort"/>).
+    /// </summary>
+    /// <remarks>
+    /// One rule in one place because it was in one HOST: the desktop chose between the two and the browser only ever had the second, so
+    /// the same view was readable in one and not in the other (reported 2026-12-28).
+    /// </remarks>
+    /// <param name="freeSides">Which of the two the host's last placement was; the host keeps it from frame to frame.</param>
+    /// <inheritdoc cref="PlaceLabels"/>
+    public static void PlaceMapLabels(
+        ref bool freeSides,
+        IReadOnlyList<OverlayItem> items,
+        float labelSize,
+        float labelPad,
+        Func<string, float, float> measureText,
+        Action<PlacedLabel> drawLabelLines,
+        IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
+        float pictureMarkWidth = 0f)
+    {
+        freeSides = items.Count <= (freeSides ? FreeSideExit : FreeSideEnter);
+        if (freeSides)
+        {
+            PlaceLabels(items, labelSize, labelPad, measureText, drawLabelLines,
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth);
+        }
+        else
+        {
+            PlaceLabelsBestEffort(items, labelSize, labelPad, measureText, drawLabelLines,
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth);
+        }
+    }
+
+    /// <summary>
+    /// Where a label block of this size stands on one side of its object: 0 right, 1 left, 2 above, 3 below (any number, taken by its
+    /// last two bits). It starts clear of a circle or a cross, whose size follows the screen's density while the pad does not: at 175 %
+    /// a circle reaches 14 px and a label that began 10 px from the centre began inside it. An ellipse may fill the screen, so its name
+    /// stays by the centre.
+    /// </summary>
+    private static (float X, float Y) LabelCorner(OverlayItem item, int side, float width, float height, float labelPad)
+    {
+        var marker = item.Marker;
+        var gap = MathF.Max(labelPad + 6f, marker.Kind switch
+        {
+            OverlayMarkerKind.Circle => marker.RadiusPx + labelPad,
+            OverlayMarkerKind.Cross => marker.ArmPx + labelPad,
+            _ => 0f,
+        });
+        return (side & 3) switch
+        {
+            1 => (item.ScreenX - width - gap, item.ScreenY - height / 2f),
+            2 => (item.ScreenX - width / 2f, item.ScreenY - height - gap),
+            3 => (item.ScreenX - width / 2f, item.ScreenY + gap),
+            _ => (item.ScreenX + gap, item.ScreenY - height / 2f),
+        };
+    }
+
+    private static bool IsFree(List<(float X, float Y, float W, float H)> taken, float x, float y, float w, float h)
+    {
+        foreach (var (px, py, pw, ph) in taken)
+        {
+            if (x < px + pw && x + w > px && y < py + ph && y + h > py)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>
