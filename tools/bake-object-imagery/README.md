@@ -57,9 +57,24 @@ Every rule was measured first; the numbers are in the plan's "P0 measured" secti
 No pixels are baked. Licences differ per file and the files change upstream; the table carries the file
 name and the credit, and the client asks Wikimedia for a standard thumbnail width at runtime.
 
+## The names people use
+
+```bash
+dotnet run --project tools/bake-object-imagery/BakeObjectImagery.csproj -c Release -- \
+  --names src/TianWen.Lib/Astrometry/Catalogs/object_names.tsv \
+  --from src/TianWen.Lib/Astrometry/Catalogs/object_articles.gs.gz
+```
+
+With `--names` the tool only reads the article table, and asks which titles Wikipedia forwards to each article in it: "Seagull
+Nebula" to `IC 2177`, "Thor's Helmet" to `NGC 2359`. Those that are names, and that the catalogue does not have, go into the file, and
+the atlas's search finds the objects by them. It takes about ten minutes, most of them the pauses Wikipedia asks for. **The diff of the
+file is the review**: a line that is no name of its object goes into `ObjectNameTable.Struck` with the reason, not out of the file, or
+the next bake brings it back. Run it after a bake of the articles, and after a refresh of OpenNGC or SIMBAD (a name they bring then is
+theirs). The rules and what they were measured on: `docs/plans/object-imagery.md`, "The names people use".
+
 ## Being a good client
 
 Requests go one at a time, with a pause between them, under a User-Agent naming this project, which is what
-Wikimedia's policy asks of a bulk client. A throttle, a server error or a timeout is retried with a growing
+Wikimedia's policy asks of a bulk client (`--user-agent` gives another). A throttle, a server error or a timeout is retried with a growing
 pause and honours `Retry-After`; a request timeout is told apart from cancellation by the token, not by the
 exception type (the lesson `bake-comets` paid for).

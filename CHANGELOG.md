@@ -94,6 +94,11 @@ comes out as well and its nebula stays (#2897), for about 65 seconds: the photo'
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.
 
+**The atlas finds an object by the name people use for it** (#3027). "Seagull", "Thor's Helmet", "Heart Nebula", "Pacman" and "47 Tucanae"
+found nothing, since the catalogues the names come from do not have them. 572 names of 307 objects are added for the search, the planner's
+too, from the titles English Wikipedia forwards to each object's article; the map and the panel still say IC 2177 and NGC 2359. The atlas
+finds a name by any part of it, with its apostrophe curly, straight or left out ("cats eye"), and says so when it finds nothing.
+
 **A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
 beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
 so a galaxy's protected core keeps them, and the training's truth plates do too.

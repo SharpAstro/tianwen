@@ -930,6 +930,29 @@ across the view, one level dark and unnoticed until a test held the grid to draw
 ground (`SkyMapHorizonCullGpuTests`). `skymap_line.vert` marks a culled vertex (`vProjected`) and the
 fragment stage discards the segment.
 
+## The search and the labels (2026-12-28)
+
+Two reports from the web atlas in one evening: "Seagull" and "Thor's Helmet" found nothing, and round the Hyades a heap of names lay on
+one spot.
+
+**The search.**
+
+- It runs at every letter, from the second on, on every host (`SkyMapSearchInteraction`, `SkyMapSearchActions.FilterResults`). The two
+  names were not in the catalogue: where they come from now, and why the map does not write them, is
+  `docs/plans/object-imagery.md`, "The names people use".
+- **An empty list says why it is empty**: nothing typed yet, a catalogue still loading, or nothing found. "Type to search catalog..."
+  stood there for all three, so the search looked as if it had not run.
+- **The index is built from a loaded catalogue only** (`ICelestialObjectDB.IsInitialized`). The window can be open before that, and an
+  index of the few entries there were by then would have stayed for the session.
+- **A row says the object's own name where one fits as well** as the name that was found: "horse" finds the "Horsehead Nebula", not the
+  "Horse head nebula", which comes first by the alphabet.
+- **A name is found by any part of it, at every letter** (`SkyMapSearchState.Names`). It was only where nothing BEGAN with the same
+  letters, so one name could hide a hundred: with "Galaxy Cen A" in the catalogue, "galaxy" would have listed that and no other. The
+  designations are too many for this and are still looked through only where nothing begins with what was typed. (Of 259,000 entries
+  6,300 are names. A search costs 0.2 to 1.7 ms on a desktop, and 4 to 7 ms where the designations are looked through.)
+- **An apostrophe may be curly, or left out.** The index is compared letter by letter, so "cats eye" found nothing. A query's
+  apostrophes are straightened, and names are compared without them.
+
 ## Hover highlight: rules in full (moved from CLAUDE.md)
 
 **A hover highlight and the click MUST come from one resolver, or they will disagree.**

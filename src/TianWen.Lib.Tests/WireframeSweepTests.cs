@@ -128,6 +128,15 @@ public class WireframeSweepTests
             SkyMapSearchActions.OpenSearch(search, db, new TextInputFocus());
             search.SearchInput.OnTextChanged?.Invoke("NGC 7");
         }),
+        // The same window over a name nobody knows: the sentence that says so and what to type instead.
+        ["sky map, search finds nothing"] = SkyMap((tab, planner, db) =>
+        {
+            var search = tab.State.Search;
+            search.Interaction = new SkyMapSearchInteraction(search, db, commit: () => { }, close: () => { }, requestRedraw: () => { });
+            SkyMapSearchActions.OpenSearch(search, db, new TextInputFocus());
+            search.SearchInput.Text = "Nebula of my grandmother";
+            search.SearchInput.OnTextChanged?.Invoke(search.SearchInput.Text);
+        }),
         // The layer palette with its key hints, over a map with the search closed.
         ["sky map, layer palette"] = SkyMap((tab, _, _) => tab.State.ShowLayerPalette = true),
         // A selected atlas object: the info panel for the catalogue object with the longest common name of a few known ones.
@@ -564,6 +573,7 @@ public class WireframeSweepTests
     {
         ["session"] = ["M8", "M42", "Start Session"],
         ["sky map, the Sun's goto asks"] = ["Unfiltered Sun?"],
+        ["sky map, search finds nothing"] = ["Nothing", "found.", "Sh2-101."],
         ["live session, a prompt asks"] = ["Manual flat panel", "Skip", "Continue"],
         ["live session, observing"] = ["Observing", "40s left", "Downloading #24\u2026", "Abort"],
         ["live session, focused"] = ["Calibrating Guider", "40s left", "Downloading #24\u2026", "Abort"],

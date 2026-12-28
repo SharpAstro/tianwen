@@ -63,6 +63,9 @@ internal sealed class FakeCelestialObjectDB : ICelestialObjectDB
     public Task EnsureTycho2DataLoadedAsync(CancellationToken cancellationToken = default)
         => Task.CompletedTask;
 
+    /// <summary>Whether the catalogue has loaded: true, but for a test of what is asked of one before that.</summary>
+    public bool IsInitialized { get; set; } = true;
+
     public int LastInitProcessed => 0;
     public int LastInitFailed => 0;
 

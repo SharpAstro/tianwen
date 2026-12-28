@@ -567,6 +567,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // Independent of every other phase (it reads its own resource and touches nothing shared until
         // the join below), so it decompresses alongside them.
         var articlesTask = Task.Run(() => ReadObjectArticlesAsync(cancellationToken), cancellationToken);
+        var namesTask = Task.Run(() => ReadObjectNamesAsync(cancellationToken), cancellationToken);
         _tycho2BulkLoadTask = Task.Run(ReadTycho2BulkAsync, cancellationToken);
 
         // Same trick for the NGC catalogs: LZ-decompress them in the background so that
@@ -792,10 +793,22 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         }
         _lastInitPhaseTimings.Add(("hd-hip-cross", phaseSw.Elapsed));
 
+        // The names people use and no catalogue has, last: a name one of the catalogues brings is that catalogue's, and the SIMBAD
+        // merge's snapshot was baked without these. Into the names the catalogue answers to, not into the objects (ObjectNameTable).
+        phaseSw.Restart();
+        foreach (var (name, index) in await namesTask)
+        {
+            if (!_objectsByCommonName.ContainsKey(name) && ResolveToDirectIndex(index) is var named && named != 0)
+            {
+                _objectsByCommonName.AddLookupEntry(name, named);
+            }
+        }
+        _lastInitPhaseTimings.Add((_objectNamesUnreadable ? "object-names:unreadable" : "object-names", phaseSw.Elapsed));
+
         // Kick off the sorted auto-complete list bake in the background. At this point every
         // input the bake reads is frozen for the lifetime of this instance: _objectsByIndex
         // and _crossIndexLookuptable are append-only during init (no further mutation after
-        // hd-hip-cross), and _objectsByCommonName likewise. The bake therefore needs no
+        // hd-hip-cross), and _objectsByCommonName likewise since the names above. The bake therefore needs no
         // synchronisation with the rest of init; it runs in parallel with the (possibly
         // already-finished) Tycho-2 bulk wait. First caller of CreateAutoCompleteList awaits
         // the result; if init was kicked off well before search opens, the bake is done by
@@ -895,6 +908,28 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     }
 
     private volatile bool _objectArticlesUnreadable;
+
+    /// <summary>
+    /// The names of <see cref="ObjectNameTable"/>, or none where the file is not there, did not arrive or cannot be read: an enrichment
+    /// the catalogue goes without, as it does without its articles (<see cref="ReadObjectArticlesAsync"/>).
+    /// </summary>
+    private async Task<List<(string Name, CatalogIndex Index)>> ReadObjectNamesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var stream = await _dataFiles.OpenAsync(ObjectNameTable.FileName, cancellationToken);
+            return stream is null ? [] : ObjectNameTable.Read(stream);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException)
+        {
+            // Listed and not fetched, or a line that is no name and designation.
+        }
+
+        _objectNamesUnreadable = true;
+        return [];
+    }
+
+    private volatile bool _objectNamesUnreadable;
 
     /// <summary>
     /// Hot phase: decompresses the small (~1.2 MB) HIP→TYC and HD→TYC cross-reference arrays.

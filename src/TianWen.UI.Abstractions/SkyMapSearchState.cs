@@ -69,6 +69,14 @@ public class SkyMapSearchState
     public ImmutableArray<(string Alias, CatalogIndex Index, string Display)> CometAliases { get; set; } = [];
 
     /// <summary>
+    /// The names in <see cref="SearchIndex"/>, without its designations, each with itself less its apostrophes: what is looked for at
+    /// every letter ANYWHERE in a name. They are 6,300 of its 259,000 entries, of which a letter can afford the beginnings only.
+    /// So "running man" finds "The Running Man Nebula" beside the "Running Man Cluster", and "thors helmet" finds "Thor's Helmet".
+    /// Built with the index.
+    /// </summary>
+    public ImmutableArray<(string Bare, string Name)> Names { get; set; } = [];
+
+    /// <summary>
     /// Selected object: shown in the info panel after Enter / click / click-on-map.
     /// Null when no object is selected.
     /// </summary>

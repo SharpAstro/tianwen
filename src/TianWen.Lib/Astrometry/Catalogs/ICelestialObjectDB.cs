@@ -60,6 +60,10 @@ public readonly record struct Tycho2PrefixMatch(ushort Tyc1, ushort Tyc2, byte T
 
 public interface ICelestialObjectDB
 {
+    /// <summary>
+    /// The objects of a name: one a catalogue gives, or one people use and no catalogue has ("Seagull Nebula",
+    /// <c>object_names.tsv</c>), which is not among the object's own <see cref="CelestialObject.CommonNames"/>.
+    /// </summary>
     bool TryResolveCommonName(string name, out IReadOnlyList<CatalogIndex> matches);
 
     bool TryGetCrossIndices(CatalogIndex catalogIndex, out IReadOnlySet<CatalogIndex> crossIndices);
