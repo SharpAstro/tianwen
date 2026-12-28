@@ -161,7 +161,7 @@ public partial class Image
     {
         ArgumentNullException.ThrowIfNull(stars);
         options ??= ChannelOffsetOptions.Default;
-        return ChannelOffsets(stars.Count, OffsetCandidates(stars, options), reference, options, ground: null);
+        return ReadOffsets(stars.Count, OffsetCandidates(stars, options), reference, options, ground: null);
     }
 
     /// <summary>The stars a reading may take, the brightest first: bright enough, and with no other one on their ground. Nothing is asked of the pixels.</summary>
@@ -191,14 +191,14 @@ public partial class Image
         return (sigma, window, (int)MathF.Ceiling(3f * window) + 1);
     }
 
-    /// <summary><see cref="ChannelOffsets(StarList, CfaChannel, ChannelOffsetOptions?)"/> over the <paramref name="candidates"/> chosen for it.</summary>
+    /// <summary><see cref="ChannelOffsets"/> over the <paramref name="candidates"/> chosen for it.</summary>
     /// <param name="starsOffered">How many stars the caller's list held.</param>
     /// <param name="candidates">Of <see cref="OffsetCandidates"/>.</param>
     /// <param name="reference">The colour the others are measured against.</param>
     /// <param name="options">The gates.</param>
     /// <param name="ground">Where this image holds data round its stars only, what it holds; it says afterwards whether the reading went off it, and the answer is
     /// then none. Null for a whole frame.</param>
-    private ChannelOffsetsResult ChannelOffsets(
+    private ChannelOffsetsResult ReadOffsets(
         int starsOffered, List<ImagedStar> candidates, CfaChannel reference, ChannelOffsetOptions options, StarGround? ground)
     {
         var cfa = IsCfaMosaic;

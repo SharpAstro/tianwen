@@ -57,7 +57,7 @@ public partial class Image
     private const int LeastMoreStars = 32;
 
     /// <summary>
-    /// What a demosaic of this mosaic leaves of its colours' offsets: <see cref="ChannelOffsets(StarList, CfaChannel, ChannelOffsetOptions?)"/> of what
+    /// What a demosaic of this mosaic leaves of its colours' offsets: <see cref="ChannelOffsets"/> of what
     /// <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/> answers, to the bit, without demosaicing the whole frame.
     /// </summary>
     /// <param name="debayerAlgorithm">The demosaic asked about.</param>
@@ -107,7 +107,7 @@ public partial class Image
                 await DemosaicRoundAsync(debayerAlgorithm, candidates, made, parts, planes, cancellationToken);
                 made = parts;
                 var ground = new StarGround(made, StarPartReach);
-                var offsets = demosaiced.ChannelOffsets(stars.Count, candidates, CfaChannel.Green, options, ground);
+                var offsets = demosaiced.ReadOffsets(stars.Count, candidates, CfaChannel.Green, options, ground);
                 if (ground.IsLeft)
                 {
                     break;

@@ -110,7 +110,7 @@ public static class FrameRegistration
     /// Sculptor flats' condensation rings did exactly that to 52 of 154 subs.</para>
     /// </summary>
     /// <returns>The stars, and the frame they were found on: <paramref name="calibrated"/> itself when there is no mask or nothing in it, else the copy with
-    /// the known defects read as their neighbours. A reading taken at the stars' positions (<see cref="Image.ChannelOffsets(StarList, CfaChannel, ChannelOffsetOptions?)"/>)
+    /// the known defects read as their neighbours. A reading taken at the stars' positions (<see cref="Image.ChannelOffsets"/>)
     /// is taken on that frame, so a defect beside a star cannot bias it any more than it could bias the detection (#1993). The copy is the one
     /// detection already made, never a second.</returns>
     public static async Task<(StarList Stars, Image Masked)> FindStarsAsync(
