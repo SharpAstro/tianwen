@@ -16,6 +16,16 @@ dotnet test
 dotnet test TianWen.Lib.Tests --filter "FullyQualifiedName~Catalog"
 ```
 
+**A build outside CI runs no code analyzers** (#3031, `RunAnalyzersDuringBuild` in `src/Directory.Build.props`). Measured on
+2026-12-28 (win-x64, 16 cores, `TianWen.Lib`'s 1,280 files, processor time): 223 s without them, 843 s with them. Two of
+them take 97 % of the difference: the trim analyzer (`DynamicallyAccessedMembersAnalyzer`, IL2026 and its kin, on through
+`IsAotCompatible`) and CA2000 (`src/.editorconfig`). A session's test build compiled for 1,673 s in all, and with several
+sessions at it the machine was at 100 % for much of a day. The analyzers only report, and CI's build of the whole solution
+runs them over the same sources on every pull request (`AnalyzersRunOnCiTests` keeps it that way); the editor runs them too.
+Before a change that they are about (a new disposable class, reflection, a JSON type), ask for them:
+`dotnet build TianWen.Lib -p:RunAnalyzersDuringBuild=true`. Why the two take so long is not known: both follow the data
+through every method, so a few very long methods may be most of it.
+
 **Tests run on Microsoft.Testing.Platform (MTP), not VSTest.** xunit.v3 4.x dropped the VSTest
 bridge and the .NET 10 SDK refuses it outright ("Testing with VSTest target is no longer
 supported"), so the opt-in lives in `global.json` -- this repo's ONLY one, which also states the SDK

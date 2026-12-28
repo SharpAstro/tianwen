@@ -70,6 +70,9 @@ the dump and TRX ones: `docs/architecture/testing.md`.
 by `--filter`; the PR's checks are the full run. A whole local run needs the owner's ask or an intermittent failure to
 hunt. On a computer that is also in use, run them through `tools/run-capped.ps1`, a hard memory limit (`docs/architecture/testing.md`).
 
+**A build outside CI runs no code analyzers** (#3031; they were three quarters of `TianWen.Lib`'s compile). CI's `build` does; ask for them
+with `-p:RunAnalyzersDuringBuild=true` (`docs/architecture/testing.md`).
+
 Packages are versioned centrally in `Directory.Packages.props` (at the repo root), never in a `.csproj`.
 
 ## Sibling Libraries and Releases
