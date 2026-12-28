@@ -69,8 +69,9 @@ With `--names` the tool only reads the article table, and asks which titles Wiki
 Nebula" to `IC 2177`, "Thor's Helmet" to `NGC 2359`. Those that are names, and that the catalogue does not have, go into the file, and
 the atlas's search finds the objects by them. It takes about ten minutes, most of them the pauses Wikipedia asks for. **The diff of the
 file is the review**: a line that is no name of its object goes into `ObjectNameTable.Struck` with the reason, not out of the file, or
-the next bake brings it back. Run it after a bake of the articles, and after a refresh of OpenNGC or SIMBAD (a name they bring then is
-theirs). The rules and what they were measured on: `docs/plans/object-imagery.md`, "The names people use".
+the next bake brings it back. Two runs may differ, since Wikipedia is edited all the time: an hour apart it was one name more. Run it
+after a bake of the articles, and after a refresh of OpenNGC or SIMBAD (a name they bring then is theirs). The rules and what they were
+measured on: `docs/plans/object-imagery.md`, "The names people use".
 
 ## Being a good client
 

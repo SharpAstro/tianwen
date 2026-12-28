@@ -226,7 +226,7 @@ candidate for the same object; the part's own verification carries it, and a lis
 
 Reported from the web atlas: "Seagull" and "Thor's Helmet" typed into the search found nothing. The names of the catalogue come from
 OpenNGC and SIMBAD, and neither has these two. OpenNGC has 175 names, 403 with SIMBAD's `NAME ` identifiers (the bright stars' not
-counted), and of 208 nicknames in common use 103 were missing: Heart, Soul, Pacman, Running Chicken, Skull, Prawn, 47 Tucanae.
+counted), and of 208 nicknames in common use, picked by hand, 103 were missing: Heart, Soul, Pacman, Running Chicken, Skull, Prawn, 47 Tucanae.
 
 The article table already held the answer. The article verified for IC 2177 is titled "IC 2177", and Wikipedia forwards "Seagull
 Nebula" to it; the one for NGC 2359 is forwarded to from "Thor's Helmet", "Duck Head Nebula" and "Flying Eye Nebula". An article that
@@ -234,7 +234,7 @@ was verified by position is about our object, and so is every title that leads t
 has none for IC 2177.)
 
 `tools/bake-object-imagery --names` reads the table as it stands, asks for those titles (`prop=redirects`) and writes
-**`object_names.tsv`**, a name and a designation on a line, so that a review reads what a bake brought: 572 names of 307 objects, and 49
+**`object_names.tsv`**, a name and a designation on a line, so that a review reads what a bake brought: 573 names of 308 objects, and 50
 of the 103 are found. `ObjectNameTable` holds the rules:
 
 - **What is no name is left out**: a designation in any of its spellings, a title with a word in brackets, an abbreviation, and what
@@ -251,7 +251,7 @@ of the 103 are found. `ObjectNameTable` holds the rules:
   labels are drawn. So the map and the panel still say IC 2177, and a row of the search says the object's own name where that fits
   what was typed as well: "horse" finds the "Horsehead Nebula", not the "Horse head nebula".
 
-**What it does not reach** is the other 54: objects known only by a Sharpless, dark-cloud, van den Bergh or cometary-globule number (the
+**What it does not reach** is the other 53: objects known only by a Sharpless, dark-cloud, van den Bergh or cometary-globule number (the
 Tulip, the Flying Bat, the Lobster Claw, Wolf's Cave, Simeis 147), which the article bake does not ask for, and parts with an article of
 their own (the Elephant's Trunk, the Tadpoles, the Cone).
 
