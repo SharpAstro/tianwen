@@ -35,10 +35,12 @@ public static class IntegrationFitsWriter
     public const string RejectionMapSuffix = ".rejection.fits";
 
     /// <summary>Value stamped into the FITS <c>SWCREATE</c> header of every
-    /// master + rejection map this writer produces. Used by
+    /// master + map this writer produces: the writer's name, then the version and
+    /// commit of the library (<see cref="BuildInfo.Program"/>, #3017), so that two
+    /// stacks of one night can be told apart by what made them. Used by
     /// <see cref="IsTianWenMaster(string)"/> to discriminate our own outputs
     /// from arbitrary FITS files a user may have parked in the output dir.</summary>
-    public const string SoftwareCreator = "TianWen.Imaging.Stacking.Integrator";
+    public static string SoftwareCreator { get; } = $"TianWen.Imaging.Stacking.Integrator {BuildInfo.Program}";
 
     /// <summary>Prefix used to recognise <see cref="SoftwareCreator"/> values
     /// across versions (older masters were stamped

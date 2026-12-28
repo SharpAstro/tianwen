@@ -39,11 +39,12 @@ namespace TianWen.Lib.Imaging.Calibration;
 public static class MasterFrameBuilder
 {
     /// <summary>Stamped into every persisted master's <c>SWCREATE</c> by
-    /// <see cref="ProvenanceHeaders"/>. The <c>TianWen.</c> prefix is what
+    /// <see cref="ProvenanceHeaders"/>: the builder's name, then the version and commit of the
+    /// library (<see cref="BuildInfo.Program"/>, #3017). The <c>TianWen.</c> prefix is what
     /// <c>IntegrationFitsWriter.IsTianWenProduct</c> matches, so a cached calibration master parked
     /// where a scan can see it is recognised as our own output -- it used to inherit
     /// <c>SWCREATE='N.I.N.A. ...'</c> from its subs and pass as a raw calibration frame.</summary>
-    public const string SoftwareCreator = "TianWen.Imaging.Calibration.MasterFrameBuilder";
+    public static string SoftwareCreator { get; } = $"TianWen.Imaging.Calibration.MasterFrameBuilder {BuildInfo.Program}";
 
     /// <summary>
     /// The provenance cards every persisted master should carry (task #25): <c>SWCREATE</c>

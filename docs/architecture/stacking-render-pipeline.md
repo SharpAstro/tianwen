@@ -61,6 +61,14 @@ original subs, so the `STACK_N` check alone misses them, and they silently
 re-stack into a ghost master). The `ScanSummary` is reported on the progress
 channel -- silent re-ingestion was the footgun this closes.
 
+**Which program made it (#3017).** `SWCREATE` of a stack, of its maps and of a calibration
+master is the writer's name, then the library's version and commit
+(`TianWen.Imaging.Stacking.Integrator 12.0.0+e78565da`, `BuildInfo.Program`); the manifest's
+`CreatedBy` and a dataset session's `Program` in `stats/sessions.jsonl` say the same. Before
+2026-12-28 they had the name alone, and of two stacks of one night only the folder told which
+of four fixes that had landed within 26 hours was in it. The card says what made a file; it
+decides nothing: a step runs again by its own version, a session by its recipe.
+
 **What kind a frame is: its own word, else its folder's (2026-12-22).** The scan
 (`StackingPipeline.ScanFramesAsync`, the one the stack, the workbench's import page, its inspections and the grade read)
 takes `FRAMETYP` or `IMAGETYP` where the file states one it knows. A file that states none takes the kind the name of its folder
