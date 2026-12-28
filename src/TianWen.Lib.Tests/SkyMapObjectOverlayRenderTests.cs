@@ -233,33 +233,33 @@ public sealed class SkyMapObjectOverlayRenderTests
     /// (reported 2026-12-29). Zoomed out it names fewer, and what it names is what people know.
     /// </summary>
     [Theory]
-    [InlineData("desk", 1400, 900)]
-    [InlineData("phone", 390, 620)]
-    public async Task TheNamesThinOutAsTheMapIsZoomedOut(string pane, int width, int height)
+    [InlineData("desk", 1400u, 900u)]
+    [InlineData("phone", 390u, 620u)]
+    public async Task TheNamesThinOutAsTheMapIsZoomedOut(string pane, uint width, uint height)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         using var renderer = new RgbaImageRenderer(width, height);
 
         string[] Names(double fov)
         {
-            var tab = At(renderer, db, 6, 18.0, 10.0, fov, 1f, out _);
+            var tab = At(renderer, db, 6, 18.0, -10.0, fov, 1f, out _);
             HomeSharingTests.Keep(renderer, $"names-{pane}-{fov:0}");
             return LabelsOf(tab);
         }
 
-        var (near, mid, wide, all) = (Names(20.0), Names(45.0), Names(90.0), Names(150.0));
+        var (near, mid, wide, all) = (Names(30.0), Names(60.0), Names(90.0), Names(150.0));
 
         mid.Length.ShouldBeLessThan(near.Length, string.Join(", ", near));
         wide.Length.ShouldBeLessThan(mid.Length, string.Join(", ", mid));
-        all.Length.ShouldBeLessThanOrEqualTo(wide.Length, string.Join(", ", wide));
-        all.Length.ShouldBeInRange(3, 12, string.Join(", ", all));
+        all.Length.ShouldBeLessThan(wide.Length, string.Join(", ", wide));
+        all.Length.ShouldBeGreaterThanOrEqualTo(4, string.Join(", ", all));
         foreach (var names in new[] { wide, all })
         {
             names.Where(n => n.Any(char.IsAsciiDigit) && !(n[0] == 'M' && n.Skip(1).All(char.IsAsciiDigit))).ShouldBeEmpty("a bare number: " + string.Join(", ", names));
             names.ShouldBeUnique();
         }
-        wide.ShouldContain("Vega");
-        wide.ShouldContain("Eagle Nebula");
+        wide.ShouldContain("Lagoon Nebula");
+        wide.ShouldContain("Antares");
     }
 
     /// <summary>

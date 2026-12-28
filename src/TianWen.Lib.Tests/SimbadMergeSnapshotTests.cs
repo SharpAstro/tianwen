@@ -238,7 +238,7 @@ public class SimbadMergeSnapshotTests(ITestOutputHelper output)
     [InlineData("Pleiades", new[] { "Mel022", "M045" })]
     [InlineData("Andromeda Galaxy", new[] { "NGC0224", "M031" })]
     [InlineData("Orion Nebula", new[] { "NGC1976", "M042" })]
-    [InlineData("Cave Nebula", new[] { "C009", "Ced0201", "DG0179" })]
+    [InlineData("Cave Nebula", new[] { "C009" })] // not Ced 201, whatever SIMBAD says: ObjectNameTable.Usual
     public async Task GivenPopularNickname_WhenResolving_ThenEveryAssociatedCatalogIndexIsListed(string name, string[] expectedIds)
     {
         var db = new CelestialObjectDB();

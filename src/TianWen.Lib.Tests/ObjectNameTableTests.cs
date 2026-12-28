@@ -131,7 +131,7 @@ public class ObjectNameTableTests
 
         db.TryLookupByIndex("NGC 1977", out var runningMan).ShouldBeTrue();
 
-        runningMan.CommonNames.ShouldBe(["Running Man Nebula"], "not \"the Running Man Nebula\" beside it");
+        runningMan.CommonNames.ShouldHaveSingleItem("not \"the Running Man Nebula\" beside it").ShouldBe("Running Man Nebula");
     }
 
     /// <summary>SIMBAD gives the Cave's name to Cederblad 201 too, nine degrees from it: the map wrote it at both, and the search led to either.</summary>

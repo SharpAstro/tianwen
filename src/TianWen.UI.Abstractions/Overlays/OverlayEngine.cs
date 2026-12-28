@@ -2051,7 +2051,8 @@ public static class OverlayEngine
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
         float pictureMarkWidth = 0f,
         CatalogIndex? placeFirst = null,
-        float minNumberedArcmin = 0f)
+        float minNumberedArcmin = 0f,
+        RectF32 pane = default)
     {
         // Iterate in priority order (high -> low) so bright / named / large
         // objects claim their preferred slot first; lower-priority labels drop
@@ -2076,7 +2077,7 @@ public static class OverlayEngine
         {
             while (order.TryPop(out var item))
             {
-                if ((labelCount >= maxLabels && !item.IsPinned) || item.LabelLines.Count == 0)
+                if ((labelCount >= maxLabels && !item.IsPinned) || item.LabelLines.Count == 0 || !IsIn(pane, item))
                 {
                     continue;
                 }
@@ -2095,7 +2096,7 @@ public static class OverlayEngine
                 for (var p = 0; p < 4; p++)
                 {
                     var (lx, ly) = LabelCorner(item, item.LabelSlotHint + p, maxLineW, totalH, labelPad);
-                    if (IsFree(placedLabels, lx, ly, maxLineW, totalH))
+                    if (IsSeenIn(pane, lx, ly, maxLineW, totalH) && IsFree(placedLabels, lx, ly, maxLineW, totalH))
                     {
                         drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
                         placedLabels.Add((lx, ly, maxLineW, totalH));
@@ -2130,7 +2131,7 @@ public static class OverlayEngine
     /// <paramref name="maxLabels"/> of them, and what a label costs is measuring its text. The browser placed every label this way at
     /// every zoom, and around Lynds 1551 six of them stood on one spot, none of them readable.</para>
     /// <para>A label that gives way takes no place of the cap, so the next one gets it. Only so many are looked at
-    /// (<see cref="LabelTriesPerPlace"/> for each place), which bounds a field where nearly all of them stand on one spot.</para>
+    /// (<see cref="LabelTriesPerPlace"/>), which bounds a field where nearly all of them stand on one spot.</para>
     /// </remarks>
     public static void PlaceLabelsBestEffort(
         IReadOnlyList<OverlayItem> items,
@@ -2142,7 +2143,8 @@ public static class OverlayEngine
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
         float pictureMarkWidth = 0f,
         CatalogIndex? placeFirst = null,
-        float minNumberedArcmin = 0f)
+        float minNumberedArcmin = 0f,
+        RectF32 pane = default)
     {
         // A reserved box belongs to something more important than a catalog name (the mount reticle's label, the host's
         // photograph), so it is there before the first label.
@@ -2151,6 +2153,7 @@ public static class OverlayEngine
         {
             placedLabels.AddRange(reservedRegions);
         }
+        var maxTries = LabelTriesPerPlace * (long)Math.Max(maxLabels, MaxOverlayLabels);
         var labelCount = 0;
         var tries = 0;
         var named = new List<OverlayItem>();
@@ -2161,15 +2164,23 @@ public static class OverlayEngine
             {
                 // What a person pinned is named whatever the zoom, and takes no other's place. The pins come first, so the end is
                 // reached at the first object that is none.
-                if ((!item.IsPinned && (labelCount >= maxLabels || tries >= maxLabels * (long)LabelTriesPerPlace)) || item.LabelLines.Count == 0)
+                if ((!item.IsPinned && (labelCount >= maxLabels || tries >= maxTries)) || item.LabelLines.Count == 0)
                 {
                     break;
                 }
-                tries += item.IsPinned ? 0 : 1;
+                if (!IsIn(pane, item))
+                {
+                    continue;
+                }
 
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
                 var totalH = labelSize * 1.2f * item.LabelLines.Count;
                 var (lx, ly) = LabelCorner(item, item.LabelSlotHint, maxLineW, totalH, labelPad);
+                if (!IsSeenIn(pane, lx, ly, maxLineW, totalH))
+                {
+                    continue;
+                }
+                tries += item.IsPinned ? 0 : 1;
                 if (!IsFree(placedLabels, lx, ly, maxLineW, totalH) || IsNamedBeside(named, item, maxLineW))
                 {
                     continue;
@@ -2210,7 +2221,20 @@ public static class OverlayEngine
     // How far, in widths of the name, one name serves two objects.
     private const float SameNameReach = 1.5f;
 
-    /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw.</summary>
+    /// <summary>Whether an object's centre is in the pane: a name beside one that is not would name nothing one sees. Without a pane (the
+    /// viewer's overlay) every one is.</summary>
+    private static bool IsIn(RectF32 pane, OverlayItem item)
+        => pane.Width <= 0f || pane.Contains(item.ScreenX, item.ScreenY);
+
+    /// <summary>Whether at least half of a label would be seen in the pane.</summary>
+    private static bool IsSeenIn(RectF32 pane, float x, float y, float w, float h)
+    {
+        var (seenW, seenH) = (MathF.Min(x + w, pane.X + pane.Width) - MathF.Max(x, pane.X), MathF.Min(y + h, pane.Y + pane.Height) - MathF.Max(y, pane.Y));
+        return pane.Width <= 0f || (seenW > 0f && seenH > 0f && seenW * seenH >= 0.5f * w * h);
+    }
+
+    /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw, and never for fewer than
+    /// <see cref="MaxOverlayLabels"/>: with a place for ten, forty that stand on each other would leave the map bare.</summary>
     private const int LabelTriesPerPlace = 4;
 
     /// <summary>At or under so many objects in view, a map's labels start to look for a free side (<see cref="PlaceMapLabels"/>).</summary>
@@ -2247,12 +2271,14 @@ public static class OverlayEngine
         if (freeSides)
         {
             PlaceLabels(items, labelSize, labelPad, measureText, drawLabelLines, limits.MaxLabels,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin);
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin,
+                pane: limits.Pane);
         }
         else
         {
             PlaceLabelsBestEffort(items, labelSize, labelPad, measureText, drawLabelLines, limits.MaxLabels,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin);
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin,
+                pane: limits.Pane);
         }
     }
 

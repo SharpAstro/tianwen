@@ -890,7 +890,9 @@ public class OverlayEngineTests
         With(OverlayEngine.FreeSideEnter).ShouldBeTrue();
     }
 
-    private static readonly MapLabelLimits s_noLimits = new(OverlayEngine.MaxOverlayLabels, 0f);
+    private static readonly RectF32 s_desk = new(0f, 0f, 1400f, 900f);
+
+    private static readonly MapLabelLimits s_noLimits = new(OverlayEngine.MaxOverlayLabels, 0f, default);
 
     // --- MapLabelLimits: fewer names the further a map is zoomed out ---
 
@@ -904,15 +906,15 @@ public class OverlayEngineTests
     [InlineData(90.0, 17)]
     [InlineData(180.0, 11)]
     public void AMapNamesFewerObjectsTheWiderItsField(double fov, int names)
-        => MapLabelLimits.For(fov, 1400f, 900f, 1f).MaxLabels.ShouldBe(names);
+        => MapLabelLimits.For(fov, s_desk, 1f).MaxLabels.ShouldBe(names);
 
     [Fact]
     public void ZoomingOutNeverBringsANameBack()
     {
-        var last = MapLabelLimits.For(0.1, 1400f, 900f, 1f);
+        var last = MapLabelLimits.For(0.1, s_desk, 1f);
         for (var fov = 0.2; fov <= 180.0; fov *= 1.05)
         {
-            var limits = MapLabelLimits.For(fov, 1400f, 900f, 1f);
+            var limits = MapLabelLimits.For(fov, s_desk, 1f);
             limits.MaxLabels.ShouldBeLessThanOrEqualTo(last.MaxLabels, $"{fov} degrees");
             limits.MinNumberedArcmin.ShouldBeGreaterThan(last.MinNumberedArcmin, $"{fov} degrees");
             last = limits;
@@ -922,10 +924,10 @@ public class OverlayEngineTests
     [Fact]
     public void ASmallPaneNamesFewerObjectsAndADenserScreenTheSame()
     {
-        var desk = MapLabelLimits.For(60.0, 1400f, 900f, 1f);
-        MapLabelLimits.For(60.0, 390f, 620f, 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
+        var desk = MapLabelLimits.For(60.0, s_desk, 1f);
+        MapLabelLimits.For(60.0, new RectF32(0f, 0f, 390f, 620f), 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
 
-        var dense = MapLabelLimits.For(60.0, 2800f, 1800f, 2f);
+        var dense = MapLabelLimits.For(60.0, new RectF32(0f, 0f, 2800f, 1800f), 2f);
         dense.MaxLabels.ShouldBe(desk.MaxLabels);
         dense.MinNumberedArcmin.ShouldBe(desk.MinNumberedArcmin, tolerance: 0.01f);
     }
@@ -947,7 +949,7 @@ public class OverlayEngineTests
     [Theory]
     [MemberData(nameof(BothWays))]
     public void APinnedObjectIsNamedBesideTheOthers(bool freeSides)
-        => Placed(freeSides, new(1, 0f),
+        => Placed(freeSides, new(1, 0f, default),
             MakeLabelItem(100f, 100f, priority: 109f, key: 1, pinned: true), MakeLabelItem(100f, 300f, priority: 108f, key: 2, pinned: true),
             MakeLabelItem(100f, 500f, priority: 9f, key: 3), MakeLabelItem(100f, 700f, priority: 8f, key: 4))
             .ShouldBe([1UL, 2UL, 3UL], "what a person pinned is named, and takes nobody's place");
@@ -955,10 +957,30 @@ public class OverlayEngineTests
     [Theory]
     [MemberData(nameof(BothWays))]
     public void ANumberIsWrittenWhereTheObjectIsLargeEnoughToSee(bool freeSides)
-        => Placed(freeSides, new(80, 10f),
+        => Placed(freeSides, new(80, 10f, default),
             MakeLabelItem(100f, 100f, priority: 9f, key: 1, numbered: 9f), MakeLabelItem(100f, 300f, priority: 8f, key: 2, numbered: 11f),
             MakeLabelItem(100f, 500f, priority: 107f, key: 3, numbered: 1f, pinned: true), MakeLabelItem(100f, 700f, priority: 1f, key: 4))
             .ShouldBe([3UL, 2UL, 4UL], "one with a name is not asked for its size, nor is a pinned one");
+
+    /// <summary>
+    /// The items hold what lies up to a hundred pixels beside the pane, whose circles may reach in. On a phone those are half of all,
+    /// and a map that names eight objects spent four of them on names nobody could see.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(BothWays))]
+    public void ANameOutsideThePaneTakesNobodysPlace(bool freeSides)
+        => Placed(freeSides, new(2, 0f, new RectF32(0f, 0f, 390f, 620f)),
+            MakeLabelItem(-60f, 100f, slotHint: 1, priority: 9f, key: 1), MakeLabelItem(-5f, 200f, slotHint: 0, priority: 8f, key: 2),
+            MakeLabelItem(100f, 300f, priority: 7f, key: 3), MakeLabelItem(100f, 500f, priority: 6f, key: 4), MakeLabelItem(100f, 600f, priority: 5f, key: 5))
+            .ShouldBe([3UL, 4UL]);
+
+    [Fact]
+    public void AtTheEdgeAFreeSideIsOneWhereTheNameIsSeen()
+    {
+        var placed = new List<PlacedLabel>();
+        OverlayEngine.PlaceLabels([MakeLabelItem(30f, 100f, slotHint: 1)], 10f, 4f, (_, _) => 100f, placed.Add, pane: new RectF32(0f, 0f, 390f, 620f));
+        placed.ShouldHaveSingleItem().X.ShouldBe(-20f, "above the object: on its own side, the left, a fifth of it would be seen");
+    }
 
     /// <summary>"Eagle Nebula" stood twice on the map, at the nebula and at the cluster in it, and "Network Nebula" at each half of the Veil's east.</summary>
     [Theory]

@@ -357,7 +357,7 @@ namespace TianWen.UI.Abstractions
             var lineH = labelSize * 1.2f;
             var pictureMarkWidth = PictureMarkAdvance(labelSize);
             var labelStart = System.Diagnostics.Stopwatch.GetTimestamp();
-            var limits = MapLabelLimits.For(State.FieldOfViewDeg, contentRect.Width, contentRect.Height, dpiScale);
+            var limits = MapLabelLimits.For(State.FieldOfViewDeg, contentRect, dpiScale);
             OverlayEngine.PlaceMapLabels(ref _primLabelsFindFreeSides, in limits, _primOverlayItems, labelSize, 4f, MeasureLabelRun,
                 label =>
                 {
