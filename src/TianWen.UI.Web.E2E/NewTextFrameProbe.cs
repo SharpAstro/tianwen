@@ -148,6 +148,9 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
     {
         var before = await StatsAsync(page);
         await page.EvaluateAsync("() => window.__hitch.start()");
+        // Two frames on the record before the fill: a fill that blocks the main thread would else fall between start() and
+        // the first stamp, and the gap it makes would not be seen.
+        await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
         await input.FillAsync(text);
         var painted = before.GetProperty("frames").GetInt32();
         await page.WaitForFunctionAsync(RenderStatsWait.Script($"s.frames > {painted}", "true"), null,
