@@ -27,8 +27,9 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="ForcedStrategy">If set, <see cref="IntegrationStrategySelector"/>
 /// uses this as its preferred kind instead of letting the cost model pick.
 /// Production runs leave this null; useful for benchmarking + bug repros.</param>
-/// <param name="CentroidDebayerAlg">Debayer algorithm for the registration
-/// pass (star-detection accuracy matters; speed second).</param>
+/// <param name="CentroidDebayerAlg">Changes nothing: a frame's stars are found on its mosaic
+/// (<see cref="FrameRegistration.FindStarsAsync"/>). Kept for the command lines and the
+/// stored workbench steps that state it.</param>
 /// <param name="StackDebayerAlg">Debayer algorithm for the integration pass
 /// (color fidelity matters; per-frame cost stacks up).</param>
 /// <param name="SnrMin">FindStarsAsync SNR floor.</param>

@@ -72,8 +72,9 @@ internal static class ColourSums
     /// <paramref name="held"/>.</param>
     /// <param name="held">Whether the weight stays as it is: another colour's <see cref="Law.Weight"/>, to be compared with it.</param>
     /// <param name="sized">Whether the share is read too; without it the law is a shift alone.</param>
+    /// <param name="ground">Where the plane holds data round the stars only, what it holds: null is answered where a law on the way leaves it. Null for a whole frame.</param>
     public static Law? Read(float[,] plane, int[,]? pattern, int colour, ReadOnlySpan<ColourSite> stars, Vector2 middle, double weight,
-        bool held, bool sized, double mostShift, double mostLarger, int leastStars)
+        bool held, bool sized, double mostShift, double mostLarger, int leastStars, StarGround? ground = null)
     {
         var (u, v, sky) = (new float[stars.Length], new float[stars.Length], new float[stars.Length]);
         var (light, alongX, alongY, size) = (new float[stars.Length], new float[stars.Length], new float[stars.Length], new float[stars.Length]);
@@ -88,6 +89,10 @@ internal static class ColourSums
                 var star = stars[i];
                 var (fromX, fromY) = ((double)star.X - middle.X, (double)star.Y - middle.Y);
                 var (offX, offY) = (dx + (larger * fromX), dy + (larger * fromY));
+                if (ground is not null && !ground.Reaches(offX, offY))
+                {
+                    return null;
+                }
                 var (x, y) = (star.X + offX, star.Y + offY);
                 if (isSettling)
                 {

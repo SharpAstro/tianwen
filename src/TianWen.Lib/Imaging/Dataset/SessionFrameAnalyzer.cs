@@ -89,13 +89,10 @@ public static class SessionFrameAnalyzer
         var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
         // The measure pass is the one place the calibrated pixels are already in hand, so the
         // session bad-pixel accumulator (task #22) piggybacks here rather than costing its own
-        // load+calibrate pass. BEFORE DetectAsync, whose internal debayer can rescale the
-        // calibrated frame in place -- the accumulator must see the values the warp/drizzle
-        // passes' own Apply emits.
+        // load+calibrate pass. It sees the values the warp/drizzle passes' own Apply emits.
         badPixels?.Accumulate(calibrated);
         var dark = SensorDroplets.PatchesOn(calibrated);
-        // The shared detect site. The debayer inside it is retained deliberately (DebayerAsync can
-        // rescale its input in place, so it participates in what detection sees). The masters' known defects
+        // The shared detect site, with the demosaiced frame, whose green plane the width below is read on. The masters' known defects
         // (knownBad, BadPixelDetection.BuildMaskFromMasters) are read as their neighbours there, so none is a star.
         var (stars, debayered) = await FrameRegistration.DetectAsync(
             calibrated, debayerAlgorithm, snrMin, minStars, knownBad: knownBad, cancellationToken: cancellationToken);

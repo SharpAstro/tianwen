@@ -52,7 +52,7 @@ public sealed record GradeSettings
     /// <summary>Refuse a dark whose gain is known and is not the lights'.</summary>
     public bool RequireGainMatch { get; set; } = Stack.RequireGainMatch;
 
-    /// <summary>The debayer algorithm for the copy of each light its stars are found on.</summary>
+    /// <summary>Changes nothing, as the stack's (<see cref="StackSettings.CentroidDebayer"/>).</summary>
     public DebayerAlgorithm CentroidDebayer { get; set; } = Stack.CentroidDebayer;
 
     /// <summary>The faintest star counted, as signal over noise.</summary>
@@ -210,7 +210,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
             new OperationSetting("qualityRejectSigma", "How far, in sigma, a light may be worse than its group's typical light before it is left out; 0 leaves none out for quality.") { Label = "Quality cut (sigma)" },
             new OperationSetting("rejectCloud", "Leave out the lights taken through cloud or in twilight.") { Label = "Leave out cloud and twilight" },
             new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'.") { Label = "Darks must match the gain" },
-            new OperationSetting("centroidDebayer", "The debayer algorithm for the copy of each light its stars are found and measured on. VNG, the default, keeps small stars round.") { Label = "Debayer algorithm for stars" },
+            new OperationSetting("centroidDebayer", "Changes nothing: a light's stars are found on the photo as the camera took it, before any colour is made of it. Kept for projects and command lines that state it.") { Label = "Debayer algorithm for stars" },
             new OperationSetting("snrMin", "The faintest star counted, as signal to noise.") { Label = "Faintest star (signal to noise)" },
             new OperationSetting("minStars", "Under this many stars the search runs again, fainter.") { Label = "Fewest stars before a deeper search" },
             new OperationSetting("reassign", "The kinds set by hand for files of the folder.") { Label = "Kinds set by hand" },

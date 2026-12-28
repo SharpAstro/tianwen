@@ -86,8 +86,7 @@ public static class FrameRegistration
         StarCount: stars.Count);
 
     /// <summary>
-    /// Detects registration stars on a calibrated frame, and returns the debayered frame alongside
-    /// for warping. This is the ONE detect site; both pipelines route through it.
+    /// Finds the registration stars of a calibrated frame. This is the ONE detect site; both pipelines route through it.
     ///
     /// <para><b>Detection runs on the PRE-DEBAYER image</b>, so <see cref="Image.FindStarsAsync"/>
     /// takes its own <c>BilinearMono</c> path for an RGGB frame and folds all four photosites into
@@ -100,17 +99,36 @@ public static class FrameRegistration
     /// Ha alone. Coordinates are unaffected, <c>BilinearMono</c> is full-resolution on the same
     /// grid.</para>
     ///
-    /// <para><b>The debayer happens FIRST and that ordering is load-bearing</b>, not incidental
-    /// tidiness: <see cref="Image.DebayerAsync"/> can rescale its input in place, so it participates
-    /// in what the subsequent pre-debayer detection sees. The measured 314/314 result was obtained
-    /// with it in this order; do not reorder without re-measuring.</para>
+    /// <para><b>No colour demosaic is made for it.</b> One used to come first, and that order was kept for what it did to the frame: a debayer could
+    /// rescale its input in place, so it had a part in what detection saw. <see cref="Image.DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/>
+    /// has left its input alone since then, and the stars are the same without it (<c>DemosaicedChannelOffsetsTests</c>). A caller that reads the colour
+    /// planes asks <see cref="DetectAsync"/>.</para>
     ///
     /// <para><b>A photosite the masks already call bad is read as its neighbours</b>
-    /// (<paramref name="knownBad"/>, <see cref="BadPixelDetection.WithMaskedFromNeighbours"/>), on a copy, after
-    /// that debayer, so the debayered frame returned is untouched. A defect sits at the same sensor position in every
+    /// (<paramref name="knownBad"/>, <see cref="BadPixelDetection.WithMaskedFromNeighbours"/>), on a copy. A defect sits at the same sensor position in every
     /// sub and in the reference, so as a "star" it registers a sub at the identity wherever it is: the SV605CC
     /// Sculptor flats' condensation rings did exactly that to 52 of 154 subs.</para>
     /// </summary>
+    /// <returns>The stars, and the frame they were found on: <paramref name="calibrated"/> itself when there is no mask or nothing in it, else the copy with
+    /// the known defects read as their neighbours. A reading taken at the stars' positions (<see cref="Image.ChannelOffsets(StarList, CfaChannel, ChannelOffsetOptions?)"/>)
+    /// is taken on that frame, so a defect beside a star cannot bias it any more than it could bias the detection (#1993). The copy is the one
+    /// detection already made, never a second.</returns>
+    public static async Task<(StarList Stars, Image Masked)> FindStarsAsync(
+        Image calibrated,
+        float snrMin,
+        int minStars,
+        SpikeGuard spikeGuard = SpikeGuard.PeakShare,
+        BitMatrix[]? knownBad = null,
+        CancellationToken cancellationToken = default)
+    {
+        var detectOn = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad);
+        var stars = await detectOn.FindStarsAsync(
+            channel: 0, snrMin: snrMin, minStars: minStars, spikeGuard: spikeGuard, cancellationToken: cancellationToken);
+        return (stars, detectOn);
+    }
+
+    /// <summary><see cref="FindStarsAsync"/>, with the calibrated frame demosaiced beside it for a caller that reads its colour planes. The known
+    /// defects are still in those.</summary>
     public static async Task<(StarList Stars, Image Debayered)> DetectAsync(
         Image calibrated,
         DebayerAlgorithm debayerAlgorithm,
@@ -125,12 +143,7 @@ public static class FrameRegistration
         return (stars, debayered);
     }
 
-    /// <summary>
-    /// <see cref="DetectAsync"/> that also hands back the frame the stars were found on: <paramref name="calibrated"/> itself when
-    /// there is no mask or nothing in it, else the copy with the known defects read as their neighbours. A reading taken at the
-    /// stars' positions (<see cref="Image.ChannelOffsets"/>) is taken on that frame, so a defect beside a star cannot bias it any
-    /// more than it could bias the detection (#1993). The copy is the one detection already made, never a second.
-    /// </summary>
+    /// <summary><see cref="DetectAsync"/> that also hands back the frame the stars were found on, as <see cref="FindStarsAsync"/> does.</summary>
     public static async Task<(StarList Stars, Image Debayered, Image Masked)> DetectMaskedAsync(
         Image calibrated,
         DebayerAlgorithm debayerAlgorithm,
@@ -140,11 +153,8 @@ public static class FrameRegistration
         BitMatrix[]? knownBad = null,
         CancellationToken cancellationToken = default)
     {
-        var debayered = await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
-        var detectOn = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad);
-        var stars = await detectOn.FindStarsAsync(
-            channel: 0, snrMin: snrMin, minStars: minStars, spikeGuard: spikeGuard, cancellationToken: cancellationToken);
-        return (stars, debayered, detectOn);
+        var (stars, masked) = await FindStarsAsync(calibrated, snrMin, minStars, spikeGuard, knownBad, cancellationToken);
+        return (stars, await calibrated.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken), masked);
     }
 
     /// <summary>
