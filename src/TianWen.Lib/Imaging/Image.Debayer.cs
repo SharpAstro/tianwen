@@ -982,13 +982,8 @@ public partial class Image
             }
         }
 
-        static float Median(float[] buf, int n)
-        {
-            if (n == 0) return 0f;
-            var span = buf.AsSpan(0, n);
-            span.Sort();
-            return span[n / 2];
-        }
+        // The upper middle one, as sorting them and taking the one at n / 2 gives it, to the bit.
+        static float Median(float[] buf, int n) => n == 0 ? 0f : NthSmallest(buf.AsSpan(0, n), n / 2);
 
         var mR = Median(buffers[0], counts[0]);
         var mG = Median(buffers[1], counts[1]);

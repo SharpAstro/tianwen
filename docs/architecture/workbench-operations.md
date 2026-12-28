@@ -565,8 +565,8 @@ store.
 - **Its settings are the 24 options that choose what is stacked and how** (the owner's call of 2026-11-23): which
   frames and groups (`groupFilter`, `groupExclude`, `groupTemperatureTolerance`, `splitByPierSide`,
   `includeMaybeCloud`, `includeIntegrations`, `qualityRejectSigma`, `rejectCloud`, `requireGainMatch`), how they are
-  registered (`centroidDebayer`, `snrMin`, `minStars`, `quadStars`, `referenceFrame`, `warpInterpolation`,
-  `colourAlign`) and how they are integrated (`strategy`, `stackDebayer`, `rejectLowSigma`, `rejectHighSigma`,
+  registered (`centroidDebayer`, which changes nothing since stars are found on the mosaic and stays only because it is in every stored step's key,
+  `snrMin`, `minStars`, `quadStars`, `referenceFrame`, `warpInterpolation`, `colourAlign`) and how they are integrated (`strategy`, `stackDebayer`, `rejectLowSigma`, `rejectHighSigma`,
   `hotPixelSigma`, `drizzlePixfrac`, `drizzleMinFrames`, `bayerDrizzle`). Each default is its option's, read off
   `StackingOptions` where the option reads it.
 - **The verb builds its options from the same settings** (`StackOperation.OptionsOf`), then adds what only it does: a

@@ -70,6 +70,9 @@ the dump and TRX ones: `docs/architecture/testing.md`.
 by `--filter`; the PR's checks are the full run. A whole local run needs the owner's ask or an intermittent failure to
 hunt. On a computer that is also in use, run them through `tools/run-capped.ps1`, a hard memory limit (`docs/architecture/testing.md`).
 
+**A build outside CI runs no code analyzers** (#3031; they were three quarters of `TianWen.Lib`'s compile). CI's `build` does; ask for them
+with `-p:RunAnalyzersDuringBuild=true` (`docs/architecture/testing.md`).
+
 Packages are versioned centrally in `Directory.Packages.props` (at the repo root), never in a `.csproj`.
 
 ## Sibling Libraries and Releases
@@ -120,6 +123,7 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **Drive a session loop with `FakeTimeProviderWrapper.PumpUntilCompletedAsync` and its progress probe**; never choose a
   step, never `SleepAsync(subExposure)` in a pump loop. **A test that guides a SkyWatcher mount also passes `clockHeld`**,
   over a `ClockPerDevice` hub (#2330).
+- **The test clock stands still while the run computes** (`FlowAtWork`, #3023): `ExternalTimePump` is set in the test's own method, before the run is started; the pump refuses a run it cannot see.
 - **A session test asserts what the run did, never how many lights or minutes of the test clock it took**: the clock runs on
   while a busy machine is late with the loop (`session-test-harness.md`).
 - **A change under `training/` runs `python training/run_tests.py`** (CI's `test-training`, CPU only, required by `gate`). A check in

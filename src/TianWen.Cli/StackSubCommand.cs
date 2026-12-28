@@ -91,7 +91,8 @@ internal sealed class StackSubCommand(
         };
         var centroidDebayerOpt = new Option<DebayerAlgorithm>("--centroid-debayer")
         {
-            Description = "Debayer algorithm for the registration pass (star-detection accuracy).",
+            Description = "Changes nothing: stars are found on the mosaic itself. Kept for command lines that state it.",
+            Hidden = true,
             DefaultValueFactory = _ => DebayerAlgorithm.VNG,
         };
         var stackDebayerOpt = new Option<DebayerAlgorithm>("--stack-debayer")

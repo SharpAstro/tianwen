@@ -96,7 +96,7 @@ to a group of lights (an unknown camera on either side is no difference), as the
 only where two would otherwise share one, so a folder of one camera keeps the names it always had.
 
 **Registration, and what a master's width is made of (2026-09-07).** Detection runs once per light on
-the pre-debayer mosaic (`FrameRegistration.DetectAsync`), where a single warm photosite is refused by
+the pre-debayer mosaic (`FrameRegistration.FindStarsAsync`), where a single warm photosite is refused by
 its peak-photosite share of the 3 by 3 flux (`Image.SinglePhotositeFractionMax`, measured 0.92 to 0.99
 for warm pixels against 0.15 to 0.41 for stars); the bulk affine is a RANSAC over quad centres
 (`StarReferenceTable`), and `RegistrationRefiner.RefineRigid` closes its residual with a Procrustes over
@@ -762,6 +762,18 @@ registration transform (dispersion belongs to the optics and the frame's axes, n
 - A frame with too few stars aligns with zero offsets and is counted in the run's one `colour alignment:` log line (median and
   longest red and blue offsets); `--no-colour-align` (`StackingOptions.AlignColours`) switches the whole step off.
 
+**No light is demosaiced whole to be measured.** Its stars are found on the mosaic (`FrameRegistration.FindStarsAsync`), and the second reading
+demosaics only the ground of the stars it looks at, 600 at the most (`Image.DemosaicedChannelOffsetsAsync`). Round each star a square of 64 pixels is
+cut out of the mosaic and demosaiced by itself, and its inner part laid where it stands in the frame. That gives the whole frame's reading to the bit,
+by every demosaic with three planes and in every Bayer phase (`DemosaicedChannelOffsetsTests`): a demosaic looks a few pixels round a photosite, AHD five,
+and the one thing it asks of the whole frame, its two gains, each part is handed. The whole frame is still demosaiced where the parts would be no less
+work (many stars on a small sensor), and where a colour lies more than 7 px off its star, further than a part reaches. Before, every light was
+demosaiced whole twice, by VNG ahead of its star finding and by AHD for this reading, and both pictures were thrown away. The first was a leftover: a
+demosaic could once rescale the frame it was given, so its place before the star finding mattered; it leaves its input alone now. On 40 real lights of 9 megapixels the
+whole run now takes a fifth less processor time, on 80 drizzled ones a quarter less (2026-12-28), and every pixel of the masters and every value of the
+manifests came out the same. A grading
+run (`--grade-only`) reads no colours at all, since it places no frame.
+
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them; `null` for an unmeasured frame), and
 `ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`
@@ -1152,7 +1164,7 @@ per rule and points here.
   alone). A steady defect keeps the flat's value. **The flat recipe is in `InputSetFingerprint` (`FlatRecipe`)**, so a
   change to it rebuilds cached flats. **Behind it, the master's remaining defects are masked and no known defect is a
   star** (`BadPixelDetection.BuildMaskFromMasters`, ONE call for the stacker and the dataset registrar;
-  `FrameRegistration.DetectAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
+  `FrameRegistration.FindStarsAsync(knownBad:)`): a defect sits where it sits in every sub AND the reference, so as a "star"
   it registers a sub at the identity. Condensation in the SV605CC flats of 2026-10-17 did that to 52 of 154 subs.
 - **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
   photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it

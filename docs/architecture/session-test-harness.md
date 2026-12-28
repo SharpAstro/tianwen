@@ -184,9 +184,29 @@ Pinned by `FakeTimePumpTests`, whose no-probe case is the old pump kept green as
 failure. The pump **throws** with the counters on give-up, so do not read a downstream
 `IsCompleted.ShouldBeTrue` as the diagnosis.
 
-**A test is held to what the run did, never to how much fake time it took.** The clock does not wait for a loop that
-computes: with nothing parked the pump advances after 50 ms of real time, by up to its coarsest step, so a loop that
-finds stars or writes a file on a busy machine comes back minutes later by the clock. Measured on 2026-12-23 with four
+**The clock stands still while the run is at work (#3023).** The run is what a test starts after it has set `ExternalTimePump`. The
+pump knows at any moment whether a thread computes for it, and does not move the clock while one does. `FlowAtWork` marks the run
+with an `AsyncLocal`; the runtime carries the mark into every task, continuation, parallel loop and thread that comes out of the run,
+and calls back on the thread itself when it takes the run's work up and when it puts it down. After each quiet look the pool gets its
+turn, for between two pieces of its work the run has no thread. A thread that is at work for 30 s of real time fails the test and says so.
+
+A thread of the pool that only waits inside the run's code counts too, for one second. A parallel loop's own thread waits for the last of
+its parts, and once that has ended, for a processor. With more busy threads than processors that took up to 56 ms, in which no thread
+computed for the run and the pool's queue was empty, and once the clock of `FakeTimePumpTests`' own loop went on by two and a half minutes
+in it. After the second the thread is taken to wait for the clock, and is let be until it takes the run's work up again, so a test that
+holds one at an event pays for it once. A thread that is not the pool's (a device's own loop, a log's writer) says nothing by waiting.
+
+Until then the pump went by the sleepers alone. With nothing parked it moved on after 50 ms of real time, and at once where a guider or a
+camera slept, by up to 5 s a step, so a run that took a second for a frame's stars on a busy machine came back minutes later by the
+clock. Four copies at once of `ANightThatAMountLimitEndedIsComplete` on a busy machine: its lights of 30 s began 126 s apart in the middle and
+up to 308 s; with the clock that waits 30 s and up to 47 s. Of the 22 tests that failed on one machine of CI only, in 60 failed runs between 19
+and 28 December 2026, half ran on this pump, and 20 of the 22 failed just once: each run met another night, and each time another test tripped.
+
+**What the pump still cannot see:** a file or a socket that the run waits for, a thread that the machine has not scheduled yet between two
+pieces of work, and a run whose test set `ExternalTimePump` after it had begun. Set in an `async` helper that has returned the mark is
+gone, and the pump refuses to pump. So the next rule stands.
+
+**A test is held to what the run did, never to how much fake time it took.** Measured on 2026-12-23, before the clock waited for the run, with four
 runs of the same tests at once: lights of 30 s began one to four minutes apart. Two minutes of cloud then held two
 lights where a test asked for three, one minute two where another asked for three to five, and the nine minutes around
 the meridian four where a third asked for more than eight; six more tests gave a wait a few minutes of room and had
@@ -410,15 +430,15 @@ and ends the wait the moment it does. At the time of that change the pool-quiet 
 process-wide and a neighbouring test would otherwise stretch it. No test bound was widened (3.0" settle and 5.0" sustained
 stand).
 
-**The guide pumps' bound, and what it costs (go-around 2).** The first version passed `GuideSettleBound` of 1 s and called it
+**The guide pumps' bound, and what it cost (go-around 2; gone since #3023, see the end of this section).** The first version passed `GuideSettleBound` of 1 s and called it
 a backstop that only a stopped loop would pay. That was wrong. `FakeTimeProviderWrapper.ReParkWaitsRunOut` now counts the
 re-park waits that ran to the bound, and the guide pumps print it (`Pump: ... run out`). An advance that releases two parks of
 which one ends without parking again (one pulse axis's wait finishing while the other's runs on) leaves the count one short
 for good, so the wait runs out every few seconds of fake time: 80 to 100 times in the misaligned-Skywatcher test, about 40 per
-110 s calibrate-and-settle pump elsewhere, and nearly all of each test's wall time was those waits. `GuideSettleBound` is now
-500 ms, above every re-park measured (437 ms), which halves that cost. The 1050 s training pump in
-`FreshNeuralModelTrainsStablyAndSavesNewSample` keeps the 2 ms default (about 450 run-outs; at 1 s it ran past its 180 s
-`Timeout`). Every other guide pump uses `GuideSettleBound`. A condition that tells "ended" from "not yet parked" would remove
+110 s calibrate-and-settle pump elsewhere, and nearly all of each test's wall time was those waits. `GuideSettleBound` became
+500 ms, above every re-park measured (437 ms), which halved that cost. The 1050 s training pump in
+`FreshNeuralModelTrainsStablyAndSavesNewSample` kept the 2 ms default (about 450 run-outs; at 1 s it ran past its 180 s
+`Timeout`). Every other guide pump used `GuideSettleBound`. A condition that tells "ended" from "not yet parked" would remove
 the run-outs, but nothing the provider can see makes that distinction.
 
 **Durations, unloaded** (win-x64, 16 cores, Release, `FakeCameraMountCouplingTests` alone, `maxParallelThreads` 4, one run
@@ -450,6 +470,21 @@ about 12 single-thread CPU burners for about 45 minutes beside a temporary 100-r
 declined the load), together with the question the measure leg left open: whether a loaded failure still shows
 the one-frame 26" RA excursion. Until it runs, the fix rests on the re-park timing above and the unloaded repeat, not on a
 loaded result.
+
+**No guide pump has a bound of its own since #3023.** The 500 ms waited for a released sleep that was still on its way to the
+next one. That is a run at work, and the clock stands still for it now, however long it takes. So `GuideSettleBound` is gone and
+every guide pump takes the pump's 2 ms. On win-x64, 16 cores, Release, while other programs kept the machine busy
+(processor at 100 %, 40 threads waiting for it in the middle of readings every ten seconds):
+
+| | main, 500 ms | this |
+|---|---|---|
+| `FakeCameraMountCouplingTests`, all 15 tests | not run whole | 45 s |
+| MisalignedSkywatcher ... StaysLockedWhileMountDrifts, right after one another | 59 s | 3.4 s |
+| its Total RMS at settle / over the sustained run | 1.00" / 0.29" | 1.00" to 1.01" / 0.30" to 0.34" |
+
+The loaded repeat was made with it, on that machine and without a burner: 120 runs of that test one after another, at below normal
+priority. None failed. A run took 4.4 s in the middle and 143 s at the longest, where the programs above it left it no processor for a
+second at a time. The clock before it had failed 2 of 120 beside twelve burners, with 5.17" and 5.93" over the sustained run.
 
 ## A guide pulse on a pumped clock (#2330)
 

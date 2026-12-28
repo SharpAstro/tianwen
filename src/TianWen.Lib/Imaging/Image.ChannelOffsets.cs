@@ -161,11 +161,50 @@ public partial class Image
     {
         ArgumentNullException.ThrowIfNull(stars);
         options ??= ChannelOffsetOptions.Default;
+        return ReadOffsets(stars.Count, OffsetCandidates(stars, options), reference, options, ground: null);
+    }
 
+    /// <summary>The stars a reading may take, the brightest first: bright enough, and with no other one on their ground. Nothing is asked of the pixels.</summary>
+    private static List<ImagedStar> OffsetCandidates(StarList stars, ChannelOffsetOptions options)
+    {
+        // Every star, by x, for the crowding test; the candidates, brightest first, for the read.
+        var all = stars.ToArray();
+        Array.Sort(all, static (a, b) => a.XCentroid.CompareTo(b.XCentroid));
+        var candidates = new List<ImagedStar>(all.Length);
+        foreach (var star in all)
+        {
+            if (star.SNR >= options.MinSnr && float.IsFinite(star.XCentroid) && float.IsFinite(star.YCentroid) && star.Flux > 0f
+                && !IsCrowded(all, star, Math.Max((2 * OffsetWindowOf(star).Radius) + ChannelOffsetRingWidth, ColourSums.Ground), options.CrowdingFluxFraction))
+            {
+                candidates.Add(star);
+            }
+        }
+        candidates.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
+        return candidates;
+    }
+
+    /// <summary>A star's own sigma, and the window its centroid in the reference is taken through.</summary>
+    private static (float Sigma, float Window, int Radius) OffsetWindowOf(in ImagedStar star)
+    {
+        var sigma = (0.5f * (star.HFD + star.StarFWHM)) / 2.355f;
+        var window = Math.Clamp(sigma, ChannelOffsetMinSigma, ChannelOffsetMaxSigma);
+        return (sigma, window, (int)MathF.Ceiling(3f * window) + 1);
+    }
+
+    /// <summary><see cref="ChannelOffsets"/> over the <paramref name="candidates"/> chosen for it.</summary>
+    /// <param name="starsOffered">How many stars the caller's list held.</param>
+    /// <param name="candidates">Of <see cref="OffsetCandidates"/>.</param>
+    /// <param name="reference">The colour the others are measured against.</param>
+    /// <param name="options">The gates.</param>
+    /// <param name="ground">Where this image holds data round its stars only, what it holds; it says afterwards whether the reading went off it, and the answer is
+    /// then none. Null for a whole frame.</param>
+    private ChannelOffsetsResult ReadOffsets(
+        int starsOffered, List<ImagedStar> candidates, CfaChannel reference, ChannelOffsetOptions options, StarGround? ground)
+    {
         var cfa = IsCfaMosaic;
         if (!cfa && ChannelCount != 3)
         {
-            return ChannelOffsetsResult.Unmeasured(reference, stars.Count);
+            return ChannelOffsetsResult.Unmeasured(reference, starsOffered);
         }
 
         float[][,] planes = cfa ? [GetChannelArray(0)] : [GetChannelArray(0), GetChannelArray(1), GetChannelArray(2)];
@@ -178,34 +217,19 @@ public partial class Image
 
         var (saturationLevel, saturatedPixelsAllowed) = SaturationOfStars;
 
-        // Every star, by x, for the crowding test; the candidates, brightest first, for the read.
-        var all = stars.ToArray();
-        Array.Sort(all, static (a, b) => a.XCentroid.CompareTo(b.XCentroid));
-        var candidates = new List<ImagedStar>(all.Length);
-        foreach (var star in all)
-        {
-            if (star.SNR >= options.MinSnr && float.IsFinite(star.XCentroid) && float.IsFinite(star.YCentroid) && star.Flux > 0f)
-            {
-                candidates.Add(star);
-            }
-        }
-        candidates.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
-
-        // The brightest first, over EVERY candidate until MaxStars have a place: a crowded or saturated one is skipped, not counted.
+        // The brightest first, over EVERY candidate until MaxStars have a place: a saturated one is skipped, not counted.
         var sites = new List<ColourSite>(Math.Min(candidates.Count, options.MaxStars));
         var (sigmas, atX, atY) = (0.0, 0.0, 0.0);
         var own = (int)reference;
-        foreach (var star in candidates)
+        for (var i = 0; i < candidates.Count && sites.Count < options.MaxStars; i++)
         {
-            if (sites.Count >= options.MaxStars)
+            if (ground is not null && !ground.HasStar(i, wanted: options.MaxStars - sites.Count))
             {
-                break;
+                return ChannelOffsetsResult.Unmeasured(reference, starsOffered, middle);
             }
-            var sigma = (0.5f * (star.HFD + star.StarFWHM)) / 2.355f;
-            var window = Math.Clamp(sigma, ChannelOffsetMinSigma, ChannelOffsetMaxSigma);
-            var radius = (int)MathF.Ceiling(3f * window) + 1;
-            if (!IsCrowded(all, star, Math.Max((2 * radius) + ChannelOffsetRingWidth, ColourSums.Ground), options.CrowdingFluxFraction)
-                && TryCentroid(planes[cfa ? 0 : own], pattern, width, height, own, star.XCentroid, star.YCentroid, window, radius,
+            var star = candidates[i];
+            var (sigma, window, radius) = OffsetWindowOf(star);
+            if (TryCentroid(planes[cfa ? 0 : own], pattern, width, height, own, star.XCentroid, star.YCentroid, window, radius,
                     saturationLevel, saturatedPixelsAllowed, out var x, out var y)
                 && !IsSaturatedInAnyColour((float)x, (float)y))
             {
@@ -215,7 +239,7 @@ public partial class Image
         }
         if (sites.Count < options.MinStars)
         {
-            return ChannelOffsetsResult.Unmeasured(reference, stars.Count, middle);
+            return ChannelOffsetsResult.Unmeasured(reference, starsOffered, middle);
         }
 
         var starsAt = new Vector2((float)(atX / sites.Count), (float)(atY / sites.Count));
@@ -223,14 +247,14 @@ public partial class Image
         var others = OthersThan(reference);
         if (ReadColour(others[0]) is not { } first || ReadColour(others[1]) is not { } second)
         {
-            return ChannelOffsetsResult.Unmeasured(reference, stars.Count, middle);
+            return ChannelOffsetsResult.Unmeasured(reference, starsOffered, middle);
         }
         var zero = new ChannelOffset(0d, 0d, sites.Count, 0d, 0d, 0d, 0d);
         return reference switch
         {
-            CfaChannel.Red => new ChannelOffsetsResult(reference, zero, first, second, stars.Count, starsAt, middle),
-            CfaChannel.Green => new ChannelOffsetsResult(reference, first, zero, second, stars.Count, starsAt, middle),
-            _ => new ChannelOffsetsResult(reference, first, second, zero, stars.Count, starsAt, middle),
+            CfaChannel.Red => new ChannelOffsetsResult(reference, zero, first, second, starsOffered, starsAt, middle),
+            CfaChannel.Green => new ChannelOffsetsResult(reference, first, zero, second, starsOffered, starsAt, middle),
+            _ => new ChannelOffsetsResult(reference, first, second, zero, starsOffered, starsAt, middle),
         };
 
         ChannelOffset? ReadColour(CfaChannel channel)
@@ -246,7 +270,7 @@ public partial class Image
 
             ColourSums.Law? Through(CfaChannel colour, double weight, bool held)
                 => ColourSums.Read(planes[cfa ? 0 : (int)colour], pattern, (int)colour, CollectionsMarshal.AsSpan(sites), middle, weight, held,
-                    sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MaxLarger, options.MinStars);
+                    sized: sites.Count >= ColourMagnification.MinStars, options.MaxOffsetPx, options.MaxLarger, options.MinStars, ground);
 
             static double Both(double one, double other) => Math.Sqrt((one * one) + (other * other));
         }

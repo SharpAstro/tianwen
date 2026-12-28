@@ -61,7 +61,8 @@ public record StackSettings
     /// <summary>Refuse a dark whose gain is known and is not the lights' (<c>--require-gain-match</c>).</summary>
     public bool RequireGainMatch { get; set; } = Defaults.RequireGainMatch;
 
-    /// <summary>The debayer the registration measures stars on (<c>--centroid-debayer</c>).</summary>
+    /// <summary>Changes nothing (<c>--centroid-debayer</c>): stars are found on the mosaic itself. It stays a setting because every stored step's key holds it; taking it
+    /// out would make each stack and grade again.</summary>
     public DebayerAlgorithm CentroidDebayer { get; set; } = Defaults.CentroidDebayerAlg;
 
     /// <summary>The least signal to noise a star is detected at (<c>--snr-min</c>).</summary>
@@ -197,7 +198,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             new OperationSetting("rejectCloud", "Leave out the lights the grade calls cloud or twilight.",
                 "On since two labelled nights read the same through the stacker as through the viewer (docs/plans/stacking.md, section O).") { Label = "Leave out cloud and twilight" },
             new OperationSetting("requireGainMatch", "Refuse a dark whose gain is known and is not the lights'.") { Label = "Darks must match the gain" },
-            new OperationSetting("centroidDebayer", "The debayer algorithm for the copy of each light its stars are found and measured on. VNG, the default, keeps small stars round.") { Label = "Debayer algorithm for stars" },
+            new OperationSetting("centroidDebayer", "Changes nothing: a light's stars are found on the photo as the camera took it, before any colour is made of it. Kept for projects and command lines that state it.") { Label = "Debayer algorithm for stars" },
             new OperationSetting("snrMin", "The faintest star counted, as signal to noise.") { Label = "Faintest star (signal to noise)" },
             new OperationSetting("minStars", "Under this many stars the search runs again, fainter.") { Label = "Fewest stars before a deeper search" },
             new OperationSetting("quadStars", "How many of the brightest stars are used to match each light to the reference (in groups of four, quads).",

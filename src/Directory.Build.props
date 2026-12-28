@@ -37,6 +37,17 @@
     <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
   </PropertyGroup>
 
+  <!--
+    A build outside CI runs no code analyzers (#3031). On TianWen.Lib they took 620 of the compile's 843 s of
+    processor time, nearly all of it in two of them (the trim analyzer that IsAotCompatible turns on, and CA2000),
+    and a desktop with several sessions building at once had nothing left for anything else. They only report, and
+    CI's build of the whole solution runs them over the same sources on every pull request. The editor runs them
+    as before. To have them in a build here: dotnet build -p:RunAnalyzersDuringBuild=true
+  -->
+  <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' != 'true'">
+    <RunAnalyzersDuringBuild Condition="'$(RunAnalyzersDuringBuild)' == ''">false</RunAnalyzersDuringBuild>
+  </PropertyGroup>
+
   <PropertyGroup>
     <CreateHardLinksForCopyLocalIfPossible>true</CreateHardLinksForCopyLocalIfPossible>
     <CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>true</CreateHardLinksForCopyFilesToOutputDirectoryIfPossible>

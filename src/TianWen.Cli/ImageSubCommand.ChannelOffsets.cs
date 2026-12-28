@@ -42,13 +42,8 @@ internal sealed partial class ImageSubCommand
             }
 
             var defaults = new StackingOptions(string.Empty, string.Empty);
-            var (stars, debayered) = await FrameRegistration.DetectAsync(
-                image, defaults.CentroidDebayerAlg, defaults.SnrMin, defaults.MinStars, cancellationToken: ct);
+            var (stars, _) = await FrameRegistration.FindStarsAsync(image, defaults.SnrMin, defaults.MinStars, cancellationToken: ct);
             var reading = image.ChannelOffsets(stars);
-            if (!ReferenceEquals(debayered, image))
-            {
-                debayered.Release();
-            }
             image.Release();
 
             if (!reading.IsMeasured)
