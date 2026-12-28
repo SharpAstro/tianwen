@@ -232,6 +232,12 @@ namespace TianWen.UI.Abstractions
             _ = site;
         }
 
+        /// <summary>What the results say when a search finds nothing: that it did, and what else to type.</summary>
+        internal const string NothingFound = "Nothing found. Try another name, or a catalogue number such as NGC 2359 or Sh2-101.";
+
+        /// <summary>What they say to a search made before the catalogue is there.</summary>
+        internal const string StillLoading = "The star catalogue is still loading. Type again in a moment.";
+
         /// <summary>
         /// Builds the search results list as a VStack of draw==hit rows (or the empty-state hint), capped to
         /// <paramref name="visibleRows"/>. Each row's selected-highlight, name + optional V-mag, and click
@@ -242,7 +248,12 @@ namespace TianWen.UI.Abstractions
         {
             if (results.IsDefaultOrEmpty)
             {
-                return Layout.Builder.Text("Type to search catalog...", 14f, Colors.SearchDimText, TextAlign.Center, TextAlign.Center).Stretch();
+                // Nothing typed yet, nothing there to look in and nothing found are three things. One sentence stood for them all,
+                // so a name the catalogue does not know looked as if the search had not run ("Seagull", 2026-12-28).
+                return !SkyMapSearchActions.IsEnoughToLookFor(State.Search.SearchInput.Text)
+                    ? Layout.Builder.Text("Type to search catalog...", 14f, Colors.SearchDimText, TextAlign.Center, TextAlign.Center).Stretch()
+                    : Layout.Builder.VStack(FormRowLayout.Paragraph(
+                        State.Search.SearchIndex.IsDefaultOrEmpty ? StillLoading : NothingFound, 14f, Colors.SearchDimText)).Stretch();
             }
 
             var count = Math.Min(results.Length, visibleRows);

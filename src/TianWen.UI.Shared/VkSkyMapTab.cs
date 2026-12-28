@@ -218,12 +218,9 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     /// for and cannot enforce.</summary>
     private const double WideFovThresholdDeg = OverlayEngine.WideFovDeg;
 
-    // Sticky "collision vs best-effort" label placement mode. The two modes
-    // disagree about dropped labels and slot overrides, so flipping between
-    // them as items.Count crosses a single threshold causes visible flicker
-    // during touch zoom. Hysteresis: enter collision only below the low-water
-    // mark, leave only above the high-water mark.
-    private bool _useCollisionPlacement;
+    // Which way the last placement went (OverlayEngine.PlaceMapLabels). The two ways disagree about dropped labels and
+    // sides, so flipping between them at one count would flicker during a touch zoom; hence the two counts there.
+    private bool _labelsFindFreeSides;
 
     // Bumped each time a finished gather is installed: what the placed overlay and its marker buffer are keyed on.
     private int _overlayCandidateVersion;
@@ -235,7 +232,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     // (2026-11-25). The ground's term is the site's hour angle in 30 s buckets, as the browser build keys its own.
     private readonly record struct OverlayPlacementKey(
         Matrix4x4 View, double Fov, RectF32 Rect, float DpiScale, bool Mirrored, int CandidateVersion,
-        bool ClipBelowHorizon, double LstBucket, float LabelSize, int Reservations);
+        bool ClipBelowHorizon, double LstBucket, float LabelSize, int Reservations, CatalogIndex? PlacedFirst);
 
     private OverlayPlacementKey _overlayPlacementKey;
     private bool _hasOverlayPlacementKey;
@@ -523,8 +520,8 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     /// <see cref="OverlayEngine.ProjectSkyMapCandidatesInto"/> (per-frame projection),
     /// <see cref="VkOverlayShapes"/>
     /// (same GPU ellipse / cross primitives as <see cref="VkImageRenderer"/>), and
-    /// <see cref="OverlayEngine.PlaceLabels"/> (same 4-position collision-avoidance loop
-    /// the viewer uses). Below-horizon objects are rendered with dimmed alpha, matching
+    /// <see cref="OverlayEngine.PlaceMapLabels"/> (the map's labels, placed alike on every
+    /// host). Below-horizon objects are rendered with dimmed alpha, matching
     /// the treatment applied to constellation and planet labels.
     /// </summary>
     protected override void RenderObjectOverlay(
@@ -645,7 +642,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         var lstBucket = clipBelowHorizon && site.IsValid ? Math.Round(site.LST * 120.0) / 120.0 : 0.0;
         var placementKey = new OverlayPlacementKey(
             viewMatrix, fov, contentRect, dpiScale, State.MirrorView, _overlayCandidateVersion,
-            clipBelowHorizon, lstBucket, placementLabelSize, ReservationsHash(mountLabelReservation));
+            clipBelowHorizon, lstBucket, placementLabelSize, ReservationsHash(mountLabelReservation), State.HostSelection?.Index);
         var phaseMark = System.Diagnostics.Stopwatch.GetTimestamp();
         var phases = OverlayPhaseMs;
         if (!_hasOverlayPlacementKey || placementKey != _overlayPlacementKey)
@@ -666,29 +663,11 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
 
             if (_overlayItems.Count > 0)
             {
-                // Hybrid label-placement strategy keyed on candidate count -- same two modes
-                // as before, but now evaluated against the projected count. The
-                // sticky band between the low and high water marks avoids mode flip-flopping
-                // during touch zoom when items.Count hovers near the threshold.
-                const int collisionEnter = 60; // switch TO collision once count falls here
-                const int collisionExit = 100; // switch FROM collision once count rises here
-                _useCollisionPlacement = _useCollisionPlacement
-                    ? _overlayItems.Count <= collisionExit
-                    : _overlayItems.Count <= collisionEnter;
-
                 var measureText = _measureOverlayLabel ??= MeasureLabelRun;
                 var record = _recordOverlayLabel ??= _overlayPlacedLabels.Add;
                 var pictureMarkWidth = PictureMarkAdvance(placementLabelSize);
-                if (_useCollisionPlacement)
-                {
-                    OverlayEngine.PlaceLabels(_overlayItems, placementLabelSize, 4f, measureText, record,
-                        reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth);
-                }
-                else
-                {
-                    OverlayEngine.PlaceLabelsBestEffort(_overlayItems, placementLabelSize, 4f, measureText, record,
-                        reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth);
-                }
+                OverlayEngine.PlaceMapLabels(ref _labelsFindFreeSides, _overlayItems, placementLabelSize, 4f, measureText, record,
+                    reservedRegions: mountLabelReservation, pictureMarkWidth: pictureMarkWidth, placeFirst: placementKey.PlacedFirst);
             }
             phases.Place += PhaseElapsed(ref phaseMark);
 #if DEBUG
@@ -795,7 +774,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
             }
         }
 
-        // Labels: drawn every frame at the places and widths the placement gave them. PlaceLabels (O(N^2) collision
+        // Labels: drawn every frame at the places and widths the placement gave them. PlaceMapLabels (O(N^2) collision
         // scan) runs only when the view, the candidates or the ground move (OverlayPlacementKey).
         var labelSize = baseFontSize * dpiScale * 0.85f;
         var lineH = labelSize * 1.2f;
@@ -1254,7 +1233,7 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     /// <summary>
     /// Screen-space box occupied by the mount reticle's two-line label, or <c>null</c> when
     /// no mount overlay is shown or the mount projects off-screen. Passed to
-    /// <see cref="OverlayEngine.PlaceLabels"/> as a reserved region so an object name never
+    /// <see cref="OverlayEngine.PlaceMapLabels"/> as a reserved region so an object name never
     /// renders on top of the mount label when the mount is parked on a catalogued target.
     /// The geometry mirrors <see cref="RenderMountOverlay"/>'s label layout exactly (two
     /// centred lines below the reticle: name at <c>fontSize</c>, coords at <c>fontSize*0.9</c>,
@@ -1262,9 +1241,9 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
     /// </summary>
     /// <summary>
     /// Every box a catalog label has to keep clear of this frame: the mount reticle's own label,
-    /// drawn later in its own pass, and whatever the host is compositing over the map (the FITS
-    /// viewer's photograph). Both go through one list so a label cannot be kept clear of one and
-    /// slid under the other.
+    /// drawn later in its own pass, whatever the host is compositing over the map (the FITS
+    /// viewer's photograph), and the names of the planets, comets and radiants. All go through one list so a label
+    /// cannot be kept clear of one and slid under the other.
     /// </summary>
     // Milliseconds since the mark, which moves to now.
     private static double PhaseElapsed(ref long mark)
@@ -1282,13 +1261,8 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
 
     // The reserved label footprints as one number, for the placement's key: the mount's reticle moves, and a label
     // placed around where it WAS is placed wrongly.
-    private static int ReservationsHash(IReadOnlyList<(float X, float Y, float W, float H)>? reservations)
+    private static int ReservationsHash(IReadOnlyList<(float X, float Y, float W, float H)> reservations)
     {
-        if (reservations is null)
-        {
-            return 0;
-        }
-
         var hash = new HashCode();
         hash.Add(reservations.Count);
         for (var i = 0; i < reservations.Count; i++)
@@ -1299,20 +1273,11 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         return hash.ToHashCode();
     }
 
-    private IReadOnlyList<(float X, float Y, float W, float H)>? BuildLabelReservations(
+    private IReadOnlyList<(float X, float Y, float W, float H)> BuildLabelReservations(
         RectF32 contentRect, float dpiScale, float baseFontSize)
-    {
-        var mount = BuildMountLabelReservation(contentRect, dpiScale, baseFontSize);
-        var host = HostOccluderReservation;
-
-        if (mount is null) { return host; }
-        if (host is null) { return mount; }
-
-        var both = new List<(float X, float Y, float W, float H)>(mount.Count + host.Count);
-        both.AddRange(mount);
-        both.AddRange(host);
-        return both;
-    }
+        => BuildMountLabelReservation(contentRect, dpiScale, baseFontSize) is { } mount
+            ? [.. mount, .. LabelReservations()]
+            : LabelReservations();
 
     private IReadOnlyList<(float X, float Y, float W, float H)>? BuildMountLabelReservation(
         RectF32 contentRect, float dpiScale, float baseFontSize)

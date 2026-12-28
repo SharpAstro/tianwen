@@ -45,36 +45,44 @@ internal static partial class Program
 
     public static async Task<int> Main(string[] args)
     {
-        string? output = null;
+        string? output = null, names = null, from = null;
+        var userAgent = UserAgent;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
                 case "--output" when i + 1 < args.Length: output = args[++i]; break;
+                case "--names" when i + 1 < args.Length: names = args[++i]; break;
+                case "--from" when i + 1 < args.Length: from = args[++i]; break;
+                case "--user-agent" when i + 1 < args.Length: userAgent = args[++i]; break;
                 default:
                     Console.Error.WriteLine($"unknown argument '{args[i]}'");
                     return Usage();
             }
         }
 
-        if (output is null)
-        {
-            return Usage();
-        }
-
-        var ct = CancellationToken.None;
-        var db = new CelestialObjectDB();
-        await db.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken: ct);
-
-        var scope = BuildScope(db);
-        Log($"scope: {scope.Count} indices ({scope.Values.Count(o => o.IsStar)} stars)");
-
         // A bounded pooled-connection lifetime, because the default is infinite: a connection is then reused
         // until the server drops it and DNS is consulted only when a new one is opened, so a 35-minute run
         // stays pinned to the first Wikimedia edge address it reached and never rotates across the others.
         using var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(2) };
         using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(2) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
+
+        return (output, names, from) switch
+        {
+            ({ } table, null, null) => await BakeArticlesAsync(http, table, CancellationToken.None),
+            (null, { } file, { } table) => await BakeNamesAsync(http, table, file, CancellationToken.None),
+            _ => Usage(),
+        };
+    }
+
+    private static async Task<int> BakeArticlesAsync(HttpClient http, string output, CancellationToken ct)
+    {
+        var db = new CelestialObjectDB();
+        await db.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken: ct);
+
+        var scope = BuildScope(db);
+        Log($"scope: {scope.Count} indices ({scope.Values.Count(o => o.IsStar)} stars)");
 
         var candidates = new Dictionary<CatalogIndex, Dictionary<uint, Route>>();
         await FindByCodeAsync(http, scope, candidates, ct);
@@ -119,7 +127,9 @@ internal static partial class Program
 
     private static int Usage()
     {
-        Console.Error.WriteLine("usage: BakeObjectImagery --output <path to object_articles.gs.gz>");
+        Console.Error.WriteLine("usage: BakeObjectImagery --output <path to object_articles.gs.gz> [--user-agent <text>]");
+        Console.Error.WriteLine("       BakeObjectImagery --names <path to object_names.tsv> --from <path to object_articles.gs.gz> [--user-agent <text>]");
+        Console.Error.WriteLine("  The second writes the names people use for the objects of a table of articles, which it only reads.");
         return 2;
     }
 
@@ -842,6 +852,131 @@ internal static partial class Program
         text = Whitespace().Replace(text, " ").Trim();
         return text.Length <= 300 ? text : text[..300].TrimEnd() + "...";
     }
+
+    // ---------------------------------------------------------------- names
+
+    /// <summary>
+    /// Writes <c>object_names.tsv</c>: for every object of the article table that is no star, what English Wikipedia calls its article
+    /// and which titles it forwards there, less the designations and what the catalogue calls the object already
+    /// (<see cref="ObjectNameTable"/>). The article was verified by position, so its other titles name the same thing.
+    /// </summary>
+    private static async Task<int> BakeNamesAsync(HttpClient http, string table, string output, CancellationToken ct)
+    {
+        var db = new CelestialObjectDB();
+        await db.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken: ct);
+
+        // An article about a star is left out even where a nebula carries it too: Antares lights Ced 132, and is not its name.
+        var objects = new Dictionary<string, List<CelestialObject>>(StringComparer.Ordinal);
+        var ofStars = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (index, article) in ReadTable(table).ByIndex)
+        {
+            if (!db.TryLookupByIndex(index, out var obj))
+            {
+                continue;
+            }
+            if (IsStar(obj))
+            {
+                ofStars.Add(article.Title);
+                continue;
+            }
+            if (!objects.TryGetValue(article.Title, out var of))
+            {
+                objects[article.Title] = of = [];
+            }
+            of.Add(obj);
+        }
+
+        var asked = objects.Keys.Where(t => !ofStars.Contains(t)).Order(StringComparer.Ordinal).ToList();
+        var forwards = asked.ToDictionary(t => t, t => new List<string> { t }, StringComparer.Ordinal);
+        foreach (var batch in asked.Chunk(50))
+        {
+            var form = new Dictionary<string, string>
+            {
+                ["action"] = "query", ["format"] = "json", ["formatversion"] = "2", ["prop"] = "redirects",
+                ["rdprop"] = "title", ["rdnamespace"] = "0", ["rdlimit"] = "max", ["titles"] = string.Join('|', batch),
+            };
+            for (var more = true; more;)
+            {
+                using var json = await PostAsync(http, EnWikipediaApi, form, ct);
+                foreach (var page in json.RootElement.GetProperty("query").GetProperty("pages").EnumerateArray())
+                {
+                    if (page.TryGetProperty("redirects", out var hops) && forwards.TryGetValue(page.GetProperty("title").GetString() ?? "", out var titles))
+                    {
+                        titles.AddRange(hops.EnumerateArray().Select(h => h.GetProperty("title").GetString()).OfType<string>());
+                    }
+                }
+
+                more = json.RootElement.TryGetProperty("continue", out var next);
+                if (more)
+                {
+                    foreach (var field in next.EnumerateObject())
+                    {
+                        form[field.Name] = field.Value.ToString();
+                    }
+                }
+                await Task.Delay(ApiPause, ct);
+            }
+        }
+
+        // What the catalogues call their objects, read off the objects: the names the catalogue answers to hold this table's own too,
+        // and a second bake would find every one of them known.
+        var owners = new Dictionary<string, CatalogIndex>(StringComparer.Ordinal);
+        foreach (var index in db.AllObjectIndices)
+        {
+            if (db.TryLookupByIndex(index, out var obj))
+            {
+                foreach (var own in obj.CommonNames)
+                {
+                    owners.TryAdd(ObjectNameTable.Folded(own), obj.Index);
+                }
+            }
+        }
+
+        var rows = new List<(string Name, CatalogIndex Index)>();
+        var taken = new HashSet<string>(owners.Keys, StringComparer.Ordinal);
+        foreach (var title in asked)
+        {
+            var named = owners.TryGetValue(ObjectNameTable.Folded(title), out var owner) ? owner : NamedBy(title, objects[title]);
+            foreach (var name in ObjectNameTable.NewNames(forwards[title], objects[title].SelectMany(o => o.CommonNames)))
+            {
+                if (taken.Add(ObjectNameTable.Folded(name)))
+                {
+                    rows.Add((name, named));
+                }
+            }
+        }
+
+        var full = Path.GetFullPath(output);
+        var temp = full + ".tmp";
+        using (var writer = new StreamWriter(temp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            ObjectNameTable.Write(writer, rows);
+        }
+        File.Move(temp, full, overwrite: true);
+        Log($"wrote {full}: {rows.Count} names of {rows.Select(r => r.Index).Distinct().Count()} objects, from {asked.Count} articles and {forwards.Values.Sum(f => f.Count - 1)} titles that forward to them");
+        return 0;
+    }
+
+    /// <summary>
+    /// A star by its kind, or by standing in a catalogue of stars with a kind that says nothing else: a candidate's, such as
+    /// Aldebaran's, carries no star sign. Kepler's supernova is HR 6515 and no star.
+    /// </summary>
+    private static bool IsStar(in CelestialObject obj)
+        => !IsExtended(obj.ObjectType) && obj.ObjectType is not ObjectType.ClusterStar
+            && (obj.ObjectType.IsStar || obj.Index.ToCatalog() is Catalog.HR or Catalog.HD or Catalog.HIP or Catalog.Tycho2);
+
+    /// <summary>
+    /// The object an article is about where it covers several and no catalogue gives one its title as a name (the Tarantula's lies on
+    /// NGC 2069, and NGC 2070 is what the catalogue calls so): the one whose designation is the title, else one that has a name, else
+    /// the first of the NGC, of the IC, of the rest.
+    /// </summary>
+    private static CatalogIndex NamedBy(string title, IEnumerable<CelestialObject> objects)
+        => objects
+            .OrderByDescending(o => o.Index.ToCanonical() == title)
+            .ThenByDescending(o => o.CommonNames.Count > 0)
+            .ThenBy(o => o.Index.ToCatalog() switch { Catalog.NGC => 0, Catalog.IC => 1, _ => 2 })
+            .ThenBy(o => (ulong)o.Index)
+            .First().Index;
 
     // ---------------------------------------------------------------- output
 

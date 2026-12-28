@@ -186,6 +186,7 @@ namespace TianWen.UI.Abstractions
             BeginFrame();
             _deferredLines = null;
             PlacedMapLabels.Clear();
+            _namesDrawn.Clear();
             _contentDesignWidth = contentRect.Width / DpiScale;
             // DPI + font come from the inherited DpiScale / FontPath (host-set); the input path
             // (tap-vs-drag slop) reads DpiScale directly, which retired the old render-time
@@ -718,9 +719,9 @@ namespace TianWen.UI.Abstractions
             InfoStripMs, SearchPanelMs);
 
         /// <summary>
-        /// How the overlay engine placed a catalogue label: with collision avoidance (<see cref="OverlayEngine.PlaceLabels"/>, so a
-        /// label that would overlap another is moved or dropped) or best effort (<see cref="OverlayEngine.PlaceLabelsBestEffort"/>,
-        /// Stellarium style: overlaps are accepted).
+        /// What was promised of a catalogue label where it was placed. <see cref="Collision"/>: it overlaps no other and lies under
+        /// nothing drawn after it. <see cref="BestEffort"/>, the map's own (<see cref="OverlayEngine.PlaceMapLabels"/>): it overlaps no
+        /// other, but a panel over the map covers it, as it covers the map.
         /// </summary>
         internal enum LabelPlacement { Collision, BestEffort }
 
@@ -728,10 +729,8 @@ namespace TianWen.UI.Abstractions
         internal readonly record struct PlacedMapLabel(RectF32 Box, LabelPlacement Placement);
 
         /// <summary>
-        /// The catalogue labels placed by the last <see cref="RenderSkyBehind"/>, for the wireframe sweep, which judges the
-        /// collision-placed ones (their promise is no overlap) and leaves the best-effort ones alone (overlap is accepted).
-        /// A host that places labels with <see cref="OverlayEngine.PlaceLabels"/> records them here as
-        /// <see cref="LabelPlacement.Collision"/>.
+        /// The catalogue labels placed by the last <see cref="RenderSkyBehind"/>: for the wireframe sweep, which judges the
+        /// <see cref="LabelPlacement.Collision"/> ones among everything drawn, and for the tests that hold the map's own apart.
         /// </summary>
         internal List<PlacedMapLabel> PlacedMapLabels { get; } = [];
 
@@ -802,8 +801,8 @@ namespace TianWen.UI.Abstractions
         /// shape markers. GPU subclasses use
         /// <see cref="Overlays.OverlayEngine.GatherSkyMapOverlayCandidates"/> +
         /// <see cref="Overlays.OverlayEngine.ProjectSkyMapCandidatesInto"/> to compute
-        /// per-frame items and <see cref="Overlays.OverlayEngine.PlaceLabels"/> for label
-        /// placement, both shared with the FITS viewer.
+        /// per-frame items and <see cref="Overlays.OverlayEngine.PlaceMapLabels"/> for label
+        /// placement.
         /// </summary>
         protected virtual void RenderObjectOverlay(
             ICelestialObjectDB db, RectF32 contentRect,
@@ -1289,6 +1288,7 @@ namespace TianWen.UI.Abstractions
                     DrawText(name.AsSpan(), fontPath,
                         sx + labelOffset, sy - fontSize, 100, fontSize * 1.2f,
                         fontSize, Colors.PlanetName ?? planetColor, TextAlign.Near, TextAlign.Center);
+                    _namesDrawn.Add((name, sx + labelOffset, sy - fontSize, fontSize));
 
                     // Make the label clickable. The dot itself is already selectable via the map-wide
                     // click resolver (the planet pass hit-tests within ClickToleranceScreenPx of the
@@ -1421,6 +1421,7 @@ namespace TianWen.UI.Abstractions
 
                 DrawText(radiant.Name.AsSpan(), FontPath, sx + rayOuter + 3f * dpiScale, sy - fontSize, 190f * dpiScale, fontSize * 1.2f,
                     fontSize, nameColor, TextAlign.Near, TextAlign.Center);
+                _namesDrawn.Add((radiant.Name, sx + rayOuter + 3f * dpiScale, sy - fontSize, fontSize));
                 entry.ScreenX = sx;
                 entry.ScreenY = sy;
                 RegisterLabel(sx + rayOuter + 3f * dpiScale, sy - fontSize, 190f * dpiScale, fontSize * 1.2f, entry.Hit, entry.OnClick);
@@ -1544,9 +1545,11 @@ namespace TianWen.UI.Abstractions
                 // only when what it SAYS changes -- the magnitude is formatted to 0.1, so it is
                 // stable across a whole gesture even though the underlying value drifts continuously.
                 var entry = GetCometLabel(marker.Index, marker.Label);
-                DrawText(entry.Text(marker.VMag, marker.PositionUncertain).AsSpan(), fontPath,
+                var text = entry.Text(marker.VMag, marker.PositionUncertain);
+                DrawText(text.AsSpan(), fontPath,
                     sx + 10, sy - fontSize, 170, fontSize * 1.2f,
                     fontSize, labelColor, TextAlign.Near, TextAlign.Center);
+                _namesDrawn.Add((text, sx + 10, sy - fontSize, fontSize));
 
                 entry.ScreenX = sx;
                 entry.ScreenY = sy;

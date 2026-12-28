@@ -48,6 +48,7 @@
     <resource name="TianWen.Lib.Astrometry.Catalogs.RCW.gs.gz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.Sh.gs.gz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.object_articles.gs.gz" action="remove" />
+    <resource name="TianWen.Lib.Astrometry.Catalogs.object_names.tsv" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.simbad_merge.bin.gz" action="remove" />
     <resource name="TianWen.Lib.Astrometry.Catalogs.vdB.gs.gz" action="remove" />
   </assembly>

@@ -23,10 +23,11 @@ namespace TianWen.Lib.Tests
     /// </summary>
     public class OverlayLabelOrderTests(ITestOutputHelper output)
     {
-        private static OverlayItem Item(float priority, ulong key) => new()
+        // The rows are for the tests of the order: two labels on one place are one label (PlaceLabelsBestEffort).
+        private static OverlayItem Item(float priority, ulong key, int row = 0) => new()
         {
             ScreenX = 100f,
-            ScreenY = 100f,
+            ScreenY = 100f + (40f * row),
             ObjectType = ObjectType.Galaxy,
             Marker = OverlayMarker.Circle(4f),
             LabelLines = ["L" + key],
@@ -71,7 +72,7 @@ namespace TianWen.Lib.Tests
             for (var i = 0; i < 2000; i++)
             {
                 // Only 20 distinct priorities over 2000 items, so ties are the common case.
-                items.Add(Item(rng.Next(0, 20), (ulong)rng.Next(0, int.MaxValue)));
+                items.Add(Item(rng.Next(0, 20), (ulong)rng.Next(0, int.MaxValue), row: i));
             }
 
             var expected = SortedTheOldWay(items).Select(i => i.StableSortKey).ToList();
@@ -93,7 +94,7 @@ namespace TianWen.Lib.Tests
             var items = new List<OverlayItem>();
             for (var i = 0; i < 500; i++)
             {
-                items.Add(Item(priority: i, key: (ulong)i));
+                items.Add(Item(priority: i, key: (ulong)i, row: i));
             }
 
             var drawn = DrawOrder(items, maxLabels: OverlayEngine.MaxOverlayLabels);

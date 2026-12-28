@@ -57,6 +57,21 @@ public class SkyMapDeepLinkTests
         state.CenterDec.ShouldBe(-5.39, 0.1);
     }
 
+    [Theory]
+    [InlineData("Seagull Nebula", "IC 2177")]        // a name people use and no catalogue has
+    [InlineData("Thor\u2019s Helmet", "NGC 2359")] // with the apostrophe a phone writes
+    public async Task ALinkMayCarryANamePeopleUse(string token, string designation)
+    {
+        var db = await LoadedDbAsync();
+        var state = new SkyMapState { Mode = SkyMapMode.Equatorial };
+        db.TryLookupByIndex(designation, out var obj).ShouldBeTrue();
+
+        Select(db, state, token).ShouldBeTrue();
+
+        state.Search.InfoPanel.ShouldNotBeNull().Index.ShouldBe(obj.Index);
+        state.CenterRA.ShouldBe(obj.RA, 0.01);
+    }
+
     [Fact]
     public async Task AnUnknownTokenIsRejectedAndChangesNothing()
     {

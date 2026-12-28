@@ -94,6 +94,17 @@ comes out as well and its nebula stays (#2897), for about 65 seconds: the photo'
 light is the star's. A giant in bright, uneven nebula, one on a photo cut closer than 230 pixels about it, an equal pair and a
 cluster are still left to the remover.
 
+**The atlas finds an object by the name people use for it** (#3027). "Seagull", "Thor's Helmet", "Heart Nebula", "Pacman" and "47 Tucanae"
+found nothing, since the catalogues the names come from do not have them. 573 names of 308 objects are added for the search, the planner's
+too, from the titles English Wikipedia forwards to each object's article; the map and the panel still say IC 2177 and NGC 2359. The atlas
+finds a name by any part of it, with its apostrophe curly, straight or left out ("cats eye"), and says so when it finds nothing.
+
+**The names of the atlas's objects no longer lie over each other** (#3027). The web atlas put every label at a fixed side of its object
+whether one stood there or not, so six names lay on one spot at Lynds 1551. It places them as the desktop does now, and in a crowded view,
+on both, the less important label gives way, as every one does to a planet's, a comet's and a meteor shower's name. A label no longer
+begins inside its own circle on a screen of high density, and the faint stars without a magnitude behind such nebulae show only where the
+view is narrower than half a degree.
+
 **A galaxy's own knots are no stars** (#2974). Star databases made from Gaia list the gas clouds, star clusters and brightest stars of other galaxies
 beside the stars of ours that lie in front. 18,622 of those are left off now where a photo's stars are read from an installed star database,
 so a galaxy's protected core keeps them, and the training's truth plates do too.
@@ -530,6 +541,13 @@ may answer: a packet that is cut short, or is no answer, no longer ends the sear
 **The Linux x64 downloads start on Ubuntu 24.04 again.** Those of 10.1 were built on 26.04 and asked for its newer system library. They are built on 24.04
 now, as those for arm64 are, and run there and on anything newer. In the Linux and macOS downloads every program is marked as executable, so none needs a
 `chmod` first; without the mark on `tianwen-server` the GUI and the command line could not start it, in the Mac's disk image either.
+
+**A node that answers late is waited for.** On a busy computer the node of the last version could take longer than two
+seconds to answer the app after an update, and the app then went on with it as if it had started a new one. It is waited for
+now, and replaced as it should be, and the new node waits until the old one has let go. One that never answers is named as that.
+
+**A command says its last lines.** What a long command of `tianwen` reports could come out of order, and its last lines, the
+reason of a failure among them, could be missing.
 
 **A stack says which TianWen made it.** `SWCREATE` in the header of a stack, of its maps and of a calibration master names the version and the commit after the
 writer, and so do a stack's manifest and a dataset session's record (#3017). For who extends the library: `IntegrationFitsWriter.SoftwareCreator`,

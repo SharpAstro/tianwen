@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using TianWen.AI.Imaging;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
@@ -452,7 +453,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             consoleHost.WriteScrollable($"[dataset] scanning {roots.Length} root(s) for raw lights ...");
             // ONE scan, listed here and then handed to the build, which used to scan the archive again.
             var scan = await SessionDiscovery.ScanAsync(options, logger,
-                new Progress<string>(line => consoleHost.WriteScrollable(line)), cancellationToken: ct);
+                new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), cancellationToken: ct);
             var (sessions, stats) = SessionDiscovery.Discover(scan, options);
 
             consoleHost.WriteScrollable(
@@ -510,7 +511,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
             // Full build: scan -> sessions + calibration groups -> pinned split -> per session
             // (resolve calibrator -> register -> export tiles) -> parity gate -> PSF/noise report.
-            var progress = new Progress<string>(s => consoleHost.WriteScrollable(s));
+            var progress = new SynchronousProgress<string>(s => consoleHost.WriteScrollable(s));
             // The solver the rest of the CLI uses, so a retained master carries a WCS and every
             // consumer downstream can colour-calibrate and identify what is in it without solving the
             // file again. Null when no solver is configured, which simply retains masters as before.
@@ -640,7 +641,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
             var entries = await DatasetMasterInventory.ListAsync(
                 store, skyPatch > 0 ? skyPatch : null, logger,
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
 
             // Atomic: written beside the target and renamed, so a reader never sees half a table.
@@ -753,7 +754,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
 
             var result = await CalibrationCoverageReport.WriteAsync(
                 options, outDir, logger,
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
 
             consoleHost.WriteScrollable($"[coverage] {result.Sessions} session(s) -> {result.TsvPath}");
@@ -804,7 +805,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 // No archive roots, and that is the feature: a re-render reads the output directory
                 // only, so it works with the archive disk unmounted.
                 new DatasetBuildOptions { ArchiveRoots = [], OutputDir = outDir, ReportOnly = true },
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
 
             consoleHost.WriteScrollable($"[dataset] report: {result.ReportPath}");
@@ -898,7 +899,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 new DatasetGradientReport.RunOptions(files.ToImmutable(), parseResult.Required(outOpt),
                     Sweep: !parseResult.GetValue(noSweepOpt), Solve: solve, Force: parseResult.GetValue(forceOpt)),
                 plateSolverFactory, logger,
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
 
             consoleHost.WriteScrollable(
@@ -937,7 +938,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
             }
             // With the catalogue the zero point of every frame whose header holds a WCS is fitted too; without it the sky alone is.
-            var result = await ExpectedSkyFitter.FitAsync(folders, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct, objectDb);
+            var result = await ExpectedSkyFitter.FitAsync(folders, logger, new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct, objectDb);
             await ExpectedSkyStore.SaveAsync(consoleHost.External, result.Entries, ct);
             foreach (var entry in result.Entries)
             {
@@ -1106,7 +1107,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     },
                     Catalogue: CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), GiantsFirst: !parseResult.GetValue(noGiantStepOpt)),
                 logger,
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 embedded: objectDb,
                 cancellationToken: ct);
 
@@ -1210,7 +1211,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             var result = await DatasetPlateRepair.RunAsync(
                 new DatasetPlateRepair.RunOptions(platesDir, masterDirs, parseResult.Required(outOpt),
                     CoreCatalogue.Parse(parseResult.GetValue(catalogueOpt)), [.. stems], parseResult.GetValue(forceOpt), parseResult.GetValue(coreMinPeakOpt)),
-                objectDb, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+                objectDb, logger, new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable(
                 $"[repair] {(result.Stopped ? $"STOPPED by {DatasetPlateRepair.StopFileName}: " : "")}repaired {result.Repaired}, skipped {result.Skipped}, no master {result.Missing}, failed {result.Failed}");
             return result.Failed > 0 && result.Repaired == 0 ? 2 : 0;
@@ -1298,7 +1299,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                     parseResult.GetValue(forceOpt),
                     parseResult.GetValue(parallelOpt)),
                 logger,
-                progress: new Progress<string>(line => consoleHost.WriteScrollable(line)),
+                progress: new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)),
                 cancellationToken: ct);
 
             consoleHost.WriteScrollable(
@@ -1414,7 +1415,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             var outPath = parseResult.Required(outOpt);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath)) ?? ".");
-            var result = await SkyTextureReport.RunAsync(plates, outPath, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+            var result = await SkyTextureReport.RunAsync(plates, outPath, new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable(
                 $"[sky-texture] {(result.Stopped ? $"STOPPED by {SkyTextureReport.StopFileName}: " : "")}measured {result.Measured}, " +
                 $"skipped {result.Skipped}, failed {result.Failed}; report: {result.OutPath}");
@@ -1646,7 +1647,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 : [];
             var result = await StarlessFillProbeRun.RunAsync(parseResult.Required(platesOpt), parseResult.Required(outOpt), stems,
                 parseResult.GetValue(holesOpt), steering,
-                new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+                new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable(
                 $"[fill-probe] {(result.Stopped ? "STOPPED: " : "")}measured {result.Measured}, skipped {result.Skipped}, failed {result.Failed}; report: {result.OutPath}");
             return result.Failed > 0 ? 1 : 0;
@@ -1950,13 +1951,13 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 }
                 var result = await SyntheticClusterExport.RunAsync(run, spec.Seed, skies, optics.ToImmutable(), parseResult.GetValue(nebulaShareOpt),
                     parseResult.GetValue(concurrencyOpt), clusterStretch is not "plate", parseResult.GetValue(exportMaxGroupsOpt),
-                    new Progress<string>(line => consoleHost.WriteScrollable("[synthetic-cluster] " + line)), ct);
+                    new SynchronousProgress<string>(line => consoleHost.WriteScrollable("[synthetic-cluster] " + line)), ct);
                 consoleHost.WriteScrollable(
                     $"[synthetic-cluster] {result.Skies} sk(ies) written, {result.Skipped} present; the manifest holds {result.TrainTiles} training and " +
                     $"{result.ValTiles} held-out input tiles in {parseResult.Required(outOpt)}");
                 return 0;
             }
-            var (scenes, _) = await run.RunAsync(new Progress<string>(line => consoleHost.WriteScrollable("[synthetic-cluster] " + line)), ct);
+            var (scenes, _) = await run.RunAsync(new SynchronousProgress<string>(line => consoleHost.WriteScrollable("[synthetic-cluster] " + line)), ct);
             consoleHost.WriteScrollable($"[synthetic-cluster] {scenes.Length} scene(s) in {parseResult.Required(outOpt)}");
             return 0;
         });
@@ -2011,7 +2012,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
                 consoleHost.WriteError(refusal);
                 return 1;
             }
-            var result = await StarRemovalMasks.RunAsync(export, chosen, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+            var result = await StarRemovalMasks.RunAsync(export, chosen, new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable(
                 $"[plate-masks] {result.Draws} masks written, {result.Skipped} present; {result.Sources} " +
                 $"{(chosen is StarRemovalMasks.Rule.DrawnStars ? "drawn stars" : "plate sources")}; " +
@@ -2074,7 +2075,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
             }
             var options = new StarShapeRun.Options(edges, poolBy.Equals("camera", StringComparison.OrdinalIgnoreCase), parseResult.GetValue(skyBiasOpt));
             var result = await StarShapeRun.RunAsync(parseResult.Required(bakeOpt), parseResult.Required(platesOpt), sessions, parseResult.Required(outOpt),
-                options, logger, new Progress<string>(line => consoleHost.WriteScrollable(line)), ct);
+                options, logger, new SynchronousProgress<string>(line => consoleHost.WriteScrollable(line)), ct);
             consoleHost.WriteScrollable($"[star-shapes] {result.Measured} measured, {result.Present} present, {result.Missing} without a master, catalogue or profile");
             return 0;
         });
