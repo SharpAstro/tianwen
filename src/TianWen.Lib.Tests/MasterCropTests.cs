@@ -67,6 +67,77 @@ public class MasterCropTests : IDisposable
         return fits.ReadFirstImageHduHeaderOnly()!.Header;
     }
 
+    /// <summary>
+    /// <b>A raw colour frame cropped at an odd corner keeps its colours.</b> The corner photosite then has another colour, and the file
+    /// has to say so: read as before, red and blue or the greens and either changed places.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 4, 0, 0)]
+    [InlineData(7, 4, 0, 0)]
+    [InlineData(6, 5, 0, 0)]
+    [InlineData(7, 5, 0, 0)]
+    [InlineData(7, 4, 1, 0)] // a GRBG sensor
+    [InlineData(7, 5, 1, 1)] // a BGGR one
+    public void CropFile_ARawColourFrameKeepsItsColoursAtAnyCorner(int x, int y, int bayerOffsetX, int bayerOffsetY)
+    {
+        const float red = 0.1f, green1 = 0.2f, green2 = 0.3f, blue = 0.4f;
+        var mosaic = new float[H, W];
+        for (var row = 0; row < H; row++)
+        {
+            for (var column = 0; column < W; column++)
+            {
+                mosaic[row, column] = ((row - bayerOffsetY) & 1, (column - bayerOffsetX) & 1) switch
+                {
+                    (0, 0) => red,
+                    (0, _) => green1,
+                    (_, 0) => green2,
+                    _ => blue,
+                };
+            }
+        }
+        var meta = Frame().ImageMeta with { SensorType = SensorType.RGGB, BayerOffsetX = bayerOffsetX, BayerOffsetY = bayerOffsetY };
+        var folder = CreateTempDir();
+        var input = Path.Combine(folder, "raw.fits");
+        var output = Path.Combine(folder, "cropped.fits");
+        new Image([mosaic], BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: meta).WriteToFitsFile(input);
+
+        var result = MasterCrop.CropFile(input, new PixelRect(x, y, 20, 16), output);
+
+        result.Succeeded.ShouldBeTrue(result.Message);
+        Image.TryReadFitsFile(output, out var cropped).ShouldBeTrue();
+        var planes = cropped.ShouldNotBeNull().SplitBayerChannels();
+        foreach (var (channel, value) in new[] { (0, red), (1, green1), (2, green2), (3, blue) })
+        {
+            for (var row = 0; row < planes.Height; row++)
+            {
+                for (var column = 0; column < planes.Width; column++)
+                {
+                    planes[channel, row, column].ShouldBe(value, $"channel {channel} at ({column}, {row})");
+                }
+            }
+        }
+    }
+
+    /// <summary>The lit and the shielded part of a camera's frame are where they were on the pixels, and one the crop leaves out is not stated.</summary>
+    [Fact]
+    public void Crop_TheCamerasSectionsMoveWithThePixels()
+    {
+        var plane = new float[H, W];
+        var frame = new Image([plane], BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: Frame().ImageMeta with
+        {
+            DataSection = new PixelRect(4, 2, W - 4, H - 2),
+            BiasSection = new PixelRect(0, 2, 3, H - 2),
+        });
+
+        var withBoth = frame.Crop(new PixelRect(1, 1, 20, 15)).ImageMeta;
+        var litOnly = frame.Crop(new PixelRect(7, 4, 20, 15)).ImageMeta;
+
+        withBoth.DataSection.ShouldBe(new PixelRect(3, 1, 17, 14));
+        withBoth.BiasSection.ShouldBe(new PixelRect(0, 1, 2, 14));
+        litOnly.DataSection.ShouldBe(new PixelRect(0, 0, 20, 15));
+        litOnly.BiasSection.ShouldBeNull("the crop holds nothing of the shielded strip");
+    }
+
     [Fact]
     public void CropFile_ShiftsOriginAndWcsAndKeepsProvenance()
     {
