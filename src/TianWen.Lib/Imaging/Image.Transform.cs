@@ -1172,16 +1172,26 @@ public partial class Image
             data[c] = dst;
         }
 
-        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568), and so does the area
-        // every frame reaches. None is left where the crop holds nothing of it.
-        var meta = ImageMeta.Alignment is null && ImageMeta.StackSection is null ? ImageMeta : ImageMeta with
+        // The origin on the stack's reference frame moves with the pixels, so a crop still says where it sits (#2568), and so do the area
+        // every frame reaches and the lit and the shielded section. None is left where the crop holds nothing of it.
+        // A mosaic's colours move too: an odd origin puts another colour's photosite in the corner, and with the offsets left as they were a
+        // raw frame cropped there came out with its colours exchanged.
+        var isMosaic = IsCfaMosaic;
+        var meta = ImageMeta with
         {
             Alignment = ImageMeta.Alignment?.ForCrop(x0, y0),
-            StackSection = ImageMeta.StackSection is { } reached && PixelRect.Intersect(reached, new PixelRect(x0, y0, cw, ch)) is { IsEmpty: false } kept
-                ? new PixelRect(kept.X - x0, kept.Y - y0, kept.Width, kept.Height)
-                : null,
+            StackSection = Kept(ImageMeta.StackSection),
+            DataSection = Kept(ImageMeta.DataSection),
+            BiasSection = Kept(ImageMeta.BiasSection),
+            BayerOffsetX = isMosaic ? (ImageMeta.BayerOffsetX + x0) & 1 : ImageMeta.BayerOffsetX,
+            BayerOffsetY = isMosaic ? (ImageMeta.BayerOffsetY + y0) & 1 : ImageMeta.BayerOffsetY,
         };
         return new Image(data, BitDepth.Float32, MaxValue, MinValue, Pedestal, meta);
+
+        PixelRect? Kept(PixelRect? section)
+            => section is { } rectangle && PixelRect.Intersect(rectangle, new PixelRect(x0, y0, cw, ch)) is { IsEmpty: false } kept
+                ? new PixelRect(kept.X - x0, kept.Y - y0, kept.Width, kept.Height)
+                : null;
     }
 
     /// <param name="factor">Bin factor (must be &gt;= 2). 1 returns the
