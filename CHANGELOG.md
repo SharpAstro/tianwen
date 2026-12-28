@@ -533,7 +533,7 @@ now, as those for arm64 are, and run there and on anything newer. In the Linux a
 
 **A node that answers late is waited for.** On a busy computer the node of the last version could take longer than two
 seconds to answer the app after an update, and the app then went on with it as if it had started a new one. It is waited for
-now, and replaced as it should be. One that never answers is named as that.
+now, and replaced as it should be, and the new node waits until the old one has let go. One that never answers is named as that.
 
 **A command says its last lines.** What a long command of `tianwen` reports could come out of order, and its last lines, the
 reason of a failure among them, could be missing.

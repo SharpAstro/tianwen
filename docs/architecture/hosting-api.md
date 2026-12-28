@@ -61,6 +61,10 @@ a second one onto the same hardware (P1 of [../plans/hardware-in-the-server.md](
   second node exits at once (`NodeExitCodes.AlreadyRunning`) naming the running one, which it ASKS over the
   socket, since a held lock cannot be read on Unix. The lock file is never deleted: deleting it races the next
   holder into a second lock under the same name.
+- **A node that starts waits for one that is letting go** (`NodeHolder.TakeLockAsync`, #3024): where the lock is held and
+  nobody listens on the socket, it asks again for up to 20 s. A node told to stop closes its socket first and lets the lock go
+  last, after its last answers and its services, and a client that replaces it goes by the socket. The next node ended at once
+  for a lock that was free a moment later, and the client was left without any. One that listens is refused to at once.
 - **Only the lock's holder clears a stale socket** (`NodeLock.ClearStaleSocket`, which `ListenOnNodeSocket` takes
   the lock to call), never probe-then-delete, under which two starting nodes both delete and the loser unlinks
   the winner's live socket. A node that stops removes nothing itself: the runtime deletes a socket file when the

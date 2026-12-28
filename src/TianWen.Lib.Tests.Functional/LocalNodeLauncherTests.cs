@@ -292,7 +292,8 @@ public class LocalNodeLauncherTests : IDisposable
 
     /// <summary>
     /// The same node, up but slow to answer its first ask, as a loaded machine makes one. The client gave up after that ask and started a node, which ended
-    /// again, for the slow one holds the lock; and the slow one was then taken for the one started (#3024).
+    /// again, for the slow one holds the lock; and the slow one was then taken for the one started (#3024). Told to stop, it still has that first answer to give, and
+    /// its lock with it: the node that follows waits for that (<see cref="NodeHolder.TakeLockAsync"/>).
     /// </summary>
     [Fact(Timeout = 120_000)]
     public async Task AnIdleNodeOfAnotherBuildThatIsSlowToAnswerIsReplacedAllTheSame()
@@ -301,7 +302,7 @@ public class LocalNodeLauncherTests : IDisposable
         var (options, folder) = Isolated();
         await using var stop = new StopsNodes(options.SocketPath);
         await using var other = await ImpostorNode.StartAsync(options.SocketPath, NodeWire.Version, holdsHardware: false, ct,
-            firstAnswerDelay: TimeSpan.FromSeconds(3), installFolder: Path.Combine(folder, "another-install"), buildWrittenUtc: DateTimeOffset.UtcNow);
+            firstAnswerDelay: TimeSpan.FromSeconds(6), installFolder: Path.Combine(folder, "another-install"), buildWrittenUtc: DateTimeOffset.UtcNow);
 
         var node = await Launcher(options).FindOrStartAsync(ct);
 

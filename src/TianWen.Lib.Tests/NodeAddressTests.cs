@@ -1,6 +1,8 @@
 using Shouldly;
 using System;
 using System.IO;
+using System.Net.Sockets;
+using System.Threading.Tasks;
 using TianWen.Hosting;
 using TianWen.Hosting.Api;
 using Xunit;
@@ -158,6 +160,77 @@ public class NodeAddressTests(ITestOutputHelper outputHelper) : IDisposable
         File.Exists(NodeSocket.LockPathFor(socketPath)).ShouldBeTrue();
         NodeLock.TryAcquire(socketPath, out var third, out _).ShouldBeTrue();
         third.Dispose();
+    }
+
+    /// <summary>
+    /// A node that was told to stop closes its socket and lets its lock go last. The one that is to follow it started meanwhile, and ended at once for a lock that was
+    /// free a moment later, so the client that had replaced the old node had none at all (#3024).
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ANodeThatStartsWaitsForOneThatIsLettingGo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var socketPath = Path.Combine(_folders.Create("twl").FullName, "node.sock");
+        NodeLock.TryAcquire(socketPath, out var ending, out var refusal).ShouldBeTrue(refusal?.Message);
+
+        // It has been refused once by the time it hands back its task, and nobody listens.
+        var starting = NodeHolder.TakeLockAsync(socketPath, TimeProvider.System, ct);
+        starting.IsCompleted.ShouldBeFalse();
+        ending.Dispose();
+
+        var (held, holder) = await starting;
+        using (held.ShouldNotBeNull(holder))
+        {
+            held.SocketPath.ShouldBe(socketPath);
+        }
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ANodeThatStartsBesideARunningOneIsRefusedAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var socketPath = Path.Combine(_folders.Create("twl").FullName, "node.sock");
+        NodeLock.TryAcquire(socketPath, out var running, out var refusal).ShouldBeTrue(refusal?.Message);
+        using (running)
+        {
+            using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+            listener.Listen();
+
+            // On a clock that stands still nothing can be waited for by it.
+            var (held, holder) = await NodeHolder.TakeLockAsync(socketPath, new ClockOfSteps(TimeSpan.Zero), ct);
+
+            held.ShouldBeNull();
+            holder.ShouldContain(socketPath);
+        }
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task OneThatNeverLetsGoIsNamedInTheEnd()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var socketPath = Path.Combine(_folders.Create("twl").FullName, "node.sock");
+        NodeLock.TryAcquire(socketPath, out var stuck, out var refusal).ShouldBeTrue(refusal?.Message);
+        using (stuck)
+        {
+            var clock = new ClockOfSteps(NodeHolder.LettingGoBudget / 4);
+
+            var (held, holder) = await NodeHolder.TakeLockAsync(socketPath, clock, ct);
+
+            held.ShouldBeNull();
+            holder.ShouldContain($"holds the lock on {socketPath}");
+            clock.Looks.ShouldBe(5, "the look it began with, and one for each quarter of its time");
+        }
+    }
+
+    /// <summary>A clock that is so much further at every look at it, whose timers are the computer's own.</summary>
+    private sealed class ClockOfSteps(TimeSpan step) : TimeProvider
+    {
+        public int Looks { get; private set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => step.Ticks * Looks++;
     }
 
     [Fact]
