@@ -261,4 +261,24 @@ public class TuiNotificationsTabTests
         row.ShouldNotContain("END");
         screen.Rows().Count(r => r.Contains("Meridian", StringComparison.Ordinal)).ShouldBe(1, "one line, never wrapped");
     }
+
+    [Fact]
+    public void ALongChineseMessageWrapsWithItsTimeAndMarkOnTheFirstLine()
+    {
+        const string message = "望远镜已经停在安全位置，导星相机失去连接，程序正在重新打开设备并等待它回应。请检查电缆和电源。";
+        var screen = new Screen(40, 20);
+        var app = App();
+        app.RecordNotification(Now, NotificationSeverity.Warning, message);
+
+        Open(screen, app, new ViewContexts());
+
+        // A wide glyph takes two cells; what is read of a row is its Chinese and the marks that go with it.
+        static string Chinese(string row) => new([.. row.Where(c => c >= 0x3000)]);
+        var rows = screen.Rows();
+        var lines = rows.Where(r => Chinese(r).Length > 0).ToArray();
+        lines.Length.ShouldBeGreaterThan(1, "the message is wider than the row");
+        string.Concat(lines.Select(Chinese)).ShouldBe(message);
+        lines[0].ShouldContain("21:15:04");
+        lines.Skip(1).ShouldAllBe(r => !r.Contains("21:15:04", StringComparison.Ordinal));
+    }
 }

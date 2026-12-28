@@ -126,9 +126,11 @@ The page will still exist and still be a page; the target is that it reads like 
 - **Clear the flag BEFORE painting** in the rAF callback, and clear it on the schedule-failure path: a
   latched flag is a permanently frozen canvas. Absent the `wwwroot/raf-pump.js` module the call falls
   back to painting synchronously -- never to skipping.
-- **`WebGlRenderer.RequestFrame` is `RequestRenderCoalesced` only while the pump is loaded** (#3018; WebGl 3.3 fills new characters in over
-  several frames with it). It is called inside `Present` and must not draw there, and this method paints directly while the pump is missing, so
-  it is set after the import succeeds and set back to null before the schedule-failure path paints. Without it every picture is made at once and
+- **`WebGlRenderer.RequestFrame` is `RequestRenderCoalesced` only after the loaded page was painted whole once, and only while the pump is
+  loaded** (#3018; WebGl 3.3 fills new characters in over several frames with it). Set before the first paint, the atlas is empty, every Latin
+  letter is new, and the published page showed its own text with letters missing for seconds (measured: about one glyph a frame,
+  `docs/measurements/new-text-frames.md`). It is called inside `Present` and must not draw there, and `RequestRenderCoalesced` paints directly
+  while the pump is missing, so it is set back to null before the schedule-failure path paints. Without it every picture is made at once and
   nothing recurses.
 - `RequestRenderCoalesced()` is for `OnPointerMove` / `OnWheel` / `OnPinch` **only**. Everything else
   keeps calling `RenderFrame()` directly, because for a one-shot event an immediate paint is the lowest

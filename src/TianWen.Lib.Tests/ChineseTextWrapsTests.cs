@@ -82,6 +82,10 @@ public class ChineseTextWrapsTests
         {
             lines.ShouldBeGreaterThan(1, "the message is wider than the row");
         }
+        else
+        {
+            lines.ShouldBe(1, "the message fits its row");
+        }
     }
 
     /// <summary>

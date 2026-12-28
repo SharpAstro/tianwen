@@ -19,7 +19,7 @@ internal sealed class TuiNotificationsTab : TuiTabBase
 
     // One projection per tab instance, so the list's scroll position survives a tab switch (Attach rebuilds the widgets,
     // not this).
-    private readonly NotificationsProjection _projection = new();
+    private readonly NotificationsProjection _projection = new() { MarksOnFirstLine = true };
     private TextBar? _statusBar;
 
     public TuiNotificationsTab(GuiAppState appState, ViewContexts contexts)
@@ -27,8 +27,8 @@ internal sealed class TuiNotificationsTab : TuiTabBase
         _appState = appState;
         _contexts = contexts;
 
-        // A cell host draws no scrollbar (CellLayout), and a row of this list is one cell row: one design unit of the
-        // pixel-authored convention is 1/16 of a row, so an atom is stated as one row's 16.
+        // A cell host draws no scrollbar (CellLayout). The list scrolls by one cell row, whatever a message takes (a Chinese one
+        // wraps over several): one design unit of the pixel-authored convention is 1/16 of a row, so an atom is one row's 16.
         var scroll = _projection.State.ListScroll;
         scroll.Mode = ScrollBarMode.None;
         scroll.AtomDesignUnits = CellRowDesignUnits;

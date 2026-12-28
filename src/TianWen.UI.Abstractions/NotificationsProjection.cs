@@ -39,6 +39,15 @@ public sealed class NotificationsProjection
     /// <summary>The width of the time column, design units.</summary>
     internal const float TimeWidth = 62f;
 
+    /// <summary>
+    /// Whether the mark and the time of a wrapped message stand beside its first line rather than its middle. For a list with
+    /// no gap between its rows (the terminal's), where the first line would else read as the end of the message above.
+    /// </summary>
+    public bool MarksOnFirstLine { get; init; }
+
+    /// <summary>One line of the message, in design units: what a mark beside the first line is centred in.</summary>
+    private const float FirstLineHeight = 16f;
+
     private readonly DirFeed _feed = new() { KeepFor = TimeSpan.FromDays(36500) };
     private ViewContext? _view;
     private GuiAppState? _app;
@@ -116,7 +125,7 @@ public sealed class NotificationsProjection
                     Title = entry.Message,
                     Severity = ToDir(entry.Severity),
                     Kind = DirKind.Fading,
-                    Row = () => BuildRow(entry, zone),
+                    Row = () => BuildRow(entry, zone, MarksOnFirstLine),
                 }, entry.When.ToOffset(zone));
                 _feed.Dismiss(posted.Id);
             }
@@ -175,7 +184,7 @@ public sealed class NotificationsProjection
     /// One row: [mark | time | message]. The mark is DIR.Lib's icon for a Warning and an Error, and an empty slot of the same
     /// width for Info; the message is <see cref="Message"/>, with the whole of it on hover.
     /// </summary>
-    internal static Layout.Node BuildRow(NotificationEntry entry, TimeSpan zone)
+    internal static Layout.Node BuildRow(NotificationEntry entry, TimeSpan zone, bool marksOnFirstLine = false)
     {
         var colors = Colors;
         var severity = ToDir(entry.Severity);
@@ -186,17 +195,27 @@ public sealed class NotificationsProjection
             ? Layout.Builder.Icon(entry.Severity == NotificationSeverity.Error ? Layout.IconKind.Error : Layout.IconKind.Warning, MarkWidth, colors.Of(severity))
                 .WFixed(MarkWidth).HStar()
             : Layout.Builder.Spacer().WFixed(MarkWidth).HStar();
+        var time = Layout.Builder.Text(TimeText(entry, zone), BaseFontSize * 0.9f, colors.DimOn(colors.Card)).WFixed(TimeWidth).HStar();
+        // Only a wrapped message is taller than a line.
+        if (marksOnFirstLine && UnspacedText.In(entry.Message))
+        {
+            mark = OnFirstLine(mark, MarkWidth);
+            time = OnFirstLine(time, TimeWidth);
+        }
 
         return Layout.Builder.HStack(
                 Layout.Builder.Spacer().WFixed(6f).HStar(),
                 mark,
                 Layout.Builder.Spacer().WFixed(6f).HStar(),
-                Layout.Builder.Text(TimeText(entry, zone), BaseFontSize * 0.9f, colors.DimOn(colors.Card)).WFixed(TimeWidth).HStar(),
+                time,
                 Layout.Builder.Spacer().WFixed(8f).HStar(),
                 Message(entry.Message, colors.BodyOn(colors.Card)),
                 Layout.Builder.Spacer().WFixed(6f).HStar())
             .Pad(0f, 4f).CrossCenter().Bg(colors.Card).WStar();
     }
+
+    private static Layout.Node OnFirstLine(Layout.Node node, float width)
+        => Layout.Builder.VStack(node.RowH(FirstLineHeight), Layout.Builder.Spacer().Stretch()).WFixed(width).HStar();
 
     /// <summary>The longest run of another script one leaf of a wrapped message holds; a longer one (a path) is cut.</summary>
     private const int LongestRun = 16;
