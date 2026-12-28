@@ -1,8 +1,10 @@
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Xunit;
@@ -58,6 +60,143 @@ namespace TianWen.Lib.Tests
                     // The test is over; this is the only way out of a day-long park.
                 }
             }, CancellationToken.None);
+        }
+
+        /// <summary>Where a run does its work.</summary>
+        public enum WorkPlace { ItsOwnThread, AParallelLoop, ATaskOfThePool, AThreadOfItsOwn }
+
+        // Three times and more what the pump used to give a run before it went on.
+        private static readonly TimeSpan WorkTakes = TimeSpan.FromMilliseconds(200);
+
+        /// <summary>Computes, and neither sleeps nor waits, for <see cref="WorkTakes"/> of real time.</summary>
+        private static void Compute()
+        {
+            var data = new byte[1 << 16];
+            var began = Stopwatch.GetTimestamp();
+            while (Stopwatch.GetElapsedTime(began) < WorkTakes)
+            {
+                SHA256.HashData(data, data.AsSpan(0, SHA256.HashSizeInBytes));
+            }
+        }
+
+        private static Task ComputeAsync(WorkPlace place, CancellationToken ct)
+        {
+            switch (place)
+            {
+                case WorkPlace.AParallelLoop:
+                    Parallel.For(0, 4, static _ => Compute());
+                    return Task.CompletedTask;
+                case WorkPlace.ATaskOfThePool:
+                    return Task.Run(Compute, ct);
+                case WorkPlace.AThreadOfItsOwn:
+                    return Task.Factory.StartNew(Compute, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+                default:
+                    Compute();
+                    return Task.CompletedTask;
+            }
+        }
+
+        /// <summary>
+        /// The clock stands still while the run computes, wherever it does and whoever else sleeps on the clock. It went on after 50 ms, or at once where a device
+        /// slept, so a run that took a second for a frame's stars on a busy machine was minutes late by the clock, and each time another test met a night that nobody
+        /// had planned.
+        /// </summary>
+        /// <param name="place">Where the run computes.</param>
+        /// <param name="mostSteps">Where one thread hands the work to another there is none at work for a moment, in which a step may still fall.</param>
+        [Theory(Timeout = 60_000)]
+        [InlineData(WorkPlace.ItsOwnThread, 0)]
+        [InlineData(WorkPlace.AParallelLoop, 1)]
+        [InlineData(WorkPlace.ATaskOfThePool, 1)]
+        [InlineData(WorkPlace.AThreadOfItsOwn, 1)]
+        public async Task TheClockStandsStillWhileTheRunComputes(WorkPlace place, int mostSteps)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var time = new FakeTimeProviderWrapper { ExternalTimePump = true };
+            var second = TimeSpan.FromSeconds(1);
+            // A guider that looks at its camera each second: with it the pump always has a sleeper to go by.
+            var device = Task.Run(async () =>
+            {
+                while (!over.IsCancellationRequested)
+                {
+                    await time.SleepAsync(second, CancellationToken.None);
+                }
+            }, CancellationToken.None);
+            var passed = new ConcurrentQueue<TimeSpan>();
+            var run = Task.Run(async () =>
+            {
+                for (var frame = 0; frame < 4; frame++)
+                {
+                    await time.SleepAsync(TimeSpan.FromSeconds(30), ct);
+                    var began = time.GetUtcNow();
+                    await ComputeAsync(place, ct);
+                    passed.Enqueue(time.GetUtcNow() - began);
+                }
+            }, ct);
+
+            await time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), coarsestStep: second, cancellationToken: ct);
+            await run;
+            await over.CancelAsync();
+            await time.PumpUntilCompletedAsync(device, TimeSpan.FromMinutes(1), cancellationToken: ct);
+
+            passed.Count.ShouldBe(4);
+            passed.Max().ShouldBeLessThanOrEqualTo(mostSteps * second);
+            time.WaitsForTheRun.ShouldBeGreaterThanOrEqualTo(4, "premise: the pump found the run at work, once a frame");
+        }
+
+        /// <summary>A run that holds a thread while it waits for the clock is no run at work: the clock goes on, or neither would.</summary>
+        [Fact(Timeout = 60_000)]
+        public async Task ARunThatHoldsAThreadWhileItWaitsForTheClockGetsIt()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper { ExternalTimePump = true };
+            var run = Task.Run(() =>
+            {
+                using var rang = new ManualResetEventSlim();
+                using var alarm = time.System.CreateTimer(_ => rang.Set(), null, TimeSpan.FromMinutes(10), Timeout.InfiniteTimeSpan);
+                rang.Wait(ct);
+            }, ct);
+
+            var pumped = await time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct);
+            await run;
+
+            pumped.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(10));
+        }
+
+        /// <summary>A thread that never comes back ends the test with what it was waiting for, not with the test's own time limit.</summary>
+        [Fact(Timeout = 60_000)]
+        public async Task ARunThatIsAtWorkForGoodFailsTheTestAndSaysSo()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = new FakeTimeProviderWrapper { ExternalTimePump = true, RunAtWorkBound = WorkTakes / 4 };
+            var run = Task.Run(Compute, ct);
+
+            var stuck = await Should.ThrowAsync<TimeoutException>(() => time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct));
+
+            stuck.Message.ShouldContain("at work for the run");
+            await run;
+        }
+
+        /// <summary>The switch set in an <c>async</c> helper does nothing for the test that called it, so the pump would go by the sleepers alone again: it refuses.</summary>
+        [Fact(Timeout = 60_000)]
+        public async Task APumpThatCannotSeeTheRunRefuses()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var time = await MadeByAHelperAsync();
+            var run = Task.Run(async () => await time.SleepAsync(TimeSpan.FromMinutes(1), ct), ct);
+
+            var refused = await Should.ThrowAsync<InvalidOperationException>(() => time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct));
+
+            refused.Message.ShouldContain("before the run is started");
+            time.ExternalTimePump = true;
+            await time.PumpUntilCompletedAsync(run, TimeSpan.FromHours(1), cancellationToken: ct);
+            await run;
+
+            static async Task<FakeTimeProviderWrapper> MadeByAHelperAsync()
+            {
+                await Task.Yield();
+                return new FakeTimeProviderWrapper { ExternalTimePump = true };
+            }
         }
 
         private static Task TickingLoopAsync(FakeTimeProviderWrapper time, StrongBox<long> observed, CancellationToken ct)

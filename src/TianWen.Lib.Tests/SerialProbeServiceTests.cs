@@ -254,6 +254,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
             });
         var service = BuildService(external, output, probe);
 
+        external.TimeProvider.ExternalTimePump = true;
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
         await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
@@ -279,6 +280,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
         var next = StubProbe.Sync("Next", baud: 115200, match: (port, _) => new SerialProbeMatch(port, new Uri("Mount://Next/never")));
         var service = BuildService(external, output, StubPinnedPortsProvider.Empty, passBudgetMultipliers: [1.0, 2.0], stuck, next);
 
+        external.TimeProvider.ExternalTimePump = true;
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
         await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;
@@ -344,6 +346,7 @@ public class SerialProbeServiceTests(ITestOutputHelper output)
             });
         var service = BuildService(external, output, probe);
 
+        external.TimeProvider.ExternalTimePump = true;
         var probeTask = service.ProbeAllAsync(TestContext.Current.CancellationToken).AsTask();
         await external.TimeProvider.PumpUntilCompletedAsync(probeTask, TimeSpan.FromSeconds(5), coarsestStep: TimeSpan.FromMilliseconds(500), cancellationToken: TestContext.Current.CancellationToken);
         await probeTask;

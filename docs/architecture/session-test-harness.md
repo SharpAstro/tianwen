@@ -184,9 +184,24 @@ Pinned by `FakeTimePumpTests`, whose no-probe case is the old pump kept green as
 failure. The pump **throws** with the counters on give-up, so do not read a downstream
 `IsCompleted.ShouldBeTrue` as the diagnosis.
 
-**A test is held to what the run did, never to how much fake time it took.** The clock does not wait for a loop that
-computes: with nothing parked the pump advances after 50 ms of real time, by up to its coarsest step, so a loop that
-finds stars or writes a file on a busy machine comes back minutes later by the clock. Measured on 2026-12-23 with four
+**The clock stands still while the run is at work (#3023).** The run is what a test starts after it has set `ExternalTimePump`. The
+pump knows at any moment whether a thread computes for it, and does not move the clock while one does. `FlowAtWork` marks the run
+with an `AsyncLocal`; the runtime carries the mark into every task, continuation, parallel loop and thread that comes out of the run,
+and calls back on the thread itself when it takes the run's work up and when it puts it down. A thread that waits, for a lock, an
+event or another thread, counts as none: what it waits for may be the clock. After each quiet look the pool gets its turn, for between
+two pieces of its work the run has no thread. A thread that is at work for 30 s of real time fails the test and says so.
+
+Until then the pump went by the sleepers alone. With nothing parked it moved on after 50 ms of real time, and at once where a guider or a
+camera slept, by up to 5 s a step, so a run that took a second for a frame's stars on a busy machine came back minutes later by the
+clock. Four copies at once of `ANightThatAMountLimitEndedIsComplete` on a busy machine: its lights of 30 s began 126 s apart in the middle and
+up to 308 s; with the clock that waits 30 s and up to 47 s. Of the 22 tests that failed on one machine of CI only, in 60 failed runs between 19
+and 28 December 2026, half ran on this pump, and 20 of the 22 failed just once: each run met another night, and each time another test tripped.
+
+**What the pump still cannot see:** a file or a socket that the run waits for, a thread that the machine has not scheduled yet between two
+pieces of work, and a run whose test set `ExternalTimePump` after it had begun. Set in an `async` helper that has returned the mark is
+gone, and the pump refuses to pump. So the next rule stands.
+
+**A test is held to what the run did, never to how much fake time it took.** Measured on 2026-12-23, before the clock waited for the run, with four
 runs of the same tests at once: lights of 30 s began one to four minutes apart. Two minutes of cloud then held two
 lights where a test asked for three, one minute two where another asked for three to five, and the nine minutes around
 the meridian four where a third asked for more than eight; six more tests gave a wait a few minutes of room and had

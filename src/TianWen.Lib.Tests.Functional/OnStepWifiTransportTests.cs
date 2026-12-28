@@ -99,6 +99,8 @@ public class OnStepWifiTransportTests(ITestOutputHelper outputHelper)
         var clearsBefore = responder.ReceivedCommands.Count(c => c is "#");
         responder.Silent.TryAdd(":GU#", 0);
 
+        // From here on the test moves the clock: the connect before it had nobody to.
+        timeProvider.ExternalTimePump = true;
         var query = mount.IsTrackingAsync(ct).AsTask();
         await timeProvider.PumpUntilCompletedAsync(query, MeadeLX200ProtocolMountDriverBase<OnStepDevice>.ReplyTimeout * 2, cancellationToken: ct);
 
