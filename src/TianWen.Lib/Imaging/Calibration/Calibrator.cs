@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 
 namespace TianWen.Lib.Imaging.Calibration;
@@ -99,6 +100,10 @@ public sealed record Calibrator(
     /// </remarks>
     public CalibrationProvenance? Provenance { get; init; }
 
+    /// <summary>Places of the sensor that something lay on for a part of the run (dew, #2573; <see cref="SensorDroplets"/>). A light that shows one gets no data there: <see cref="float.NaN"/>. Known once
+    /// a run's lights are registered, so what measures and registers them calibrates without.</summary>
+    public ImmutableArray<SensorPlace> Covered { get; init; } = [];
+
     /// <summary>No master at all. What a caller that resolved none calibrates with, so that the light's greens are still brought
     /// to one level (#2922): <c>null</c> in place of a calibrator would skip that too.</summary>
     public static Calibrator NoMasters { get; } = new();
@@ -159,7 +164,8 @@ public sealed record Calibrator(
     /// <exception cref="ArgumentException">A master's shape doesn't match the
     /// light's. Surfaced from <see cref="Image.Subtract"/> / <see cref="Image.Divide"/>.</exception>
     /// <remarks>Last of all the two greens of a mosaic are brought to one level, where the sensor holds them at two
-    /// (<see cref="GreenBalance"/>, #2922). After the flat, which takes out what of it is a gain.</remarks>
+    /// (<see cref="GreenBalance"/>, #2922). After the flat, which takes out what of it is a gain. And the photosites under a droplet that this light shows
+    /// lose their data (<see cref="Covered"/>).</remarks>
     public Image Apply(Image light) => Apply(light, out _);
 
     /// <summary>
@@ -209,14 +215,20 @@ public sealed record Calibrator(
             result = next;
         }
 
-        return GreenBalance.Level(result, out greensApart);
+        var level = GreenBalance.Level(result, out greensApart);
+        var without = SensorDroplets.Without(level, Covered);
+        if (!ReferenceEquals(without, level))
+        {
+            level.Release();
+        }
+        return without;
     }
 
     /// <summary>
     /// Tile-mode calibration: applies the same arithmetic as <see cref="Apply"/>
     /// but to a single-channel slice of a light frame. Reads the corresponding
     /// region of each master directly from its <c>float[,]</c> backing array; 
-    /// no full calibrated image is materialised. It does not level the two greens, which are read over a whole frame.
+    /// no full calibrated image is materialised. It does not level the two greens nor ask for <see cref="Covered"/> places, which are read over a whole frame.
     /// </summary>
     /// <param name="lightTile">Light-frame tile pixels, row-major,
     /// length <c>regionWidth * regionHeight</c>.</param>

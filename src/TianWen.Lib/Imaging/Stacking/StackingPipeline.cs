@@ -855,6 +855,8 @@ public sealed partial class StackingPipeline(
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
         var colourFromManifest = 0;
+        // What is darker on each light than its darkest sky, which the registered lights together tell to be on the sensor or in the sky (SensorDroplets, #2573).
+        var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
         // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
         progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });
@@ -881,6 +883,7 @@ public sealed partial class StackingPipeline(
             {
                 accumulators[nights[lf]].Accumulate(calibrated);
             }
+            darkPatches[lf.Path] = SensorDroplets.PatchesOn(calibrated);
             // Shared detect site (FrameRegistration.DetectAsync): pre-debayer luminance, which this
             // path used to reach by detecting on channel 0 of the VNG-debayered frame. That is the
             // interpolated RED plane, and measured on a real session its top-K detections could not
@@ -1729,6 +1732,15 @@ public sealed partial class StackingPipeline(
                 Stages: timings.Snapshot());
         }
 
+        // What lay on the sensor for a part of the run (dew, #2573) has no data in the lights that show it, whichever way they are stacked: every strategy calibrates through this calibrator. A
+        // star remover reads whole frames, so its plates are made without, and lose the same places when they are stacked.
+        var forStarRemoval = calibrator;
+        if (SensorDroplets.OnTheSensor(
+            [.. matched.Select(m => (darkPatches.GetValueOrDefault(m.Light.Path, DarkPatches.None), m.StarTransform))], referenceRaw.Width, referenceRaw.Height, logger) is { IsEmpty: false } covered)
+        {
+            calibrator = calibrator with { Covered = covered };
+        }
+
         // Per-frame star removal, the comet LAYER (artifact 3 of docs/plans/comet-integration.md).
         //
         // <para>Placed HERE, between registration and integration, because that is the only point
@@ -1790,7 +1802,7 @@ public sealed partial class StackingPipeline(
                     continue;
                 }
 
-                var calibrated = RawLightDecoder.DecodeCalibrate(new RawLightSource(light.Path, transform), calibrator, nameof(StackingPipeline), intermediates);
+                var calibrated = RawLightDecoder.DecodeCalibrate(new RawLightSource(light.Path, transform), forStarRemoval, nameof(StackingPipeline), intermediates);
                 Image starless;
                 try
                 {
@@ -1848,7 +1860,7 @@ public sealed partial class StackingPipeline(
             }
             timings.Record(StageNames.Measure, starlessStart, matched.Count, starlessPixels);
             // Everything downstream reads ALREADY-CALIBRATED pixels from here on.
-            integrationCalibrator = new Calibrator(null, null, null);
+            integrationCalibrator = new Calibrator(null, null, null) { Covered = calibrator.Covered };
             logger.LogInformation(
                 "  [starless] {Count} frames in {Dir} ({Reused} reused from an earlier run) in {ElapsedMs} ms; integration calibration disabled",
                 matched.Count, starlessDir, reusedPlates, (long)Stopwatch.GetElapsedTime(starlessStart).TotalMilliseconds);

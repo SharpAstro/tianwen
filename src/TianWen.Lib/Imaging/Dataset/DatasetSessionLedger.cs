@@ -63,10 +63,13 @@ public static class DatasetSessionLedger
     /// photosites are hot, so it is in the session's <see cref="CalibrationDigest"/> and a resume reads its inputs as changed and makes it again, tiles and all.
     /// 9 (2026-12-27, #2980): the tile grid is laid out in the rectangle every sub reaches (<c>ReachedRect</c>); sessions of recipes below 9 were
     /// tiled over the box around it (<c>StatsRect</c>), whose corners not every turned sub reaches and where such a pixel was written as 0; sessions of
-    /// recipes 5 to 8 are kept, on the same terms as 8 keeps them. An entry adopted from a PSF record says 5 whatever recipe made its session.
+    /// recipes 5 to 8 are kept, on the same terms as 8 keeps them. 10 (2026-12-28, #2573): photosites that a droplet of dew lay over have no data in
+    /// the lights that show it, and a place without data stays one under the warp; with #3012, whose change of the sky that goes back into a master
+    /// came a day before and took no number. Sessions of recipes 5 to 9 are kept: of the 138 photos that one training set was made from one has such
+    /// droplets, and four had a sky to be seen jumping. An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 9; // #2980
+    public const int RecipeVersion = 10; // #2573
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

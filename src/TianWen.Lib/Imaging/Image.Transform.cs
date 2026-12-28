@@ -399,7 +399,8 @@ public partial class Image
     /// Lanczos-3 resampling: the sinc kernel windowed to a = 3, six taps an axis about the position,
     /// weights normalised over the taps that exist (a tap outside the plane or on a NaN drops out), so
     /// a constant plane stays constant and an integer position returns the pixel exactly (the kernel
-    /// is 1 at zero and 0 at every other integer). NaN where no tap is left.
+    /// is 1 at zero and 0 at every other integer). NaN where no tap is left, and where pixels without data take more than
+    /// half of what its positive lobes weigh (<see cref="TooMuchIsLost"/>).
     /// <para>With a <paramref name="clampThreshold"/> below 1, the one part here that is not the textbook kernel:
     /// PixInsight's rule (PCL <c>LanczosInterpolation</c>), re-implemented from its source and credited in NOTICE
     /// with its licence. The weighted samples are summed by SIGN into a positive
@@ -447,6 +448,7 @@ public partial class Image
         var sn = 0f;
         var wn = 0f;
         var taps = 0;
+        var lost = 0f;
         var negative = false;
         for (var j = 0; j < 6; j++)
         {
@@ -466,12 +468,13 @@ public partial class Image
                 }
 
                 var v = row[sx];
+                var w = wx[i] * wy[j];
                 if (float.IsNaN(v))
                 {
+                    lost += MathF.Max(w, 0f);
                     continue;
                 }
 
-                var w = wx[i] * wy[j];
                 var s = w * v;
                 taps++;
                 negative |= v < 0f;
@@ -488,7 +491,39 @@ public partial class Image
             }
         }
 
+        if (lost > 0f)
+        {
+            Span<float> weights = stackalloc float[36];
+            for (var k = 0; k < 36; k++)
+            {
+                weights[k] = wx[k % 6] * wy[k / 6];
+            }
+            if (TooMuchIsLost(lost, weights))
+            {
+                return float.NaN;
+            }
+        }
         return Lanczos3Finish(sp, wp, sn, wn, taps, negative, clampThreshold);
+    }
+
+    /// <summary>
+    /// Whether the pixels without data round a place take more than half of what the positive lobes of its kernel weigh, <paramref name="lost"/>
+    /// of all of <paramref name="weights"/>: the place then has no data either, as under the bilinear warp whose nearest pixel has none.
+    /// </summary>
+    /// <remarks>
+    /// What is left near the middle of a gap is the kernel's far lobes, a few hundredths each and half of them negative. Scaled up to one they
+    /// draw their own noise many times over, and where only negative ones were left the clamped kernel's answer was zero: a mean of light
+    /// frames had single pixels a quarter too dark round every place where one of them had no data (a droplet of dew on the sensor, #2573;
+    /// a column that a flat says nothing of). A tap outside the plane is not lost: a frame's own edge is as it was, to the bit.
+    /// </remarks>
+    private static bool TooMuchIsLost(float lost, ReadOnlySpan<float> weights)
+    {
+        var all = 0f;
+        foreach (var w in weights)
+        {
+            all += MathF.Max(w, 0f);
+        }
+        return lost > 0.5f * all;
     }
 
     // The value from the positive and negative parts of a Lanczos-3 sum, the clamp applied: Lanczos3Value's, and the
@@ -834,6 +869,7 @@ public partial class Image
         var sn = 0f;
         var wn = 0f;
         var taps = 0;
+        var lost = 0f;
         var negative = false;
         for (var j = 0; j < 6; j++)
         {
@@ -843,8 +879,13 @@ public partial class Image
             {
                 var w = weights[i];
                 var v = row[i];
-                if (w == 0f || float.IsNaN(v))
+                if (w == 0f)
                 {
+                    continue;
+                }
+                if (float.IsNaN(v))
+                {
+                    lost += MathF.Max(w, 0f);
                     continue;
                 }
                 var s = w * v;
@@ -862,7 +903,7 @@ public partial class Image
                 }
             }
         }
-        return Lanczos3Finish(sp, wp, sn, wn, taps, negative, clampThreshold);
+        return lost > 0f && TooMuchIsLost(lost, w2) ? float.NaN : Lanczos3Finish(sp, wp, sn, wn, taps, negative, clampThreshold);
     }
 
     /// <summary>

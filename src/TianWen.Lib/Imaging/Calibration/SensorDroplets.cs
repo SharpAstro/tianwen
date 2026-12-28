@@ -1,0 +1,568 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Numerics;
+using Microsoft.Extensions.Logging;
+using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
+
+namespace TianWen.Lib.Imaging.Calibration;
+
+/// <summary>A patch of one calibrated light that is darker than the sky round it, and than the darkest sky there is on the light.</summary>
+/// <param name="X">Its middle on the sensor, photosites.</param>
+/// <param name="Y">Its middle on the sensor, photosites.</param>
+/// <param name="Across">Its longer side, photosites.</param>
+/// <param name="Level">What its darkest photosites have left of the light that is there without it.</param>
+/// <param name="OfTheSky">What they have of the darkest sky there is on the light.</param>
+public readonly record struct DarkPatch(double X, double Y, double Across, double Level, double OfTheSky = 1.0);
+
+/// <summary>The dark patches of one calibrated light.</summary>
+/// <param name="Patches">Each of them.</param>
+/// <param name="Small">What is dark in single quads only: the smallest droplets, and pieces of a larger one's rim where it is no patch any more.</param>
+/// <param name="Sky">The light's middle level, in its own counts: a brighter sky hides more.</param>
+public readonly record struct DarkPatches(ImmutableArray<DarkPatch> Patches, ImmutableArray<DarkPatch> Small, float Sky)
+{
+    /// <summary>A light that was not asked, or could not tell.</summary>
+    public static DarkPatches None { get; } = new([], [], 0f);
+}
+
+/// <summary>A place of the sensor that something lay on for a part of the night, or all of it.</summary>
+/// <param name="X">Its middle, photosites.</param>
+/// <param name="Y">Its middle, photosites.</param>
+/// <param name="Radius">How far about that it takes the sky's light, photosites.</param>
+public readonly record struct SensorPlace(double X, double Y, double Radius)
+{
+    internal double From(double x, double y) => Math.Sqrt(((x - X) * (x - X)) + ((y - Y) * (y - Y)));
+}
+
+/// <summary>
+/// Droplets of dew on the sensor, found on the lights themselves (#2573): the photosites under one have no data in the lights that show it.
+/// </summary>
+/// <remarks>
+/// <para><b>What one looks like.</b> A small lens: a black ring that takes nearly all of the sky's light, about a middle two and a half times as bright as the sky. The M42 of 2022-12-03 had thirty-seven, 6 to 26
+/// photosites across. They stayed at their place on the sensor while the sky moved on under them by 41 photosites and then 34 more, shrank from the middle of the run on, and the last two of its 31 lights had none. The first
+/// sixteen held them over the same sky, so no clip between the lights could tell, and the stack had seventeen black rings.</para>
+/// <para><b>How one is told from the sky.</b> A dark cloud takes the light of what lies behind it. The glow of our own air is before it, so on two lights and more nothing in the sky has a third of the light's darkest sky,
+/// and the ring of a droplet has a twentieth of it. A cloud goes with the sky, and is there for as long as the sky is. So what stays on the sensor while the sky moves is on the sensor; and so is what comes or goes while the
+/// sky stands still, on lights whose sky is not so bright that it would hide a cloud. Nothing is, however dark, that the lights that look elsewhere show at its place on the sky too. What none of this holds for stays:
+/// nobody can tell. And so does one whose sky no other light sees without it: a hole would be no better than a shadow.</para>
+/// <para><b>What is done.</b> Each light is asked for itself, for a droplet fades: where the place is still darker than what lies round it, its photosites get no data (<see cref="Without"/>), before anything is demosaiced. The clean
+/// lights keep theirs, so the sky under a droplet comes from them.</para>
+/// </remarks>
+internal static class SensorDroplets
+{
+    // A light is read on quads of two by two photosites, each over its own colour's level, and each quad with the eight round it.
+    private const int Quad = 2;
+
+    // Under this part of what is there without it a patch is listed, or as many noises of such a mean under it as this; a light whose noise allows no such answer over this part of it is not asked at all.
+    private const float Under = 0.88f, LeastUnder = 0.5f, Noises = 8f;
+
+    // What is there without a patch: the darkest sky of the light (what this part of it lies under, once each quad is a mean over nine by nine or so), or where that is more what a tenth of its surroundings, of so many quads, lies under.
+    private const double DarkestPart = 0.01, DarkestTenth = 0.1;
+    private const int CalmReach = 3, Every = 3, RoundQuads = 32;
+
+    // How dark a patch is, its darkest quads say, so many of them: the ring of a small droplet is one quad wide, and lost in a mean of nine.
+    private const int DarkestQuads = 4;
+    // And those of some fifty lie by chance two of a quad's noises, three of a mean's each, under what they stand for.
+    private const float DarkestQuadsUnder = 2f * 3f;
+
+    // One dead photosite is nine such means. The largest droplet that was seen was 47 photosites across; and a light with so many patches has none, but something else.
+    private const int LeastQuads = 12, MostQuadsAcross = 48, MostPatches = 1000;
+
+    // The smallest are ten photosites across: a ring one quad wide about a middle of two quads or three, two and a half times as bright, and no mean of nine is dark there. Their quads are asked for themselves: under this part
+    // of what is there without, or as many noises of a quad under it, so many of them that touch, no farther across than this.
+    private const float UnderOfAQuad = 0.7f, LeastUnderOfAQuad = 0.3f;
+    private const int LeastOfASmallOne = 6, MostAcrossASmallOne = 9;
+
+    // The same place on the sensor, and on the sky, in photosites; the sky has moved, by at least so much and twice what the patch has.
+    private const double SamePlace = 4.0, SkyMoved = 6.0;
+    private const int LeastLights = 2, LeastWithout = 2;
+
+    // As dark as this on one light at the least, where the sky moved and where it stood still. A light tells that something is gone if its sky would let half of it be seen.
+    // The seeing makes a narrow cloud paler too, but not from this to one that is no longer listed.
+    private const double DarkOnTheSensor = 0.8, DarkWhereItGoes = 0.6, HalfOfIt = 0.5;
+
+    // And under this part of the darkest sky, on two lights, no cloud is, not even one before a nebula that fills the whole field.
+    private const double UnderAnySky = 0.35;
+
+    // So many photosites about the patch go with it. And a light still shows it where the darkest of its means lies more noises than this under what a tenth of its surroundings lie under; or, for a small one, whose ring is
+    // lost in the means, where its darkest quads lie half as many of a quad's noises under that and what chance gives. A light that is taken for one by mistake loses a few photosites that others have. But of sixteen lights
+    // that hold a rest of a tenth each, which can hardly be seen on one, a stack has a dot of eighteen noises.
+    private const double Margin = 2.0, RoundIt = 10.0;
+    private const float NoisesUnder = 5f, QuadNoisesUnder = 1.5f * 3f;
+
+    // All places together take no more than this part of the sensor, or they are not dew.
+    private const double MostOfTheSensor = 0.03;
+
+    /// <summary>The dark patches of a calibrated light; none for a light of several planes, and where its noise lets nobody tell.</summary>
+    public static DarkPatches PatchesOn(Image light)
+    {
+        var (columns, rows) = (light.Width / Quad, light.Height / Quad);
+        if (light.ChannelCount != 1 || columns < 3 * MostQuadsAcross || rows < 3 * MostQuadsAcross)
+        {
+            return DarkPatches.None;
+        }
+        using var quads = ScratchMemory.Rent<float>(columns * rows);
+        using var means = ScratchMemory.Rent<float>(columns * rows);
+        var levels = LevelsOf(light);
+        for (var i = 0; i < columns * rows; i++)
+        {
+            quads.AsSpan()[i] = QuadAt(light, levels, i % columns, i / columns);
+        }
+        MeansOf(quads.AsSpan(), means.AsSpan(), columns, rows);
+        if (DarkestSky(quads.AsSpan(), columns, rows) is not (> 0f and var darkest))
+        {
+            return DarkPatches.None;
+        }
+        var noise = NoiseOf(means.AsSpan(), columns, rows, Every);
+        var under = Math.Min(Under, 1f - (Noises * noise / darkest));
+        if (under < LeastUnder)
+        {
+            return DarkPatches.None;
+        }
+        var round = DarkestRoundAbout(means.AsSpan(), columns, rows);
+        var patches = PatchesUnder(quads.AsSpan(), means.AsSpan(), columns, rows, under, LeastQuads, MostQuadsAcross, round, darkest, noise);
+        var underOfAQuad = Math.Min(UnderOfAQuad, 1f - (Noises * NoiseOf(quads.AsSpan(), columns, rows, Every) / darkest));
+        var small = underOfAQuad < LeastUnderOfAQuad ? []
+            : PatchesUnder(quads.AsSpan(), quads.AsSpan(), columns, rows, underOfAQuad, LeastOfASmallOne, MostAcrossASmallOne, round, darkest, noise);
+        return new DarkPatches(patches, small, levels.Average());
+    }
+
+    /// <summary>The places of the sensor that something lay on, told by all lights of a run together.</summary>
+    /// <param name="lights">The patches of each registered light (<see cref="PatchesOn"/>), and where it puts its photosites on the reference.</param>
+    /// <param name="width">The sensor's width, photosites.</param>
+    /// <param name="height">The sensor's height, photosites.</param>
+    /// <param name="logger">Told what was found.</param>
+    /// <param name="context">The run's name in that line.</param>
+    public static ImmutableArray<SensorPlace> OnTheSensor(IReadOnlyList<(DarkPatches Dark, Matrix3x2 ToReference)> lights, int width, int height, ILogger? logger = null, string? context = null)
+    {
+        var (run, places, alone) = (new Run(lights, width, height), ImmutableArray.CreateBuilder<SensorPlace>(), 0);
+        foreach (var track in run.Tracks())
+        {
+            if (run.IsOnTheSky(track) || (track.Count(static t => t.Patch.OfTheSky <= UnderAnySky) < LeastLights && !run.StaysWhileTheSkyMoves(track) && !run.ComesOrGoes(track)))
+            {
+                continue;
+            }
+            var place = new SensorPlace(Middle(track.Select(static t => t.Patch.X)), Middle(track.Select(static t => t.Patch.Y)), (0.5 * track.Max(static t => t.Patch.Across)) + Margin);
+            if (run.OthersSeeTheSkyUnder(track, place))
+            {
+                places.Add(place);
+            }
+            else
+            {
+                alone++;
+            }
+        }
+        if (places.Count + alone == 0)
+        {
+            return [];
+        }
+        var name = context is null ? "" : $"[{context}] ";
+        if (places.Sum(static p => Math.PI * p.Radius * p.Radius) > MostOfTheSensor * width * height)
+        {
+            logger?.LogWarning("  {Context}{Count} places seem to have something on the sensor, more than dew would take: the lights keep them", name, places.Count);
+            return [];
+        }
+        logger?.LogInformation("  {Context}something lay on the sensor at {Count} places (dew): the lights that show it have no data there; {Alone} more stay, whose sky too few other lights see", name, places.Count, alone);
+        return places.ToImmutable();
+    }
+
+    /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
+    public static Image Without(Image light, ImmutableArray<SensorPlace> places)
+    {
+        if (light.ChannelCount != 1 || places.IsDefaultOrEmpty)
+        {
+            return light;
+        }
+        var levels = LevelsOf(light);
+        SensorPlace[] shown = [.. places.Where(p => IsShown(light, levels, p, places))];
+        if (shown.Length == 0)
+        {
+            return light;
+        }
+        var plane = light.GetChannelArray(0).Copy();
+        foreach (var place in shown)
+        {
+            for (var y = Math.Max(0, (int)Math.Ceiling(place.Y - place.Radius)); y <= Math.Min(light.Height - 1, (int)Math.Floor(place.Y + place.Radius)); y++)
+            {
+                for (var x = Math.Max(0, (int)Math.Ceiling(place.X - place.Radius)); x <= Math.Min(light.Width - 1, (int)Math.Floor(place.X + place.Radius)); x++)
+                {
+                    if (place.From(x, y) <= place.Radius)
+                    {
+                        plane[y, x] = float.NaN;
+                    }
+                }
+            }
+        }
+        return new Image([plane], light.BitDepth, light.MaxValue, light.MinValue, light.Pedestal, light.ImageMeta);
+    }
+
+    /// <summary>The registered lights of a run and what each has that is dark.</summary>
+    private sealed class Run(IReadOnlyList<(DarkPatches Dark, Matrix3x2 ToReference)> lights, int width, int height)
+    {
+        private readonly ImmutableArray<DarkPatch>[] _patches = WithTheSmall([.. lights.Select(static l => l.Dark)]);
+
+        // The patches of each light, and its small ones: one that lies within a patch of any light is a piece of that one's rim, or what is left of it, and is taken for it.
+        private static ImmutableArray<DarkPatch>[] WithTheSmall(DarkPatches[] lights)
+        {
+            const double cell = Quad * MostQuadsAcross;
+            var large = lights.SelectMany(static l => Those(l.Patches)).ToLookup(static p => ((int)(p.X / cell), (int)(p.Y / cell)));
+            return [.. lights.Select(light =>
+            {
+                var patches = ImmutableArray.CreateBuilder<DarkPatch>();
+                patches.AddRange(Those(light.Patches));
+                foreach (var small in Those(light.Small))
+                {
+                    var (column, row) = ((int)(small.X / cell), (int)(small.Y / cell));
+                    var (nearest, far) = (small, double.PositiveInfinity);
+                    for (var k = 0; k < 9; k++)
+                    {
+                        foreach (var patch in large[(column + (k % 3) - 1, row + (k / 3) - 1)])
+                        {
+                            if (Far(patch, small.X, small.Y) is var its && its < far && its <= (0.5 * patch.Across) + SamePlace)
+                            {
+                                (nearest, far) = (small with { X = patch.X, Y = patch.Y }, its);
+                            }
+                        }
+                    }
+                    var same = 0;
+                    while (same < patches.Count && Far(patches[same], nearest.X, nearest.Y) > SamePlace)
+                    {
+                        same++;
+                    }
+                    if (same == patches.Count)
+                    {
+                        patches.Add(nearest);
+                    }
+                    else
+                    {
+                        // How dark a narrow ring is its own quads say, not those that its means are darkest at.
+                        patches[same] = patches[same] with { Level = Math.Min(patches[same].Level, nearest.Level), OfTheSky = Math.Min(patches[same].OfTheSky, nearest.OfTheSky) };
+                    }
+                }
+                return patches.ToImmutable();
+            })];
+
+            static ImmutableArray<DarkPatch> Those(ImmutableArray<DarkPatch> of) => of.IsDefault ? [] : of;
+        }
+
+        /// <summary>What lies at one place of the sensor, on at least two lights.</summary>
+        public IEnumerable<List<(int Light, DarkPatch Patch)>> Tracks()
+        {
+            var tracks = new List<List<(int Light, DarkPatch Patch)>>();
+            for (var i = 0; i < lights.Count; i++)
+            {
+                foreach (var patch in PatchesOf(i))
+                {
+                    var nearest = tracks.Where(t => t[^1].Light != i && Far(t[^1].Patch, patch.X, patch.Y) <= SamePlace).MinBy(t => Far(t[^1].Patch, patch.X, patch.Y));
+                    if (nearest is null)
+                    {
+                        tracks.Add([(i, patch)]);
+                    }
+                    else
+                    {
+                        nearest.Add((i, patch));
+                    }
+                }
+            }
+            return tracks.Where(static t => t.Count >= LeastLights);
+        }
+
+        /// <summary>The lights that look elsewhere have it at its place on the sky.</summary>
+        public bool IsOnTheSky(List<(int Light, DarkPatch Patch)> track)
+        {
+            var darkest = track.MinBy(static t => t.Patch.Level);
+            var (elsewhere, thereToo, at) = (0, 0, OnTheSky(darkest.Light, darkest.Patch.X, darkest.Patch.Y));
+            for (var i = 0; i < lights.Count; i++)
+            {
+                if (OnTheSensorOf(i, at) is { } here && Far(darkest.Patch, here.X, here.Y) >= SkyMoved)
+                {
+                    elsewhere++;
+                    thereToo += PatchesOf(i).Any(p => Far(p, here.X, here.Y) <= SamePlace) ? 1 : 0;
+                }
+            }
+            return elsewhere > 0 && 2 * thereToo >= elsewhere;
+        }
+
+        /// <summary>The sky went on and it did not.</summary>
+        public bool StaysWhileTheSkyMoves(List<(int Light, DarkPatch Patch)> track)
+        {
+            Vector2[] sky = [.. track.Select(t => OnTheSky(t.Light, t.Patch.X, t.Patch.Y))];
+            var (moved, skyMoved) = (0.0, 0.0);
+            for (var i = 1; i < track.Count; i++)
+            {
+                for (var k = 0; k < i; k++)
+                {
+                    (moved, skyMoved) = (Math.Max(moved, Far(track[i].Patch, track[k].Patch.X, track[k].Patch.Y)), Math.Max(skyMoved, Vector2.Distance(sky[i], sky[k])));
+                }
+            }
+            return skyMoved >= SkyMoved && moved <= 0.5 * skyMoved && track.Min(static t => t.Patch.Level) <= DarkOnTheSensor;
+        }
+
+        /// <summary>It is missing on lights that look at the same sky with the same photosites, and whose sky would let it be seen.</summary>
+        public bool ComesOrGoes(List<(int Light, DarkPatch Patch)> track)
+        {
+            var darkest = track.MinBy(static t => t.Patch.Level);
+            if (darkest.Patch.Level > DarkWhereItGoes)
+            {
+                return false;
+            }
+            var (with, without, at) = (track.Select(static t => t.Light).ToHashSet(), 0, OnTheSky(darkest.Light, darkest.Patch.X, darkest.Patch.Y));
+            // A cloud takes the same light from a bright sky as from a dark one, and is then a smaller part of it.
+            var brightest = HalfOfIt * (1.0 - darkest.Patch.Level) / (1.0 - Under) * lights[darkest.Light].Dark.Sky;
+            for (var i = 0; i < lights.Count; i++)
+            {
+                without += !with.Contains(i) && lights[i].Dark.Sky is > 0f and var its && its <= brightest && OnTheSensorOf(i, at) is { } here && Far(darkest.Patch, here.X, here.Y) <= SamePlace ? 1 : 0;
+            }
+            return without >= LeastWithout;
+        }
+
+        /// <summary>Whatever sky it hides on a light, enough others see that with photosites that nothing lies on.</summary>
+        public bool OthersSeeTheSkyUnder(List<(int Light, DarkPatch Patch)> track, SensorPlace place)
+        {
+            var with = track.Select(static t => t.Light).ToHashSet();
+            foreach (var (light, patch) in track)
+            {
+                var (without, at) = (0, OnTheSky(light, patch.X, patch.Y));
+                for (var i = 0; i < lights.Count && without < LeastWithout; i++)
+                {
+                    without += OnTheSensorOf(i, at) is { } here && !(with.Contains(i) && place.From(here.X, here.Y) <= 2.0 * place.Radius) ? 1 : 0;
+                }
+                if (without < LeastWithout)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private ImmutableArray<DarkPatch> PatchesOf(int light) => _patches[light];
+
+        private Vector2 OnTheSky(int light, double x, double y) => Vector2.Transform(new Vector2((float)x, (float)y), lights[light].ToReference);
+
+        private Vector2? OnTheSensorOf(int light, Vector2 sky)
+            => Matrix3x2.Invert(lights[light].ToReference, out var toSensor) && Vector2.Transform(sky, toSensor) is { X: >= 0f, Y: >= 0f } here && here.X <= width - 1 && here.Y <= height - 1 ? here : null;
+
+        private static double Far(in DarkPatch patch, double x, double y) => Math.Sqrt(((patch.X - x) * (patch.X - x)) + ((patch.Y - y) * (patch.Y - y)));
+    }
+
+    // Whether a place is darker on a light than what lies round it. A slope of the sky has as dark a place beside it.
+    private static bool IsShown(Image light, ReadOnlySpan<float> levels, SensorPlace place, ImmutableArray<SensorPlace> all)
+    {
+        var reach = place.Radius + Margin + RoundIt;
+        var (left, top) = (Math.Max(0, (int)((place.X - reach) / Quad)), Math.Max(0, (int)((place.Y - reach) / Quad)));
+        var (right, bottom) = (Math.Min((light.Width / Quad) - 1, (int)((place.X + reach) / Quad)), Math.Min((light.Height / Quad) - 1, (int)((place.Y + reach) / Quad)));
+        var (columns, rows) = (right - left + 1, bottom - top + 1);
+        if (columns < 3 || rows < 3)
+        {
+            return false;
+        }
+        var quads = new float[columns * rows];
+        for (var i = 0; i < quads.Length; i++)
+        {
+            quads[i] = QuadAt(light, levels, left + (i % columns), top + (i / columns));
+        }
+        var means = new float[quads.Length];
+        MeansOf(quads, means, columns, rows);
+        var (round, darkest, inside) = (new List<float>(), float.PositiveInfinity, new List<float>());
+        for (var i = 0; i < quads.Length; i++)
+        {
+            var (x, y) = (MiddleOfQuad(left + (i % columns)), MiddleOfQuad(top + (i / columns)));
+            if (place.From(x, y) <= place.Radius)
+            {
+                darkest = Math.Min(darkest, means[i]);
+                inside.Add(quads[i]);
+            }
+            else if (all.All(p => p.From(x, y) >= p.Radius + Margin))
+            {
+                round.Add(means[i]);
+            }
+        }
+        if (round.Count < 2 * LeastQuads || inside.Count < LeastQuads)
+        {
+            return false;
+        }
+        var usual = StatisticsHelper.PercentileFast(round.ToArray(), DarkestTenth);
+        var noise = NoiseOf(means, columns, rows, 1);
+        inside.Sort();
+        return darkest < usual - (NoisesUnder * noise) || inside.Take(DarkestQuads).Average() + ((DarkestQuadsUnder + QuadNoisesUnder) * noise) < usual;
+    }
+
+    // The level of each of the four photosites of a quad, over the whole light. A photo of one colour has four alike.
+    private static float[] LevelsOf(Image light)
+    {
+        const int every = 8;
+        var plane = light.GetChannelArray(0);
+        var levels = new float[Quad * Quad];
+        for (var k = 0; k < levels.Length; k++)
+        {
+            var some = new List<float>((((light.Width / every) + 1) * ((light.Height / every) + 1)));
+            for (var y = k / Quad; y < light.Height; y += every)
+            {
+                for (var x = k % Quad; x < light.Width; x += every)
+                {
+                    if (float.IsFinite(plane[y, x]))
+                    {
+                        some.Add(plane[y, x]);
+                    }
+                }
+            }
+            levels[k] = some.Count > 0 ? StatisticsHelper.MedianFast(some.ToArray()) : 0f;
+        }
+        return levels;
+    }
+
+    // The mean of a quad's photosites, each over its level; the level itself where none has data.
+    private static float QuadAt(Image light, ReadOnlySpan<float> levels, int column, int row)
+    {
+        var plane = light.GetChannelArray(0);
+        var (sum, n) = (0f, 0);
+        for (var k = 0; k < Quad * Quad; k++)
+        {
+            var value = plane[(Quad * row) + (k / Quad), (Quad * column) + (k % Quad)];
+            if (float.IsFinite(value) && levels[k] > 0f)
+            {
+                (sum, n) = (sum + (value / levels[k]), n + 1);
+            }
+        }
+        return n > 0 ? sum / n : 1f;
+    }
+
+    private static double MiddleOfQuad(double at) => (Quad * at) + (0.5 * (Quad - 1));
+
+    // Each quad and the eight round it.
+    private static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)
+    {
+        for (var y = 0; y < rows; y++)
+        {
+            for (var x = 0; x < columns; x++)
+            {
+                var (sum, n) = (0f, 0);
+                for (var row = Math.Max(0, y - 1); row <= Math.Min(rows - 1, y + 1); row++)
+                {
+                    for (var column = Math.Max(0, x - 1); column <= Math.Min(columns - 1, x + 1); column++)
+                    {
+                        (sum, n) = (sum + quads[(row * columns) + column], n + 1);
+                    }
+                }
+                means[(y * columns) + x] = sum / n;
+            }
+        }
+    }
+
+    // What a hundredth of the light lies under, once it is calm: a droplet is far too small to be that, and a single dark photosite far too narrow.
+    private static float DarkestSky(ReadOnlySpan<float> quads, int columns, int rows)
+    {
+        using var calm = ScratchMemory.Rent<float>(columns * rows);
+        using var scratch = ScratchMemory.Rent<float>(columns * rows);
+        quads.CopyTo(calm.AsSpan());
+        BackgroundExtraction.RobustBackgroundFit.BoxBlur3(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
+        var some = new List<float>(((columns / Every) + 1) * ((rows / Every) + 1));
+        for (var y = Every; y < rows - Every; y += Every)
+        {
+            for (var x = Every; x < columns - Every; x += Every)
+            {
+                some.Add(calm.AsSpan()[(y * columns) + x]);
+            }
+        }
+        return some.Count > 0 ? StatisticsHelper.PercentileFast(some.ToArray(), DarkestPart) : 0f;
+    }
+
+    // What a tenth of each block of the light lies under. A star's light is over it, and what is narrower than a third of a block leaves it as it is.
+    private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows)
+    {
+        var grid = BlockGrid.For(columns, rows, RoundQuads);
+        var some = new List<float>[grid.Blocks];
+        for (var i = 0; i < some.Length; i++)
+        {
+            some[i] = new List<float>(RoundQuads * RoundQuads);
+        }
+        for (var y = 0; y < rows; y += 2)
+        {
+            for (var x = 0; x < columns; x += 2)
+            {
+                some[grid.BlockOf(x, y)].Add(means[(y * columns) + x]);
+            }
+        }
+        return new BlockSurface([[.. some.Select(static b => StatisticsHelper.PercentileFast(b.ToArray(), DarkestTenth))]], grid);
+    }
+
+    // The noise of the means, by how far one lies from the middle of two others that share no quad with it: a slope of the sky is none.
+    private static float NoiseOf(ReadOnlySpan<float> means, int columns, int rows, int every)
+    {
+        const int apart = 3;
+        var steps = new List<float>(((columns / every) + 1) * ((rows / every) + 1));
+        for (var y = 1; y < rows - 1; y += every)
+        {
+            for (var x = apart + 1; x + apart < columns - 1; x += every)
+            {
+                var at = (y * columns) + x;
+                steps.Add(MathF.Abs(means[at + apart] - (2f * means[at]) + means[at - apart]));
+            }
+        }
+        return steps.Count > 0 ? 1.4826f * StatisticsHelper.MedianFast(steps.ToArray()) / MathF.Sqrt(6f) : float.PositiveInfinity;
+    }
+
+    // What hangs together under a level, in the means or in the quads themselves. What reaches the light's edge is a strip that saw no sky or a shadow of the optics, and what is very wide is no droplet.
+    private static ImmutableArray<DarkPatch> PatchesUnder(
+        ReadOnlySpan<float> quads, ReadOnlySpan<float> asked, int columns, int rows, float under, int least, int mostAcross, BlockSurface round, float darkest, float noise)
+    {
+        Span<(float Part, float OfTheSky)> dark = stackalloc (float Part, float OfTheSky)[DarkestQuads];
+        var (seen, open, found) = (new BitMatrix(rows, columns), new Stack<int>(), ImmutableArray.CreateBuilder<DarkPatch>());
+        for (var start = 0; start < columns * rows; start++)
+        {
+            if (seen[start / columns, start % columns] || !(asked[start] < under * LevelAt(start % columns, start / columns)))
+            {
+                continue;
+            }
+            var (count, sumX, sumY) = (0, 0.0, 0.0);
+            dark.Fill((1f, 1f));
+            var (left, right, top, bottom) = (columns, -1, rows, -1);
+            seen[start / columns, start % columns] = true;
+            open.Push(start);
+            while (open.TryPop(out var at))
+            {
+                var (x, y) = (at % columns, at / columns);
+                (count, sumX, sumY) = (count + 1, sumX + x, sumY + y);
+                // The least of them in order, the greatest first.
+                if ((quads[at] + (DarkestQuadsUnder * noise)) is var light && light / LevelAt(x, y) is var part && part < dark[0].Part)
+                {
+                    dark[0] = (part, light / darkest);
+                    dark.Sort(static (one, other) => other.Part.CompareTo(one.Part));
+                }
+                (left, right, top, bottom) = (Math.Min(left, x), Math.Max(right, x), Math.Min(top, y), Math.Max(bottom, y));
+                // A ring one quad wide touches at its corners.
+                for (var k = 0; k < 9; k++)
+                {
+                    var (nextX, nextY) = (x + (k % 3) - 1, y + (k / 3) - 1);
+                    if (nextX >= 0 && nextY >= 0 && nextX < columns && nextY < rows && !seen[nextY, nextX] && asked[(nextY * columns) + nextX] < under * LevelAt(nextX, nextY))
+                    {
+                        seen[nextY, nextX] = true;
+                        open.Push((nextY * columns) + nextX);
+                    }
+                }
+            }
+            var across = Math.Max(right - left, bottom - top) + 1;
+            if (count >= least && across <= mostAcross && left > 0 && top > 0 && right < columns - 1 && bottom < rows - 1)
+            {
+                var (level, ofTheSky) = (0f, 0f);
+                foreach (var (part, its) in dark)
+                {
+                    (level, ofTheSky) = (level + (part / DarkestQuads), ofTheSky + (its / DarkestQuads));
+                }
+                found.Add(new DarkPatch(MiddleOfQuad(sumX / count), MiddleOfQuad(sumY / count), Quad * across, Math.Max(0f, level), Math.Max(0f, ofTheSky)));
+                if (found.Count > MostPatches)
+                {
+                    return [];
+                }
+            }
+        }
+        return found.ToImmutable();
+
+        // The level that is there without a patch.
+        float LevelAt(int x, int y) => Math.Max(darkest, round.At(0, x, y));
+    }
+
+    private static double Middle(IEnumerable<double> of) => StatisticsHelper.MedianFast([.. of.Select(static v => (float)v)]);
+}

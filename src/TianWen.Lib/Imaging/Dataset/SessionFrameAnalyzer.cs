@@ -41,7 +41,11 @@ public static class SessionFrameAnalyzer
 {
     /// <summary>A light with its measured PSF metrics and detected stars. The star list is
     /// retained so the registration stage never re-runs detection on gated frames.</summary>
-    public sealed record AnalyzedFrame(FrameInfo Frame, FrameMetrics Metrics, StarList Stars);
+    public sealed record AnalyzedFrame(FrameInfo Frame, FrameMetrics Metrics, StarList Stars)
+    {
+        /// <summary>What is darker on it than its darkest sky: a droplet on the sensor, or a cloud (<see cref="SensorDroplets.PatchesOn"/>).</summary>
+        public DarkPatches Dark { get; init; } = DarkPatches.None;
+    }
 
     /// <summary>Gate outcome over one session: kept frames in input order + per-reject reasons.</summary>
     public sealed record GateResult(
@@ -89,6 +93,7 @@ public static class SessionFrameAnalyzer
         // calibrated frame in place -- the accumulator must see the values the warp/drizzle
         // passes' own Apply emits.
         badPixels?.Accumulate(calibrated);
+        var dark = SensorDroplets.PatchesOn(calibrated);
         // The shared detect site. The debayer inside it is retained deliberately (DebayerAsync can
         // rescale its input in place, so it participates in what detection sees). The masters' known defects
         // (knownBad, BadPixelDetection.BuildMaskFromMasters) are read as their neighbours there, so none is a star.
@@ -108,7 +113,7 @@ public static class SessionFrameAnalyzer
             metrics = metrics with { FitFwhmGreen = fit is { } f ? (float)f.Fwhm : float.NaN };
         }
 
-        return new AnalyzedFrame(frame, metrics, stars);
+        return new AnalyzedFrame(frame, metrics, stars) { Dark = dark };
     }
 
     /// <summary>

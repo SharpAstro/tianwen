@@ -986,6 +986,12 @@ it still reads 0.6 percent under the clamped kernel's, not explained. A frame wi
 or touching a NaN) is shifted by `Lanczos3Clamped`. Whole frames only: the tile-pipelined strategy and the planetary folds refuse it (the
 selector never picks the tile-pipelined strategy for it), and a drizzle ignores it, as it does every kernel. The default stays `Lanczos3Clamped`.
 
+**A place without data stays one under the sharp kernel** (#2573, 2026-12-28). A pixel without data drops out of the kernel and the others are scaled up to one. Near the
+middle of a gap the others are its far lobes, a few hundredths each and half of them negative: they drew their own noise many times over, and where only negative lobes were
+left the clamp answered with a zero. So a mean of frames had single pixels a quarter, a ninth or a third too dark round every place where one of them had no data. Where such
+pixels take more than half of what the positive lobes weigh, the place has no data either (`Image.TooMuchIsLost`), as it has none under the bilinear warp when its nearest
+pixel has none. A frame without a gap is warped as before to the bit, and so is a frame's own edge, whose missing pixels are not counted as lost.
+
 **A CAPTURED frame that is not a light says so in `IMAGETYP`, and never relies on the skip above.**
 `SessionConfiguration.SaveIntermediates` (default OFF; `Session.IO.cs`'s
 `WriteIntermediateFrameToFitsFileAsync` the one write path) keeps every AF V-curve rung plus the
@@ -1186,6 +1192,16 @@ per rule and points here.
   up to seven times that height, and is taken for three times where it is higher, which only a photosite does. Measured on good photosites of that night with a hot
   one's rest put on them: half of the star tops of 30 to 100 noises come back within 1 % and 8 % of their height, nine in ten between 17 % too dark and 18 % too bright; the
   plain median loses all of it. Plain sky keeps the plain median, for a bounded value runs dark there, and so does what star detection reads.
+- **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, `Calibrator.Covered`; #2573, 2026-12-28). The M42 of 2022-12-03 had
+  thirty-seven droplets on the sensor, each a small lens: a black ring of 6 to 26 photosites about a bright middle. Sixteen of its 31 lights held them over the same sky, so no clip could tell, and the
+  stack had seventeen black rings, up to 200 noises deep. The measure pass lists what is dark on each light (`PatchesOn`): darker than its darkest sky and than what a tenth of its surroundings
+  lie under, for a ring on a bright nebula is no darker than plain sky. It asks the means of nine quads of photosites, and the quads themselves for the smallest, whose ring is one quad wide: no mean is
+  dark there. Once the lights are registered they tell together what of it is on the sensor (`OnTheSensor`). It has at most about a third of the light's darkest sky, on two lights or more: the glow of our own air is
+  before every cloud, so nothing in the sky is as dark, and the ring of a droplet has a twentieth. Or it stays there while the sky moves
+  on; or it comes or goes while the sky stands still, on lights whose sky is not so bright that it would hide a cloud. And the lights that look elsewhere do not have it at its place on the sky. A dark
+  cloud does none of these, nor does M42's own dark bay. A place whose sky fewer than two other lights see stays as it is: a hole would be no better than a shadow. From there on the run's calibrator
+  carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
+  remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light's `CALSTAT` is a read guard** (#466, `PreCalibration`, `ImageMeta.PreCalibrated`): a correction its own
   software already applied (B, D, F) is never applied again, in the bake (`CalibrationResolver.Choose`) or `stack`;
   the provenance records the letters (`CalibrationProvenance.PreCalibrated`), so such a session reads calibrated.
