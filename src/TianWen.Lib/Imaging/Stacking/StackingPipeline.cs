@@ -717,7 +717,11 @@ public sealed partial class StackingPipeline(
                     + "un-pedestal-corrected frame and imprint its inverse shape as a gradient");
             }
         }
-        var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f);
+        // A camera without a cooler was as warm as the night, and its dark as warm as another: each light says how much of the dark's warmth it has (DarkWarmth).
+        var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f)
+        {
+            Warmth = dark is null ? null : DarkWarmth.Of(dark, lightList[0].Meta.SensorType is SensorType.RGGB),
+        };
         // The defective photosites the dark knows, whatever the strategy turns out to be. A drizzle leaves them out of its
         // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.WarpToCanvasAsync, and
         // TilePipelinedStrategy for its own frames; #453). Never written into the calibrated frame as NaN: a demosaic spreads
@@ -851,6 +855,7 @@ public sealed partial class StackingPipeline(
         var demosaicedMeasuredOnRerun = 0;
         // How far apart the two greens stood on each light that had them brought to one level (#2922).
         var greensApart = new List<float>();
+        var warmths = new List<float>(lightList.Count);
         // Each light's data digest, taken once when a manifest is in play (the offsets lookup below and the transform lookup after
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
@@ -870,7 +875,8 @@ public sealed partial class StackingPipeline(
             var (rawSky, rawPatchiness) = cloudGrades is not null
                 ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
                 : (float.NaN, float.NaN);
-            var calibrated = calibrator.Apply(raw, out var apart);
+            var calibrated = calibrator.Apply(raw, out var apart, out var warmth);
+            warmths.Add(warmth);
             if (apart > 0f)
             {
                 greensApart.Add(apart);
@@ -987,6 +993,7 @@ public sealed partial class StackingPipeline(
             });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
+        DarkWarmth.Say(logger, warmths, calibrator.Warmth);
         if (greensApart.Count > 0)
         {
             logger.LogInformation(
