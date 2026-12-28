@@ -39,6 +39,19 @@ TIANWEN_WEB_BASEURL=http://localhost:5099 TIANWEN_E2E_CHANNEL=msedge dotnet test
 If `TIANWEN_WEB_BASEURL` is **not** set, the fixture starts its own `dotnet run` on port 5188 and
 tears it down afterwards (the self-contained path).
 
+### Probes
+
+The `*Probe` classes are instruments, not checks: each skips unless its variable is set, prints what it measured and
+asserts next to nothing. Point them at a published build (`dotnet publish` with `-p:RunAOTCompilation=true`, as
+`pages.yml` does), since a dev server is interpreted.
+
+- `FrameHitchProbe` (`TIANWEN_WEB_PROBE=1`): the hitches of a pan, the orrery opening and playing.
+- `NewTextFrameProbe` (`TIANWEN_WEB_PROBE=1` and `TIANWEN_E2E_PAGE_FONT`): the longest frame when 40 and 100 Chinese
+  characters that were not drawn before arrive in the planner's search box. The site ships no Chinese face, so the probe
+  answers the page's request for `Fonts/DejaVuSans.ttf` with the file the variable names (for example a
+  `NotoSansSC-Regular.ttf`). `TIANWEN_PROBE_OUTPUT` names the folder for the screenshots and the report. Numbers and
+  how to run it: `docs/measurements/new-text-frames.md`.
+
 ### Browser
 
 - **Default:** bundled Chromium. The fixture runs `playwright install chromium` on first use, so a

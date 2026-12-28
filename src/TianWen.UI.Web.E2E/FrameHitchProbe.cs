@@ -33,7 +33,7 @@ public sealed class FrameHitchProbe(TianWenWebFixture fixture, ITestOutputHelper
 
     // The recorder: every animation frame's timestamp and every long animation frame, from start() until stop(). Installed as
     // its own rAF loop, so a gap is the main thread being busy whether or not the app asked for that frame.
-    private const string RecorderScript = """
+    internal const string RecorderScript = """
         () => {
           if (window.__hitch) return;
           const h = window.__hitch = { on: false, run: 0, stamps: [], loafs: [] };
