@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SdlVulkan.Renderer;
@@ -49,6 +50,7 @@ public sealed class NewTextFrameProbe(VkNewTextGpuFixture gpu, ITestOutputHelper
     private const int CodePointStep = 5;
 
     private const int MaxFramesPerText = 600;
+    private const int FrameIntervalMs = 16;
 
     private static readonly int[] Counts = [40, 100];
     private static readonly DateTimeOffset Instant = new DateTimeOffset(2026, 12, 28, 20, 0, 0, TimeSpan.Zero);
@@ -222,8 +224,15 @@ public sealed class NewTextFrameProbe(VkNewTextGpuFixture gpu, ITestOutputHelper
             RenderFrame(tab, view, app, width);
             longest = Math.Max(longest, Stopwatch.GetElapsedTime(mark).TotalMilliseconds);
             frames++;
+            if (!gpu.Renderer.ShouldNotBeNull().FontAtlasDirty)
+            {
+                break;
+            }
+
+            // As a window's loop draws at the screen's rate while glyphs are made on other threads; not part of a frame's time.
+            Thread.Sleep(FrameIntervalMs);
         }
-        while (gpu.Renderer.ShouldNotBeNull().FontAtlasDirty && frames < MaxFramesPerText);
+        while (frames < MaxFramesPerText);
 
         gpu.Renderer.ShouldNotBeNull().FontAtlasDirty.ShouldBeFalse($"the text was not complete after {MaxFramesPerText} frames");
         return new Sample(longest, frames);

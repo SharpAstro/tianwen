@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -38,7 +39,8 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
     private sealed record Rect(double x, double y, double w, double h);
     private sealed record Loaf(double duration);
     private sealed record Recording(double[] stamps, Loaf[] loafs, bool loaf);
-    private readonly record struct Sample(double GapMs, double LoafMs, double PaintMs, int Frames);
+    // WaitFrames is -1 on a build whose page reports no waiting characters (WebGl before 3.3).
+    private readonly record struct Sample(double GapMs, double LoafMs, double PaintMs, int Frames, int WaitFrames, double CompleteMs);
 
     private readonly StringBuilder _report = new();
     private int _nextCodePoint = 0x4E00;
@@ -131,6 +133,10 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
             var gaps = samples[i].Select(static s => s.GapMs).Order().ToArray();
             var loafs = samples[i].Select(static s => s.LoafMs).Order().ToArray();
             var paints = samples[i].Select(static s => s.PaintMs).Order().ToArray();
+            var complete = samples[i].Select(static s => s.CompleteMs).Order().ToArray();
+            var waits = samples[i].Select(static s => s.WaitFrames).Order().ToArray();
+            Say($"[newtext] {Counts[i]} new characters: frames that left a character waiting median {waits[Rounds / 2]}, worst {waits[^1]} (-1: the page reports none); " +
+                $"all drawn after median {Ms(complete[Rounds / 2])} ms, worst {Ms(complete[^1])} ms");
             Say($"[newtext] {Counts[i]} new characters, {Rounds} rounds: longest gap between animation frames median {Ms(gaps[Rounds / 2])} ms, worst {Ms(gaps[^1])} ms; " +
                 $"longest long-animation-frame median {Loafs(loafs[Rounds / 2])}, worst {Loafs(loafs[^1])}; " +
                 $"app paint time over the round median {Ms(paints[Rounds / 2])} ms, worst {Ms(paints[^1])} ms (gaps every round: {string.Join(", ", samples[i].Select(s => Ms(s.GapMs)))} ms)");
@@ -138,9 +144,16 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
 
         // The picture: 100 new characters in the field, the DOM input made transparent (not hidden, which would blur it and
         // change what the canvas draws) so that the canvas's own glyphs are what is seen.
-        await input.FillAsync(NewText(100));
-        await page.WaitForTimeoutAsync(SettleMs);
         await page.EvaluateAsync("() => { document.querySelector('.canvas-text-input').style.opacity = '0'; }");
+        var painted = (await StatsAsync(page)).GetProperty("frames").GetInt32();
+        await input.FillAsync(NewText(100));
+        await page.WaitForFunctionAsync(RenderStatsWait.Script($"s.frames > {painted}", "true"), null,
+            new PageWaitForFunctionOptions { Timeout = FrameTimeout });
+        await canvas.ScreenshotAsync(new LocatorScreenshotOptions { Path = Path.Combine(folder, $"web-{width}-arriving.png") });
+        await WaitForCompleteAsync(page, painted);
+        await page.WaitForTimeoutAsync(SettleMs);
+        Assert.False((await StatsAsync(page)).TryGetProperty("glyphsWaiting", out var waiting) && waiting.GetBoolean(),
+            "characters were still waiting after the settle");
         await canvas.ScreenshotAsync(new LocatorScreenshotOptions { Path = Path.Combine(folder, $"web-{width}.png") });
     }
 
@@ -151,10 +164,10 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
         // Two frames on the record before the fill: a fill that blocks the main thread would else fall between start() and
         // the first stamp, and the gap it makes would not be seen.
         await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r())))");
+        var filled = Stopwatch.StartNew();
         await input.FillAsync(text);
-        var painted = before.GetProperty("frames").GetInt32();
-        await page.WaitForFunctionAsync(RenderStatsWait.Script($"s.frames > {painted}", "true"), null,
-            new PageWaitForFunctionOptions { Timeout = FrameTimeout });
+        await WaitForCompleteAsync(page, before.GetProperty("frames").GetInt32());
+        var completeMs = filled.Elapsed.TotalMilliseconds;
         await page.WaitForTimeoutAsync(SettleMs);
         var recording = JsonSerializer.Deserialize<Recording>(await page.EvaluateAsync<string>("() => window.__hitch.stop()"))
             ?? throw new InvalidOperationException("the recorder answered nothing");
@@ -170,8 +183,16 @@ public sealed class NewTextFrameProbe(TianWenWebFixture fixture, ITestOutputHelp
         var longestLoaf = !recording.loaf ? double.NaN : recording.loafs.Length == 0 ? 0 : recording.loafs.Max(static l => l.duration);
         return new Sample(longestGap, longestLoaf,
             after.GetProperty("renderMs").GetDouble() - before.GetProperty("renderMs").GetDouble(),
-            after.GetProperty("frames").GetInt32() - before.GetProperty("frames").GetInt32());
+            after.GetProperty("frames").GetInt32() - before.GetProperty("frames").GetInt32(),
+            after.TryGetProperty("glyphWaitFrames", out var waited) ? waited.GetInt32() - before.GetProperty("glyphWaitFrames").GetInt32() : -1,
+            completeMs);
     }
+
+    // Waits for a frame painted after `painted` that left no character waiting. A page that reports no such thing
+    // (WebGl before 3.3) draws every character in the one frame, so its first new frame is the complete one.
+    private static Task WaitForCompleteAsync(IPage page, int painted)
+        => page.WaitForFunctionAsync(RenderStatsWait.Script($"s.frames > {painted} && !s.glyphsWaiting", "true"), null,
+            new PageWaitForFunctionOptions { Timeout = FrameTimeout });
 
     private string NewText(int count)
     {

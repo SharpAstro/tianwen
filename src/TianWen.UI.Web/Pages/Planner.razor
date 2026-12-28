@@ -251,6 +251,8 @@
     // than only from a browser trace. Read by the E2E hook.
     int _rafCoalesced;
     int _renderFrames;
+    // Frames that left a new character for a later one (WebGl 3.3), so a test can tell work spread over frames from one long frame.
+    int _glyphWaitFrames;
     double _renderMs;
 
     // Per-phase render accounting, and the SPLIT OF THE WORST FRAME. A total cannot answer the
@@ -2413,6 +2415,10 @@
                 _bus.ProcessPending(_tracker);
             }
             _webGl.Present();
+            if (_webGl.GlyphsWaiting)
+            {
+                _glyphWaitFrames++;
+            }
             presentMs = Since(ref phase);
             // Everything that can only be decided once the frame exists: a focused field that is no
             // longer painted loses the keyboard (switch views with a search box live, and typing would
@@ -3061,6 +3067,9 @@
     [JSInvokable]
     public string GetRenderStatsJson()
         => "{\"frames\":" + _renderFrames.ToString(CultureInfo.InvariantCulture)
+            // glyphsWaiting - the last frame left a new character for a later one; glyphWaitFrames counts such frames.
+            + ",\"glyphsWaiting\":" + ((_webGl?.GlyphsWaiting ?? false) ? "true" : "false")
+            + ",\"glyphWaitFrames\":" + _glyphWaitFrames.ToString(CultureInfo.InvariantCulture)
             // hoverFrames - the frames the atlas hover has asked for, one per CHANGED answer. The count a
             // test holds a hover's paints against: a paint during a plain pointer move that this does not
             // explain is the page repainting per move again (#339).
