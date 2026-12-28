@@ -545,7 +545,8 @@ public static partial class CatalogUtils
             'U' when secondChar == 'G' && noSpaces.Length > 3 && noSpaces[2] == 'C' && noSpaces[3] is 'A' or 'a' => ("UGCA000", Catalog.UGCA),
             'U' when secondIsDigit || secondChar == 'G' => ("U00000", Catalog.UGC),
             // (first char is already folded above, so 'V' alone covers "vdB" and "VdB")
-            'V' when secondChar is 'd' or 'D' => ("vdB000*", Catalog.vdB),
+            // "VdBH" is none of them: van den Bergh and Hagen's southern clusters, and van den Bergh and Herbst's southern nebulae.
+            'V' when secondChar is 'd' or 'D' && (noSpaces.Length < 4 || noSpaces[3] is not ('H' or 'h')) => ("vdB000*", Catalog.vdB),
             'W' when secondChar == 'D' && noSpaces.Length > 2 && noSpaces[2] == 'S' => ("", Catalog.WDS),
             'W' when secondIsDigit || secondChar == 'A' => ("WASP000", Catalog.WASP),
             'X' when secondIsDigit || secondChar == 'O' => ("XO000*", Catalog.XO),

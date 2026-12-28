@@ -153,6 +153,14 @@ public class CatalogUtilTests
         index.ToCatalog().ShouldBe(expectedCatalog);
     }
 
+    /// <summary>Two southern lists have the letters of the vdB nebulae before an H, and SIMBAD writes them so. They are not in the catalogue.</summary>
+    [Theory]
+    [InlineData("VDBH 152")]
+    [InlineData("VdBH 25")]
+    [InlineData("vdBH152")]
+    public void ANumberOfVanDenBerghAndHagenIsNoVdBNumber(string input)
+        => CatalogUtils.TryGetCleanedUpCatalogName(input, out _).ShouldBeFalse();
+
     [Theory]
     // Every neighbouring arm pairs an upper-case second letter with its lower-case twin; this one read
     // 'Y' or 'Y', so the lower-case spelling of the most-typed star catalog silently did not parse.
