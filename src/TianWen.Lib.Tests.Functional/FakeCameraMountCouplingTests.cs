@@ -86,17 +86,15 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     /// reads belong. Prints what the pump's re-park waits cost, since a run-out pays the whole bound in wall time.
     /// </summary>
     private static async Task<TimeSpan> PumpGuiderAsync(FakeTimeProviderWrapper timeProvider, BuiltInGuiderDriver guider,
-        Func<bool> done, TimeSpan maxFakeTime, CancellationToken ct, Func<int, ValueTask>? onIteration = null,
-        TimeSpan? settleBound = null)
+        Func<bool> done, TimeSpan maxFakeTime, CancellationToken ct, Func<int, ValueTask>? onIteration = null)
     {
         var wall = global::System.Diagnostics.Stopwatch.StartNew();
         var runOutBefore = timeProvider.ReParkWaitsRunOut;
         var waitedBefore = timeProvider.ReParkWaited;
-        var bound = settleBound ?? GuideSettleBound;
         var pumped = await timeProvider.PumpUntilAsync(done, maxFakeTime, onIteration,
-            progress: () => guider.GuideFrameCount, cancellationToken: ct, settleBound: bound, clockHeld: PulsesOf(guider));
+            progress: () => guider.GuideFrameCount, cancellationToken: ct, clockHeld: PulsesOf(guider));
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"Pump: {pumped.TotalSeconds:F1} s fake in {wall.Elapsed.TotalSeconds:F1} s wall, re-park bound {bound.TotalMilliseconds} ms, " +
+            $"Pump: {pumped.TotalSeconds:F1} s fake in {wall.Elapsed.TotalSeconds:F1} s wall, waited for the run {timeProvider.WaitsForTheRun} times, re-park waits: " +
             $"{timeProvider.ReParkWaitsRunOut - runOutBefore} run out, {(timeProvider.ReParkWaited - waitedBefore).TotalSeconds:F1} s in re-park waits");
         return pumped;
     }
@@ -112,17 +110,6 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
     /// <summary>The clock waits for the guided mount's pulses: what a pump of these tests passes as <c>clockHeld</c> (#2330).</summary>
     private static Func<bool> PulsesOf(BuiltInGuiderDriver guider)
         => guider.MountDriver.ShouldNotBeNull("the guider is linked to its mount before its clock is pumped").HasAPulseToAttendTo;
-
-    /// <summary>
-    /// How long, in real time, each advance waits for the guide loop to park at its next <c>SleepAsync</c> (#1910).
-    /// Measured on win-x64 over about 2,000 re-parks of these tests, unloaded: p99 under 50 ms, the longest 437 ms
-    /// (calibration's first frames), so the 2 ms default cut real re-parks short. 500 ms is above every one measured.
-    /// It is NOT a backstop that never fires: an advance that releases both pulse axes' waits, one of which ends without
-    /// parking again, runs it out every few seconds of fake time (80 to 100 times in the misaligned-Skywatcher test), so
-    /// each test pays about bound x run-outs of wall time. At 1 s the target test took 85 to 92 s of its 120 s
-    /// <c>Timeout</c>; at 500 ms it takes about 50 s. Measurements in docs/architecture/session-test-harness.md.
-    /// </summary>
-    private static readonly TimeSpan GuideSettleBound = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Pumps until the guider reports Guiding or raises an error (the calibrate-and-settle wait).</summary>
     private static async Task<TimeSpan> PumpUntilGuidingAsync(FakeTimeProviderWrapper timeProvider, BuiltInGuiderDriver guider,
@@ -143,11 +130,11 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
 
     /// <summary>Pumps a fixed span of fake time (or until the guider errors), paced to the loop.</summary>
     private static Task<TimeSpan> PumpForAsync(FakeTimeProviderWrapper timeProvider, BuiltInGuiderDriver guider,
-        TimeSpan span, Func<string?> guidingError, CancellationToken ct, TimeSpan? settleBound = null)
+        TimeSpan span, Func<string?> guidingError, CancellationToken ct)
     {
         var until = timeProvider.GetUtcNow() + span;
         return PumpGuiderAsync(timeProvider, guider, () => timeProvider.GetUtcNow() >= until || guidingError() is not null,
-            span + TimeSpan.FromMinutes(10), ct, settleBound: settleBound);
+            span + TimeSpan.FromMinutes(10), ct);
     }
 
     /// <summary>
@@ -524,9 +511,7 @@ public class FakeCameraMountCouplingTests(ITestOutputHelper output)
         (await guider.IsGuidingAsync(ct)).ShouldBeTrue("must reach Guiding before the training pump");
 
         // Pump ~1050s so the blend ramp completes and the fresh model trains + saves online.
-        // The long pump takes the pump's own 2 ms re-park wait, not the 1 s backstop: it asserts no tight bound, and
-        // 525 frames each paying a backstop that a timer-woken wake never answers ran past its 180 s timeout.
-        await PumpForAsync(timeProvider, guider, TimeSpan.FromSeconds(1050), () => guidingError, ct, settleBound: TimeSpan.FromMilliseconds(2));
+        await PumpForAsync(timeProvider, guider, TimeSpan.FromSeconds(1050), () => guidingError, ct);
 
         var stats = await guider.GetStatsAsync(ct);
         stats.ShouldNotBeNull();

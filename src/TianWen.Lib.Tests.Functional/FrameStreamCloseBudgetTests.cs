@@ -131,7 +131,7 @@ public class FrameStreamCloseBudgetTests
     [Fact(Timeout = 60_000)]
     public async Task AClientThatNeverAnswersTheNodesCloseIsDroppedAtTheCloseBudget()
     {
-        var clock = new FakeTimeProviderWrapper();
+        var clock = new FakeTimeProviderWrapper { ExternalTimePump = true };
         var socket = new ScriptedSocket(closeNeverCompletes: false);
 
         var pumped = await StopAndPumpAsync(socket, clock, TestContext.Current.CancellationToken);
@@ -143,7 +143,7 @@ public class FrameStreamCloseBudgetTests
     [Fact(Timeout = 60_000)]
     public async Task ACloseThatNeverCompletesIsGivenUpAtTheCloseBudget()
     {
-        var clock = new FakeTimeProviderWrapper();
+        var clock = new FakeTimeProviderWrapper { ExternalTimePump = true };
         var socket = new ScriptedSocket(closeNeverCompletes: true);
 
         var pumped = await StopAndPumpAsync(socket, clock, TestContext.Current.CancellationToken);

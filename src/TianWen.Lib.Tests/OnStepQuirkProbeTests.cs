@@ -67,7 +67,7 @@ public class OnStepQuirkProbeTests(ITestOutputHelper output)
     [InlineData(Late.TheEndOfTheRead)]
     public async Task FirstGvpReturnsUnterminatedZero_MeadeAbsorbsIt_OnStepMatchesOnSecondQuery(Late late)
     {
-        var timeProvider = new FakeTimeProviderWrapper();
+        var timeProvider = new FakeTimeProviderWrapper { ExternalTimePump = true };
         var stub = new QuirkyOnStepStubConnection(Encoding.ASCII, late);
         var external = new SingleStubExternal(timeProvider, "serial:COM5", stub);
 

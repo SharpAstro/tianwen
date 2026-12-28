@@ -34,7 +34,11 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             ? new FakeTimeProvider(now.Value) { AutoAdvanceAmount = autoAdvanceAmount ?? TimeSpan.Zero }
             : new FakeTimeProvider() { AutoAdvanceAmount = autoAdvanceAmount ?? TimeSpan.Zero };
         _recording = new RecordingTimeProvider(_fake);
+        _run = new FlowAtWork(SignalParksChanged);
     }
+
+    /// <summary>The threads that are at work for the run that is pumped (<see cref="ExternalTimePump"/>).</summary>
+    private readonly FlowAtWork _run;
 
     /// <summary>
     /// The finest step <see cref="PumpUntilCompletedAsync"/> takes unless a test says otherwise: the floor that keeps
@@ -55,7 +59,93 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
     /// When true, <see cref="SleepAsync"/> waits for the fake time to advance (driven by an external pump)
     /// rather than advancing time itself. This prevents concurrent Advance calls from racing.
     /// </summary>
-    public bool ExternalTimePump { get; set; }
+    /// <remarks>
+    /// What the test starts AFTER it has set this is the run: the pump does not move the clock while any thread computes for it
+    /// (<see cref="FlowAtWork"/>). So it is set in the test's own method, before the run is started. Set in an <c>async</c> helper that has returned, the pump
+    /// refuses; set after the run was started, it sees none of its work and goes by the sleepers alone.
+    /// </remarks>
+    public bool ExternalTimePump
+    {
+        get => _externalTimePump;
+        set
+        {
+            _externalTimePump = value;
+            if (value)
+            {
+                _run.Mark();
+            }
+        }
+    }
+
+    private volatile bool _externalTimePump;
+
+    /// <summary>How long the pump waits, in real time, for the run to be done with its work before it fails the test: far above what a busy machine needs for a frame's stars, so only a thread that is stuck runs it out.</summary>
+    public TimeSpan RunAtWorkBound { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// How long, in real time, a thread of the run may only wait before the pump takes it to wait for the clock. A loop's thread that has been woken and has no processor yet waits
+    /// for tens of milliseconds; one that waits for the clock costs this once.
+    /// </summary>
+    public TimeSpan WaitingThreadBound { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often a pump of this provider was about to advance, found the run at work, and waited for it. A test asserts on the count, never on a time.</summary>
+    public int WaitsForTheRun { get; private set; }
+
+    /// <summary>
+    /// Waits until no thread is at work for the run, and gives what it has queued its turn: true then, false after <see cref="RunAtWorkBound"/> or with a cancelled
+    /// <paramref name="cancellationToken"/>. A thread of the pool that only waits is at work for so long as <see cref="WaitingThreadBound"/>.
+    /// </summary>
+    /// <remarks>
+    /// Between two pieces of its work the run has no thread, for as long as the second waits in the pool's queue. So the pool gets its turn after every quiet look,
+    /// and where the run has taken up work meanwhile it is waited for again. A thread that goes to sleep inside the run's code says nothing, so it is looked for every
+    /// few milliseconds as well.
+    /// </remarks>
+    private async ValueTask<bool> WaitForTheRunAsync(Func<bool> isDone, Task? ends, CancellationToken cancellationToken)
+    {
+        var start = global::System.Diagnostics.Stopwatch.GetTimestamp();
+        var hasWaited = false;
+        long? onlyWaitsSince = null;
+        while (true)
+        {
+            while (_run.Now is var now and not FlowAtWork.Doing.Nothing && !isDone())
+            {
+                if (!hasWaited)
+                {
+                    hasWaited = true;
+                    WaitsForTheRun++;
+                }
+
+                if (cancellationToken.IsCancellationRequested || global::System.Diagnostics.Stopwatch.GetElapsedTime(start) > RunAtWorkBound)
+                {
+                    return false;
+                }
+
+                if (now is FlowAtWork.Doing.Computing)
+                {
+                    onlyWaitsSince = null;
+                }
+                else if (onlyWaitsSince is not { } since)
+                {
+                    onlyWaitsSince = global::System.Diagnostics.Stopwatch.GetTimestamp();
+                }
+                else if (global::System.Diagnostics.Stopwatch.GetElapsedTime(since) > WaitingThreadBound)
+                {
+                    _run.LetTheWaitingBe();
+                }
+
+                await WaitUntilAsync(() => _run.Now is FlowAtWork.Doing.Nothing || isDone(), LookForTheRunAgain, ends, cancellationToken);
+            }
+
+            var seen = _run.TakenUp;
+            await GiveThePoolATurnAsync(isDone, cancellationToken);
+            if (isDone() || cancellationToken.IsCancellationRequested || (_run.TakenUp == seen && _run.Now is FlowAtWork.Doing.Nothing))
+            {
+                return true;
+            }
+        }
+    }
+
+    private static readonly TimeSpan LookForTheRunAgain = TimeSpan.FromMilliseconds(5);
 
     /// <summary>
     /// Test seam: run on the creating thread after a timer's due time is recorded and before the inner timer is armed,
@@ -589,6 +679,15 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
         Func<bool>? clockHeld = null,
         Task? ends = null)
     {
+        // Whoever pumps a run has started it, and without the mark on them it has none either: the clock would move on while it computes, and nobody would know.
+        if (!_run.IsMarked)
+        {
+            throw new InvalidOperationException($"Set {nameof(ExternalTimePump)} in the test's own method, before the run is started. Set in an async helper that has returned, or not at all, "
+                + "the pump cannot see when the run is at work, and its clock would move on while the run computes.");
+        }
+
+        // The pump itself is no part of the run it waits for.
+        _run.Leave();
         var settle = settleBound ?? SettleBound;
         var finest = finestStep ?? DefaultFinestStep;
         var coarsest = coarsestStep ?? DefaultCoarsestStep;
@@ -632,7 +731,14 @@ public sealed class FakeTimeProviderWrapper : ITimeProvider
             // count above zero regardless. The old pump's 11 ms delays let such work run by accident; without this a
             // loop was overtaken by a hundred advances before it ran once (FakeTimePumpTests' healthy loop saw no
             // tick, #1017's shape). One turn and no more: other tests' work shares the pool, and never empties it.
-            await GiveThePoolATurnAsync(isDone, cancellationToken);
+            //
+            // And never while a thread computes for the run. A clock that moves on after so many milliseconds measures the machine: a loop that found its stars
+            // on a busy one came back minutes later by the clock, and met a night that no test had planned, another one each time.
+            if (!await WaitForTheRunAsync(isDone, ends, cancellationToken) && !cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"A thread has been at work for the run for {RunAtWorkBound} of real time, {pumped} into it, and the clock does not move "
+                    + "meanwhile: the thread is stuck, or it looks at this clock again and again without sleeping on it.");
+            }
 
             if (isDone() || cancellationToken.IsCancellationRequested)
             {
