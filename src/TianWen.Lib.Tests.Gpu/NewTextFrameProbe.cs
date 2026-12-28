@@ -90,9 +90,9 @@ public sealed class NewTextFrameProbe(VkNewTextGpuFixture gpu, ITestOutputHelper
         var tab = gpu.Invoke(() =>
         {
             var renderer = gpu.Renderer.ShouldNotBeNull();
-            // For the leg after the pins move: on SdlVulkan 9.9 an off-screen renderer still makes glyphs at once by
-            // default, so this probe must set VkRenderer.RasterizeGlyphsInBackground = true here or it measures the old
-            // behaviour. The property does not exist on 9.4.
+            // A window makes new glyphs in the background; an off-screen target makes them at once by default, which would
+            // measure the old behaviour.
+            renderer.RasterizeGlyphsInBackground = true;
             return new NotificationsTab<VulkanContext>(renderer)
             {
                 DpiScale = 1f, FontPath = AppFace.Text, FontFallback = resolver, Bus = new SignalBus(),
