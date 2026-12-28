@@ -312,6 +312,8 @@ the planetary stacker.
   A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
 - **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; above 0.4 a mosaic is not
   drizzled unasked, for a masked photosite would leave a hole.
+- **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates
+  through that calibrator.
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the

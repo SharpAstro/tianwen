@@ -771,6 +771,12 @@ public static class SessionRegistrar
         logger?.LogInformation("  [{Session}] canvas {W}x{H}, stats-rect {Rect}, reached-rect {Reached}",
             session.Id, canvasW, canvasH, statsRect, reachedRect);
 
+        // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it.
+        if (SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id) is { IsEmpty: false } covered)
+        {
+            calibrator = (calibrator ?? Calibrator.NoMasters) with { Covered = covered };
+        }
+
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
         //    One sub in RAM at a time; the scratch FITS is the shared artifact the master
         //    integration and the tiler (#40) both read.

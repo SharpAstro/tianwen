@@ -344,6 +344,58 @@ public class WarpInterpolationTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A place without data keeps its size under a warp, and beside it stands what a frame without the gap has there. The clamped kernel wrote a zero where only its negative
+    /// lobes still found a pixel, and either kernel drew the noise of a few far pixels many times over: a stack had single pixels a quarter too dark round every place where a
+    /// droplet of dew lay on the sensor (#2573).
+    /// </summary>
+    [Theory]
+    [InlineData(WarpInterpolation.Lanczos3)]
+    [InlineData(WarpInterpolation.Lanczos3Clamped)]
+    [InlineData(WarpInterpolation.Lanczos3Rooted)]
+    public async Task APlaceWithoutDataKeepsItsSizeAndItsRim(WarpInterpolation kernel)
+    {
+        const int size = 160, middle = 80, radius = 11;
+        var random = new Random(2573);
+        var (whole, gap, absent) = (new float[size, size], new float[size, size], 0);
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                var noise = Math.Sqrt(-2.0 * Math.Log(1.0 - random.NextDouble())) * Math.Cos(2.0 * Math.PI * random.NextDouble());
+                whole[y, x] = Background + (NoiseSigma * (float)noise);
+                var isGap = ((x - middle) * (x - middle)) + ((y - middle) * (y - middle)) <= radius * radius;
+                gap[y, x] = isGap ? float.NaN : whole[y, x];
+                absent += isGap ? 1 : 0;
+            }
+        }
+
+        foreach (var (dx, dy) in new[] { (0.9f, 0.6f), (0.5f, 0.5f), (3.2f, -1.7f), (0.03f, 0f) })
+        {
+            var (without, with) = (await Shifted(whole), await Shifted(gap));
+            var (left, worst) = (0, 0f);
+            for (var y = 20; y < size - 20; y++)
+            {
+                for (var x = 20; x < size - 20; x++)
+                {
+                    if (float.IsNaN(with[y, x]))
+                    {
+                        left++;
+                        continue;
+                    }
+                    worst = Math.Max(worst, MathF.Abs(with[y, x] - without[y, x]) / NoiseSigma);
+                }
+            }
+            output.WriteLine($"{kernel} by ({dx}, {dy}): {left} of {absent} pixels without data, the others at most {worst:0.0} noises off the frame without a gap");
+            // A place whose nearest pixel is there has at least the half of its kernel that draws no more than one and a half times the noise; its circumference may gain or lose a part of a pixel.
+            worst.ShouldBeLessThan(8f);
+            left.ShouldBeInRange(absent - (int)(2 * MathF.PI * radius), absent + (int)(2 * MathF.PI * radius));
+
+            async Task<float[,]> Shifted(float[,] plane)
+                => PlaneOf(await new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, Meta).WarpToReferenceGridAsync(Matrix3x2.CreateTranslation(dx, dy), size, size, kernel, TestContext.Current.CancellationToken));
+        }
+    }
+
+    /// <summary>
     /// Clamped Lanczos-3 is the default since 7.1 (decided 2026-09-12 on R1's reading and the clamp
     /// sweep), and a default is a behaviour rather than a declaration: the overload that names no
     /// kernel must warp exactly as the clamped one does, and the dataset bake must hand the registrar

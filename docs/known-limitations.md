@@ -1195,6 +1195,20 @@ G / B, against 165 / 69 / 15 masked and 1,858 / 1,696 / 1,283 before). Coverage 
 region's photosites can give, so on these stacks the repair and the mask come out alike. The repair's worth is that the
 master itself is right, for every consumer of it.
 
+### FIXED (2026-12-28): dew on the sensor left black rings in a stack (#2573)
+
+The M42 of 2022-12-03 (31 lights of 120 s) began with dew on the sensor: thirty-seven droplets of 6 to 26 photosites, each a lens, its ring at 0.0 to 0.4 of the sky's level about a middle at 2.5.
+The smallest were gone from the sixth light on, and the last two lights had none. The night was not dithered: sixteen lights at one pointing, eleven 41 photosites on, four 34 more. So over
+sixteen lights each droplet hid the same sky, more than any clip takes for outliers, and seventeen of them stood in the stack, up to 200 noises deep; the clip took out most of the others, which
+had fewer lights. `SensorDroplets` now finds them on the lights and the photosites under one have no data in the lights that show it (`stacking-render-pipeline.md`, "Deep-Sky Stacking"). A
+light counts as showing one as long as its rest can be told from the noise: of eleven lights with a rest of a tenth each the stack had a dot of eighteen noises. On the slope of a bright nebula a rest can stay,
+for there it has to be darker than the darker side beside it.
+
+The stacks that demosaic their frames then had single pixels too dark round each of those places: where only the negative lobes of the clamped kernel still found a pixel, the
+warp wrote a zero. That was so round every pixel without data, dew or not, and is fixed with it (`stacking-render-pipeline.md`, "A place without data stays one under the sharp kernel").
+
+What it does not find: something that lies on the sensor in every light while the sky hardly moves. No light says what is behind it.
+
 ### A `--manifest` stack's output manifest re-listed the whole group, not the frames it stacked (FIXED 2026-09-13)
 
 `tianwen stack --manifest <third>` integrates only the manifest's frames (`STACK_N` 79 and 80 on
