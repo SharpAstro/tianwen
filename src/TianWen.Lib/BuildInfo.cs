@@ -63,6 +63,12 @@ namespace TianWen.Lib
         /// eyeballing against <c>git log</c>, or <see langword="null"/> when unknown.</summary>
         public static string? ShortCommitSha => Shorten(_self.Value.Sha);
 
+        /// <summary>The version and the commit in one word, <c>12.0.0+e78565da</c>, for what a file or a record says of the program
+        /// that wrote it (#3017); the version alone where the build knows no commit.</summary>
+        public static string Program { get; } = Named(_self.Value.Version, _self.Value.Sha);
+
+        internal static string Named(string version, string? sha) => Shorten(sha) is { Length: > 0 } commit ? $"{version}+{commit}" : version;
+
         /// <summary>
         /// When this library was produced, taken from the file's last-write time at runtime rather
         /// than stamped in at build time. Deliberate: embedding a timestamp would make two builds of

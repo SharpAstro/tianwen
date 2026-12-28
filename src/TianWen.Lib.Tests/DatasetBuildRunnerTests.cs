@@ -786,6 +786,7 @@ namespace TianWen.Lib.Tests
             first.Registered.ShouldBe(1);
             var ledgerPath = Path.Combine(outDir, "stats", DatasetSessionLedger.FileName);
             var made = (await DatasetSessionLedger.ReadAsync(ledgerPath, cancellationToken: ct)).Values.ShouldHaveSingleItem();
+            made.Program.ShouldBe(BuildInfo.Program);
 
             // The entry as the previous recipe wrote it: its version, and the fingerprint of that version.
             var frames = (await SessionDiscovery.ScanAsync(options, cancellationToken: ct)).Frames;

@@ -88,13 +88,17 @@ public static class DatasetSessionLedger
     /// <param name="Fingerprint">What the session was built from; see the class remarks.</param>
     /// <param name="TileCount">Tiles exported, for the summary a resumed session contributes.</param>
     /// <param name="TileDirRelative">The session's tile directory relative to the output root.</param>
+    /// <param name="Program">The version and commit of the program that built it (<see cref="BuildInfo.Program"/>, #3017); null for a session from before it was
+    /// written down, and for one that was adopted by its record. It says what made a session and is no part of the fingerprint: whether one is made again is the
+    /// recipe's to say.</param>
     public sealed record SessionLedgerEntry(
         string SessionId,
         string Fingerprint,
         int RecipeVersion,
         DateTimeOffset CompletedUtc,
         int TileCount,
-        string TileDirRelative);
+        string TileDirRelative,
+        string? Program = null);
 
     public static Task<Dictionary<string, SessionLedgerEntry>> ReadAsync(
         string path, ILogger? logger = null, CancellationToken cancellationToken = default) =>
