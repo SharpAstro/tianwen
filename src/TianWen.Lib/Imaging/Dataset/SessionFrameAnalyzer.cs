@@ -12,9 +12,8 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// <summary>
 /// Per-frame quality measurement + session-relative gating for the dataset builder.
 /// Measurement is calibrate → <see cref="Image.FindStarsAsync"/> on the pre-debayer image
-/// → median PSF metrics (see <see cref="MeasureAsync"/> for why detection is pre-debayer;
-/// this deliberately no longer mirrors the stacking pipeline, which still detects on a
-/// colour-debayered channel), and
+/// → median PSF metrics. The stars are found where the stacking pipeline finds them
+/// (<see cref="FrameRegistration.FindStarsAsync"/>, which says why detection is pre-debayer), and
 /// the gate decision is the existing pure <see cref="FrameQualityFilter"/> (MAD-based,
 /// relative to the session's own median: absolute thresholds don't transfer across
 /// focal lengths). One path, one implementation.
