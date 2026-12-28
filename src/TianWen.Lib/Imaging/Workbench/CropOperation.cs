@@ -29,6 +29,8 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// each cut with the same rectangle when a step asks for it (<see cref="OperationInput.WithMaps"/>).</para>
 /// <para>Version 2 (2026-12-23): an automatic crop of an input made in memory (a crop of a crop) reads the coverage that input hands on.
 /// It walked the edges in place of it, which can take <see cref="CropSettings.TrimDeclined"/> off an edge every frame reaches.</para>
+/// <para>Version 3 (2026-12-28): a crop of a raw mosaic at an odd row or column moves the Bayer offsets with the corner
+/// (<see cref="Image.Crop"/>). Before, what a step after the crop made of it had its colours exchanged.</para>
 /// </remarks>
 public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<CropSettings>
 {
@@ -45,7 +47,7 @@ public sealed class CropOperation(ILogger? logger = null) : DerivedOperation<Cro
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Crop",
         Verb: "image crop, image autocrop",
         OperationOutputKind.Derived,
