@@ -161,19 +161,6 @@ namespace TianWen.UI.Gui
         public IReadOnlyCollection<TextInputState> PaintedTextInputs()
             => new HashSet<TextInputState>(GetRegisteredTextInputs());
 
-        /// <summary>
-        /// Where the focused field's caret was painted this frame, or <c>default</c> if no active field
-        /// was drawn. The host hands this to <c>SdlVulkanWindow.SetTextInputArea</c> so an input method
-        /// places its candidate window beside the caret rather than over the text being typed.
-        /// </summary>
-        /// <remarks>
-        /// No longer composed across chrome and tab, because there is nothing to compose: a caret is a
-        /// per-WINDOW fact and has ridden on the shared <see cref="WindowUiSettings"/> since DIR.Lib 7.30,
-        /// so every widget sharing this context returns the same rect. Asking two of them was a leftover
-        /// from before that moved.
-        /// </remarks>
-        public RectInt FocusedCaretRect => CaretRect;
-
         /// <inheritdoc/>
         public EquipmentTabState EquipmentState => _equipmentTab.State;
 
