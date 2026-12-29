@@ -898,7 +898,7 @@ public sealed partial class StackingPipeline(
         // on when it was read. "The selector will probably pick drizzle" is a reason to wait, never one to leave the planes uncorrected.
         // A comet run reads at once where nothing is forced: as a rule one of its layers debayers.
         var demosaicedWaits = demosaicedShifts is not null
-            && (options.ForcedStrategy is { } stated ? DrizzleStrategy.Is(stated) && !options.DisableBayerDrizzle
+            && (options.ForcedStrategy is not null ? options.StatesADrizzle
                 : options is { CometRatePxPerHour: null, CometTrack: null, CometDesignation: null } && ADrizzleIsLikely());
         var waiting = new List<(FrameInfo Light, StarList Stars, ManifestFrame? Recorded)>();
         // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
@@ -1998,8 +1998,9 @@ public sealed partial class StackingPipeline(
         // (RGGB sensor for Bayer dispatch + enough matched frames for
         // robust R/B coverage); only memory layout differs. Gate them
         // identically.
-        if (options.ForcedStrategy is IntegrationStrategyKind.BayerDrizzle
-            or IntegrationStrategyKind.TilePipelinedDrizzle)
+        // Not where drizzle is opted out (StatesADrizzle): what the stated drizzle needs then says nothing about this group,
+        // which is stacked by another strategy.
+        if (options.StatesADrizzle)
         {
             var drizzleOpts = options.DrizzleOptions ?? new DrizzleOptions();
             var kindName = options.ForcedStrategy.Value;
@@ -2988,7 +2989,7 @@ public sealed partial class StackingPipeline(
     ///   <item><c>--no-bayer-drizzle</c>: filter both drizzle variants out so auto-pick falls back to the standard path.</item>
     ///   <item><c>--drizzle-min-frames N</c> (N != 60): replace the default drizzle instances with ones constructed against the
     ///   user-overridden minimum, so the auto-pick gate matches what the user asked for. Without this, it would only affect the
-    ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c>), leaving the auto-pick path
+    ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c> without <c>--no-bayer-drizzle</c>), leaving the auto-pick path
     ///   still using the hardcoded 60.</item>
     /// </list>
     /// <see cref="StackingOptions.ForcedStrategy"/> wins only where this pool holds it: it then bypasses CanRun, and one the pool does not hold is

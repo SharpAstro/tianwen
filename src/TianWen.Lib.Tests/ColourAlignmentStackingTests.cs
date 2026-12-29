@@ -151,7 +151,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     private async Task<GroupResult> StackAsync(
         TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false)
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -159,7 +159,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             OutputDir: workspace.OutputDir,
             ForcedStrategy: forced,
             DisableBayerDrizzle: disableDrizzle,
-            DrizzleOptions: new DrizzleOptions(MinFrameCount: 6),
+            DrizzleOptions: new DrizzleOptions(MinFrameCount: drizzleMinFrames),
             ManifestPath: manifestPath,
             RejectCloud: false,
             AlignColours: alignColours,
@@ -449,15 +449,20 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     /// <summary>
     /// A drizzle stated where drizzle is opted out is not among the strategies, so the night is demosaiced: that is known before a light is measured, and the
-    /// reading does not wait for the pick, which would load every light a second time.
+    /// reading does not wait for the pick, which would load every light a second time. Nor does what the stated drizzle needs count: a group with
+    /// fewer lights than its minimum is stacked all the same.
     /// </summary>
-    [Fact]
-    public async Task ADrizzleStatedWhereDrizzleIsOptedOutReadsAtOnce()
+    [Theory]
+    [InlineData(6)]
+    [InlineData(FrameCount + 1)]
+    public async Task ADrizzleStatedWhereDrizzleIsOptedOutReadsAtOnce(int drizzleMinFrames)
     {
         using var workspace = new TempStackingWorkspace();
         WriteLights(workspace.LightsDir);
 
-        var stacked = await StackAsync(workspace, IntegrationStrategyKind.BayerDrizzle, disableDrizzle: true, alignColours: true, manifestPath: null, nominal: true);
+        var stacked = await StackAsync(
+            workspace, IntegrationStrategyKind.BayerDrizzle, disableDrizzle: true, alignColours: true, manifestPath: null, nominal: true,
+            drizzleMinFrames: drizzleMinFrames);
 
         PickedKind().ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
         output.Output.ShouldNotContain("what that leaves of their colours' offsets is read now");

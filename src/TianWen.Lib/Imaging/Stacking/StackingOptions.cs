@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Enhancement;
@@ -386,6 +387,13 @@ public sealed record StackingOptions(
     /// follows from its frames and its settings and one step key never holds two masters (#2467).
     /// </summary>
     public bool NominalProbe { get; init; }
+
+    /// <summary>
+    /// Whether a drizzle is stated and may be taken: <see cref="ForcedStrategy"/> names one and <see cref="DisableBayerDrizzle"/> is not
+    /// set. Where both are set the drizzle is not among the strategies, so nothing is asked or waited for on its behalf.
+    /// </summary>
+    [MemberNotNullWhen(true, nameof(ForcedStrategy))]
+    internal bool StatesADrizzle => ForcedStrategy is { } stated && DrizzleStrategy.Is(stated) && !DisableBayerDrizzle;
 
     /// <summary>
     /// RAM, in bytes, the stacker plans its strips and frame cache to (<see cref="MemoryBudget"/>); null plans to what
