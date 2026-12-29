@@ -403,7 +403,9 @@ Three things must be pinned, in increasing order of how badly they bite:
 1. **The frame list.** A frame the star stack dropped -- `SKIP (too few stars)`, `no quad fit`, or
    `--quality-reject-sigma` -- must not appear in the comet stack, and vice versa. Otherwise the two
    layers have different depth and different noise, and a frame excluded for bad stars is exactly the
-   frame you do not want silently contributing to the other layer.
+   frame you do not want silently contributing to the other layer. (The "vice versa" holds since 2026-12-29: until then
+   the later run judged the manifest's frames a second time, `docs/architecture/stacking-render-pipeline.md`, "The frames of a
+   manifest are not judged again".)
 2. **The per-frame transform.** Artifact 3's starless plates cannot be star-registered at all, so
    their transforms have to come from the originals they were derived from.
 3. **The reference frame.** Picked by composite PSF score INDEPENDENTLY per run. A different

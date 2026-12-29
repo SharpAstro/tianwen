@@ -482,14 +482,16 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         WriteLights(lights.LightsDir);
         var themselves = await MatchedFramesAsync(await StackAsync(lights, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: false, alignColours: true, manifestPath: null));
         var drizzled = await StackAsync(lights, IntegrationStrategyKind.BayerDrizzle, disableDrizzle: false, alignColours: true, manifestPath: null);
-        (await MatchedFramesAsync(drizzled))[0].ColourOffsets.ShouldNotBeNull().Length.ShouldBe(6);
+        var named = await MatchedFramesAsync(drizzled);
+        named[0].ColourOffsets.ShouldNotBeNull().Length.ShouldBe(6);
 
         using var plates = new TempStackingWorkspace();
         WriteLights(plates.LightsDir, platesOf: lights.LightsDir);
         var layer = await MatchedFramesAsync(await StackAsync(
             plates, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: false, alignColours: true, StackManifest.PathFor(drizzled.MasterFitsPath.ShouldNotBeNull())));
 
-        output.Output.ShouldContain($"read on the lights that the manifest names, for {FrameCount} frames");
+        layer.Length.ShouldBe(named.Length, "a plate on which no star is found is one all the same, and the two layers agree on depth");
+        output.Output.ShouldContain($"read on the lights that the manifest names, for {named.Length} frames");
         foreach (var plate in layer)
         {
             var light = Array.Find(themselves, l => l.ExposureStartUtc == plate.ExposureStartUtc).ShouldNotBeNull();

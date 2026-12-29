@@ -237,7 +237,8 @@ internal sealed class StackSubCommand(
         {
             Description = "Build this run from an earlier run's manifest (master_<slug>.manifest.json). It DRIVES the run rather than informing it: "
                           + "the frame list, the reference frame and every per-frame star transform come from the manifest, and measure + register "
-                          + "are skipped. This is what makes a starless layer possible at all -- StarXTerminator leaves no point sources, so a "
+                          + "are skipped. Its frames were judged when it was written, so --quality-reject-sigma and --reject-cloud leave out no more of them. "
+                          + "This is what makes a starless layer possible at all -- StarXTerminator leaves no point sources, so a "
                           + "starless plate has no quads and cannot be star-registered at any tolerance; its transform has to come from the original "
                           + "it was derived from. It is also what keeps two layers combinable: same frames, same reference, so the same canvas origin "
                           + "and orientation. A comet run still applies its own drift ON TOP of the inherited star solutions. Frames are matched by a "

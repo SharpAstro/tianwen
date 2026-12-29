@@ -1585,6 +1585,11 @@ public sealed partial class StackingPipeline(
         // a temperature tolerance, a pier side split), is judged here as if no grading went before, with the grading's own cut and cloud
         // choice, and says so: never stacked unjudged, nor on another group's baselines.
         var takeGrade = false;
+        // A run driven by a manifest stacks the frames that the manifest names, for they were judged when it was written. Judged again, on lines drawn over the
+        // survivors alone, they would be cut a second time, and of a starless layer every plate on which nothing at all was found went as a frame without stars:
+        // two layers of one night that no longer had the same depth, which is what the manifest is there to prevent. So the gate and the cloud judge below stand
+        // down for it, and it records the lines the manifest does. What a grading step or a person says of a light still counts.
+        var whoJudges = manifest is null ? "the stack judges this group itself" : "its frames stay the manifest's";
         if (options.Graded is { } graded)
         {
             var unseen = 0;
@@ -1603,13 +1608,13 @@ public sealed partial class StackingPipeline(
 
             if (unseen > 0)
             {
-                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): the stack judges this group itself",
-                    unseen, matched.Count);
+                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): {Who}",
+                    unseen, matched.Count, whoJudges);
             }
             else if (otherGroup > 0)
             {
-                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): the stack judges this group itself",
-                    otherGroup, matched.Count);
+                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): {Who}",
+                    otherGroup, matched.Count, whoJudges);
             }
             else
             {
@@ -1653,7 +1658,12 @@ public sealed partial class StackingPipeline(
             matched = remaining;
         }
 
-        if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        if (!takeGrade && manifest is not null)
+        {
+            recordedLimits = manifest.GateLimits;
+            logger.LogInformation("  [quality] the {Matched} frames are the manifest's, judged when it was written: neither the gate nor the cloud judge looks at them again", matched.Count);
+        }
+        else if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
@@ -1754,7 +1764,7 @@ public sealed partial class StackingPipeline(
         // Cloud and twilight, by the viewer's verdict over every graded light of the group (the baselines read the whole group,
         // as the viewer's do over a folder), then applied to the frames still matched.
         var leftOutForCloud = 0;
-        if (!takeGrade && cloudGrades is { Count: > 0 })
+        if (!takeGrade && manifest is null && cloudGrades is { Count: > 0 })
         {
             // The rig's clear nights the viewer keeps (#1976), so a run cloudy from first light to last is judged against them and not
             // against itself, as the viewer judges it. No IExternal (a host with no data folder) judges on the group's own baselines,

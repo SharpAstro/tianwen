@@ -795,6 +795,12 @@ elsewhere. The schema version stays 1: an older reader ignores the key, a newer 
 `StackManifestTests` pins the round trip and the old file, and `ColourAlignmentStackingTests.AManifestRunUsesTheRecordedOffsetsAndDoesNotMeasure`
 pins the reuse with a manifest whose offsets were swapped for ones that correct nothing.
 
+**The frames of a manifest are not judged again** (2026-12-29). They were judged when it was written, and a `--manifest` run stacks every one of them that it finds: neither
+the star-quality gate nor the cloud judge looks at them, and the run records the manifest's own gate lines as its own. Until then both judged the layer once more. Over the
+lights themselves that drew tighter lines round the survivors, and of starless plates it left out each one on which no star at all was found (8 of 19 in a made-up
+night): two layers of one night, of different depth. A light left out by hand or by a Grade step still goes.
+`StackingCloudEmptiedGroupTest.ARunDrivenByAManifestStacksItsFramesAndDoesNotJudgeThemAgain` pins it for both judges.
+
 **Not here:** the dataset's bake (`SessionRegistrar`) aligns no colours, neither by a shift nor by their size: its masters keep them where the lens
 put them, which is the dataset owner's to change.
 

@@ -156,7 +156,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="ManifestPath">Path to a <see cref="StackManifest"/> written by an earlier run. When
 /// set it DRIVES the run rather than merely informing it: the frame list, the reference frame and
 /// every per-frame star transform come from the manifest, and measure + register are skipped
-/// entirely.
+/// entirely. Nor are its frames judged again (<paramref name="QualityRejectSigma"/>, <paramref name="RejectCloud"/>):
+/// they were when it was written.
 /// <para>This is what makes a starless layer possible at all. StarXTerminator leaves no point
 /// sources, so a starless plate cannot be star-registered -- it has no quads to match -- and its
 /// transform has to come from the original it was derived from. It is also what keeps two layers

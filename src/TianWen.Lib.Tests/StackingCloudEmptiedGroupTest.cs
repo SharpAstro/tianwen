@@ -213,6 +213,49 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
         lights.SkipReason.ShouldBe($"{leftOut} of {leftOut} matched frames left out for cloud or twilight, fewer than 2 remain");
     }
 
+    /// <summary>
+    /// A run driven by a manifest stacks the frames that the manifest names, however it would judge them itself: they were judged when it was written, and two
+    /// layers of one night must agree on depth (docs/plans/comet-integration.md, "A stack MANIFEST"). Here the run that writes it judges nothing and stacks all
+    /// twelve lights, and the one that follows is told to judge: under a clear night on file that calls every light cloud, or with two lights out of focus.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARunDrivenByAManifestStacksItsFramesAndDoesNotJudgeThemAgain(bool cloudy)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const int Lights = 12;
+        const int Soft = 2;
+        using var workspace = new TempStackingWorkspace();
+        var first = WriteFrames(workspace.LightsDir, FrameType.Light, skyBackground: 100.0, count: Lights, SensorType.RGGB,
+            defocusOf: i => !cloudy && i >= Lights - Soft ? 40.0 : 0.0);
+        var external = new FakeExternal(output);
+        if (cloudy)
+        {
+            await WriteClearReferenceAsync(external, first, nightDarkestSky: 1e-3f, ct);
+        }
+
+        async Task<GroupResult> StackAsync(StackingOptions options)
+        {
+            var results = new List<GroupResult>();
+            await foreach (var r in new StackingPipeline(options, new XunitLogger(output), catalogDb: null, external: external).RunAsync(ct))
+            {
+                results.Add(r);
+            }
+
+            return results.ShouldHaveSingleItem();
+        }
+
+        var unjudged = await StackAsync(new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, RejectCloud: false, QualityRejectSigma: 0f));
+        unjudged.FramesMatched.ShouldBe(Lights, "premise: the manifest names every light");
+
+        var layer = await StackAsync(new StackingOptions(DataRoot: workspace.RootDir, OutputDir: Path.Combine(workspace.RootDir, "output-layer"),
+            RejectCloud: true, ManifestPath: StackManifest.PathFor(unjudged.MasterFitsPath.ShouldNotBeNull())));
+
+        layer.SkipReason.ShouldBeEmpty();
+        layer.FramesMatched.ShouldBe(Lights);
+    }
+
     /// <summary>Forwards to an inner logger and keeps every formatted message, so a test can assert what the pipeline said it did.</summary>
     private sealed class CapturingLogger(ILogger inner) : ILogger
     {
