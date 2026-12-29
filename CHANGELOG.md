@@ -130,6 +130,15 @@ colour picture twice, and threw both away. The stars are found on the raw photo,
 40 real photos takes a fifth less processor time, one of 80 drizzled photos a quarter less, and every pixel comes out as before. `--grade-only` reads no colours any
 more, since it places no photo. `--centroid-debayer` has changed nothing for a long time but how long a stack took; it is still taken, and no longer listed.
 
+**A stack measures several photos at the same time.** One photo by itself keeps only a few of a computer's threads busy. With 16 threads, four at once now, 80 photos
+of 9 megapixels are measured in 56 seconds instead of 100. A smaller computer, or one that is short of memory, takes fewer at once, and the log says how many. A
+drizzled stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
+
+**`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
+another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
+from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are
+never divided by a flat of another known filter (#3041); they go without one, and the log says so.
+
 **No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
 themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the sky
 hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known

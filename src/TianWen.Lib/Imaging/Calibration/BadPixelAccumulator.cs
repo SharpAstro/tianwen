@@ -169,10 +169,8 @@ namespace TianWen.Lib.Imaging.Calibration
         private readonly float _outlierSigma = outlierSigma;
         private ushort[]? _counts;
         private ushort[]? _weakCounts;
-        private float[]? _weakResidual;
         private int _width;
         private int _height;
-        private int _step;
         private int _skippedFrames;
 
         /// <summary>Frames whose outliers were accumulated. The denominator of the persistence
@@ -185,41 +183,76 @@ namespace TianWen.Lib.Imaging.Calibration
         /// that cannot participate (multi-channel, mismatched geometry, or a degenerate noise
         /// estimate) are skipped and counted; they neither accumulate nor inflate the denominator.
         /// </summary>
-        public void Accumulate(Image calibrated)
+        public void Accumulate(Image calibrated) => Add(VotesOf(calibrated, _outlierSigma));
+
+        /// <summary>
+        /// Counts one frame's votes (<see cref="VotesOf"/>). Quick, and not to be called for two frames at once: a pass that reads several frames at the same time
+        /// reads their votes there and adds them here one after another. The counts are sums, so their order changes nothing.
+        /// </summary>
+        /// <param name="votes">The frame's votes, or null for a frame that has no single plane to vote on.</param>
+        internal void Add(BadPixelVotes? votes)
         {
-            if (calibrated.ChannelCount != 1)
+            if (votes is null)
             {
                 _skippedFrames++;
                 return;
+            }
+            if (_counts is null)
+            {
+                (_width, _height) = (votes.Width, votes.Height);
+                _counts = new ushort[_width * _height];
+                _weakCounts = new ushort[_width * _height];
+            }
+            else if (votes.Width != _width || votes.Height != _height)
+            {
+                _skippedFrames++;
+                return;
+            }
+            if (votes.Outliers is not { } outliers)
+            {
+                _skippedFrames++;
+                return;
+            }
+            Count(outliers.Strong, _counts, _width);
+            Count(outliers.Weak, _weakCounts ?? throw new InvalidOperationException("the weak counts are allocated with the strong ones"), _width);
+            FramesAccumulated++;
+        }
+
+        // Rows partition the counts, so one frame's rows are counted in parallel and never race.
+        private static void Count(BitMatrix votes, ushort[] counts, int width)
+            => Parallel.For(0, votes.Rows, y =>
+            {
+                var rowBase = y * width;
+                for (var x = votes.NextSetBit(y, 0); x >= 0; x = votes.NextSetBit(y, x + 1))
+                {
+                    counts[rowBase + x]++;
+                }
+            });
+
+        /// <summary>
+        /// What one frame says by itself: the photosites that stand out in it, strongly (<paramref name="outlierSigma"/>) and weakly (<see cref="WeakOutlierSigma"/>). It reads the
+        /// frame and nothing else, so the votes of several frames are read at the same time. Null for a frame of more than one plane, or of more photosites than an array holds.
+        /// </summary>
+        internal static BadPixelVotes? VotesOf(Image calibrated, float outlierSigma)
+        {
+            if (calibrated.ChannelCount != 1)
+            {
+                return null;
             }
             var data = calibrated.GetChannelArray(0);
             var h = data.GetLength(0);
             var w = data.GetLength(1);
-            if (_counts is null)
+            if ((long)w * h > int.MaxValue)
             {
-                if ((long)w * h > int.MaxValue)
-                {
-                    _skippedFrames++;
-                    return;
-                }
-                _width = w;
-                _height = h;
-                // Same-subplane neighbours sit 2 px apart on an RGGB mosaic; anything else is a
-                // single plane. (SensorType.Color frames are 3-channel and never reach here.)
-                _step = calibrated.ImageMeta.SensorType == SensorType.RGGB ? 2 : 1;
-                _counts = new ushort[w * h];
-                _weakCounts = new ushort[w * h];
-            }
-            else if (w != _width || h != _height)
-            {
-                _skippedFrames++;
-                return;
+                return null;
             }
 
+            // Same-subplane neighbours sit 2 px apart on an RGGB mosaic; anything else is a
+            // single plane. (SensorType.Color frames are 3-channel and never reach here.)
+            var step = calibrated.ImageMeta.SensorType == SensorType.RGGB ? 2 : 1;
             // Per-subplane outlier threshold DELTA (sigma * 1.4826 * strided MAD) for this frame.
             // Per subplane because the CFA planes sit at different levels (QE, filter bandpass, WB
             // of the scene) and share nothing but the sensor.
-            var step = _step;
             var deltas = new float[step * step];
             var grains = new SubplaneGrain[step * step];
             for (var sy = 0; sy < step; sy++)
@@ -232,24 +265,24 @@ namespace TianWen.Lib.Imaging.Calibration
                     {
                         // No usable noise scale on some subplane (uniform synthetic input); a
                         // frame we cannot judge must not vote.
-                        _skippedFrames++;
-                        return;
+                        return new BadPixelVotes(w, h, Outliers: null);
                     }
-                    deltas[sy * step + sx] = _outlierSigma * GaussianFactor * mad;
+                    deltas[sy * step + sx] = outlierSigma * GaussianFactor * mad;
                     grains[sy * step + sx] = grain;
                 }
             }
 
-            var counts = _counts;
-            var weakCounts = _weakCounts ?? throw new InvalidOperationException("the weak counts are allocated with the strong ones");
+            var strong = new BitMatrix(h, w);
+            var weak = new BitMatrix(h, w);
             // Each pixel's residual from its same-subplane neighbours' median, in units of its subplane's weak bar at that
             // light (so past 1 is a weak outlier), kept for the second pass, which reads a pixel's IMMEDIATE neighbours.
-            var z = _weakResidual is { Length: var len } existing && len == w * h ? existing : (_weakResidual = new float[w * h]);
-            Array.Fill(z, float.NaN);
-            // Rows partition the counts array, so the per-row increments never race. The border of
-            // `step` px has no full neighbourhood and never accumulates (and so is never flagged).
+            using var residuals = ScratchMemory.Rent<float>(w * h);
+            residuals.AsSpan().Fill(float.NaN);
+            // Each row of the votes has words of its own, so the per-row writes never race. The border of
+            // `step` px has no full neighbourhood and never votes (and so is never flagged).
             Parallel.For(step, h - step, y =>
             {
+                var z = residuals.AsSpan();
                 var rowBase = y * w;
                 var rowSub = (y % step) * step;
                 Span<float> n = stackalloc float[8];
@@ -281,8 +314,8 @@ namespace TianWen.Lib.Imaging.Calibration
                     // pixels bordering a NaN region simply never accumulate.
                     if (!float.IsFinite(v))
                     {
-                        counts[rowBase + x]++;
-                        weakCounts[rowBase + x]++;
+                        strong[y, x] = true;
+                        weak[y, x] = true;
                     }
                     else
                     {
@@ -292,10 +325,11 @@ namespace TianWen.Lib.Imaging.Calibration
             });
             // Second pass, with each bar raised by the grain round the photosite (GrainBlock): an outlier votes where it stands ALONE in this
             // frame (see Beside), a strong one for both.
-            var raised = GrainOverTheFrames(z, step, w, h);
+            var raised = GrainOverTheFrames(residuals, w, h);
             var across = (w + GrainBlock - 1) / GrainBlock;
             Parallel.For(step, h - step, y =>
             {
+                ReadOnlySpan<float> z = residuals.AsSpan();
                 var rowBase = y * w;
                 var rowSub = (y % step) * step;
                 var rowBlock = y / GrainBlock * across;
@@ -316,25 +350,26 @@ namespace TianWen.Lib.Imaging.Calibration
                     var lattice = rowSub + (x % step);
                     if (off * grains[lattice].Bar > deltas[lattice] * bar)
                     {
-                        counts[rowBase + x]++;
+                        strong[y, x] = true;
                     }
                     if (beside.Middle <= BlobShare * bar)
                     {
-                        weakCounts[rowBase + x]++;
+                        weak[y, x] = true;
                     }
                 }
             });
-            FramesAccumulated++;
+            return new BadPixelVotes(w, h, (strong, weak));
         }
 
         // By block of the frame, how many times the frame's own the grain is, of the block and of those round it the greatest; 1 where it is about the frame's. The
         // residuals are in weak bars, so dark sky's middle one stands at 1 / (1.4826 * WeakOutlierSigma), on every lattice of a mosaic alike.
-        private static float[] GrainOverTheFrames(float[] z, int step, int w, int h)
+        private static float[] GrainOverTheFrames(ScratchMemory<float> residuals, int w, int h)
         {
             var (across, down) = ((w + GrainBlock - 1) / GrainBlock, (h + GrainBlock - 1) / GrainBlock);
             var own = new float[across * down];
             Parallel.For(0, down, by =>
             {
+                ReadOnlySpan<float> z = residuals.AsSpan();
                 Span<float> some = stackalloc float[GrainBlock * GrainBlock];
                 for (var bx = 0; bx < across; bx++)
                 {
@@ -398,7 +433,7 @@ namespace TianWen.Lib.Imaging.Calibration
         /// neighbours that lie far off both ways, so their middle one says nothing, and passed the weak vote's guard too. The two maps of that night and of Orion's in two clumps (2022-12-03) held 8,424 and
         /// 4,506 photosites, 4,942 and 768 of them known to the night's own dark; with bars that grow with the grain and this guard they hold 4,290 and 762, and the dark knows 4,236 and 744 of them.</para>
         /// </remarks>
-        private static (float Middle, float Off) Beside(float[] z, int index, int w, Span<float> n)
+        private static (float Middle, float Off) Beside(ReadOnlySpan<float> z, int index, int w, Span<float> n)
         {
             n[0] = z[index - w - 1];
             n[1] = z[index - w];
@@ -787,4 +822,12 @@ namespace TianWen.Lib.Imaging.Calibration
             public float BarAt(float light) => light > DarkLevel ? Bar * MathF.Sqrt(1f + (PerLevel * (light - DarkLevel))) : Bar;
         }
     }
+
+    /// <summary>
+    /// The photosites that stand out in one frame (<see cref="BadPixelAccumulator.VotesOf"/>), to be counted over a run (<see cref="BadPixelAccumulator.Add"/>).
+    /// </summary>
+    /// <param name="Width">The frame's width.</param>
+    /// <param name="Height">The frame's height.</param>
+    /// <param name="Outliers">One bit a photosite: the strong vote and the weak one. Null for a frame whose noise could not be read, which must not vote.</param>
+    internal sealed record BadPixelVotes(int Width, int Height, (BitMatrix Strong, BitMatrix Weak)? Outliers);
 }

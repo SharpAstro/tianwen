@@ -912,49 +912,25 @@ public sealed partial class StackingPipeline(
         // As this pass calibrates: what lies on the sensor (Calibrator.Covered) is known only once the lights are registered.
         var measuringCalibrator = calibrator;
 
-        // What the stack's demosaic leaves of one light's offsets. No frame is demosaiced whole for it, only the ground of the stars it is read at. A frame
-        // that is already three planes has nothing to demosaic: the mosaic reading
-        // IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic reading is on the masked one:
-        // that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
-        async Task ReadDemosaicedAsync(FrameInfo light, Image calibrated, StarList stars, ManifestFrame? recorded, CancellationToken token)
+        // What was read of one light's demosaiced offsets (ReadDemosaicedAsync), put with the others'.
+        void TakeDemosaiced(FrameInfo light, DemosaicedReading read)
         {
-            // A manifest written by a drizzle run holds the mosaic's reading only (recorded). This run debayers, so the half it lacks is
-            // read on the light that this plate was made from, where that is another file and still there: what a star remover leaves of a
-            // star passes for one, and is not one. Else it is read on this frame itself (a run over the lights, or their lights gone); a
-            // plate with neither stays uncorrected (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
-            if (recorded is null)
+            if (read.Offsets is { } offsets)
             {
-                demosaicedReadingOf[light.Path] = await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token);
+                demosaicedReadingOf[light.Path] = offsets;
             }
-            else if (await ReadOnItsLightAsync(light, recorded, token) is { IsMeasured: true } onItsLight)
+            switch (read.On)
             {
-                demosaicedReadingOf[light.Path] = onItsLight;
-                demosaicedReadOnTheLight++;
+                case DemosaicedOn.ThePlatesLight:
+                    demosaicedReadOnTheLight++;
+                    break;
+                case DemosaicedOn.ThePlate:
+                    demosaicedMeasuredOnRerun++;
+                    break;
+                case DemosaicedOn.Nothing:
+                    demosaicedMissing++;
+                    break;
             }
-            else if (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
-                && await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token) is { IsMeasured: true } onThePlate)
-            {
-                demosaicedReadingOf[light.Path] = onThePlate;
-                demosaicedMeasuredOnRerun++;
-            }
-            else
-            {
-                demosaicedMissing++;
-            }
-        }
-
-        // The same on the light that a plate was made from, as the plate's manifest names it: by its path, and by its data's digest, which says it is that light still. Not
-        // calibrated, for a run of plates has no masters: a star stands where it stands without them, and the reading is the middle of many stars.
-        async Task<ChannelOffsetsResult?> ReadOnItsLightAsync(FrameInfo plate, ManifestFrame recorded, CancellationToken token)
-        {
-            if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase) || !File.Exists(recorded.Path)
-                || StackManifest.DigestData(recorded.Path) != recorded.DataDigest || !Image.TryReadFitsFile(recorded.Path, out var light) || !light.IsCfaMosaic)
-            {
-                return null;
-            }
-            var mosaic = Calibrator.NoMasters.Apply(light);
-            var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, options.SnrMin, options.MinStars, cancellationToken: token);
-            return stars.Count > 0 ? await mosaic.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token) : null;
         }
 
         // Once every light that owes the reading has it: how much larger the demosaic leaves a colour is the run's to say, and each light's shifts follow.
@@ -1001,60 +977,39 @@ public sealed partial class StackingPipeline(
         var colourFromManifest = 0;
         // What is darker on each light than its darkest sky, which the registered lights together tell to be on the sensor or in the sky (SensorDroplets, #2573).
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
-        // The measure pass is the long one (load, calibrate, find the stars, one light after another) and used to say nothing until
+        // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
+        // their own order, so that no result depends on how many are under way or on which is done first.
+        var measuring = new Measuring(calibrator, knownBad, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
+            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
+        var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
+        logger.LogInformation("  measuring {Count} lights, {AtOnce} at a time", lightList.Count, lightsAtOnce);
+        // The measure pass is the long one (load, calibrate, find the stars) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
         progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });
-        foreach (var lf in lightList)
+        await foreach (var measured in SideBySide.SelectAsync(lightList, lightsAtOnce, (light, stop) => MeasureLightAsync(light, measuring, stop), ct))
         {
-            ct.ThrowIfCancellationRequested();
-            var raw = await lf.LoadFullAsync(ct);
-            measuredPixels += (long)raw.Width * raw.Height;
-            // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
-            // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
-            var (rawSky, rawPatchiness) = cloudGrades is not null
-                ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
-                : (float.NaN, float.NaN);
-            var calibrated = calibrator.Apply(raw, out var apart, out var warmth);
-            warmths.Add(warmth);
-            if (apart > 0f)
+            var (lf, stars, metrics) = measured;
+            measuredPixels += measured.Pixels;
+            warmths.Add(measured.Warmth);
+            if (measured.GreensApart > 0f)
             {
-                greensApart.Add(apart);
+                greensApart.Add(measured.GreensApart);
             }
-            // The accumulator sees the same values the integration producers' own Apply emits.
-            // (The outlier test is scale-invariant per frame, but seeing the producer's values
-            // is the invariant worth stating.)
             if (badPixelAccumulators is { } accumulators && nightOf is { } nights)
             {
-                accumulators[nights[lf]].Accumulate(calibrated);
+                accumulators[nights[lf]].Add(measured.Votes);
             }
-            darkPatches[lf.Path] = SensorDroplets.PatchesOn(calibrated);
-            // Shared detect site (FrameRegistration.FindStarsAsync): pre-debayer luminance, which this
-            // path used to reach by detecting on channel 0 of the VNG-debayered frame. That is the
-            // interpolated RED plane, and measured on a real session its top-K detections could not
-            // produce even 20 mutual matches between consecutive subs where the mono route
-            // reproduced at 92%.
-            var (stars, masked) = await FrameRegistration.FindStarsAsync(
-                calibrated, options.SnrMin, options.MinStars, knownBad: knownBad, cancellationToken: ct);
-            var metrics = FrameRegistration.MetricsFrom(stars);
-            // The colours are read on the CALIBRATED MOSAIC, before any demosaic pulls red and blue toward green
-            // (Image.ChannelOffsets: a 0.28 px red shift reads 0.22 px on an AHD frame), with the stars detection just found:
-            // no second detection pass. A mono frame has no colours to read; a colour frame with too few stars reads
-            // nothing and aligns with zero offsets, which the summary below counts.
-            // A frame the manifest recorded offsets for takes them and is NOT measured: on a derived plate (a starless layer) there is
-            // nothing to read, and on a raw re-run the recorded reading is the one the transforms were solved beside. A frame it
-            // holds none for (written before colour alignment, or unmeasured then) is measured on this plate as ever.
-            ManifestFrame? recorded = null;
-            if (lightDigests is not null)
+            darkPatches[lf.Path] = measured.Dark;
+            if (lightDigests is not null && measured.Digest is { } digest)
             {
-                var digest = FrameProvenance.SourceDigestOf(lf.Path);
                 lightDigests[lf.Path] = digest;
-                recorded = ManifestEntryOf(lf, digest);
             }
-            if (colourShifts is not null && recorded is not null && recorded.TryGetColourShifts(out var recordedMosaic, out var recordedDemosaiced))
+            if (colourShifts is not null && demosaicedShifts is not null)
             {
-                colourShifts[lf.Path] = recordedMosaic;
-                if (demosaicedShifts is not null)
+                if (measured.OffsetsFrom is { } recorded && recorded.TryGetColourShifts(out var recordedMosaic, out var recordedDemosaiced))
                 {
+                    colourShifts[lf.Path] = recordedMosaic;
                     if (recordedDemosaiced is { } known)
                     {
                         demosaicedShifts[lf.Path] = known;
@@ -1063,51 +1018,33 @@ public sealed partial class StackingPipeline(
                     {
                         waiting.Add((lf, stars, recorded));
                     }
+                    colourFromManifest++;
+                }
+                else if (measured.Mosaic is { } reading)
+                {
+                    mosaicReadingOf[lf.Path] = reading;
+                    if (!reading.IsMeasured)
+                    {
+                        colourUnmeasured++;
+                        demosaicedReadingOf[lf.Path] = reading;
+                    }
                     else
                     {
-                        await ReadDemosaicedAsync(lf, calibrated, stars, recorded, ct);
+                        colourReadings.Add(reading);
+                        if (demosaicedWaits)
+                        {
+                            waiting.Add((lf, stars, null));
+                        }
                     }
                 }
-                colourFromManifest++;
-            }
-            else if (colourShifts is not null && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3))
-            {
-                // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
-                // otherwise pull its colour's centroid.
-                var reading = masked.ChannelOffsets(stars);
-                mosaicReadingOf[lf.Path] = reading;
-                if (reading.IsMeasured)
+                if (measured.Demosaiced is { } left)
                 {
-                    colourReadings.Add(reading);
-                }
-                else
-                {
-                    colourUnmeasured++;
-                }
-                if (!reading.IsMeasured)
-                {
-                    demosaicedReadingOf[lf.Path] = reading;
-                }
-                else if (demosaicedWaits)
-                {
-                    waiting.Add((lf, stars, null));
-                }
-                else
-                {
-                    await ReadDemosaicedAsync(lf, calibrated, stars, recorded: null, ct);
+                    TakeDemosaiced(lf, left);
                 }
             }
-            if (cloudGrades is not null && LightGrading.Grade(calibrated, stars) is { } grade)
+            if (cloudGrades is not null && measured.Grade is { } grade)
             {
-                // Patchiness within the run stays the calibrated frame's: the flat divides out vignetting a raw frame's surface fit
-                // cannot absorb, which halves the frame-to-frame noise the local tests read (2026-09-10: 51-62 % of the raw
-                // patchiness). A clear-night reference was recorded from raw frames, 2x that scale (5.40 against 2.64 at the
-                // clearest), so the raw light's is carried for that one comparison (#2005, LightGrade.OnReferenceScale).
-                cloudGrades[lf.Path] = grade with
-                {
-                    SkyLevel = float.IsFinite(grade.SkyLevel) ? rawSky : grade.SkyLevel,
-                    ReferencePatchiness = rawPatchiness,
-                };
+                cloudGrades[lf.Path] = grade;
             }
             // The star list is RETAINED (the dataset registrar's model): registration is centroid
             // work, so keeping it makes the register pass below pixel-free instead of reloading,
@@ -2087,11 +2024,15 @@ public sealed partial class StackingPipeline(
                 picked, waiting.Count);
             var start = StageTimings.Start();
             var pixels = 0L;
-            foreach (var (light, stars, recorded) in waiting)
+            await foreach (var (light, read, samples) in SideBySide.SelectAsync(waiting, lightsAtOnce, async (owed, stop) =>
             {
-                var raw = await light.LoadFullAsync(token);
-                pixels += (long)raw.Width * raw.Height;
-                await ReadDemosaicedAsync(light, measuringCalibrator.Apply(raw), stars, recorded, token);
+                var raw = await owed.Light.LoadFullAsync(stop);
+                var size = (long)raw.Width * raw.Height;
+                return (owed.Light, Read: await ReadDemosaicedAsync(owed.Light, measuringCalibrator.Apply(raw), owed.Stars, owed.Recorded, stop), Samples: size);
+            }, token))
+            {
+                pixels += samples;
+                TakeDemosaiced(light, read);
                 progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
                 {
                     Item = $"{Path.GetFileName(light.Path)}: colours read as the demosaic leaves them",
