@@ -987,7 +987,9 @@ person's word on the import page stands over its kind. `FinishedMaster.LoadAsync
   filter. One without a capture date is dated by its `DATE`, the day it was made (39 of 65 of APP's flats).
 - **Scale**: APP stores masters from 0 to 1 since its version 1.083 and in the raw frames' numbers before. A dark, dark flat or bias from 0 to 1
   is multiplied by the raw frames' full scale (`BitDepth.UnsignedFullScale`); with none known (raw frames stored as fractions) it is no
-  candidate. A flat is brought to a mean of 1, colour by colour, and no offset is taken out: the program that made it did that.
+  candidate. A flat is brought to a mean of 1, colour by colour, and no offset is taken out: the program that made it did that. It then loses
+  its droplets in the same step as a flat of ours (`MasterFrameBuilder.RepairFlatInPlace`), by their shape alone: its frames, which would show
+  what changed during the run, are gone.
 - **Colour pattern and rows** (`FinishedMaster.On`, the bake's too): the pattern is the raw frames', not the file's card. APP repeats the pattern a capture program stated and drops
   the offset stated beside it, so three flats say GBRG over an RGGB sensor. The rows lie as the raw frames': of 51 of APP's flats that a raw
   flat of their camera tells apart from their mirror images, all 51.

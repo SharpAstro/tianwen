@@ -15,7 +15,9 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// the last), and the lights an hour later were clean there. Dividing a light by that master wrote the inverse of every
 /// droplet into it; repaired here, the lights calibrated by it read 0.69% off their neighbours at those photosites,
 /// against 0.66% anywhere and 75% before. The stack's own mask of a flat's defects
-/// (<see cref="BadPixelDetection.BuildMaskFromFlat"/>) stays as the net under a master built elsewhere.</para>
+/// (<see cref="BadPixelDetection.BuildMaskFromFlat"/>) stays as the net under a master built elsewhere: another program's
+/// finished flat is repaired too (<see cref="FinishedMaster"/>), but its frames are gone, and with them what changed during
+/// its run.</para>
 ///
 /// <para><b>What tells a defect of the flat from the light path, by physics.</b> A photosite more than
 /// <see cref="BadPixelDetection.DefaultMaxFlatDeviation"/> off its own colour's neighbours (the scatter of a flat is under a
@@ -51,7 +53,8 @@ public static class FlatDefects
     /// <summary>
     /// Repairs, in <paramref name="master"/>, every group of flagged photosites that changed across
     /// <paramref name="frames"/> or moves light (see the type's remarks). <paramref name="frames"/> are the frames the
-    /// master was combined from, normalised as they were combined. The master must be the caller's own, freshly built.
+    /// master was combined from, normalised as they were combined; none for a master whose frames are gone, which is judged
+    /// by the second alone. The master must be the caller's own, freshly built or read.
     /// </summary>
     internal static Outcome RepairInPlace(Image master, IReadOnlyList<Image> frames, float maxDeviation = BadPixelDetection.DefaultMaxFlatDeviation)
     {

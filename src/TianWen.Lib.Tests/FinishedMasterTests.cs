@@ -249,6 +249,40 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact(Timeout = 60_000)]
+    public async Task AFinishedFlatLosesItsDropletsAsOneOfOursDoes_AndKeepsItsDust()
+    {
+        // Condensation that held still during the flat run is told by its shape, a bright core in a darker ring (FlatDefects). Dust only darkens, and
+        // darkens the lights as well.
+        static float Flat(int x, int y) => ShapeAt(x, y) * ColourAt(x, y) * ((x, y) switch
+        {
+            (13 or 14, 13 or 14) => 1.6f,
+            (>= 12 and <= 15, >= 12 and <= 15) => 0.4f,
+            (22, 9) => 0.5f,
+            _ => 1f,
+        });
+        var (raw, finished) = (NewCapture(), NewCapture());
+        foreach (var capture in new[] { raw, finished })
+        {
+            WriteRaw(capture, FrameType.Light, 60, static (_, _) => 1200f, count: 5);
+        }
+
+        WriteRaw(raw, FrameType.Bias, 0, static (_, _) => Bias);
+        WriteRaw(raw, FrameType.Flat, 1, static (x, y) => Bias + (30000f * Flat(x, y)));
+        WriteFinished(finished, "MF-IG", "MasterFlat", 1, static (x, y) => Flat(x, y) / 2f);
+
+        var ours = (await MastersOfAsync(raw)).Masters["Flat"].ShouldHaveSingleItem();
+        var (theirs, _, log) = await MastersOfAsync(finished);
+        var taken = theirs["Flat"].ShouldHaveSingleItem();
+
+        LargestDifference(ours, taken).ShouldBeLessThan(1e-4f, "one flat, whichever program combined it");
+        // Each against a photosite of its own colour beside the defect.
+        (taken[0, 13, 13] / taken[0, 13, 17]).ShouldBe(1f, 0.05f, "the droplet's core");
+        (taken[0, 12, 13] / taken[0, 10, 13]).ShouldBe(1f, 0.05f, "the droplet's ring");
+        (taken[0, 9, 22] / taken[0, 9, 20]).ShouldBe(0.5f, 0.03f, "the dust");
+        log.Messages.ShouldContain(static line => line.Contains("16 photosites in 1 groups repaired from their neighbours"));
+    }
+
+    [Fact(Timeout = 60_000)]
     public async Task AFinishedBiasStandsInWhereThereIsNoDark_AndIsTheFlatsOffset()
     {
         var capture = NewCapture();

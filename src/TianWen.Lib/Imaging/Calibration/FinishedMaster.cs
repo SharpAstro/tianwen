@@ -18,7 +18,8 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// or below <see cref="NormalizedMaxThreshold"/> is brought back by the raw frames' full scale; any other is taken as it is. With no full scale known
 /// it is left out rather than subtracted wrongly: a dark of 0 to 1 would take nothing off.</item>
 /// <item><b>Flat</b> is divided by (<c>light / flat</c>), so its scale is no matter, but the <see cref="Calibrator"/> wants a mean near 1: it goes
-/// through the raw flat builder's own normalisation, colour by colour.</item>
+/// through the raw flat builder's own normalisation, colour by colour, and its repair of what lay on the sensor (<see cref="FlatDefects"/>), as far
+/// as a flat without its frames can show it.</item>
 /// </list>
 /// </remarks>
 public static class FinishedMaster
@@ -62,6 +63,7 @@ public static class FinishedMaster
             // As floats, whatever the file stores: the 16-bit numbers of APP's older flats would hold nothing of a mean of 1.
             var flat = Relabelled(master, file, 1f, BitDepth.Float32);
             MasterFrameBuilder.NormalizeFlatInPlace(flat);
+            MasterFrameBuilder.RepairFlatInPlace(flat, frames: [], logger);
             logger?.LogInformation("  master {File} loaded directly (foreign flat master, normalised to mean~1, {Count} copy/copies)", name, copies);
             return flat;
         }

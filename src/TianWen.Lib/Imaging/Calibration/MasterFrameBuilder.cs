@@ -331,7 +331,18 @@ public static class MasterFrameBuilder
         // While the frames are still in hand: what was on the sensor during the run but is not the light path
         // (condensation as it cooled) is repaired from its neighbours, judged by whether it changed across the frames or
         // moves light like a lens.
-        var repair = FlatDefects.RepairInPlace(master, images);
+        RepairFlatInPlace(master, images, logger);
+        return master;
+    }
+
+    /// <summary>Repairs a flat master's own defects (<see cref="FlatDefects"/>) and says so: the one step a flat we combined and another program's
+    /// finished one (<see cref="FinishedMaster"/>) both go through.</summary>
+    /// <param name="master">The master, normalised; the caller's own, freshly built or read.</param>
+    /// <param name="frames">The frames it was combined from, normalised as they were combined; none where they are gone.</param>
+    /// <param name="logger">Told what was repaired, a warning past <see cref="FlatRepairWarningPhotosites"/> photosites.</param>
+    internal static void RepairFlatInPlace(Image master, IReadOnlyList<Image> frames, ILogger? logger)
+    {
+        var repair = FlatDefects.RepairInPlace(master, frames);
         if (repair.RepairedPhotosites > 0)
         {
             logger?.Log(repair.RepairedPhotosites > FlatRepairWarningPhotosites ? LogLevel.Warning : LogLevel.Information,
@@ -339,7 +350,6 @@ public static class MasterFrameBuilder
                 + "moved light like a lens (condensation on the sensor while it cooled?); {Kept} steady groups kept as the light path's",
                 repair.RepairedPhotosites, repair.RepairedGroups, repair.KeptGroups);
         }
-        return master;
     }
 
     /// <summary>Subtracts <paramref name="pedestal"/> from <paramref name="image"/> in place,
