@@ -14,9 +14,10 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Where a rejecting drizzle's time goes, per frame, on real lights: the load, the calibration, the
-/// per-colour sky offset, and each of the three deposit kernels (plain, moments, clipped). The dataset
-/// bake streams every pass from the raw lights on the archive disk, so a pass is load + calibrate +
-/// offset + kernel, and the question is which of those a faster rejection has to attack.
+/// per-colour sky offset, the sky place by place (read in the first pass, taken off in both), and each of
+/// the three deposit kernels (plain, moments, clipped). The dataset bake streams every pass from the raw
+/// lights on the archive disk, so a pass is load + calibrate + offset + sky + kernel, and the question is
+/// which of those a faster rejection has to attack.
 /// </summary>
 /// <remarks>
 /// <para>Set <c>TIANWEN_DRIZZLE_COST_PROBE</c> to a folder of RGGB lights (the first
@@ -62,7 +63,10 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
 
         var load = new Stopwatch();
         var calibrate = new Stopwatch();
+        var median = new Stopwatch();
         var offset = new Stopwatch();
+        var readSky = new Stopwatch();
+        var takeOff = new Stopwatch();
         var plain = new Stopwatch();
         var momentsWatch = new Stopwatch();
         var clipped = new Stopwatch();
@@ -72,6 +76,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         var weight = NewPlanes(canvasH, canvasW);
         var moments = new DrizzleMoments(3, canvasH, canvasW);
         var prepared = new Image[frames.Count];
+        var steep = new LocalSky.SteepBlocks();
 
         for (var i = 0; i < frames.Count; i++)
         {
@@ -83,11 +88,20 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
             var calibrated = calibrator.Apply(raw);
             calibrate.Stop();
 
-            offset.Start();
+            median.Start();
             var stats = Normalizer.ComputeCfaStats(calibrated);
+            median.Stop();
             reference ??= stats;
+            offset.Start();
             var shifted = Normalizer.OffsetCfaToReference(calibrated, stats, reference);
             offset.Stop();
+
+            readSky.Start();
+            var sky = LocalSky.Measure(shifted, pattern, TransformFor(i), default, canvasW, canvasH, steep);
+            readSky.Stop();
+            takeOff.Start();
+            shifted = sky.TakeOffInPlace(shifted);
+            takeOff.Stop();
             prepared[i] = shifted;
 
             plain.Start();
@@ -164,17 +178,24 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         double PerFrame(Stopwatch s) => s.Elapsed.TotalMilliseconds / frames.Count;
         var loadMs = PerFrame(load);
         var calMs = PerFrame(calibrate);
+        var medMs = PerFrame(median);
         var offMs = PerFrame(offset);
+        var readMs = PerFrame(readSky);
+        var takeMs = PerFrame(takeOff);
         var plainMs = PerFrame(plain);
         var momMs = PerFrame(momentsWatch);
         var clipMs = PerFrame(clipped);
-        var prepMs = loadMs + calMs + offMs;
+        // The second pass has every frame's sky already; the medians it works out again.
+        var secondPrepMs = loadMs + calMs + medMs + offMs + takeMs;
+        var prepMs = secondPrepMs + readMs;
         output.WriteLine($"{frames.Count} frames {w}x{h} ({new FileInfo(frames[0].Path).Length / 1e6:F1} MB) from {root}");
-        output.WriteLine($"per frame, ms: load {loadMs:F0}, calibrate {calMs:F0}, sky offset {offMs:F0} (prepare {prepMs:F0});");
+        output.WriteLine($"per frame, ms: load {loadMs:F0}, calibrate {calMs:F0}, medians {medMs:F0}, sky offset {offMs:F0}, " +
+                         $"read the sky {readMs:F0}, take it off {takeMs:F0} (prepare {prepMs:F0}, in the second pass {secondPrepMs:F0});");
         output.WriteLine($"               kernel plain {plainMs:F0}, moments {momMs:F0}, clipped {clipMs:F0}; slope {slope.Elapsed.TotalMilliseconds:F0} ms once");
         output.WriteLine($"one pass before #346 (prepare + plain): {prepMs + plainMs:F0} ms/frame");
-        output.WriteLine($"a rejecting master now (2 x prepare + moments + clipped): {(2 * prepMs) + momMs + clipMs:F0} ms/frame, " +
-                         $"x{((2 * prepMs) + momMs + clipMs) / (prepMs + plainMs):F2}; of which prepare {2 * prepMs / ((2 * prepMs) + momMs + clipMs):P0}");
+        var bothPreps = prepMs + secondPrepMs;
+        output.WriteLine($"a rejecting master now (both prepares + moments + clipped): {bothPreps + momMs + clipMs:F0} ms/frame, " +
+                         $"x{(bothPreps + momMs + clipMs) / (prepMs + plainMs):F2}; of which prepare {bothPreps / (bothPreps + momMs + clipMs):P0}");
         output.WriteLine($"clip rejected {rejected} of {total} deposits ({(double)rejected / Math.Max(1, total):P3})");
     }
 
