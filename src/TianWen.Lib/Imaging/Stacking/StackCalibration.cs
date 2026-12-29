@@ -180,9 +180,7 @@ internal static class StackCalibration
     /// </summary>
     /// <remarks>
     /// Two things a finished master's own header does not say reliably are taken from a raw frame of its camera and size, which it lies on photosite
-    /// by photosite. Its scale: Astro Pixel Processor stores a dark from 0 to 1. And its colour pattern: the same program repeats the pattern a capture
-    /// program stated and drops the offset stated beside it, so three of the owner's flats say GBRG over an RGGB sensor (2026-12-29). The rows need
-    /// nothing: of 51 of its flats held against raw ones of their camera, every one lay as they do, most without a <c>ROWORDER</c> card.
+    /// by photosite: the scale of a dark stored from 0 to 1, and the colour pattern (<see cref="FinishedMaster.On"/>).
     /// </remarks>
     /// <param name="finished">Finished masters of any kind.</param>
     /// <param name="kind">The kind asked for.</param>
@@ -194,7 +192,7 @@ internal static class StackCalibration
         {
             var key = MasterGroupKey.FromFrame(file);
             var onto = raw.FirstOrDefault(frame => MasterGroupKey.FromFrame(frame) is var of && CalibrationResolver.DimensionCompatible(key, of) && CalibrationResolver.CameraCompatible(key, of));
-            var frame = onto is null ? file : file with { Meta = file.Meta with { BayerOffsetX = onto.Meta.BayerOffsetX, BayerOffsetY = onto.Meta.BayerOffsetY } };
+            var frame = onto is null ? file : FinishedMaster.On(file, onto);
             var date = file.Meta.ExposureStartTime;
             planned.Add(new MasterSet(key, new CalibrationEpochs.CalibrationSet(date, date, key.TemperatureC, [frame], ""), $"master_{key.Slug()}_finished.fits")
             {

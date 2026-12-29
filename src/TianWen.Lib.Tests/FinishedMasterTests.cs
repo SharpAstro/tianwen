@@ -10,6 +10,7 @@ using nom.tam.fits;
 using nom.tam.util;
 using Shouldly;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
 using Xunit;
@@ -224,19 +225,25 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
     [Fact(Timeout = 60_000)]
     public async Task AFlatIsReadOnTheColourPatternOfTheFramesItDivides()
     {
-        // APP repeats the pattern a capture program stated and drops the offset stated beside it: three of the owner's flats say GBRG over an
-        // RGGB sensor. Read as it says, red and blue are each evened out against a green.
+        // Three of the owner's flats say GBRG over an RGGB sensor (FinishedMaster.On).
         var capture = NewCapture();
         WriteRaw(capture, FrameType.Light, 60, static (_, _) => 1200f, count: 5);
         WriteFinished(capture, "MF-IG", "MasterFlat", 1, static (x, y) => ColourAt(x, y), pattern: "GBRG");
 
         var flat = (await MastersOfAsync(capture)).Masters["Flat"].ShouldHaveSingleItem();
+        // And the dataset bake reads it so too.
+        var scan = await StackingPipeline.ScanFramesAsync(capture, Path.Combine(capture, "output"), includeIntegrations: false, includeSuspectedCloud: false, reassigned: [], TestContext.Current.CancellationToken);
+        var baked = await CalibrationResolver.ResolveAsync(new ImagingSession(capture, "night", "Synth", "M 8", "", [.. scan.Frames]), CalibrationResolver.GroupCalibration(scan.Masters),
+            new MasterCache(Path.Combine(capture, "output", "bake")), cancellationToken: TestContext.Current.CancellationToken);
 
-        for (var y = 0; y < Size; y++)
+        foreach (var (even, by) in new[] { (flat, "the stack"), (baked.ShouldNotBeNull().Flat.ShouldNotBeNull(), "the bake") })
         {
-            for (var x = 0; x < Size; x++)
+            for (var y = 0; y < Size; y++)
             {
-                flat[0, y, x].ShouldBe(1f, 1e-4f, $"an even flat divides nothing, at {x}, {y}");
+                for (var x = 0; x < Size; x++)
+                {
+                    even[0, y, x].ShouldBe(1f, 1e-4f, $"an even flat divides nothing, at {x}, {y} in {by}");
+                }
             }
         }
     }

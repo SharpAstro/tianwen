@@ -28,11 +28,21 @@ public static class FinishedMaster
     private const float NormalizedMaxThreshold = 1.5f;
 
     /// <summary>
+    /// <paramref name="file"/> as it lies on <paramref name="onto"/>, a raw frame of its camera and size: with that frame's colour pattern, whatever its
+    /// own card says. APP repeats the pattern a capture program stated and drops the offset stated beside it, so three of the owner's flats say GBRG over
+    /// an RGGB sensor (2026-12-29), and read as they say, red and blue are each evened out against a green.
+    /// </summary>
+    /// <remarks>The rows need nothing: of 51 of APP's flats held against raw ones of their camera, every one lay as they do, most without a
+    /// <c>ROWORDER</c> card.</remarks>
+    public static FrameInfo On(FrameInfo file, FrameInfo onto)
+        => file with { Meta = file.Meta with { BayerOffsetX = onto.Meta.BayerOffsetX, BayerOffsetY = onto.Meta.BayerOffsetY } };
+
+    /// <summary>
     /// The master in <paramref name="file"/>, ready for a <see cref="Calibrator"/>; null, with the reason in the log, where it cannot be read or
     /// its scale cannot be told. The range it comes to is logged too, so what it is measured in can be seen.
     /// </summary>
     /// <param name="file">The master's file. Its kind and its colour pattern are this record's and not the file's own cards', which may say
-    /// others (a person's word; <c>StackCalibration.PlanFinished</c>).</param>
+    /// others (a person's word; <see cref="On"/>).</param>
     /// <param name="rawFullScale">The full scale of the raw frames it goes onto, or null where they have none (they are stored as fractions).</param>
     /// <param name="logger">Where the outcome is said.</param>
     /// <param name="copies">How many copies of this one master were found, for the log.</param>

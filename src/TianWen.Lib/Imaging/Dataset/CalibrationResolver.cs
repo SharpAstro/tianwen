@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Imaging.Calibration;
@@ -477,7 +478,9 @@ public static class CalibrationResolver
         var flatPedestalGroup = choice.FlatPedestal;
 
         var dark = darkGroup is null ? null : await masterCache.GetOrBuildAsync(darkGroup.Key, darkGroup.Train, darkGroup.Frames, darkGroup.IsMaster, normalizedAduScale, epochSuffix: darkGroup.EpochSuffix, cancellationToken: cancellationToken);
-        var flat = flatGroup is null ? null : await masterCache.GetOrBuildAsync(flatGroup.Key, flatGroup.Train, flatGroup.Frames, flatGroup.IsMaster, normalizedAduScale, flatPedestalGroup, flatGroup.EpochSuffix, cancellationToken);
+        var flat = flatGroup is null ? null : await masterCache.GetOrBuildAsync(flatGroup.Key, flatGroup.Train,
+            flatGroup.IsMaster ? [.. flatGroup.Frames.Select(frame => FinishedMaster.On(frame, light))] : flatGroup.Frames,
+            flatGroup.IsMaster, normalizedAduScale, flatPedestalGroup, flatGroup.EpochSuffix, cancellationToken);
 
         logger?.LogInformation("  [{Session}] calibration: dark={Dark} flat={Flat} flat-pedestal={Pedestal}",
             session.Id, darkGroup is null ? "NONE" : darkGroup.Key.Slug(), flatGroup is null ? "NONE" : flatGroup.Key.Slug(),

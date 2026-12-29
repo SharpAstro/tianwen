@@ -986,7 +986,7 @@ person's word on the import page stands over its kind. `FinishedMaster.LoadAsync
 - **Scale**: APP stores masters from 0 to 1 since its version 1.083 and in the raw frames' numbers before. A dark, dark flat or bias from 0 to 1
   is multiplied by the raw frames' full scale (`BitDepth.UnsignedFullScale`); with none known (raw frames stored as fractions) it is no
   candidate. A flat is brought to a mean of 1, colour by colour, and no offset is taken out: the program that made it did that.
-- **Colour pattern and rows**: the pattern is the raw frames', not the file's card. APP repeats the pattern a capture program stated and drops
+- **Colour pattern and rows** (`FinishedMaster.On`, the bake's too): the pattern is the raw frames', not the file's card. APP repeats the pattern a capture program stated and drops
   the offset stated beside it, so three flats say GBRG over an RGGB sensor. The rows lie as the raw frames': of 51 of APP's flats that a raw
   flat of their camera tells apart from their mirror images, all 51.
 - **Raw frames of its own night go first** (half a day is added to its distance, `FinishedMasterDays`), and **one that nothing takes is not
