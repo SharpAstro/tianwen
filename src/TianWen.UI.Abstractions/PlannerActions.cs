@@ -964,6 +964,7 @@ public static class PlannerActions
             state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
             state.SearchResults = state.SearchResults.Add(scored);
             PopulateTargetAlias(state, objectDb, target);
+            KeyPinsUnderTheirOwnNames(state);
         }
 
         // Comet result: comets are not in objectDb, so resolve via the repository (same key forms as
@@ -1157,18 +1158,10 @@ public static class PlannerActions
         state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
         state.SearchResults = state.SearchResults.Add(scored);
         PopulateTargetAlias(state, objectDb, target);
+        KeyPinsUnderTheirOwnNames(state);
         state.NeedsRedraw = true;
 
-        var filteredList = GetFilteredTargets(state);
-        for (var i = 0; i < filteredList.Count; i++)
-        {
-            if (IsSameObject(filteredList[i].Target, target))
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        return IndexOfRow(GetFilteredTargets(state), target);
     }
 
     // Materializes a resolved comet as a planner search result at (ra, dec): if it is already a
@@ -1210,6 +1203,7 @@ public static class PlannerActions
 
         state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
         state.SearchResults = state.SearchResults.Add(scored);
+        KeyPinsUnderTheirOwnNames(state);
         return -1;
     }
 
@@ -1433,6 +1427,23 @@ public static class PlannerActions
         => a == b
             || (a.CatalogIndex is { } ai && b.CatalogIndex is { } bi && ai == bi
                 && (ai.IsSolarSystemObject || ai.IsMeteorShower || (a.RA == b.RA && a.Dec == b.Dec)));
+
+    /// <summary>
+    /// The row of <paramref name="rows"/> that shows <paramref name="target"/> (<see cref="IsSameObject"/>, so a pin under its
+    /// saved name is found by the object's current one), or -1.
+    /// </summary>
+    public static int IndexOfRow(IReadOnlyList<ScoredTarget> rows, Target target)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (IsSameObject(rows[i].Target, target))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 
     public static void AddProposal(PlannerState state, int tonightsBestIndex, ObservationPriority priority = ObservationPriority.Normal)
     {

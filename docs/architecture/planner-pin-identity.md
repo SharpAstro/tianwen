@@ -46,6 +46,7 @@ consequences follow:
 - `IsSameObject` also answers yes for a fixed object of the same index **at the same position**, whatever either is called.
   The position keeps mosaic panels apart. Compare rows with it, never with `==`.
 - The score, altitude curve and alias tables are keyed by the `Target` value, so `KeyPinsUnderTheirOwnNames` files them
-  under the pin too, wherever the pins or the tables are replaced.
+  under the pin too, wherever the pins or the tables are replaced, and where a search adds a result. A row is
+  looked up with `PlannerActions.IndexOfRow`.
 
 Pinned by `PlannerPinNameTests`.

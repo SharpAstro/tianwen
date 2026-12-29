@@ -37,6 +37,60 @@ public class PlannerPinNameTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void APinRestoredOffTonightsListGetsItsCurveWhenItIsSearchedFor(bool fromTheAtlas)
+    {
+        var db = new FakeCelestialObjectDB(new CelestialObject(Index, ObjectType.HIIReg, Listed.RA, Listed.Dec,
+            Constellation.Monoceros, Half.NaN, Half.NaN, Half.NaN, new HashSet<string> { Current }));
+        var state = new PlannerState
+        {
+            AstroDark = NightStart,
+            AstroTwilight = NightStart + TimeSpan.FromHours(8),
+            MinHeightAboveHorizon = 0,
+            SiteLatitude = -37.8,
+            SiteLongitude = 145.0,
+            ObjectDb = db,
+        };
+        PlannerPersistence.TryRestoreFromDto(state, SavedPin(), NullLogger.Instance).ShouldBeTrue();
+        var pinned = state.Proposals.ShouldHaveSingleItem().Target;
+        state.AltitudeProfiles.ContainsKey(pinned).ShouldBeFalse("nothing has scored it yet");
+
+        var transform = new Transform(SystemTimeProvider.Instance)
+        {
+            SiteLatitude = -37.8,
+            SiteLongitude = 145.0,
+            SiteElevation = 100,
+            SiteTemperature = 10,
+            DateTimeOffset = NightStart,
+        };
+        var row = fromTheAtlas
+            ? PlannerActions.CommitSuggestion(state, db, transform, Index.ToCanonical())
+            : PlannerActions.SearchTargets(state, db, transform, Index.ToCanonical());
+
+        row.ShouldBe(0);
+        var rows = PlannerActions.GetFilteredTargets(state);
+        rows.ShouldHaveSingleItem().Target.ShouldBe(pinned);
+        state.AltitudeProfiles.ContainsKey(pinned).ShouldBeTrue("the chart and the handoff windows look the curve up by the pin");
+        state.ScoredTargets.ContainsKey(pinned).ShouldBeTrue();
+        // "View in Planner" from the atlas asks with the current name.
+        PlannerActions.IndexOfRow(rows, pinned with { Name = Current }).ShouldBe(0);
+    }
+
+    private static PlannerSessionDto SavedPin() => new(
+        Proposals:
+        [
+            new ProposalDto(RA: Listed.RA, Dec: Listed.Dec, Name: Saved, CatalogIndex: (ulong)Index,
+                Priority: ObservationPriority.Normal,
+                SubExposureSeconds: null, ObservationTimeMinutes: null, MosaicGroupId: null),
+        ],
+        Sliders: [],
+        MinHeightAboveHorizon: 0,
+        MinRatingFilter: 0f,
+        SiteLatitude: -37.8,
+        SiteLongitude: 145.0);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ARestoredPinKeepsItsSavedNameAndIsOneRow(bool fromTheSearch)
     {
         var state = new PlannerState
@@ -50,20 +104,7 @@ public class PlannerPinNameTests
             ScoredTargets = ImmutableDictionary<Target, ScoredTarget>.Empty.Add(Listed, Score(Listed)),
             AltitudeProfiles = ImmutableDictionary<Target, List<(DateTimeOffset, double)>>.Empty.Add(Listed, [(NightStart, 40.0)]),
         };
-        var dto = new PlannerSessionDto(
-            Proposals:
-            [
-                new ProposalDto(RA: Listed.RA, Dec: Listed.Dec, Name: Saved, CatalogIndex: (ulong)Index,
-                    Priority: ObservationPriority.Normal,
-                    SubExposureSeconds: null, ObservationTimeMinutes: null, MosaicGroupId: null),
-            ],
-            Sliders: [],
-            MinHeightAboveHorizon: 20,
-            MinRatingFilter: 0f,
-            SiteLatitude: -37.8,
-            SiteLongitude: 145.0);
-
-        PlannerPersistence.TryRestoreFromDto(state, dto, NullLogger.Instance).ShouldBeTrue();
+        PlannerPersistence.TryRestoreFromDto(state, SavedPin(), NullLogger.Instance).ShouldBeTrue();
 
         var pinned = state.Proposals.ShouldHaveSingleItem().Target;
         pinned.Name.ShouldBe(Saved);

@@ -141,14 +141,10 @@ namespace TianWen.UI.Abstractions
 
                 // Find the target in the filtered list and scroll it into view.
                 var filtered = PlannerActions.GetFilteredTargets(plannerState);
-                for (var i = 0; i < filtered.Count; i++)
+                if (PlannerActions.IndexOfRow(filtered, target) is var row and >= 0)
                 {
-                    if (PlannerActions.IsSameObject(filtered[i].Target, target))
-                    {
-                        plannerState.SelectedTargetIndex = i;
-                        OnPlannerEnsureVisible?.Invoke(i);
-                        break;
-                    }
+                    plannerState.SelectedTargetIndex = row;
+                    OnPlannerEnsureVisible?.Invoke(row);
                 }
 
                 appState.ActiveTab = GuiTab.Planner;
