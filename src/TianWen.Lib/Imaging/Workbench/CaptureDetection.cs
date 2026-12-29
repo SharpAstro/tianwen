@@ -430,15 +430,15 @@ public static class CaptureDetection
     private static void AddCalibration(List<DetectedGroup> groups, List<(FrameInfo Frame, DetectedFile File)> files, FrameType kind, DetectedGroupKind groupKind, string title, HashSet<string>? matchedDarks = null)
     {
         // The calibration sets the stack's own scan finds are by sensor configuration (CalibrationEpochs.SetGroupKey):
-        // exposure, filter (for flats), frame shape and gain. Finished masters of one configuration stand in a group of their own.
+        // exposure, filter (for flats), frame shape and gain. Finished masters of one configuration stand in a group of their own, after the raw frames.
         foreach (var set in files.Where(each => each.File.Kind == kind)
-            .GroupBy(static each => $"{CalibrationEpochs.SetGroupKey(each.Frame)}|{each.Frame.Meta.Instrument}|{(each.File.IsFinishedMaster ? "finished" : "")}")
-            .OrderBy(static set => set.Key, StringComparer.Ordinal))
+            .GroupBy(static each => (each.File.IsFinishedMaster, Of: $"{CalibrationEpochs.SetGroupKey(each.Frame)}|{each.Frame.Meta.Instrument}"))
+            .OrderBy(static set => set.Key.IsFinishedMaster).ThenBy(static set => set.Key.Of, StringComparer.Ordinal))
         {
             var meta = set.First().Frame.Meta;
             var members = set.Select(static each => each.File).ToList();
             var temperatures = members.Select(static file => file.SensorTemperatureC).Where(float.IsFinite).Order().ToList();
-            var finished = members[0].IsFinishedMaster;
+            var finished = set.Key.IsFinishedMaster;
             var detail = kind switch
             {
                 // A flat run is its folder (CLAUDE.md, Deep-Sky Stacking): how many the set was shot in.
@@ -505,7 +505,7 @@ public static class CaptureDetection
         if (frame.Meta.IsMaster && frame.FrameType != FrameType.None)
         {
             var what = frame.FrameType switch { FrameType.DarkFlat => "dark flat", var other => NameOf(other).ToLowerInvariant() };
-            return (frame.FrameType, $"its cards say it is a finished master {what} of another program", false);
+            return (frame.FrameType, $"finished {what} of another program", false);
         }
 
         if (frame.FrameType != FrameType.None)

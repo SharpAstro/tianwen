@@ -219,7 +219,7 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
         flat.Paths.ShouldHaveSingleItem().ShouldEndWith("MF-IG_100.0.fits");
         flat.Frames.ShouldBe(40, "as its header counts them");
         flat.Summary.ShouldContain("a finished master of another program, taken as it is when the stack runs");
-        flat.Reasons.ShouldContain("MF-IG_100.0.fits, a finished master of another program with 40 frames in it, taken as it is");
+        flat.Reasons.ShouldContain("40 frames in MF-IG_100.0.fits");
     }
 
     [Fact(Timeout = 60_000)]
@@ -404,7 +404,7 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
     {
         var capture = NewCapture();
         WriteRaw(capture, FrameType.Light, 60, static (_, _) => 1200f, count: 5);
-        WriteRaw(capture, FrameType.Flat, 1, ShapeAt, count: 3);
+        WriteRaw(capture, FrameType.Flat, 3, ShapeAt, count: 3);
         WriteFinished(capture, "MF-IG", "MasterFlat", 1, ShapeAt);
         WriteFinished(capture, "MD-IG", "MasterDark", 60, static (x, y) => DarkAt(x, y) / 65535f);
         WriteFinished(capture, "BPM-IG", "BadPixelMap", 60, static (_, _) => 0f);
@@ -418,10 +418,10 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
 
         detected.Notes.ShouldBeEmpty("nothing is left out");
         detected.Groups.Where(static group => group.Kind == DetectedGroupKind.Flats).Select(static group => (group.Detail, group.Files.Length))
-            .ShouldBe([("one run", 3), ("finished by another program", 1)], ignoreOrder: true);
+            .ShouldBe([("one run", 3), ("finished by another program", 1)], "the raw frames first, whatever the exposure");
         var dark = detected.Groups.Single(static group => group.Kind == DetectedGroupKind.Darks);
         dark.Detail.ShouldBe("60 s · matched to the lights · finished by another program");
-        dark.Files.ShouldHaveSingleItem().Why.ShouldBe("its cards say it is a finished master dark of another program");
+        dark.Files.ShouldHaveSingleItem().Why.ShouldBe("finished dark of another program");
         detected.Groups.Single(static group => group.Kind == DetectedGroupKind.Lights).Files.ShouldAllBe(static file => file.Note == null, "they have a dark");
         var map = detected.Files.Single(static file => file.Place == "BPM-IG.fits");
         (map.Kind, map.Unsure).ShouldBe((FrameType.None, false));

@@ -153,6 +153,7 @@ public sealed class WorkbenchInspectPanelTests : IDisposable
     [InlineData(1f, 1600u)]
     [InlineData(1.5f, 1600u)]
     [InlineData(1f, 2400u)]
+    [InlineData(1.5f, 1280u)]
     public async Task TheRunStripBesideInspectDrawsNoTextOverText(float dpi, uint width)
     {
         var ct = TestContext.Current.CancellationToken;

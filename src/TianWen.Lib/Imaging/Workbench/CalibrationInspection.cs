@@ -412,11 +412,11 @@ public static class CalibrationInspector
             : known.Nearest < 0.5 ? $"shot with the lights of one night; others are up to {known.Farthest:0} days away"
             : $"shot {known.Nearest:0} to {known.Farthest:0} days from the lights, which are of several nights";
 
-    // What a set is made of: its frames, or the file another program finished them into.
+    // What a set is made of: its frames, or the file another program finished them into (that it is finished the row's own line says).
     private static string Made(MasterSet set, string frames)
         => !set.IsFinished
             ? frames
-            : $"{Path.GetFileName(set.Frames[0].Path)}, a finished master of another program{(set.Frames[0].StackedFrameCount > 0 ? $" with {set.RawFrames} frames in it" : string.Empty)}, taken as it is";
+            : $"{(set.Frames[0].StackedFrameCount > 0 ? $"{set.RawFrames} frames in" : "the file")} {Path.GetFileName(set.Frames[0].Path)}";
 
     private static string Gain(MasterGroupKey group, MasterGroupKey light, string of)
         => group.Gain >= 0 && light.Gain >= 0

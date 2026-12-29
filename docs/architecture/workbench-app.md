@@ -502,7 +502,7 @@ the kinds are the frame types the scan read, the calibration sets are `Calibrati
   `CaptureDetection.GradeAsync(capture)`, which the frame group panel asks for in the background (bounded-parallel, each image
   released once graded, `LightGrading.Verdict` read against the graded lights of the file's own light group so a group of another
   exposure or gain never sets its baselines).
-- **A finished calibration master of another program** (`DetectedFile.IsFinishedMaster`, #682) stands in a group of its own beside the raw frames
+- **A finished calibration master of another program** (`DetectedFile.IsFinishedMaster`, #682) stands in a group of its own after the raw frames
   of its kind (`Flats · finished by another program`) and can be given another kind or left out like any file. Its bad pixel map is listed as not
   stacked and is nothing to look at.
 - **Order of evidence:** the cards, then the folder's names (the deepest folder holding a whole word such as `darks`), then,
