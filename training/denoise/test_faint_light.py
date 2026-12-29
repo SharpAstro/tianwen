@@ -125,8 +125,10 @@ class FaintLight(unittest.TestCase):
         return [None if r is None else np.array(r) for r in picture["real"]]
 
     def test_what_a_shows_as_its_faintest_stars_is_noise_in_part(self):
-        faintest, bright = self.real(None)[0], self.real(None)[3]
-        self.assertLess(faintest[0] + 4 * faintest[1], 1)
+        real = self.real(None)
+        faintest, visible, bright = real[0], real[1], real[4]
+        self.assertLess(faintest[0] + 4 * faintest[1], .9, "most of what stands three to four times over the noise is noise")
+        self.assertLess(visible[0] + 4 * visible[1], 1)
         self.assertAlmostEqual(bright[0], 1, delta=.04)
 
     def test_a_picture_without_noise_shows_nothing_but_what_is_real(self):
@@ -142,7 +144,7 @@ class FaintLight(unittest.TestCase):
         made_up = np.hypot(*(tops[:, None] - self.false[None]).transpose(2, 0, 1)).min(1) < 1.5
         lights = own[tops[:, 0], tops[:, 1]]
         self.assertGreater(made_up.sum(), 40)
-        ratio = self.real("with stars made up")[1]
+        ratio = self.real("with stars made up")[faint_light.CLASSES.index((6, 9))]
         self.assertAlmostEqual(ratio[0], lights[~made_up].sum() / lights.sum(), delta=.06)
 
     def test_two_fields_that_have_nothing_in_common_are_refused(self):

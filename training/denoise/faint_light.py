@@ -22,7 +22,8 @@ such places hold none. So two more things are read, and both are known without a
 A denoiser that shows what is likely is 1 by the first, and keeps about as much as the second. One that dims stars it could have known keeps less than the best
 guess, and one that takes noise for stars shows light that is not real. A itself keeps everything, and its faintest stars are half noise.
 
-The classes go by how far a star stands over B's noise (for "real", how far the picture shows it over A's). Beside each picture stand what is left of the noise
+The classes go by how far a star stands over B's noise (for "real", how far the picture shows it over A's). In the faintest, from three to four times, many or
+most of the places are B's noise and no star. They add nothing to the sums there either, and only make them less certain. Beside each picture stand what is left of the noise
 from pixel to pixel ("grain") and of the noise that a star of this width has to stand out from, and a plain blur of A that leaves as little grain: what a
 denoiser has to beat.
 
@@ -37,9 +38,10 @@ import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
 from scipy import ndimage as nd
+from scipy.signal import oaconvolve
 from scipy.spatial import cKDTree
 
-CLASSES = [(4, 6), (6, 9), (9, 14), (14, 25), (25, 60)]   # how far a star stands over B's noise, in sigmas
+CLASSES = [(3, 4), (4, 6), (6, 9), (9, 14), (14, 25), (25, 60)]   # how far a star stands over B's noise, in sigmas
 RING = (4, 7)            # px: the ring a star's light is read against
 BORDER = 24              # px: no star is read this close to a place without data
 BRIGHT = [(200, 12), (2000, 40)]   # around a star this many sigmas high, no other is read within so many px
@@ -62,12 +64,12 @@ def load(paths):
 def ring_kernel(inner, outer):
     y, x = np.mgrid[-outer:outer + 1, -outer:outer + 1]
     inside = (np.hypot(x, y) >= inner) & (np.hypot(x, y) <= outer)
-    return (inside / inside.sum()).astype(np.float32)
+    return inside / inside.sum()
 
 
 def light(plane, width):
     """At every pixel: the light within a round weight of that width (sigma, px), less the mean of the ring. The weights add up to nothing."""
-    return nd.gaussian_filter(plane, width, truncate=4) - nd.convolve(plane, ring_kernel(*RING), mode="nearest")
+    return (nd.gaussian_filter(plane, width, truncate=4) - oaconvolve(plane.astype(np.float64), ring_kernel(*RING), mode="same")).astype(np.float32)
 
 
 def noise_of(values):
