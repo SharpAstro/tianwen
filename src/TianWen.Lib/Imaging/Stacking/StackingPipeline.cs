@@ -982,6 +982,8 @@ public sealed partial class StackingPipeline(
         var measuring = new Measuring(calibrator, knownBad, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
             ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
+        logger.LogInformation("  measuring {Count} lights, {AtOnce} at a time", lightList.Count, lightsAtOnce);
         // The measure pass is the long one (load, calibrate, find the stars) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
         progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });

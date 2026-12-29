@@ -83,12 +83,12 @@ public sealed partial class StackingPipeline
     private readonly record struct DemosaicedReading(ChannelOffsetsResult? Offsets, DemosaicedOn On);
 
     /// <summary>
-    /// How many lights the measure pass works on at once. One light keeps only a part of the processor busy: it is loaded, calibrated and its colours are read on one thread, and
-    /// only the star detection and the votes on bad pixels spread out.
+    /// How many lights the measure pass works on at once. One light keeps only a part of the processor busy: most of its steps run on one thread, and only the star detection, the
+    /// votes on bad pixels and the reading of what a demosaic leaves of its colours' offsets spread out.
     /// </summary>
     /// <remarks>
     /// Each one under way holds its picture several times over, so there are never more than fit into half of the memory that is free. It changes no result, only the time:
-    /// what adds up over the lights is added in the lights' order.
+    /// what adds up over the lights is added in the lights' order. More than four at once gained nothing on 16 threads (docs/architecture/stacking-render-pipeline.md has the times).
     /// </remarks>
     /// <param name="width">The lights' width.</param>
     /// <param name="height">The lights' height.</param>

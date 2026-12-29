@@ -782,6 +782,27 @@ all, because its frames lie in one place for example, has it taken then: the sam
 same to the bit whenever it was read (`ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick`). That costs such a night a second load of every
 light. A comet run does not wait unless a drizzle is forced, since one of its layers is demosaiced as a rule.
 
+**Several lights are measured at the same time** (2026-12-30). One light by itself keeps only a part of the processor busy: most of its steps run on one
+thread, and only its star detection, its votes on bad pixels and the reading of what a demosaic leaves of its colours' offsets spread out. So everything a
+light says by itself is read by one routine that looks at no other light and writes nothing another one reads (`StackingPipeline.MeasureLightAsync`, whose
+answer, a `LightReading`, keeps no picture). `SideBySide.SelectAsync` runs several of them at once and hands their answers on in the lights' own order, and a plain loop adds them
+up. So no master and no manifest depends on which light was done first (`HowManyLightsAreMeasuredAtOnceChangesNothing`). Bad pixels are counted in two
+halves for it: what one light votes (`BadPixelAccumulator.VotesOf`, the work) and the count (`Add`, in the lights' order). The reading that waited for the pick
+of a strategy is taken the same way. **What is added to the pass goes into `MeasureLightAsync` where it is about one light, and into the loop where it is about
+the run, never into both.**
+
+How many at once (`LightsAtOnce`): one for every four threads of the computer, no more than fit into half of its free memory, since each one under way holds
+its picture several times over, and never more than four. The log says the number. Measured by grading 80 lights of 9 megapixels on 16 threads, with nothing
+else running:
+
+| At once | 1 | 2 | 3 | 4 | 6 | 8 |
+|---|---|---|---|---|---|---|
+| Seconds | 104 and 97 | 72 | 60 | 56 | 51 | 53 |
+| Threads busy | 3.7 and 4.0 | 5.7 | 6.9 | 7.5 | 8.4 | 7.8 |
+| Most memory in use, GB | 4.5 and 4.4 | 4.8 | 4.4 | 4.5 | 4.8 | 5.0 |
+
+The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart.
+
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and
 `ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`

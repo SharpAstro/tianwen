@@ -553,6 +553,24 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         (await FramesAsJsonAsync(together)).ShouldBe(frames);
     }
 
+    /// <summary>
+    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one after another on a small computer, never more than four, and no more
+    /// than fit where the memory is short or the pictures are large.
+    /// </summary>
+    [Theory]
+    [InlineData(3008, 3008, 16, 32.0, 4)]
+    [InlineData(3008, 3008, 64, 32.0, 4)]
+    [InlineData(3008, 3008, 8, 32.0, 2)]
+    [InlineData(3008, 3008, 4, 32.0, 1)]
+    [InlineData(3008, 3008, 2, 32.0, 1)]
+    [InlineData(3008, 3008, 16, 2.0, 3)]
+    [InlineData(3008, 3008, 16, 1.0, 1)]
+    [InlineData(3008, 3008, 16, 0.0, 1)]
+    [InlineData(9576, 6388, 16, 32.0, 4)]
+    [InlineData(9576, 6388, 16, 8.0, 2)]
+    public void HowManyLightsAreMeasuredAtOnceGoesByThreadsAndFreeMemory(int width, int height, int processors, double freeGigabytes, int expected)
+        => StackingPipeline.LightsAtOnce(width, height, processors, (long)(freeGigabytes * (1L << 30))).ShouldBe(expected);
+
     private static async Task<string[]> FramesAsJsonAsync(GroupResult result)
     {
         var manifest = await StackManifest.TryReadAsync(StackManifest.PathFor(result.MasterFitsPath.ShouldNotBeNull()), TestContext.Current.CancellationToken);
