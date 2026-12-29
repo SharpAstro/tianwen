@@ -121,13 +121,13 @@ public class HorizonsCometSourceTests
     [Fact]
     public void TheQueryAsksForEverythingTheParserAssumes()
     {
-        // Each of these is silently catastrophic if dropped: CAP picks the apparition in progress,
-        // AU-D fixes the units the sanity gate above guards, and 500@10 makes the elements heliocentric
+        // Each of these is silently catastrophic if dropped: CAP picks the apparition in progress, NOFRAG
+        // keeps the pieces of a broken-up comet out of the match, AU-D fixes the units the sanity gate above guards, and 500@10 makes the elements heliocentric
         // (the frame CometEphemeris propagates in).
         var url = HorizonsCometSource.BuildQuery(new Uri("https://example.test/api"), "10P", new DateTimeOffset(2026, 8, 6, 0, 0, 0, TimeSpan.Zero));
 
         var decoded = Uri.UnescapeDataString(url);
-        decoded.ShouldContain("'DES=10P;CAP;'");
+        decoded.ShouldContain("'DES=10P;CAP;NOFRAG;'");
         decoded.ShouldContain("EPHEM_TYPE=ELEMENTS");
         decoded.ShouldContain("'AU-D'");
         decoded.ShouldContain("'500@10'");

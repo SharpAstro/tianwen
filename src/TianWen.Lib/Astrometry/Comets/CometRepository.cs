@@ -21,6 +21,10 @@ internal sealed record CometCacheFile(DateTimeOffset FetchedUtc, CometElements[]
 /// look like it refreshed the rest).</summary>
 internal sealed record ApparitionEntry(DateTimeOffset FetchedUtc, CometElements Elements);
 
+/// <summary>A comet Horizons has no ephemeris for, and when it said so, so the bake does not ask again on every
+/// deploy (<see cref="HorizonsRefusal.IsSettled"/>).</summary>
+internal sealed record ApparitionRefusal(DateTimeOffset AskedUtc, CometDesignation Designation, string Reason);
+
 /// <summary>The Horizons per-object overlay cache: current-apparition elements for the comets someone
 /// has actually looked at.</summary>
 internal sealed record ApparitionCacheFile(ApparitionEntry[] Entries)
@@ -40,6 +44,13 @@ internal sealed record ApparitionCacheFile(ApparitionEntry[] Entries)
     /// worth covering instead of having to be exhaustive.</para>
     /// </summary>
     public bool NoRemoteRefresh { get; init; }
+
+    /// <summary>
+    /// The comets Horizons answered it has no ephemeris for. The bake's own memory between two deploys: the
+    /// deployed file is its only state, so what is not written here is asked again. No host reads it; null in
+    /// a local cache and in a file from before it existed.
+    /// </summary>
+    public ApparitionRefusal[]? Refusals { get; init; }
 }
 
 /// <summary>

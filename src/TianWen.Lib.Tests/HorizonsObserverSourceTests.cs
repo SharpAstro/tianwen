@@ -110,6 +110,7 @@ public class HorizonsObserverSourceTests(ITestOutputHelper output)
 
         output.WriteLine(url);
         Uri.UnescapeDataString(url).ShouldContain("SITE_COORD='145.178056,-37.876389,0.12'");
+        Uri.UnescapeDataString(url).ShouldContain("COMMAND='DES=10P;CAP;NOFRAG;'");
         Uri.UnescapeDataString(url).ShouldContain("EPHEM_TYPE=OBSERVER");
         Uri.UnescapeDataString(url).ShouldContain("QUANTITIES='1'");
         Uri.UnescapeDataString(url).ShouldContain("STEP_SIZE='30 m'");

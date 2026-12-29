@@ -1,0 +1,27 @@
+API VERSION: 1.2
+API SOURCE: NASA/JPL Horizons API
+
+*******************************************************************************
+JPL/HORIZONS           Shoemaker-Levy 9 (D/1993 F2-Q2)     2026-Dec-28 22:49:53
+Rec #:90002249 (+COV)           Soln.date: -                  n.a. (span: n.a.)
+ 
+IAU76/J2000 helio. ecliptic osc. elements (au, days, deg., period=Julian yrs):
+ 
+  EPOCH=  2449480.5 ! 1994-May-08.0000000 (TDB)    RMSW= n.a.
+   EC= .2074533702731237   QR= 5.379402982280125   TP= 2449441.7348238882
+   OM= 220.9245601796864   W= 355.0110660235005    IN= 5.823606982143803
+   A= 6.787490830834709    MA= 2.16063770858604    ADIST= 8.195578679389294
+   PER= 17.6836571459696   N= .055736564           ANGMOM= .043841324
+   DAN= 5.38291            DDN= 8.18746            L= 215.9612452
+   B= -.5055752999999999   MOID= 4.37290001        TP= 1994-Mar-30.2348238882
+ 
+Comet physical (GM= km^3/s^2; RAD= km):
+   GM= n.a.                RAD= n.a.
+   M1=  n.a.     M2=  n.a.     k1= n.a.    k2= n.a.     PHCOF= n.a.
+
+COMET comments 
+1: soln ref.= JPL#QB13
+2: Valid 1992-Jul-15_00:00 to 1994-Jul-20_19:44 UTC ERT
+*******************************************************************************
+
+No ephemeris for target "Shoemaker-Levy 9 (D/1993 F2-Q2)" after A.D. 1994-JUL-21 00:45:01.1836 TDB

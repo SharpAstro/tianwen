@@ -132,7 +132,7 @@ internal static class Program
         TimeSpan delay,
         CancellationToken ct)
     {
-        var existing = await TryLoadSeedAsync(http, seed, ct);
+        var (existing, refusals) = await TryLoadSeedAsync(http, seed, ct);
         Console.WriteLine($"[bake-comets] seed: {existing.Count} entries from {seed ?? "(none)"}");
 
         now.ToSOFAUtcJdTT(out _, out _, out var tt1, out var tt2);
@@ -159,32 +159,53 @@ internal static class Program
         var live = candidates.Select(c => c.Index).ToHashSet();
         var kept = existing.Where(kv => live.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         var pruned = existing.Count - kept.Count;
+        var refused = refusals.Where(kv => live.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+
+        // A comet Horizons has nothing for is asked again on the same interval as one it answered, so the
+        // faint ones (a piece of Shoemaker-Levy 9, which reached Jupiter in 1994) are asked once.
+        bool IsFresh(CatalogIndex index, TimeSpan interval)
+            => (kept.TryGetValue(index, out var entry) && now - entry.FetchedUtc <= interval)
+                || (refused.TryGetValue(index, out var refusal) && now - refusal.AskedUtc <= interval);
 
         // Brightest first, so a run that hits its cap has spent it on the comets anyone might look at.
         var due = candidates
-            .Where(c => !kept.TryGetValue(c.Index, out var e) || now - e.FetchedUtc > c.Interval)
+            .Where(c => !IsFresh(c.Index, c.Interval))
             .OrderBy(c => c.Interval)
             .ToList();
 
         var horizons = new HorizonsCometSource(http, apiUri: null, NullLogger.Instance);
-        int fetched = 0, failed = 0;
+        int fetched = 0, unavailable = 0, failed = 0;
         foreach (var candidate in due)
         {
-            if (fetched + failed >= maxFetches)
+            if (fetched + unavailable + failed >= maxFetches)
             {
                 break;
             }
 
             try
             {
-                if (await horizons.TryFetchCurrentApparitionAsync(candidate.Comet, now, ct) is { } refined)
+                var (refined, refusal) = await horizons.FetchCurrentApparitionAsync(candidate.Comet, now, ct);
+                if (refined is { } elements)
                 {
-                    kept[candidate.Index] = new ApparitionEntry(now, refined);
+                    kept[candidate.Index] = new ApparitionEntry(now, elements);
+                    refused.Remove(candidate.Index);
                     fetched++;
                 }
                 else
                 {
-                    failed++;
+                    // Named, with the reason: a bare count is how 14 comets stayed unresolved unseen (#3037).
+                    var settled = refusal is { IsSettled: true };
+                    var reason = refusal?.Reason ?? "no elements";
+                    Console.WriteLine($"[bake-comets]   {candidate.Comet.DisplayName}: {(settled ? "not available" : "FAILED")}, {reason}");
+                    if (settled)
+                    {
+                        refused[candidate.Index] = new ApparitionRefusal(now, candidate.Comet.Designation, reason);
+                        unavailable++;
+                    }
+                    else
+                    {
+                        failed++;
+                    }
                 }
             }
             // A REQUEST TIMEOUT IS NOT A CANCELLATION, and only the token can tell them apart.
@@ -203,7 +224,7 @@ internal static class Program
             {
                 // One comet Horizons will not answer for must not fail the deploy: the asset is written
                 // without it, that comet keeps its bulk record, and the next run tries again.
-                Console.WriteLine($"[bake-comets]   {candidate.Comet.DisplayName}: {ex.Message}");
+                Console.WriteLine($"[bake-comets]   {candidate.Comet.DisplayName}: FAILED, {ex.Message}");
                 failed++;
             }
 
@@ -214,12 +235,12 @@ internal static class Program
         var deferred = due.Count - Math.Min(due.Count, maxFetches);
         Console.WriteLine(
             $"[bake-comets] apparitions: {candidates.Count} stale, {due.Count} due, {fetched} fetched, "
-            + $"{failed} failed, {pruned} pruned, {deferred} deferred to the next run");
+            + $"{unavailable} not available, {failed} failed, {pruned} pruned, {deferred} deferred to the next run");
 
-        var file = new ApparitionCacheFile([.. kept.Values]) { NoRemoteRefresh = true };
+        var file = new ApparitionCacheFile([.. kept.Values]) { NoRemoteRefresh = true, Refusals = [.. refused.Values] };
         var path = Path.Combine(outDir, "comets-apparitions.json");
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(file, SbdbJsonContext.Default.ApparitionCacheFile), ct);
-        Console.WriteLine($"[bake-comets] comets-apparitions.json: {kept.Count} entries (sealed)");
+        Console.WriteLine($"[bake-comets] comets-apparitions.json: {kept.Count} entries, {refused.Count} not available (sealed)");
     }
 
     /// <summary>
@@ -236,12 +257,14 @@ internal static class Program
     /// a DNS failure, a timeout, a truncated file -- throws, which fails the build job and leaves the
     /// deployed assets exactly where they are.</para>
     /// </summary>
-    private static async Task<Dictionary<CatalogIndex, ApparitionEntry>> TryLoadSeedAsync(HttpClient http, string? seed, CancellationToken ct)
+    private static async Task<(Dictionary<CatalogIndex, ApparitionEntry> Entries, Dictionary<CatalogIndex, ApparitionRefusal> Refusals)> TryLoadSeedAsync(
+        HttpClient http, string? seed, CancellationToken ct)
     {
-        var result = new Dictionary<CatalogIndex, ApparitionEntry>();
+        var entries = new Dictionary<CatalogIndex, ApparitionEntry>();
+        var refusals = new Dictionary<CatalogIndex, ApparitionRefusal>();
         if (string.IsNullOrWhiteSpace(seed))
         {
-            return result;
+            return (entries, refusals);
         }
 
         string json;
@@ -254,7 +277,7 @@ internal static class Program
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
             {
                 Console.WriteLine($"[bake-comets] seed absent ({(int)response.StatusCode}); this run is a cold bake");
-                return result;
+                return (entries, refusals);
             }
 
             // Every other status means the seed exists and this run could not read it. Throwing keeps
@@ -265,7 +288,7 @@ internal static class Program
         else if (!File.Exists(seed))
         {
             Console.WriteLine($"[bake-comets] no seed file at '{seed}'; this run is a cold bake");
-            return result;
+            return (entries, refusals);
         }
         else
         {
@@ -274,14 +297,23 @@ internal static class Program
 
         // A truncated or non-JSON seed is a read that did not complete, not an absent one, so a parse
         // failure propagates for the same reason a 5xx does.
-        foreach (var entry in JsonSerializer.Deserialize(json, SbdbJsonContext.Default.ApparitionCacheFile)?.Entries ?? [])
+        var file = JsonSerializer.Deserialize(json, SbdbJsonContext.Default.ApparitionCacheFile);
+        foreach (var entry in file?.Entries ?? [])
         {
             if (entry.Elements.CatalogIndex is { } index)
             {
-                result[index] = entry;
+                entries[index] = entry;
             }
         }
 
-        return result;
+        foreach (var refusal in file?.Refusals ?? [])
+        {
+            if (refusal.Designation.TryToCatalogIndex(out var index))
+            {
+                refusals[index] = refusal;
+            }
+        }
+
+        return (entries, refusals);
     }
 }

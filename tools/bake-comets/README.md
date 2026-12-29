@@ -55,5 +55,10 @@ threshold invented here:
 elements decay with time, so a magnitude-19 comet's set goes stale exactly as fast as 45P's; brightness
 only sets how much along-track error is worth a request.
 
+**A comet that was not resolved is named, with the reason.** `FAILED` is worth a look: the request was
+wrong, or JPL did not answer. `not available` is Horizons saying it has nothing (no record, or an
+ephemeris that ended, as for the pieces of Shoemaker-Levy 9); that is kept in the asset's `refusals`
+and asked again on the same TTL as an answer. The normal summary line says `0 failed`.
+
 A cold start (first run, or an unreachable seed) is bounded by `--max-fetches` and reports what it
 deferred; the next run picks those up, because a missing entry is simply a miss.
