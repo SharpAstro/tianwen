@@ -939,7 +939,7 @@ count), so the bake's master, halves and pier sides cost two passes over the raw
 each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with the halo removed.
 
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
-(`STACK_N > 0` OR a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
+(`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
 failure mode and the `ScanSummary` reporting: the architecture doc above.
 
 **Calibration is grouped by temperature RUN, never by the degree, and a session is matched on its
