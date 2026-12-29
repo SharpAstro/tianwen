@@ -99,6 +99,15 @@ class FaintLight(unittest.TestCase):
         name = next(n for n in self.result["pictures"] if n.startswith("blur"))
         self.assertLess(self.kept(name)[0, 0], .9)
         self.assertLess(self.result["pictures"][name]["grain_left"], 1)
+        # The sky without its noise has less grain than any blur of A leaves: the ladder runs out, and the output says so.
+        self.assertTrue(self.result["pictures"][name]["widest_blur_leaves_more_grain"])
+        self.assertIn("still leaves more grain", faint_light.table(self.result))
+
+    def test_of_the_blurs_the_one_whose_grain_comes_nearest_is_taken(self):
+        picture = np.stack([nd.gaussian_filter(p, .5) for p in self.a])
+        read = faint_light.measure(self.a, solved(), self.other, solved(turn=.004, down=7.3, right=-4.6), {"target": picture})["pictures"]
+        self.assertEqual([n for n in read if n.startswith("blur")], ["blur 0.5 px"])
+        self.assertFalse(read["blur 0.5 px"]["widest_blur_leaves_more_grain"])
 
     def test_the_best_guess_is_the_mean_of_what_is_there(self):
         random = np.random.default_rng(5)

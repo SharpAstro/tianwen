@@ -3754,12 +3754,13 @@ so the two stacks A and B have no noise in common. A goes through the program as
 | | real, stack / denoised | 0.94 / 1.01 | 0.97 / 1.02 | 0.99 / 1.01 | 0.99 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
 
 The errors are 0.003 and less (a block of the sky left out at a time), 0.005 for "real" in the faintest class. The best guess of the faintest class is good
-to about 0.03, by made-up skies whose stars are known. From pixel to pixel 0.08, 0.09 and 0.15 of the grain is left. A plain blur of 1 px, which leaves more
-(0.19 to 0.21), keeps 0.62 to 0.76 of every star.
+to about 0.03, by made-up skies whose stars are known. From pixel to pixel 0.08, 0.09 and 0.15 of the grain is left. A plain blur of 1 px leaves more
+(0.19 to 0.21) and keeps 0.62 to 0.76 of every star; one that leaves as little keeps less still.
 
 **Read: hardly.** On the two narrowband nights the program keeps what can be kept, to a hundredth. On the crowded broadband one it stays 0.01 to 0.02 under
 it up to nine times the noise, and above that it keeps nearly all. Nothing comes near the third that the stacking networks lost. What it still shows as faint
-stars is truer than in the stack: there up to 13 % of the faintest class's light was noise.
+stars is truer than in the stack: there up to 13 % of the faintest class's light was noise. The numbers of the table are those of the three colours
+together; by itself the red of the Magellanic Cloud comes off worst, 0.970 at 6 to 9 times the noise, 0.980 at 9 to 14 and 0.988 at 14 to 25.
 
 **Why:** the star remover takes even these stars out before the denoiser runs, and they go back as they were. The plate that the denoiser is given holds
 3 to 10 % of the light of the faintest class and 1 to 6 % of the next. Of that it leaves next to nothing on the first two nights and four tenths on the third,

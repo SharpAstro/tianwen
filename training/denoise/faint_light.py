@@ -24,8 +24,8 @@ guess, and one that takes noise for stars shows light that is not real. A itself
 
 The classes go by how far a star stands over B's noise (for "real", how far the picture shows it over A's). In the faintest, from three to four times, many or
 most of the places are B's noise and no star. They add nothing to the sums there either, and only make them less certain. Beside each picture stand what is left of the noise
-from pixel to pixel ("grain") and of the noise that a star of this width has to stand out from, and a plain blur of A that leaves as little grain: what a
-denoiser has to beat.
+from pixel to pixel ("grain") and of the noise that a star of this width has to stand out from, and a plain blur of A: what a denoiser has to beat. It is the one,
+of a ladder of widths up to 2.5 px, whose grain comes nearest the least that a picture leaves. Where even the widest leaves more, the output says so.
 
     python faint_light.py A_starless.fits+A_stars.fits B.fits enhanced=A_denoised-starless.fits+A_stars.fits --json out.json
 
@@ -48,7 +48,7 @@ RING = (4, 7)            # px: the ring a star's light is read against
 BORDER = 24              # px: no star is read this close to a place without data
 BRIGHT = [(200, 12), (2000, 40)]   # around a star this many sigmas high, no other is read within so many px
 BLOCK = 300              # px: the errors come from leaving out one block of this size after the other
-BLURS = (.3, .35, .4, .45, .5, .55, .6, .7, .8, 1.)
+BLURS = (.3, .35, .4, .45, .5, .55, .6, .7, .8, 1., 1.25, 1.5, 2., 2.5)
 ANYWHERE = 1500000       # places all over the picture that the best guess is learned from
 
 
@@ -236,6 +236,7 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
         blurred = {f"blur {s:g} px": np.stack([nd.gaussian_filter(p, s) for p in a]) for s in BLURS}
         name = min(blurred, key=lambda n: abs(grain(blurred[n].mean(0)) - least))
         pictures[name] = blurred[name]
+        ran_out = grain(blurred[f"blur {BLURS[-1]:g} px"].mean(0)) > least
 
     # What could be made of A at best, from places all over it.
     anywhere = np.argwhere(ok_a)
@@ -267,6 +268,8 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
             "grain_left": grain(planes.mean(0)) / grain_a, "noise_left": noise(planes.mean(0)) / noise_a,
             "kept": {way: [kept(after[way][c], before[way][c], block[c]) if c.sum() >= 50 else None for c in classes] for way in ways},
             **shown(planes.mean(0))}
+    if pictures:
+        result["pictures"][name]["widest_blur_leaves_more_grain"] = bool(ran_out)
     return result
 
 
@@ -289,6 +292,8 @@ def table(result):
               ratios("  kept, star", result["best_guess"]["kept"])]
     for name, picture in result["pictures"].items():
         lines.append(f"{name}: grain left {picture['grain_left']:.2f}, noise left at a star's width {picture['noise_left']:.2f}")
+        if picture.get("widest_blur_leaves_more_grain"):
+            lines.append("  the widest blur tried, and it still leaves more grain than the least of the pictures")
         lines += [ratios(f"  kept, {way}", cells) for way, cells in picture["kept"].items()] + own(picture)
     return "\n".join(lines)
 
