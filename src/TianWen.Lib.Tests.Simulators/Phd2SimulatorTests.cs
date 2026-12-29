@@ -120,6 +120,8 @@ public class Phd2SimulatorTests(ITestOutputHelper output)
         measured.ShouldBeGreaterThan(0, "no guide step carried its error in arcseconds");
 
         await driver.DitherAsync(ditherPixels: 3, settlePixels: 2, settleTime: 3, settleTimeout: 60, cancellationToken: Token);
+        (await SimulatorTestHelpers.WaitAsync(Clock, async () => await driver.GetSettleProgressAsync(Token) is { Done: false, StarLocked: true }, TimeSpan.FromSeconds(30), Token))
+            .ShouldBeTrue("it settles with its star, and does not say so");
         await SettledAsync(driver);
 
         await driver.PauseAsync(Token);

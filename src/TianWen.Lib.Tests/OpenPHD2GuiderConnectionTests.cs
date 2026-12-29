@@ -309,6 +309,30 @@ public class OpenPHD2GuiderConnectionTests
     }
 
     [Fact(Timeout = Limit)]
+    public async Task HowFarTheSettlingIsAndWhetherTheStarIsLockedIsToldAsPhd2SaysIt()
+    {
+        await using var driver = await ReadyAsync();
+        await driver.GuideAsync(0.5, 10, 50, Token);
+
+        _phd2.Settling(distance: 0.4, time: 3, settleTime: 10, starLocked: true);
+        (await ProgressAsync()).ShouldBe((false, 0.4, 0.5, 3, 10, 0, true));
+
+        _phd2.Settling(distance: 7.2, time: 0, settleTime: 10, starLocked: false);
+        (await ProgressAsync()).ShouldBe((false, 7.2, 0.5, 0, 10, 0, false));
+
+        _phd2.SettleDone();
+        (await ProgressAsync()).ShouldBe((true, 0, 0, 0, 0, 0, true));
+        (await driver.GetSettleProgressAsync(Token)).ShouldBeNull("one that is over is told once");
+
+        async Task<(bool, double, double, double, double, int, bool)> ProgressAsync()
+        {
+            await driver.ExposureTimeAsync(Token); // what it said before is read by then
+            var progress = (await driver.GetSettleProgressAsync(Token)).ShouldNotBeNull();
+            return (progress.Done, progress.Distance, progress.SettlePx, progress.Time, progress.SettleTime, progress.Status, progress.StarLocked);
+        }
+    }
+
+    [Fact(Timeout = Limit)]
     public async Task AStartThatWasGivenUpDoesNotRefuseTheNextOne()
     {
         await using var driver = await ReadyAsync();

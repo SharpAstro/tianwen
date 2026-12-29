@@ -431,6 +431,15 @@ internal sealed class FakePhd2
         }
     }
 
+    /// <summary>An exposure while it settles, which PHD2 says of every one, with or without the star.</summary>
+    public void Settling(double distance, double time, double settleTime, bool starLocked)
+    {
+        lock (_gate)
+        {
+            SayToAll(Event("Settling", ("Distance", distance), ("Time", time), ("SettleTime", settleTime), ("StarLocked", starLocked)));
+        }
+    }
+
     /// <summary>The guiding has settled, or has not: <paramref name="error"/> is PHD2's reason.</summary>
     public void SettleDone(string? error = null)
     {
