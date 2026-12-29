@@ -177,7 +177,7 @@ namespace TianWen.Lib.Tests
         public void Flat_OfAnotherKnownFilterIsTakenByNoLights_EvenWhenItIsTheOnlyOne(string lightFilter, string flatFilter, bool taken)
         {
             // As the bake has it since 2026-10-01. Ranked last, it was still taken where there was no other, and left more behind (1.6 %) than no flat (1.1 %).
-            static Filter? Of(string name) => name.Length > 0 ? Filter.FromName(name) : null;
+            static Filter? Of(string name) => name.Length > 0 ? Filter.FromName(name) : Filter.None;
             var lights = Lights(Now, filter: Of(lightFilter));
             var raw = Set(Frame(FrameType.Flat, 1, -5, filter: Of(flatFilter), when: Now.AddHours(8)));
             var finished = Set(Frame(FrameType.Flat, 1, -5, filter: Of(flatFilter), when: Now.AddHours(8), isMaster: true, path: "MF-IG.fits"));
