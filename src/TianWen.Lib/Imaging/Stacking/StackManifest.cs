@@ -67,7 +67,7 @@ namespace TianWen.Lib.Imaging.Stacking
     /// solution, so storing the composed transform would bake one run's target into every later layer.</param>
     /// <param name="ColourOffsets">Where red and blue sat from green on THIS frame's stars (#1993), as <see cref="ChannelShifts"/>
     /// flattened to x,y pairs for red, green, blue: six floats for the mosaic's reading, twelve when the demosaiced reading the
-    /// debayered strategies correct follows it. <c>null</c> when the frame was not measured (too few stars, a mono frame, the option
+    /// debayered strategies correct follows it, which a drizzle has no use for and does not take. <c>null</c> when the frame was not measured (too few stars, a mono frame, the option
     /// off) and for a manifest written before colour alignment existed: a run reading <c>null</c> measures that frame on its own
     /// plate, as it always did. Recorded because a starless plate has no stars to measure on, so a layer built from this manifest
     /// takes the offsets of the frame it was derived from, the way it takes the star transform.</param>

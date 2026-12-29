@@ -841,6 +841,39 @@ public sealed partial class StackingPipeline(
             return entry ?? (manifestByEpoch is not null && manifestByEpoch.TryGetValue(frame.Meta.ExposureStartTime.UtcDateTime, out var byEpoch) ? byEpoch : null);
         }
 
+        // Per-group staging dir. Cleaned up by the chosen strategy.
+        var stagingDir = Path.Combine(outputDir, "_staging", slug);
+
+        // The job as the selector is asked about it. Snapshot factory probes free
+        // RAM + disk; the selector wants those for its budget gate.
+        // SensorType is pulled from the group key (the canonical scan-time
+        // value), not from the reference frame's meta -- they agree by
+        // construction since grouping keys on SensorType, but the group
+        // key is the source of truth for the whole group's invariants.
+        // Drizzle strategies key CanRun off this in their Evaluate.
+        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, float? inOnePlace) => IntegrationProbe.Snapshot(
+            frameCount: frames,
+            frameWidth: frameWidth,
+            frameHeight: frameHeight,
+            channelCount: 3,
+            canvasWidth: canvasWidth,
+            canvasHeight: canvasHeight,
+            stagingDir: stagingDir,
+            sensorType: calKey.SensorType,
+            stagingDiskKind: DiskKind.Ssd,
+            interpolation: options.WarpInterpolation,
+            debayer: options.StackDebayerAlg,
+            inOnePlace: inOnePlace);
+
+        // Whether the pick will be a drizzle, as far as it can be told before a light is registered: with every light of the group, a canvas of one frame's size, and
+        // frames that lie apart until they are seen not to.
+        bool ADrizzleIsLikely()
+        {
+            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, inOnePlace: null);
+            return IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var likely, out _, pool: StrategyPool(options, drizzleMinFrames))
+                && DrizzleStrategy.Is(likely.Chosen.Kind);
+        }
+
         var measureStart = StageTimings.Start();
         long measuredPixels = 0;
         var frameCandidates = new List<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)>(lightList.Count);
@@ -856,15 +889,18 @@ public sealed partial class StackingPipeline(
         // The same offsets as the stack's DEMOSAIC leaves them (colour demosaics pull red and blue toward green, so a debayered plane
         // holds only part of what the mosaic read: AHD about 80 % of red's, 50 % of blue's), which the strategies that warp debayered
         // planes remove: correcting those by the mosaic's full shift overshoots by the difference (0.05 px on blue in the
-        // ColourAlignmentStackingTests lights). Read once here, on the demosaic the stack itself will use, and only when a
-        // strategy that debayers can run (a forced drizzle never does).
-        // A drizzle never debayers, so the read is skipped only when drizzle is CERTAIN (one is forced). Anything else reads it: an
-        // auto-pick that is not drizzle (cost, memory, a comet layer's mask) and a forced debayering strategy both warp debayered
-        // planes, and "the selector will probably pick drizzle" is not a reason to leave them uncorrected.
-        var demosaicedShifts = colourShifts is not null
-            && options.ForcedStrategy is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle)
-            ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase)
-            : null;
+        // ColourAlignmentStackingTests lights). Read on the demosaic the stack itself will use.
+        var demosaicedShifts = colourShifts is not null ? new Dictionary<string, ChannelShifts>(StringComparer.OrdinalIgnoreCase) : null;
+        // A drizzle never debayers and has no use for them, and reading them was a fifth of this pass (69 of 330 s on 243 lights of
+        // 9 megapixels). But which way a layer is stacked is picked only once its lights are registered. So where a drizzle is forced, or
+        // is what the selector picks from what is known by now, the reading waits for the pick, and a layer that debayers after all (its
+        // frames lie in one place, say) has it taken then (ReadWhatWaitedAsync): the same reading on the same lights, so no master depends
+        // on when it was read. "The selector will probably pick drizzle" is a reason to wait, never one to leave the planes uncorrected.
+        // A comet run reads at once where nothing is forced: as a rule one of its layers debayers.
+        var demosaicedWaits = demosaicedShifts is not null
+            && (options.ForcedStrategy is not null ? options.StatesADrizzle
+                : options is { CometRatePxPerHour: null, CometTrack: null, CometDesignation: null } && ADrizzleIsLikely());
+        var waiting = new List<(FrameInfo Light, StarList Stars, ManifestFrame? Recorded)>();
         // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
         var mosaicReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
         var demosaicedReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
@@ -872,6 +908,90 @@ public sealed partial class StackingPipeline(
         var colourUnmeasured = 0;
         var demosaicedMissing = 0;
         var demosaicedMeasuredOnRerun = 0;
+        var demosaicedReadOnTheLight = 0;
+        // As this pass calibrates: what lies on the sensor (Calibrator.Covered) is known only once the lights are registered.
+        var measuringCalibrator = calibrator;
+
+        // What the stack's demosaic leaves of one light's offsets. No frame is demosaiced whole for it, only the ground of the stars it is read at. A frame
+        // that is already three planes has nothing to demosaic: the mosaic reading
+        // IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic reading is on the masked one:
+        // that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
+        async Task ReadDemosaicedAsync(FrameInfo light, Image calibrated, StarList stars, ManifestFrame? recorded, CancellationToken token)
+        {
+            // A manifest written by a drizzle run holds the mosaic's reading only (recorded). This run debayers, so the half it lacks is
+            // read on the light that this plate was made from, where that is another file and still there: what a star remover leaves of a
+            // star passes for one, and is not one. Else it is read on this frame itself (a run over the lights, or their lights gone); a
+            // plate with neither stays uncorrected (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
+            if (recorded is null)
+            {
+                demosaicedReadingOf[light.Path] = await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token);
+            }
+            else if (await ReadOnItsLightAsync(light, recorded, token) is { IsMeasured: true } onItsLight)
+            {
+                demosaicedReadingOf[light.Path] = onItsLight;
+                demosaicedReadOnTheLight++;
+            }
+            else if (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
+                && await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token) is { IsMeasured: true } onThePlate)
+            {
+                demosaicedReadingOf[light.Path] = onThePlate;
+                demosaicedMeasuredOnRerun++;
+            }
+            else
+            {
+                demosaicedMissing++;
+            }
+        }
+
+        // The same on the light that a plate was made from, as the plate's manifest names it: by its path, and by its data's digest, which says it is that light still. Not
+        // calibrated, for a run of plates has no masters: a star stands where it stands without them, and the reading is the middle of many stars.
+        async Task<ChannelOffsetsResult?> ReadOnItsLightAsync(FrameInfo plate, ManifestFrame recorded, CancellationToken token)
+        {
+            if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase) || !File.Exists(recorded.Path)
+                || StackManifest.DigestData(recorded.Path) != recorded.DataDigest || !Image.TryReadFitsFile(recorded.Path, out var light) || !light.IsCfaMosaic)
+            {
+                return null;
+            }
+            var mosaic = Calibrator.NoMasters.Apply(light);
+            var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, options.SnrMin, options.MinStars, cancellationToken: token);
+            return stars.Count > 0 ? await mosaic.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token) : null;
+        }
+
+        // Once every light that owes the reading has it: how much larger the demosaic leaves a colour is the run's to say, and each light's shifts follow.
+        Vector3 SettleDemosaiced(Dictionary<string, ChannelShifts> shifts)
+        {
+            var left = ColourMagnification.OfRun(demosaicedReadingOf.Values);
+            foreach (var (path, reading) in demosaicedReadingOf)
+            {
+                shifts[path] = ChannelShifts.From(reading, left);
+            }
+            return left;
+        }
+
+        // Where a manifest run read what its manifest lacks.
+        void SayWhereDemosaicedWasRead()
+        {
+            if (demosaicedMeasuredOnRerun > 0)
+            {
+                logger.LogInformation(
+                    "  colour alignment: the manifest holds the mosaic reading only for {Count} frames; their demosaiced offsets were measured on this run's own frames",
+                    demosaicedMeasuredOnRerun);
+            }
+            if (demosaicedReadOnTheLight > 0)
+            {
+                logger.LogInformation(
+                    "  colour alignment: the manifest holds the mosaic reading only, and the demosaiced offsets were read on the lights that the manifest names, for {Count} frames",
+                    demosaicedReadOnTheLight);
+            }
+            if (demosaicedMissing > 0)
+            {
+                logger.LogWarning(
+                    "  colour alignment: the manifest holds the mosaic reading only for {Count} frames, this run's plates have no stars to read the demosaiced "
+                        + "offsets on, and the lights they were made from are not where the manifest says; those frames' debayered planes are not colour-aligned "
+                        + "(the mosaic's full shift would overshoot)",
+                    demosaicedMissing);
+            }
+        }
         // How far apart the two greens stood on each light that had them brought to one level (#2922).
         var greensApart = new List<float>();
         var warmths = new List<float>(lightList.Count);
@@ -930,34 +1050,22 @@ public sealed partial class StackingPipeline(
                 lightDigests[lf.Path] = digest;
                 recorded = ManifestEntryOf(lf, digest);
             }
-            // What the stack's demosaic leaves of this frame's offsets, asked only when a strategy that debayers can run (demosaicedShifts is null
-            // otherwise). No frame is demosaiced whole for it, only the ground of the stars it is read at. A frame that is already three planes
-            // has nothing to demosaic: the mosaic reading
-            // IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic reading is on the masked one:
-            // that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
-            Task<ChannelOffsetsResult> DemosaicedReadingAsync()
-                => calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: ct);
             if (colourShifts is not null && recorded is not null && recorded.TryGetColourShifts(out var recordedMosaic, out var recordedDemosaiced))
             {
                 colourShifts[lf.Path] = recordedMosaic;
                 if (demosaicedShifts is not null)
                 {
-                    // A manifest written by a drizzle run holds the mosaic's reading only. This run debayers, so the half it lacks is
-                    // read on this plate when the plate still has stars to read it on; a derived plate with none stays uncorrected
-                    // (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
                     if (recordedDemosaiced is { } known)
                     {
                         demosaicedShifts[lf.Path] = known;
                     }
-                    else if (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
-                        && await DemosaicedReadingAsync() is { IsMeasured: true } demosaicedReading)
+                    else if (demosaicedWaits)
                     {
-                        demosaicedReadingOf[lf.Path] = demosaicedReading;
-                        demosaicedMeasuredOnRerun++;
+                        waiting.Add((lf, stars, recorded));
                     }
                     else
                     {
-                        demosaicedMissing++;
+                        await ReadDemosaicedAsync(lf, calibrated, stars, recorded, ct);
                     }
                 }
                 colourFromManifest++;
@@ -976,9 +1084,17 @@ public sealed partial class StackingPipeline(
                 {
                     colourUnmeasured++;
                 }
-                if (demosaicedShifts is not null)
+                if (!reading.IsMeasured)
                 {
-                    demosaicedReadingOf[lf.Path] = reading.IsMeasured ? await DemosaicedReadingAsync() : reading;
+                    demosaicedReadingOf[lf.Path] = reading;
+                }
+                else if (demosaicedWaits)
+                {
+                    waiting.Add((lf, stars, null));
+                }
+                else
+                {
+                    await ReadDemosaicedAsync(lf, calibrated, stars, recorded: null, ct);
                 }
             }
             if (cloudGrades is not null && LightGrading.Grade(calibrated, stars) is { } grade)
@@ -1019,35 +1135,14 @@ public sealed partial class StackingPipeline(
                 colourShifts[path] = ChannelShifts.From(reading, colourLarger);
             }
         }
-        Vector3? demosaicedLarger = null;
-        if (demosaicedShifts is not null)
-        {
-            var left = ColourMagnification.OfRun(demosaicedReadingOf.Values);
-            demosaicedLarger = left;
-            foreach (var (path, reading) in demosaicedReadingOf)
-            {
-                demosaicedShifts[path] = ChannelShifts.From(reading, left);
-            }
-        }
+        Vector3? demosaicedLarger = demosaicedShifts is not null && !demosaicedWaits ? SettleDemosaiced(demosaicedShifts) : null;
         if (colourFromManifest > 0)
         {
             logger.LogInformation(
                 "  colour alignment: {FromManifest} frames took their offsets from the manifest, {Measured} measured on this run's plates",
                 colourFromManifest, colourReadings.Count);
         }
-        if (demosaicedMeasuredOnRerun > 0)
-        {
-            logger.LogInformation(
-                "  colour alignment: the manifest holds the mosaic reading only for {Count} frames; their demosaiced offsets were measured on this run's plates",
-                demosaicedMeasuredOnRerun);
-        }
-        if (demosaicedMissing > 0)
-        {
-            logger.LogWarning(
-                "  colour alignment: the manifest holds the mosaic reading only for {Count} frames, and this run's plates have no stars to read the demosaiced "
-                    + "offsets on; those frames' debayered planes are not colour-aligned (the mosaic's full shift would overshoot)",
-                demosaicedMissing);
-        }
+        SayWhereDemosaicedWasRead();
         if (colourReadings.Count + colourUnmeasured > 0)
         {
             ColourAlignmentReport.Log(logger, colourReadings, colourUnmeasured, colourLarger, demosaicedLarger);
@@ -1256,8 +1351,6 @@ public sealed partial class StackingPipeline(
         // and always survive even if it's actually the worst.
         var referenceMetrics = refCandidate.Metrics;
 
-        // Per-group staging dir. Cleaned up by the chosen strategy.
-        var stagingDir = Path.Combine(outputDir, "_staging", slug);
         // Diagnostic per-frame dumps (--save-calibrated / --save-normalized). Built once and
         // handed to the strategies; null when neither flag is set, so the off path allocates
         // nothing and every existing run is byte-identical.
@@ -1493,6 +1586,11 @@ public sealed partial class StackingPipeline(
         // a temperature tolerance, a pier side split), is judged here as if no grading went before, with the grading's own cut and cloud
         // choice, and says so: never stacked unjudged, nor on another group's baselines.
         var takeGrade = false;
+        // A run driven by a manifest stacks the frames that the manifest names, for they were judged when it was written. Judged again, on lines drawn over the
+        // survivors alone, they would be cut a second time, and of a starless layer every plate on which nothing at all was found went as a frame without stars:
+        // two layers of one night that no longer had the same depth, which is what the manifest is there to prevent. So the gate and the cloud judge below stand
+        // down for it, and it records the lines the manifest does. What a grading step or a person says of a light still counts.
+        var whoJudges = manifest is null ? "the stack judges this group itself" : "its frames stay the manifest's";
         if (options.Graded is { } graded)
         {
             var unseen = 0;
@@ -1511,13 +1609,13 @@ public sealed partial class StackingPipeline(
 
             if (unseen > 0)
             {
-                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): the stack judges this group itself",
-                    unseen, matched.Count);
+                logger.LogWarning("  [grade] {Unseen} of {Total} matched lights were not graded (the stack's settings take lights the Grade step's do not): {Who}",
+                    unseen, matched.Count, whoJudges);
             }
             else if (otherGroup > 0)
             {
-                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): the stack judges this group itself",
-                    otherGroup, matched.Count);
+                logger.LogWarning("  [grade] {Other} of {Total} matched lights were graded in another group (the stack's settings group the lights otherwise): {Who}",
+                    otherGroup, matched.Count, whoJudges);
             }
             else
             {
@@ -1561,7 +1659,12 @@ public sealed partial class StackingPipeline(
             matched = remaining;
         }
 
-        if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
+        if (!takeGrade && manifest is not null)
+        {
+            recordedLimits = manifest.GateLimits;
+            logger.LogInformation("  [quality] the {Matched} frames are the manifest's, judged when it was written: neither the gate nor the cloud judge looks at them again", matched.Count);
+        }
+        else if (!takeGrade && (options.Graded is { } gradedBefore ? gradedBefore.QualityRejectSigma : options.QualityRejectSigma) is { } qSigma && qSigma > 0f && matched.Count >= 4)
         {
             var metricsArr = new FrameMetrics[matched.Count];
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
@@ -1662,7 +1765,7 @@ public sealed partial class StackingPipeline(
         // Cloud and twilight, by the viewer's verdict over every graded light of the group (the baselines read the whole group,
         // as the viewer's do over a folder), then applied to the frames still matched.
         var leftOutForCloud = 0;
-        if (!takeGrade && cloudGrades is { Count: > 0 })
+        if (!takeGrade && manifest is null && cloudGrades is { Count: > 0 })
         {
             // The rig's clear nights the viewer keeps (#1976), so a run cloudy from first light to last is judged against them and not
             // against itself, as the viewer judges it. No IExternal (a host with no data folder) judges on the group's own baselines,
@@ -1895,8 +1998,9 @@ public sealed partial class StackingPipeline(
         // (RGGB sensor for Bayer dispatch + enough matched frames for
         // robust R/B coverage); only memory layout differs. Gate them
         // identically.
-        if (options.ForcedStrategy is IntegrationStrategyKind.BayerDrizzle
-            or IntegrationStrategyKind.TilePipelinedDrizzle)
+        // Not where drizzle is opted out (StatesADrizzle): what the stated drizzle needs then says nothing about this group,
+        // which is stacked by another strategy.
+        if (options.StatesADrizzle)
         {
             var drizzleOpts = options.DrizzleOptions ?? new DrizzleOptions();
             var kindName = options.ForcedStrategy.Value;
@@ -1970,6 +2074,39 @@ public sealed partial class StackingPipeline(
             badPixelMask = registrationMask;
         }
 
+        // The reading that waited for the pick, now that a layer debayers. Each light is loaded and calibrated once more as the measure pass did it, the ones left out since
+        // among them (how much larger a colour is drawn is said by them all), so that it is that pass's reading to the bit. A second look at every light is the price of a
+        // wrong guess, and why the reading waits only where a drizzle was likely.
+        async Task ReadWhatWaitedAsync(IntegrationStrategyKind picked, CancellationToken token)
+        {
+            if (demosaicedShifts is null || waiting.Count == 0)
+            {
+                return;
+            }
+            logger.LogInformation("  colour alignment: {Kind} demosaics the lights, so what that leaves of their colours' offsets is read now, on {Count} lights",
+                picked, waiting.Count);
+            var start = StageTimings.Start();
+            var pixels = 0L;
+            foreach (var (light, stars, recorded) in waiting)
+            {
+                var raw = await light.LoadFullAsync(token);
+                pixels += (long)raw.Width * raw.Height;
+                await ReadDemosaicedAsync(light, measuringCalibrator.Apply(raw), stars, recorded, token);
+                progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count, lightList.Count)
+                {
+                    Item = $"{Path.GetFileName(light.Path)}: colours read as the demosaic leaves them",
+                });
+            }
+            timings.Record(StageNames.Measure, start, waiting.Count, pixels);
+            waiting.Clear();
+            var left = SettleDemosaiced(demosaicedShifts);
+            SayWhereDemosaicedWasRead();
+            if (left != Vector3.Zero)
+            {
+                ColourAlignmentReport.LogDemosaiced(logger, left, demosaicedReadingOf.Values.First(static r => r.IsMeasured).Middle.Length());
+            }
+        }
+
         // One layer's worth of integrate-and-write. A comet run emits TWO masters, and they are
         // combinable only if they agree on the reference frame, the canvas origin, the debayer, the
         // rejector and the frame set -- so both come from this one function, differing only in the
@@ -1999,17 +2136,6 @@ public sealed partial class StackingPipeline(
                 CanvasGeometry.ComputeUnionCanvas(layerTransforms, referenceRaw.Width, referenceRaw.Height);
             logger.LogInformation("  [canvas] union bbox = {W}x{H} (origin {X},{Y} in ref space)",
                 outWidth, outHeight, outOriginX, outOriginY);
-
-            // A colour plane shifted onto green lands up to its shift outside the quad the transform alone draws, and a
-            // footprint-staged strategy writes nothing beyond a footprint: widen every one by the longest shift of the group.
-            var footprintMargin = 0;
-            for (var fi = 0; fi < matched.Count; fi++)
-            {
-                footprintMargin = Math.Max(footprintMargin,
-                    Math.Max(ColourShiftsOf(matched[fi].Light.Path).HaloPx, DemosaicedColourShiftsOf(matched[fi].Light.Path).HaloPx));
-            }
-            var (frameFootprints, statsRect, reachedRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
-                layerTransforms, canvasShift, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, footprintMargin);
 
             // One preparation for BOTH producers: load, calibrate for this layer, and take the body
             // out of the raw CFA frame (subtract it, or blank it) before anything debayers or warps.
@@ -2120,58 +2246,10 @@ public sealed partial class StackingPipeline(
                 }
             }
 
-            // Snapshot host + pick strategy. Snapshot factory probes free
-            // RAM + disk; the selector wants those for its budget gate.
-            // SensorType is pulled from the group key (the canonical scan-time
-            // value), not from the reference frame's meta -- they agree by
-            // construction since grouping keys on SensorType, but the group
-            // key is the source of truth for the whole group's invariants.
-            // Drizzle strategies key CanRun off this in their Evaluate.
-            var probe = IntegrationProbe.Snapshot(
-                frameCount: matched.Count,
-                frameWidth: referenceRaw.Width,
-                frameHeight: referenceRaw.Height,
-                channelCount: 3,
-                canvasWidth: outWidth,
-                canvasHeight: outHeight,
-                stagingDir: stagingDir,
-                sensorType: key.CalibrationKey.SensorType,
-                stagingDiskKind: DiskKind.Ssd,
-                interpolation: options.WarpInterpolation,
-                debayer: options.StackDebayerAlg,
-                inOnePlace: BadPixelAccumulator.InOnePlace(transforms, referenceRaw.Width, referenceRaw.Height));
-            // Build the strategy pool. Two reasons to deviate from the default:
-            //   1) --no-bayer-drizzle: filter both drizzle variants out so
-            //      auto-pick falls back to the standard path.
-            //   2) --drizzle-min-frames N (N != 60): replace the default
-            //      drizzle instances with ones constructed against the
-            //      user-overridden minimum, so the auto-pick gate matches
-            //      what the user asked for. Without this, --drizzle-min-frames
-            //      would only affect the pre-strategy gate (which fires
-            //      ONLY on --strategy=BayerDrizzle/TilePipelinedDrizzle),
-            //      leaving the auto-pick path still using the hardcoded 60.
-            // ForcedStrategy still wins either way (the override bypasses
-            // CanRun and the pool entirely), so a user who passes both
-            // --no-bayer-drizzle and --strategy=BayerDrizzle gets drizzle.
-            IEnumerable<IIntegrationStrategy>? pool = null;
-            if (options.DisableBayerDrizzle)
-            {
-                pool = IntegrationStrategySelector.DefaultStrategies()
-                    .Where(s => s.Kind is not IntegrationStrategyKind.BayerDrizzle
-                            and not IntegrationStrategyKind.TilePipelinedDrizzle)
-                    .ToArray();
-            }
-            else if (drizzleMinFrames != DrizzleStrategy.AutoSelectMinFrameCount)
-            {
-                pool = IntegrationStrategySelector.DefaultStrategies()
-                    .Select(s => s.Kind switch
-                    {
-                        IntegrationStrategyKind.BayerDrizzle => (IIntegrationStrategy)new DrizzleStrategy(minFrameCount: drizzleMinFrames),
-                        IntegrationStrategyKind.TilePipelinedDrizzle => new TilePipelinedDrizzleStrategy(minFrameCount: drizzleMinFrames),
-                        _ => s,
-                    })
-                    .ToArray();
-            }
+            // Snapshot host + pick strategy.
+            var probe = ProbeOf(matched.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight,
+                BadPixelAccumulator.InOnePlace(transforms, referenceRaw.Width, referenceRaw.Height));
+            IEnumerable<IIntegrationStrategy>? pool = StrategyPool(options, drizzleMinFrames);
             // A masked layer needs a strategy that (a) consumes the producers above and (b) normalises
             // per frame. Two kinds still fail (a); BayerDrizzle no longer fails (b) (see below) but
             // stays excluded here regardless -- the filter is deliberately conservative pending its
@@ -2240,14 +2318,23 @@ public sealed partial class StackingPipeline(
             {
                 RefuseTilePipelinedWhereItCannotStack(key.CalibrationKey.SensorType);
             }
-            if (colourShifts is { Count: > 0 } && demosaicedShifts is null
-                && selection.Chosen.Kind is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle))
+            if (!DrizzleStrategy.Is(selection.Chosen.Kind))
             {
-                logger.LogWarning(
-                    "  colour alignment: a drizzle was forced, so no demosaiced offsets were read, but this layer picked {Kind}, which debayers; "
-                        + "its planes are not colour-aligned (drop --strategy to let the stack read them)",
-                    selection.Chosen.Kind);
+                await ReadWhatWaitedAsync(selection.Chosen.Kind, token);
             }
+
+            // A colour plane shifted onto green lands up to its shift outside the quad the transform alone draws, and a
+            // footprint-staged strategy writes nothing beyond a footprint: widen every one by the longest shift of the group.
+            // After the pick, for the demosaiced planes' shifts can have waited for it.
+            var footprintMargin = 0;
+            for (var fi = 0; fi < matched.Count; fi++)
+            {
+                footprintMargin = Math.Max(footprintMargin,
+                    Math.Max(ColourShiftsOf(matched[fi].Light.Path).HaloPx, DemosaicedColourShiftsOf(matched[fi].Light.Path).HaloPx));
+            }
+            var (frameFootprints, statsRect, reachedRect) = CanvasGeometry.ComputeFootprintsAndStatsRect(
+                layerTransforms, canvasShift, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, footprintMargin);
+
             logger.LogInformation("  [sink] {Sink} (canvas {GB:F2} GB)", selection.Sink, probe.CanvasBytes / 1e9);
             var sinkFactory = SinkFactories.Create(selection.Sink, stagingDir);
 
@@ -2894,6 +2981,34 @@ public sealed partial class StackingPipeline(
             }
         }
         return byEpoch;
+    }
+
+    /// <summary>
+    /// The strategies a group's pick is made from, or null for the default ones. Two reasons to deviate from the default:
+    /// <list type="number">
+    ///   <item><c>--no-bayer-drizzle</c>: filter both drizzle variants out so auto-pick falls back to the standard path.</item>
+    ///   <item><c>--drizzle-min-frames N</c> (N != 60): replace the default drizzle instances with ones constructed against the
+    ///   user-overridden minimum, so the auto-pick gate matches what the user asked for. Without this, it would only affect the
+    ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c> without <c>--no-bayer-drizzle</c>), leaving the auto-pick path
+    ///   still using the hardcoded 60.</item>
+    /// </list>
+    /// <see cref="StackingOptions.ForcedStrategy"/> wins only where this pool holds it: it then bypasses CanRun, and one the pool does not hold is
+    /// ranked past. So <c>--no-bayer-drizzle</c> with <c>--strategy=BayerDrizzle</c> gets a demosaicing strategy, not a drizzle.
+    /// </summary>
+    private static IIntegrationStrategy[]? StrategyPool(StackingOptions options, int drizzleMinFrames)
+    {
+        if (options.DisableBayerDrizzle)
+        {
+            return [.. IntegrationStrategySelector.DefaultStrategies().Where(static s => !DrizzleStrategy.Is(s.Kind))];
+        }
+
+        return drizzleMinFrames == DrizzleStrategy.AutoSelectMinFrameCount ? null : [.. IntegrationStrategySelector.DefaultStrategies()
+            .Select(s => s.Kind switch
+            {
+                IntegrationStrategyKind.BayerDrizzle => new DrizzleStrategy(minFrameCount: drizzleMinFrames),
+                IntegrationStrategyKind.TilePipelinedDrizzle => new TilePipelinedDrizzleStrategy(minFrameCount: drizzleMinFrames),
+                _ => s,
+            })];
     }
 
     /// <returns>The fit, or null; and where a track given as a file (<see cref="StackingOptions.CometTrack"/>) cannot

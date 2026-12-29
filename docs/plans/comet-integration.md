@@ -403,7 +403,9 @@ Three things must be pinned, in increasing order of how badly they bite:
 1. **The frame list.** A frame the star stack dropped -- `SKIP (too few stars)`, `no quad fit`, or
    `--quality-reject-sigma` -- must not appear in the comet stack, and vice versa. Otherwise the two
    layers have different depth and different noise, and a frame excluded for bad stars is exactly the
-   frame you do not want silently contributing to the other layer.
+   frame you do not want silently contributing to the other layer. (The "vice versa" holds since 2026-12-29: until then
+   the later run judged the manifest's frames a second time, `docs/architecture/stacking-render-pipeline.md`, "The frames of a
+   manifest are not judged again".)
 2. **The per-frame transform.** Artifact 3's starless plates cannot be star-registered at all, so
    their transforms have to come from the originals they were derived from.
 3. **The reference frame.** Picked by composite PSF score INDEPENDENTLY per run. A different
@@ -569,7 +571,7 @@ tianwen dataset tag-site-elevation --path <ROOT> --elevation 74 --expect 120 --a
 **`<ROOT>` is only safe on a single-session folder, and the second box is not one.** The desktop
 archive `C:/temp/astro/2026-08 SV545` carries a second night beside the comet one (Lobster Nebula 354
 lights, SMC 240), so a recursive root run over-reaches in three ways, each of them silent.
-`tag-filter` has **no `--expect` guard**, a card that is absent rather than wrong being the whole
+`tag-filter` runs **without `--expect`** here, a card that is absent rather than wrong being the whole
 point, so it stamps the filter onto those 594 unrelated lights as well. `tag-object` picks up the six
 `PROC` products, which declare `IMAGETYP=LIGHT` and still hold the typo, tagging 141 where this box
 tagged 135. And `tag-site-elevation` sweeps `PROC/` and `MASTER/` too, 1120 frames against the 525

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Enhancement;
@@ -150,13 +151,14 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// debayered + warp-rejected master instead -- e.g. for SPCC
 /// validation against a reference master, or when you specifically
 /// want the standard rejection kernel's outlier handling rather than
-/// drizzle's per-cell coverage map. <see cref="ForcedStrategy"/>
-/// overrides this either way (forcing BayerDrizzle still routes to
-/// the drizzle path even when this flag is true).</param>
+/// drizzle's per-cell coverage map. It wins over a drizzle stated in
+/// <see cref="ForcedStrategy"/>: drizzle is then not among the strategies,
+/// so the pick is made from the others.</param>
 /// <param name="ManifestPath">Path to a <see cref="StackManifest"/> written by an earlier run. When
 /// set it DRIVES the run rather than merely informing it: the frame list, the reference frame and
 /// every per-frame star transform come from the manifest, and measure + register are skipped
-/// entirely.
+/// entirely. Nor are its frames judged again (<paramref name="QualityRejectSigma"/>, <paramref name="RejectCloud"/>):
+/// they were when it was written.
 /// <para>This is what makes a starless layer possible at all. StarXTerminator leaves no point
 /// sources, so a starless plate cannot be star-registered -- it has no quads to match -- and its
 /// transform has to come from the original it was derived from. It is also what keeps two layers
@@ -385,6 +387,13 @@ public sealed record StackingOptions(
     /// follows from its frames and its settings and one step key never holds two masters (#2467).
     /// </summary>
     public bool NominalProbe { get; init; }
+
+    /// <summary>
+    /// Whether a drizzle is stated and may be taken: <see cref="ForcedStrategy"/> names one and <see cref="DisableBayerDrizzle"/> is not
+    /// set. Where both are set the drizzle is not among the strategies, so nothing is asked or waited for on its behalf.
+    /// </summary>
+    [MemberNotNullWhen(true, nameof(ForcedStrategy))]
+    internal bool StatesADrizzle => ForcedStrategy is { } stated && DrizzleStrategy.Is(stated) && !DisableBayerDrizzle;
 
     /// <summary>
     /// RAM, in bytes, the stacker plans its strips and frame cache to (<see cref="MemoryBudget"/>); null plans to what

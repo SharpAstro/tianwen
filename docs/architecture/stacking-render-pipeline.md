@@ -752,7 +752,7 @@ registration transform (dispersion belongs to the optics and the frame's axes, n
   times over its error and moves a colour by 0.05 px in the corner; else the frames are placed by their shifts alone, as before.
 - **Debayered paths** (in-RAM warp producer, `TilePipelined`): each colour plane is warped by `ChannelShifts.Compose`, its own
   translation and its size, then the frame's transform: one resampling, as before. These planes come out of a demosaic that pulled red and blue toward green, so the
-  strategies remove the offsets the demosaic LEFT (a second reading, taken once in the measure pass on the same demosaic the
+  strategies remove the offsets the demosaic LEFT (a second reading, taken on the same demosaic the
   stack uses), not the mosaic's full shift, which would overshoot (AHD keeps about 80 % of red's and 50 % of blue's).
   **Where the colours lie pixels apart a demosaic cannot be put right afterwards:** it has given a small star's red a false core on green, beside its
   own light further out. The second reading follows the core, so at the edge of the 24 mm photo red stays 1.3 px out (1.9 before); moved by all of
@@ -774,16 +774,33 @@ whole run now takes a fifth less processor time, on 80 drizzled ones a quarter l
 manifests came out the same. A grading
 run (`--grade-only`) reads no colours at all, since it places no frame.
 
+**A drizzle does without the second reading** (2026-12-29). It demosaics nothing, so it has no use for what a demosaic leaves of the offsets, and
+reading that was a fifth of the measure pass: 69 of 330 s on 243 lights of 9 megapixels. But which way a stack goes is picked once its lights are
+registered. So the selector is asked before the pass as well, with what is known by then (every light of the group, a canvas of one frame's size, frames that
+lie apart until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
+all, because its frames lie in one place for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
+same to the bit whenever it was read (`ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick`). That costs such a night a second load of every
+light. A comet run does not wait unless a drizzle is forced, since one of its layers is demosaiced as a rule.
+
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
-red, green, blue as x,y pairs, or twelve with the demosaiced reading after them; `null` for an unmeasured frame), and
+red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and
 `ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`
 run (a starless or comet layer) takes a frame's recorded offsets with its recorded transform and does NOT measure that frame on
 its own plate, which for a starless plate has no stars to read: a layer built from a manifest is aligned exactly as the
-original run was, and writes the offsets through to its own manifest. A manifest written before this existed has none, so a
+original run was, and writes the offsets through to its own manifest. Where the manifest is a drizzle's and the layer is demosaiced, the reading it
+lacks is taken on the lights that the manifest names (by path and digest, uncalibrated: a star stands where it stands), and on the run's own frames only
+where those are the lights themselves or the lights are gone: what a star remover leaves of a star passes for one, and is not one. Only where neither
+serves do that layer's colours stay as they were, with a warning. A manifest written before this existed has none, so a
 run measures those frames on its own plates as it always did, which works wherever stars exist and aligns with zero
 elsewhere. The schema version stays 1: an older reader ignores the key, a newer one reads its absence as `null`.
 `StackManifestTests` pins the round trip and the old file, and `ColourAlignmentStackingTests.AManifestRunUsesTheRecordedOffsetsAndDoesNotMeasure`
 pins the reuse with a manifest whose offsets were swapped for ones that correct nothing.
+
+**The frames of a manifest are not judged again** (2026-12-29). They were judged when it was written, and a `--manifest` run stacks every one of them that it finds: neither
+the star-quality gate nor the cloud judge looks at them, and the run records the manifest's own gate lines as its own. Until then both judged the layer once more. Over the
+lights themselves that drew tighter lines round the survivors, and of starless plates it left out each one on which no star at all was found (8 of 19 in a made-up
+night): two layers of one night, of different depth. A light left out by hand or by a Grade step still goes.
+`StackingCloudEmptiedGroupTest.ARunDrivenByAManifestStacksItsFramesAndDoesNotJudgeThemAgain` pins it for both judges.
 
 **Not here:** the dataset's bake (`SessionRegistrar`) aligns no colours, neither by a shift nor by their size: its masters keep them where the lens
 put them, which is the dataset owner's to change.
