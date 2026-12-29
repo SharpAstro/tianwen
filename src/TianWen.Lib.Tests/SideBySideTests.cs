@@ -167,6 +167,35 @@ public class SideBySideTests
         work.HasBegun(5).ShouldBeFalse();
     }
 
+    /// <summary>
+    /// Work does not end the moment it is told to stop: a light is loaded to its end, say. Until it has ended nobody is told that all is over, or a caller would go on beside work that
+    /// still holds its pictures. A failure and a cancel end in the same place as a caller that stops asking.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task WorkThatIsSlowToStopIsWaitedFor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously), letGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var results = SideBySide.SelectAsync([0, 1], 2, async (item, _) =>
+        {
+            if (item == 1)
+            {
+                begun.SetResult();
+                await letGo.Task;
+            }
+            return item;
+        }, ct).GetAsyncEnumerator(ct);
+        (await results.MoveNextAsync()).ShouldBeTrue();
+        await begun.Task;
+
+        // Nobody listens to the stop here, so the only thing left to wait for is the work itself: an end that does not wait for it is there at once.
+        var end = results.DisposeAsync().AsTask();
+        end.IsCompleted.ShouldBeFalse("the second one is still at work");
+
+        letGo.SetResult();
+        await end;
+    }
+
     [Fact]
     public async Task NothingToWorkOnIsNothing()
         => (await SideBySide.SelectAsync(Array.Empty<int>(), 4, static (_, _) => Task.FromResult(1), TestContext.Current.CancellationToken)
