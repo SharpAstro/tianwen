@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -95,7 +96,7 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
             hdu.Header.AddValue("BSCALE", 1.0, "scaling to 16bit");
         }
 
-        hdu.Header.AddValue("DATE", Night.AddDays(days).AddHours(10).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss"), "creation date of " + kind);
+        hdu.Header.AddValue("DATE", Night.AddDays(days).AddHours(10).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), "creation date of " + kind);
         hdu.Header.AddValue("SOFTWARE", "Astro Pixel Processor by Aries Productions", "software");
         hdu.Header.AddValue("CALFRAME", kind, "");
         hdu.Header.AddValue("INSTRUME", "Synth", "");

@@ -186,8 +186,8 @@ namespace TianWen.Lib.Tests
         public void Flat_AFinishedOneStandsBehindTheRawFramesOfItsNight_AndBeforeThoseOfAnotherWeek()
         {
             var raw = Set(Frame(FrameType.Flat, 1, 20, when: Now.AddHours(8)));
-            // A capture's hour is not always kept: this one's card says the day alone.
-            var finished = Set(Frame(FrameType.Flat, 1, 20, when: Now.Date, isMaster: true, path: "MF-IG.fits"));
+            // A capture's hour is not always kept: this one's card says the day alone, which is its midnight.
+            var finished = Set(Frame(FrameType.Flat, 1, 20, when: Now.AddHours(-12), isMaster: true, path: "MF-IG.fits"));
             var older = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(-7)));
 
             Flat([raw, finished, older], Lights(Now)).ShouldBeSameAs(raw);

@@ -735,6 +735,13 @@ the resolver and the coverage report alike), and flats rank filter, proof tier, 
 then gain and temperature as a tie-break. Pinned by `CalibrationResolverTests` and
 `CalibrationEpochsTests`; seven of the new tests fail with the old grouping and ranking restored.
 
+**`tianwen stack` kept its own ranking of flats until 2026-12-29** (#590): only the grouping above was shared, and its matcher still
+charged a flat ten a degree and one a year. The order is one now (`CalibrationResolver.FlatRank`), and so is the choice of a flat's own
+offset (`FlatPedestalScore`). A folder of one night was never touched by it; a folder of many took another flat than the night's own
+on 23 of the owner's 51 nights with more than one flat of their camera and filter. Pinned by `StackingMasterMatchTests`, one of which holds the
+stack's choice to the bake's over 300 made-up shelves of flats. What stays: a group of lights of several nights takes ONE flat, and flats
+shot at one exposure (to three figures) within 30 days at one temperature are ONE master, whichever nights they are of, in both paths.
+
 **Exposure split a flat run the same way.** The key compares exposure exactly and a flat wizard
 steps it while settling: the SV605CC's 2025-12-20 L-Quad run was 46 frames at 0.47768 s and 3 at
 0.47808 s, two groups slugged alike, and two sessions took the 3-frame one. The grouping key is one

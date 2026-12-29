@@ -323,6 +323,10 @@ the planetary stacker.
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
   scan guesses a kind of its own.
+- **A flat is chosen by its filter, its telescope and its days from the lights, never by its temperature** (`CalibrationResolver.FlatRank`, the
+  bake's and the stack's one order, #590).
+- **Another program's finished master is a candidate of its own, taken as it is and never combined with raw frames** (`FinishedMaster`,
+  `MasterSet.IsFinished`, #682): its scale and its colour pattern are the raw frames', never its own cards'.
 - Never re-ingest our own outputs. A light's `CALSTAT` is a read guard.
 - **A stack, its maps and a calibration master name the program that wrote them** (`SWCREATE`: the writer, then `BuildInfo.Program`, #3017), and so does a new writer; the card decides nothing.
 - **Colour planes are placed on green per frame through `Image.ChannelOffsets`**, never measured elsewhere: by a shift, the frame's, and by how much larger

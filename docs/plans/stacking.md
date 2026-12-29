@@ -643,8 +643,11 @@ Mean-vs-median combine: bias and dark masters tolerate mean (high-frame-count,
 near-Gaussian noise). Flat masters use median to reject star ghosts and
 particles on the sensor.
 
-Foreign (third-party) masters: the dataset bake ingests them (`MasterCache.LoadForeignMasterAsync`), but
-`tianwen stack` skips every `IMAGETYP=MASTER*` frame at scan time. Tracked by #682.
+Finished masters of another program (Astro Pixel Processor, PixInsight's FITS files, N.I.N.A.) are taken as they are, by the
+dataset bake and since 2026-12-29 by `tianwen stack` too (#682): never combined with raw frames, brought to their scale and
+colour pattern by one loader (`FinishedMaster`), and candidates beside the masters we build. How:
+[stacking-render-pipeline.md](../architecture/stacking-render-pipeline.md), "Which flat the lights take, and another program's
+finished masters". Not read: `.xisf` files, and a master of Siril, which states the kind of its frames and no word that it is one.
 
 ### Phase 4: Calibration
 
@@ -653,8 +656,9 @@ offset (e.g. 100 ADU equivalent) before subtraction to avoid negative pixels
 when dark mean > light background. Track the pedestal in `Image.Pedestal`
 field (already exists) so downstream stretch / stats math can subtract it.
 
-Flat choice at stack time: `StackCalibration.Match` still ranks a flat by temperature before its night
-(the defect the dataset bake's `BestFlat` fixed). Tracked by #590.
+Flat choice at stack time: by filter, telescope and days from the lights, the dataset bake's own order
+(`CalibrationResolver.FlatRank`), since 2026-12-29 (#590). Before, a flat was priced ten a degree and one a year. One group of
+lights takes one flat, whatever number of nights it is of.
 
 ### Phase 7: SigmaClipRejector
 

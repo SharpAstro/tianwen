@@ -3133,7 +3133,7 @@ public sealed partial class StackingPipeline(
             //     is exactly how processed outputs in an adjacent output-*/ dir
             //     get partitioned into ghost MasterGroupKey buckets and silently
             //     re-stacked.
-            // Default policy is to drop both. IncludeIntegrations opts in for
+            // Default policy is to drop all three. IncludeIntegrations opts in for
             // two-stage mosaic stacking where each panel is integrated
             // separately, then the panel masters are re-stacked.
             // A finished calibration master is none of them: here is only one that
@@ -3257,6 +3257,8 @@ public sealed partial class StackingPipeline(
             _calibrationFramesBefore += list.Count;
             void Tick(StackingProgress tick) => progress?.Report(tick with { RunShareFrom = shareFrom, RunShareSpan = shareSpan });
             var masterPath = Path.Combine(mastersDir, planned.FileName);
+            // Another program's finished master as it was read, which is held here no longer: it is this list's from now on, or its file's is.
+            var finished = planned.IsFinished && _finishedMasters.Remove(list[0].Path, out var read) ? read : null;
 
             // Cache hit: a master from a previous run, trusted only when it declares THIS set of
             // frames. A master is a pure function of its inputs and the builder, but its NAME
@@ -3303,7 +3305,8 @@ public sealed partial class StackingPipeline(
                 Unit = "strip",
                 Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
             }));
-            var master = planned.IsFinished ? _finishedMasters[list[0].Path] : await builder(planned, reads, combines, ct);
+            var master = !planned.IsFinished ? await builder(planned, reads, combines, ct)
+                : finished ?? throw new InvalidOperationException($"{list[0].Path} is a finished master that was never read, and one is not built of itself.");
             masters.Add((planned, master));
             // Shared provenance cards (SWCREATE + DATE-BEG/DATE-END): this write had the same
             // defect the dataset cache had -- the master inherited its subs' SWCREATE and
