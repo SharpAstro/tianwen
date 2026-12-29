@@ -3724,3 +3724,51 @@ Where a thin border sets the black point (the two eval-bake masters), the option
 harder, which the shipped weights never saw: the denoiser moves the sky a third of a sigma and its bound holds 1.5 to 3
 times as many pixels. So the option is a training switch, as the contract makes it: forced on the shipped models it is
 another domain. An autocropped frame barely moves.
+
+### 2026-12-30: does it dim faint stars?
+
+Every trial of a network that stacks (December 2026) left the faintest stars with about two thirds of their light. That read like a fault which the
+denoiser we ship might share: it had only ever been scored on peaks of eight times the noise and more. A low number is no fault by itself, though. Where a
+star stands little over the noise, whoever shows what is likely shows less than the star has, for some of such places hold none. So the question is whether
+the shipped model dims faint stars **more than it has to**.
+
+**How it is read** (`training/denoise/faint_light.py`; no training, no truth needed). A night is stacked twice from different photos, every second one each,
+so the two stacks A and B have no noise in common. A goes through the program as a user's stack does (`tianwen image sharpen A --ai-backend tianwen
+--no-gradient --no-deconv --no-recombine`: the stars are taken out, the rest is denoised, the stars go back). B is never denoised and is the judge:
+
+- **kept**: the light in A of the stars that B shows, after the denoiser over before it, by how far a star stands over B's noise;
+- **the best guess**: what B has on average where A shows so much light, taken for every star's own light in A. Whoever knows no more of a star than how
+  bright A shows its place cannot keep more and be right on average;
+- **real**: of the light that a picture shows as stars, how much B has there.
+
+| night | read | 3 to 4 | 4 to 6 | 6 to 9 | 9 to 14 | 14 to 25 | 25 to 60 |
+|---|---|---|---|---|---|---|---|
+| Christmas Tree Cluster 2025-12-27, narrowband, demosaiced (56 and 54 photos) | best guess | 0.886 | 0.958 | 0.986 | 0.998 | 1.002 | 0.999 |
+| | **kept** | **0.906** | **0.958** | **0.986** | **0.999** | **1.002** | **1.003** |
+| | real, stack / denoised | 0.87 / 0.97 | 0.93 / 0.98 | 0.96 / 0.98 | 0.98 / 0.99 | 0.99 / 0.99 | 0.99 / 0.99 |
+| Running Chicken Nebula 2026-01-18, narrowband, drizzled (44 and 43) | best guess | 0.982 | 0.991 | 0.996 | 0.998 | 1.000 | 1.000 |
+| | **kept** | **0.973** | **0.988** | **0.996** | **0.999** | **0.999** | **0.999** |
+| | real, stack / denoised | 0.97 / 1.00 | 0.98 / 1.00 | 0.99 / 0.99 | 0.99 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+| Small Magellanic Cloud 2023-07-29, broadband, drizzled (41 and 41) | best guess | 0.964 | 0.984 | 0.994 | 0.999 | 1.001 | 1.002 |
+| | **kept** | **0.945** | **0.963** | **0.982** | **0.993** | **0.998** | **1.000** |
+| | real, stack / denoised | 0.94 / 1.01 | 0.97 / 1.02 | 0.99 / 1.01 | 0.99 / 1.00 | 1.00 / 1.00 | 1.00 / 1.00 |
+
+The errors are 0.003 and less (a block of the sky left out at a time), 0.005 for "real" in the faintest class. The best guess of the faintest class is good
+to about 0.03, by made-up skies whose stars are known. From pixel to pixel 0.08, 0.09 and 0.15 of the grain is left. A plain blur of 1 px, which leaves more
+(0.19 to 0.21), keeps 0.62 to 0.76 of every star.
+
+**Read: hardly.** On the two narrowband nights the program keeps what can be kept, to a hundredth. On the crowded broadband one it stays 0.01 to 0.02 under
+it up to nine times the noise, and above that it keeps nearly all. Nothing comes near the third that the stacking networks lost. What it still shows as faint
+stars is truer than in the stack: there up to 13 % of the faintest class's light was noise.
+
+**Why:** the star remover takes even these stars out before the denoiser runs, and they go back as they were. The plate that the denoiser is given holds
+3 to 10 % of the light of the faintest class and 1 to 6 % of the next. Of that it leaves next to nothing on the first two nights and four tenths on the third,
+and what it takes there is the whole loss. Close-ups of the faintest stars show the same: in the picture of what changed there is noise, and no mark where a
+star is.
+
+**What follows:** nothing worth a training is to be won by making the denoiser keep more faint light, as long as the program takes the stars out first. Not
+read here: a picture denoised with its stars in, the faint light of nebulae, and a stack of a handful of photos.
+
+**A trap for the next one who measures:** the enhance multiplies a broadband stack's white balance into its planes before it denoises, so held against the
+stack itself every star of the third night had lost a third of its light, bright ones too. The picture to hold a denoiser against is the one it was given
+(the program's own plates put back together).
