@@ -147,6 +147,17 @@ class FaintLight(unittest.TestCase):
         ratio = self.real("with stars made up")[faint_light.CLASSES.index((6, 9))]
         self.assertAlmostEqual(ratio[0], lights[~made_up].sum() / lights.sum(), delta=.06)
 
+    def test_a_white_balance_that_one_of_the_two_was_given_changes_nothing(self):
+        # As the enhance does it to a broadband stack before it denoises: the pictures are held against the balanced A, and B is the stack as it was.
+        balance, other = np.array([.4, .7, 1.])[:, None, None], solved(turn=.004, down=7.3 + .8, right=-4.6 - .6)
+        balanced = faint_light.measure(self.a * balance, solved(), self.other, other, {"eaten": self.eaten * balance})
+        the_same = faint_light.measure(self.a * balance, solved(), self.other * balance, other, {"eaten": self.eaten * balance})
+        np.testing.assert_allclose(balanced["stars"], the_same["stars"], atol=2, err_msg="a star on the edge of a class may fall on either side of it")
+        for one, two in ((balanced["best_guess"]["kept"], the_same["best_guess"]["kept"]), (balanced["a_as_it_is"]["real"], the_same["a_as_it_is"]["real"]),
+                         (balanced["pictures"]["eaten"]["kept"]["star"], the_same["pictures"]["eaten"]["kept"]["star"])):
+            np.testing.assert_allclose([o[0] for o in one[:3]], [o[0] for o in two[:3]], atol=2e-3)
+        self.assertGreater(balanced["best_guess"]["kept"][3][0], .95)
+
     def test_two_fields_that_have_nothing_in_common_are_refused(self):
         random = np.random.default_rng(9)
         elsewhere = sky(random.uniform(8, SIZE - 8, (60, 2)), np.full(60, .3))[None].repeat(3, 0) + random.normal(size=(3, SIZE, SIZE)) * NOISE

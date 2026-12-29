@@ -27,9 +27,11 @@ most of the places are B's noise and no star. They add nothing to the sums there
 from pixel to pixel ("grain") and of the noise that a star of this width has to stand out from, and a plain blur of A that leaves as little grain: what a
 denoiser has to beat.
 
-    python faint_light.py A.fits B.fits denoised=A_denoised.fits enhanced=A_denoised-starless.fits+A_stars.fits --json out.json
+    python faint_light.py A_starless.fits+A_stars.fits B.fits enhanced=A_denoised-starless.fits+A_stars.fits --json out.json
 
-A picture may be the sum of several plates (file+file), all on A's grid. A and B need a plate solution each (tianwen stack writes one).
+A is the picture as the denoiser was given it. That is not always the stack: tianwen's enhance first multiplies a broadband stack's white balance into its
+planes, which dims a red star without any denoiser, so its own plates put back together are A. B needs no such care, for each of its planes is brought to the
+brightness of A's. A picture may be the sum of several plates (file+file), all on A's grid. A and B need a plate solution each (tianwen stack writes one).
 """
 import argparse
 import json
@@ -145,6 +147,20 @@ def lay_on(stars_b, stars_a, header_b, header_a):
     return (lambda q: with_one(solved(q)) @ fit), float(np.sqrt(np.mean(off ** 2)))
 
 
+def as_bright_as(a, header_a, ok_a, b, header_b, ok_b):
+    """B with each plane as bright as A's, by the stars both show clearly: the two may differ by a white balance, and were not taken through the same air."""
+    maps = [light(p.mean(0), 1.2) for p in (a, b)]
+    clear_a, clear_b = (peaks(m, 40 * noise_of(m[ok]), ok) for m, ok in zip(maps, (ok_a, ok_b)))
+    places = lay_on(clear_a, clear_b, header_a, header_b)[0](clear_a)
+    seen = nd.map_coordinates(ok_b.astype(np.float32), places.T, order=0, cval=0) > 0
+    clear_a, places = clear_a[seen], places[seen]
+    ratios = []
+    for plane_a, plane_b in zip(a, b):
+        there = nd.map_coordinates(light(plane_b, 1.2), places.T, order=3)
+        ratios.append(light(plane_a, 1.2)[clear_a[:, 0], clear_a[:, 1]].sum() / there.sum())
+    return b * np.array(ratios, np.float32)[:, None, None]
+
+
 def kept(after, before, block):
     """The ratio of two sums and its error, by leaving out one block of the sky after the other."""
     _, at = np.unique(block, return_inverse=True)
@@ -156,7 +172,9 @@ def kept(after, before, block):
 def measure(a, header_a, b, header_b, pictures, seed=1):
     """pictures: name -> planes on A's grid. Everything is read on the mean of the planes, and at a star's own width on each plane too."""
     ok_a, ok_b = has_data(a), has_data(b)
-    mean_a, mean_b = np.nan_to_num(a.mean(0)), np.nan_to_num(b.mean(0))
+    a = np.nan_to_num(a)
+    b = as_bright_as(a, header_a, ok_a, np.nan_to_num(b), header_b, ok_b)
+    mean_a, mean_b = a.mean(0), b.mean(0)
     width = star_width(mean_b, ok_b)
     map_a, map_b = light(mean_a, width), light(mean_b, width)
     sigma_a, sigma_b = noise_of(map_a[ok_a]), noise_of(map_b[ok_b])
@@ -188,15 +206,11 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
     empty = empty[within(ok_a, empty)].round()
     block = block_of(places)
 
-    # B's light at places of A, read between its pixels by a curve and not a straight line, which would cut the tops off the stars. In A's units: the two were not
-    # taken through the same air to the last per cent.
+    # B's light at places of A, read between its pixels by a curve and not a straight line, which would cut the tops off the stars.
     curve_b = nd.spline_filter(map_b.astype(np.float64))
 
     def in_b(q):
         return nd.map_coordinates(curve_b, to_b(q).T, order=3, prefilter=False)
-
-    clear = clear_a[within(ok_b, to_b(clear_a))]
-    of_a = float(map_a[clear[:, 0], clear[:, 1]].sum() / in_b(clear).sum())
 
     def shown(plane):
         """The stars a picture shows itself, class by class: how many, and how much of their light is real."""
@@ -206,7 +220,7 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
         lights = own[tops[:, 0], tops[:, 1]]
         far = away_from_bright(tops, lights / sigma_a)
         tops, lights = tops[far], lights[far]
-        there, blocks = in_b(tops) * of_a, block_of(tops)
+        there, blocks = in_b(tops), block_of(tops)
         picked = [(lights >= low * sigma_a) & (lights < high * sigma_a) for low, high in CLASSES]
         return {"shown": [int(c.sum()) for c in picked], "real": [kept(there[c], lights[c], blocks[c]) if c.sum() >= 50 else None for c in picked]}
 
@@ -219,7 +233,7 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
     pictures = {name: np.nan_to_num(planes) for name, planes in pictures.items()}
     if pictures:
         least = min(grain(p.mean(0)) for p in pictures.values())
-        blurred = {f"blur {s:g} px": np.stack([nd.gaussian_filter(p, s) for p in np.nan_to_num(a)]) for s in BLURS}
+        blurred = {f"blur {s:g} px": np.stack([nd.gaussian_filter(p, s) for p in a]) for s in BLURS}
         name = min(blurred, key=lambda n: abs(grain(blurred[n].mean(0)) - least))
         pictures[name] = blurred[name]
 
@@ -227,7 +241,7 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
     anywhere = np.argwhere(ok_a)
     anywhere = anywhere[random.permutation(len(anywhere))[:ANYWHERE]]
     anywhere = anywhere[within(ok_b, to_b(anywhere))]
-    guess = best_guess(map_a[anywhere[:, 0], anywhere[:, 1]], in_b(anywhere) * of_a, sigma_a)
+    guess = best_guess(map_a[anywhere[:, 0], anywhere[:, 1]], in_b(anywhere), sigma_a)
     own = nd.map_coordinates(map_a.astype(np.float64), places.T, order=3)
     nothing = map_a[empty[:, 0].astype(int), empty[:, 1].astype(int)]
 
@@ -239,7 +253,7 @@ def measure(a, header_a, b, header_b, pictures, seed=1):
     def lights(planes):
         return {way: read(light(planes.mean(0) if plane is None else planes[plane], w), places) for way, (w, plane) in ways.items()}
 
-    before, grain_a, noise_a = lights(np.nan_to_num(a)), grain(mean_a), noise(mean_a)
+    before, grain_a, noise_a = lights(a), grain(mean_a), noise(mean_a)
     classes = [(height >= low) & (height < high) for low, high in CLASSES]
     result = {"star_width_px": width, "a_lies_on_b_px": fits_to, "stars": [int(c.sum()) for c in classes], "empty_places": len(empty),
               "a_over_its_noise": [float(before["star"][c].mean() / noise_a) if c.any() else None for c in classes],
