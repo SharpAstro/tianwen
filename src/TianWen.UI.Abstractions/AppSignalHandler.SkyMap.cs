@@ -257,7 +257,7 @@ namespace TianWen.UI.Abstractions
                     plannerState.SiteLatitude, plannerState.SiteLongitude,
                     SkyMapViewingUtc(),
                     sig.ScreenX, sig.ScreenY, sig.Modifiers,
-                    plannerState.Proposals, plannerState.Comets);
+                    plannerState.Proposals, plannerState.Comets, sig.Named);
 
                 skyMapState.NeedsRedraw = true;
                 appState.NeedsRedraw = true;

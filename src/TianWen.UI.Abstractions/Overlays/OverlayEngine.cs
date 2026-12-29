@@ -832,8 +832,10 @@ public static class OverlayEngine
                         continue;
                     }
 
+                    // An association carries the star sign in its type and is no star: held to the stars' cutoff, the Coathanger
+                    // and M24 were on no view wider than two degrees.
                     var isExtended = IsExtendedObjectType(obj.ObjectType);
-                    var isStar = IsStarType(obj.ObjectType);
+                    var isStar = !isExtended && IsStarType(obj.ObjectType);
 
                     if (!isExtended && !isStar)
                     {
@@ -1376,8 +1378,10 @@ public static class OverlayEngine
                         continue;
                     }
 
+                    // An association carries the star sign in its type and is no star: held to the stars' cutoff, the Coathanger
+                    // and M24 were on no view wider than two degrees.
                     var isExtended = IsExtendedObjectType(obj.ObjectType);
-                    var isStar = IsStarType(obj.ObjectType);
+                    var isStar = !isExtended && IsStarType(obj.ObjectType);
 
                     // Pin recognition has to cover obj.Index (canonical), catIdx (the spatial-grid
                     // key we happened to enter on), AND any cross-refs -- otherwise a pinned target

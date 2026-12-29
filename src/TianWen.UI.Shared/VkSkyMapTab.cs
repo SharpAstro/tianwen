@@ -816,11 +816,11 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
             }
 
             // Hit-test the label's bounding box (not the individual glyphs): clicking the
-            // text selects the same object a click on its marker would. We synthesize a
-            // click-select at the object's own screen position so the existing nearest-object
-            // resolver (SkyMapClickSelectSignal -> SelectObjectByClick) runs unchanged -- one
-            // path, no duplicate resolution. Skip near-invisible labels (faded out at wide
-            // FOV) so there are no phantom hit targets, and require a measured text width.
+            // text selects the object it names. We synthesize a click-select at the object's own
+            // screen position that says which object that is (SkyMapClickSelectSignal.Named), so
+            // nothing is searched for at a point where a smaller one may lie. Skip near-invisible
+            // labels (faded out at wide FOV) so there are no phantom hit targets, and require a
+            // measured text width.
             if (labelAlpha > 0.15f && maxLineW > 0f && item.LabelLines.Count > 0)
             {
                 var labelH = item.LabelLines.Count * lineH;
@@ -1255,10 +1255,10 @@ public sealed unsafe class VkSkyMapTab(VkRenderer renderer) : SkyMapTab<VulkanCo
         return ms;
     }
 
-    // A label's click: select at the item, wherever it is by then. In a method of its own so the closure is made
+    // A label's click: select the item it names, wherever it is by then. In a method of its own so the closure is made
     // when a label first needs one, not on every pass of the loop that asks.
     private Action<InputModifier> SelectOnClick(OverlayItem item)
-        => _ => EmitSelectAt(item.ScreenX, item.ScreenY, InputModifier.None);
+        => _ => EmitSelectAt(item.ScreenX, item.ScreenY, InputModifier.None, item.Index);
 
     // The reserved label footprints as one number, for the placement's key: the mount's reticle moves, and a label
     // placed around where it WAS is placed wrongly.

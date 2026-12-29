@@ -398,16 +398,17 @@ namespace TianWen.UI.Abstractions
                     // GEOMETRIC nearest-object search at the click point, and the label is drawn OFFSET from
                     // the marker, so without a bridge a label click lands too far from the marker's screen
                     // position to hit -- "clicking the label doesn't select" (web-only, since only the CPU
-                    // primitive path lacked it). Re-synthesize the click at the object's own screen position
-                    // so the existing resolver (SkyMapClickSelectSignal -> SelectObjectByClick) runs
-                    // unchanged. Skip nearly-faded labels so there are no phantom hit targets.
+                    // primitive path lacked it). The click goes out at the object's own screen position and
+                    // names the object, so what opens is what the label says and not the smallest thing at
+                    // that point. Skip nearly-faded labels so there are no phantom hit targets.
                     if (a > 0.15f && maxLineW > 0f && item.LabelLines.Count > 0)
                     {
                         var objX = item.ScreenX;
                         var objY = item.ScreenY;
+                        var named = item.Index;
                         RegisterLabel(lx, ly, maxLineW, labelH,
                             new HitResult.ButtonHit($"SkyMapObjectLabel:{item.LabelLines[0]}"),
-                            _ => EmitSelectAt(objX, objY, InputModifier.None));
+                            _ => EmitSelectAt(objX, objY, InputModifier.None, named));
                     }
                 },
                 reservedRegions: LabelReservations(), pictureMarkWidth: pictureMarkWidth, placeFirst: State.HostSelection?.Index);

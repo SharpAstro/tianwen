@@ -1001,6 +1001,14 @@ An object without a name goes by its Messier number where it has one, as its pan
 target is always named, and takes nobody's place; the host's selection is placed first, as before. The 183 stars of the Bright
 Star Catalogue whose row lacks a magnitude ("49 Leo", "10 Vir") were named over half the sky and count as magnitude 5 now.
 
+**A written name opens the object it names** (`SkyMapClickSelectSignal.Named`), on the desktop, in the browser and in the viewer. The
+name's click used to go out as a click at the middle of its marker, where the smallest thing wins: "Tadpoles Nebula" opened Sh2-236,
+half an arcminute beside its middle. A click on the marker itself still takes the smallest object drawn there, but never an entry for the
+same object from another catalogue, nor a star that is no nearer.
+
+**An association is no star**, though its type carries the star sign ("As*"). Held to the brightness a star needs, M24 and the Coathanger,
+the only two bright ones, were on no map wider than two degrees, while a click on the empty spot still opened them.
+
 `TheNamesThinOutAsTheMapIsZoomedOut` draws both panes at four fields from the real catalogue.
 
 **An object of unknown size is a dot zoomed out, and a ring close in** (`OverlayCandidateMarker.Circle.RadiusPx`). SIMBAD has no size for

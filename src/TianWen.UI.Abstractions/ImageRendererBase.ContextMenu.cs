@@ -798,7 +798,12 @@ namespace TianWen.UI.Abstractions
                 return true;
             }
 
-            var (obj, idx) = hit;
+            return TrySelect(state, hit.Object, hit.Index);
+        }
+
+        /// <summary>Selects one catalogue object. False when it is the selected one already.</summary>
+        private bool TrySelect(ViewerState state, CelestialObject obj, CatalogIndex idx)
+        {
             var selection = BuildSelectionPanelData(obj, idx);
 
             if (state.SelectedObject == selection)

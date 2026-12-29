@@ -681,6 +681,8 @@ public static class SkyMapSearchActions
     /// forces a point-source pick (a star under an enclosing DSO ellipse). Returns true when
     /// something was selected.
     /// </summary>
+    /// <param name="named">The object of the written name that was clicked (<see cref="SkyMapClickSelectSignal.Named"/>), which is
+    /// opened as it is; null for a click on the map, which is resolved by its place.</param>
     public static bool SelectAtScreenPoint(
         SkyMapState skyMap,
         ICelestialObjectDB db,
@@ -689,7 +691,8 @@ public static class SkyMapSearchActions
         float screenX, float screenY,
         InputModifier modifiers,
         ImmutableArray<ProposedObservation> proposals,
-        ICometRepository? comets = null)
+        ICometRepository? comets = null,
+        CatalogIndex? named = null)
     {
         var rect = skyMap.LastContentRect;
         if (rect.Width <= 0 || rect.Height <= 0)
@@ -701,6 +704,11 @@ public static class SkyMapSearchActions
         var cx = rect.X + rect.Width * 0.5f;
         var cy = rect.Y + rect.Height * 0.5f;
         var site = SiteContext.Create(siteLat, siteLon, viewingUtc);
+
+        if (named is { } index && TryOpenCatalogObject(skyMap.Search, db, index, siteLat, siteLon, viewingUtc, site))
+        {
+            return true;
+        }
 
         return SelectObjectByClick(
             skyMap.Search, skyMap, db,
@@ -797,16 +805,22 @@ public static class SkyMapSearchActions
                 return true;
 
             default:
-                if (!db.TryLookupByIndex(resolved.Index, out var obj))
-                {
-                    return false;
-                }
-
-                search.InfoPanel = SkyMapInfoPanelData.FromCatalogObject(
-                    obj, siteLat, siteLon, viewingUtc, site,
-                    ResolveShape(db, resolved.Index), db);
-                return true;
+                return TryOpenCatalogObject(search, db, resolved.Index, siteLat, siteLon, viewingUtc, site);
         }
+    }
+
+    private static bool TryOpenCatalogObject(
+        SkyMapSearchState search, ICelestialObjectDB db, CatalogIndex index,
+        double siteLat, double siteLon, DateTimeOffset viewingUtc, in SiteContext site)
+    {
+        if (!db.TryLookupByIndex(index, out var obj))
+        {
+            return false;
+        }
+
+        search.InfoPanel = SkyMapInfoPanelData.FromCatalogObject(
+            obj, siteLat, siteLon, viewingUtc, site, ResolveShape(db, index), db);
+        return true;
     }
 
     /// <summary>

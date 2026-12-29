@@ -662,6 +662,22 @@ public class OverlayEngineTests
         item.Marker.RadiusPx.ShouldBe(8f * layout.DpiScale, 1e-4f, "the same circle, at the same size");
     }
 
+    // On a frame more than five degrees wide a star has to be of magnitude 1 to be marked, and an extended object of 10.5. An association
+    // is the second, whatever the star sign in its type says.
+    [Theory]
+    [InlineData(ObjectType.Association, 1)]
+    [InlineData(ObjectType.Star, 0)]
+    public void ComputeOverlays_AssociationOnAWideFrame_IsNotHeldToTheStarsCutoff(ObjectType type, int marked)
+    {
+        var obj = new CelestialObject(
+            CatalogIndex.NGC1976, type, 5.0, -2.0, Constellation.Orion, (Half)4.5, Half.NaN, Half.NaN, new HashSet<string>());
+        var db = new FakeCelestialObjectDB(obj, gridRA: 5.0, gridDec: -2.0);
+        var layout = new ViewportLayout(1920, 1080, 1000, 1000, 0.25f, (0, 0), 0, 40, 1920, 1000, 1.0f);
+        OverlayEngine.ViewFieldArcmin(layout, MakeSimpleWCS()).ShouldBeGreaterThan(300.0);
+
+        OverlayEngine.ComputeOverlays(layout, MakeSimpleWCS(), db, (_, _) => 50f, 18f).Count.ShouldBe(marked);
+    }
+
     [Fact]
     public void ComputeOverlays_CrossIndexDuplicate_IsDeduped()
     {

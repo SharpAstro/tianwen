@@ -540,8 +540,11 @@ public readonly record struct SkyMapSearchCommitSignal;
 /// Ctrl forces a point-source ("prefer the star") pick so a click inside a large
 /// extended-object ellipse (e.g. an IC nebula) can still select a star underneath it
 /// instead of being swallowed by the enclosing shape.</para>
+/// <para><see cref="Named"/> is the object of a written name that was clicked. A name opens what it says, whatever else lies
+/// where its marker is, so nothing is searched for.</para>
 /// </summary>
-public readonly record struct SkyMapClickSelectSignal(float ScreenX, float ScreenY, InputModifier Modifiers = InputModifier.None);
+public readonly record struct SkyMapClickSelectSignal(
+    float ScreenX, float ScreenY, InputModifier Modifiers = InputModifier.None, TianWen.Lib.Astrometry.Catalogs.CatalogIndex? Named = null);
 
 /// <summary>
 /// Toggle an object in <see cref="PlannerState.Proposals"/> from the sky map

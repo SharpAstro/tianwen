@@ -1362,7 +1362,7 @@
             var viewingUtc = (_state.PlanningDate?.ToUniversalTime() ?? Time.GetUtcNow()) + skyState.TimeOffset;
             SkyMapSearchActions.SelectAtScreenPoint(
                 skyState, Db, _state.SiteLatitude, _state.SiteLongitude, viewingUtc,
-                sig.ScreenX, sig.ScreenY, sig.Modifiers, _state.Proposals, _state.Comets);
+                sig.ScreenX, sig.ScreenY, sig.Modifiers, _state.Proposals, _state.Comets, sig.Named);
             skyState.NeedsRedraw = true;
             // Deferred for the same reason ViewInPlannerSignal defers its switch: this runs inside
             // RenderFrame's bus pump and NavigateTo raises LocationChanged synchronously.

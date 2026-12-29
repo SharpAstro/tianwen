@@ -181,13 +181,14 @@ public sealed class SkyMapObjectOverlayRenderTests
 
     // The middle of a night of this month at the test site, and the map looking at one place of it, at rest.
     private static OverlayTestSkyMapTab At(
-        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night, double latitude = 48.0)
+        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night, double latitude = 48.0,
+        SignalBus? bus = null)
     {
         night = new DateTimeOffset(2026, month, 21, 0, 0, 0, TimeSpan.FromHours(1));
         var state = new PlannerState { ObjectDb = db, SiteLatitude = latitude, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
         var time = new FakeTimeProviderWrapper(night);
         var content = new RectF32(0, 0, renderer.Width, renderer.Height);
-        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true };
+        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true, Bus = bus };
         tab.State.ShowObjectOverlay = true;
         tab.Render(state, content, time);
         (tab.State.CenterRA, tab.State.CenterDec, tab.State.FieldOfViewDeg) = (ra, dec, fov);
@@ -305,6 +306,52 @@ public sealed class SkyMapObjectOverlayRenderTests
         var panel = search.InfoPanel.ShouldNotBeNull();
         panel.Name.ShouldBe(name);
         panel.Index.ShouldBe(drawn.Index);
+    }
+
+    /// <summary>
+    /// A written name opens the object it names, also where a smaller entry lies on the same spot. A click on the marker takes the
+    /// smallest there, and the name's click did the same: "Tadpoles Nebula" opened Sh2-236, half an arcminute beside its middle.
+    /// </summary>
+    [Theory]
+    [InlineData("IC 410", "Tadpoles Nebula", 12, 5.0)]
+    [InlineData("IC 1795", "Fish Head Nebula", 10, 5.0)]
+    [InlineData("NGC 5457", "Pinwheel Galaxy", 4, 5.0)]
+    public async Task AClickOnANameOpensWhatItSays(string designation, string name, int month, double fov)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+        var bus = new SignalBus();
+        var clicks = new System.Collections.Generic.List<SkyMapClickSelectSignal>();
+        bus.Subscribe<SkyMapClickSelectSignal>(clicks.Add);
+        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, bus: bus);
+
+        var label = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit { Action: var action } && action == "SkyMapObjectLabel:" + name);
+        label.OnClick.ShouldNotBeNull()(InputModifier.None);
+        bus.ProcessPending();
+
+        var click = clicks.ShouldHaveSingleItem();
+        SkyMapSearchActions.SelectAtScreenPoint(tab.State, db, 48.0, 11.0, night, click.ScreenX, click.ScreenY, click.Modifiers, [], named: click.Named)
+            .ShouldBeTrue();
+        var panel = tab.State.Search.InfoPanel.ShouldNotBeNull();
+        panel.Name.ShouldBe(name);
+        panel.Index.ShouldBe(drawn.Index);
+    }
+
+    /// <summary>
+    /// An association has the star sign in its type ("As*") and was held to the brightness a star needs, so the only two bright ones,
+    /// known to everyone with binoculars, were on no map wider than two degrees.
+    /// </summary>
+    [Theory]
+    [InlineData("Cr 399", "Coathanger", 7)]
+    [InlineData("IC 4715", "Small Sagittarius Star Cloud", 6)]
+    public async Task ABrightAssociationIsNamedOnAWideMap(string designation, string name, int month)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+
+        LabelsOf(At(renderer, db, month, drawn.RA, drawn.Dec, 30.0, 1f, out _)).ShouldContain(name);
     }
 
     /// <summary>
