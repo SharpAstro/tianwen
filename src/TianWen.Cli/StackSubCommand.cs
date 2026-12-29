@@ -145,12 +145,12 @@ internal sealed class StackSubCommand(
         };
         var drizzlePixfracOpt = new Option<float>("--drizzle-pixfrac")
         {
-            Description = $"BayerDrizzle: linear drop size in [0, 1]. {DefaultDrizzle.Pixfrac.ToString("0.0", CultureInfo.InvariantCulture)} = full unit-square drop (default). Ignored unless --strategy BayerDrizzle.",
+            Description = $"BayerDrizzle: linear drop size in [0, 1]. {DefaultDrizzle.Pixfrac.ToString("0.0", CultureInfo.InvariantCulture)} = full unit-square drop (default). Counts for every drizzle, whether the stack picks it or --strategy asks for it.",
             DefaultValueFactory = _ => DefaultDrizzle.Pixfrac,
         };
         var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
         {
-            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}; lowering it risks NaN holes in R and B channels. Ignored unless --strategy BayerDrizzle.",
+            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}; lowering it risks NaN holes in R and B channels. Counts for every drizzle, whether the stack picks it or --strategy asks for it.",
             DefaultValueFactory = _ => DefaultDrizzle.MinFrameCount,
         };
         var splitByPierSideOpt = new Option<bool>("--split-by-pierside")
@@ -279,7 +279,7 @@ internal sealed class StackSubCommand(
 
         var noBayerDrizzleOpt = new Option<bool>("--no-bayer-drizzle")
         {
-            Description = "Opt out of drizzle auto-selection. On RGGB sensors with >= 60 matched frames the selector picks BayerDrizzle / TilePipelinedDrizzle by default (3-5x faster than the standard AHD-debayer path on big-N sessions); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). --strategy overrides still win - forcing BayerDrizzle bypasses this flag.",
+            Description = "Opt out of drizzle auto-selection. On RGGB sensors with >= 60 matched frames the selector picks BayerDrizzle / TilePipelinedDrizzle by default (3-5x faster than the standard AHD-debayer path on big-N sessions); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
         };
         var noColourAlignOpt = new Option<bool>("--no-colour-align")
         {
