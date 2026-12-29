@@ -286,7 +286,8 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
                 Done = true,
                 Status = status,
                 Error = @event.RootElement.TryGetProperty("Error", out var error) ? error.GetString() : null,
-                StarLocked = status is 0 // not in this event, but the exposure that ends a settling well has the star
+                // Not in this event. A settling asked for over the event server, as ours are, ends well only on an exposure that has the star.
+                StarLocked = status is 0
             };
 
             bool startFailed;
