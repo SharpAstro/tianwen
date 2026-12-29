@@ -280,11 +280,13 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
 
             GuideStats stats = AccumulateGuidingStats(AccumRA, AccumDEC);
 
+            var status = @event.RootElement.GetProperty("Status").GetInt32();
             var settleProgress = new SettleProgress
             {
                 Done = true,
-                Status = @event.RootElement.GetProperty("Status").GetInt32(),
-                Error = @event.RootElement.TryGetProperty("Error", out var error) ? error.GetString() : null
+                Status = status,
+                Error = @event.RootElement.TryGetProperty("Error", out var error) ? error.GetString() : null,
+                StarLocked = status is 0 // not in this event, but the exposure that ends a settling well has the star
             };
 
             bool startFailed;
@@ -937,42 +939,15 @@ internal class OpenPHD2GuiderDriver : IGuider, IDeviceSource<OpenPHD2GuiderDevic
     {
         EnsureConnected();
 
-        await _sync.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (Settle == null)
-            {
-                return null;
-            }
+        using var @lock = await _sync.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
 
-            if (Settle.Done)
-            {
-                var settleProgress = new SettleProgress
-                {
-                    Done = true,
-                    Status = Settle.Status,
-                    Error = Settle.Error
-                };
-                Settle = null;
-
-                return settleProgress;
-            }
-            else
-            {
-                return new SettleProgress
-                {
-                    Done = false,
-                    Distance = Settle.Distance,
-                    SettlePx = SettlePixels,
-                    Time = Settle.Time,
-                    SettleTime = Settle.SettleTime
-                };
-            }
-        }
-        finally
+        // Handed over as it is, since it is only ever replaced as a whole: a copy made here left out whether the star is locked.
+        var settleProgress = Settle;
+        if (settleProgress is { Done: true })
         {
-            _sync?.Release();
+            Settle = null; // one that is over is told once
         }
+        return settleProgress;
     }
 
     public async ValueTask<GuideStats?> GetStatsAsync(CancellationToken cancellationToken = default)
