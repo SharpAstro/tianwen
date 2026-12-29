@@ -1,0 +1,149 @@
+API VERSION: 1.2
+API SOURCE: NASA/JPL Horizons API
+
+*******************************************************************************
+JPL/HORIZONS                 332P/Ikeya-Murakami           2026-Dec-28 22:49:52
+Rec #:90001318 (+COV) Soln.date: 2017-Jan-17_16:14:01    # obs: 385 (2010-2011)
+ 
+IAU76/J2000 helio. ecliptic osc. elements (au, days, deg., period=Julian yrs):
+ 
+  EPOCH=  2455520.5 ! 2010-Nov-20.0000000 (TDB)    RMSW= n.a.
+   EC= .4885908891896427   QR= 1.578843245741469   TP= 2455482.8377864291
+   OM= 3.818488699831708   W= 152.4295764033       IN= 9.377956220678412
+   A= 3.087241138977169    MA= 6.843118908385396   ADIST= 4.59563903221287
+   PER= 5.42455393254828   N= .181697204           ANGMOM= .02637173
+   DAN= 4.14585            DDN= 1.63997            L= 156.5631408
+   B= 4.3252319            MOID= .595936           TP= 2010-Oct-13.3377864291
+ 
+Comet physical (GM= km^3/s^2; RAD= km):
+   GM= n.a.                RAD= n.a.
+   M1=  5.2      M2=  12.5     k1=  22.    k2=  5.      PHCOF=  .030
+
+COMET comments 
+1: soln ref.= JPL#22, data arc: 2010-11-03 to 2011-01-22
+2: k1=22., k2=5., phase coef.=0.03;Use 332P-c orbit
+*******************************************************************************
+
+
+*******************************************************************************
+Ephemeris / API_USER Mon Dec 28 22:49:52 2026 Pasadena, USA      / Horizons
+*******************************************************************************
+Target body name: 332P/Ikeya-Murakami             {source: JPL#22}
+Center body name: Sun (10)                        {source: DE441}
+Center-site name: BODY CENTER
+*******************************************************************************
+Start time      : A.D. 2026-Dec-29 00:00:00.0000 TDB
+Stop  time      : A.D. 2026-Dec-30 00:00:00.0000 TDB
+Step-size       : 1440 minutes
+*******************************************************************************
+Center geodetic : 0.0, 0.0, 0.0                   {E-lon(deg),Lat(deg),Alt(km)}
+Center cylindric: 0.0, 0.0, 0.0                   {E-lon(deg),Dxy(km),Dz(km)}
+Center radii    : 695700.0, 695700.0, 695700.0 km {Equator_a, b, pole_c}
+Keplerian GM    : 2.9591220828411951E-04 au^3/d^2
+Small perturbers: Yes                             {source: SB441-N16}
+Output units    : AU-D, deg, Julian Day Number (Tp)
+Calendar mode   : Mixed Julian/Gregorian
+Output type     : GEOMETRIC osculating elements
+Output format   : 10
+Reference frame : Ecliptic of J2000.0
+*******************************************************************************
+Initial IAU76/J2000 heliocentric ecliptic osculating elements (au, days, deg.):
+  EPOCH=  2455520.5 ! 2010-Nov-20.0000000 (TDB)    RMSW= n.a.                  
+   EC= .4885908891896427   QR= 1.578843245741469   TP= 2455482.8377864291      
+   OM= 3.818488699831708   W= 152.4295764033       IN= 9.377956220678412       
+  Equivalent ICRF heliocentric cartesian coordinates (au, au/d):
+   X=-1.618557187530771E+00  Y= 2.270148000363198E-02  Z= 3.552405639466877E-02
+  VX=-2.478092666260520E-03 VY=-1.366058172086739E-02 VZ=-8.770570991333769E-03
+Comet physical (GM= km^3/s^2; RAD= km):                                        
+   GM= n.a.                RAD= n.a.                                           
+   M1=  5.2      M2=  12.5     k1=  22.    k2=  5.      PHCOF=  .030           
+*******************************************************************************
+JDTDB
+   EC    QR   IN
+   OM    W    Tp
+   N     MA   TA
+   A     AD   PR
+*******************************************************************************
+$$SOE
+2461403.500000000 = A.D. 2026-Dec-29 00:00:00.0000 TDB
+ EC= 4.896770182596428E-01 QR= 1.573907937097921E+00 IN= 9.386587997402803E+00
+ OM= 3.758554117806716E+00 W = 1.522517890291302E+02 Tp=  2461415.748912243173
+ N = 1.819712488686069E-01 MA= 3.577710501418686E+02 TA= 3.525514138321772E+02
+ A = 3.084140815548643E+00 AD= 4.594373693999365E+00 PR= 1.978334501951677E+03
+2461404.500000000 = A.D. 2026-Dec-30 00:00:00.0000 TDB
+ EC= 4.896764520044248E-01 QR= 1.573908000956416E+00 IN= 9.386592873267602E+00
+ OM= 3.758533266749483E+00 W = 1.522517556756196E+02 Tp=  2461415.748826207127
+ N = 1.819715406673312E-01 MA= 3.579530337643779E+02 TA= 3.531575889030934E+02
+ A = 3.084137518518081E+00 AD= 4.594367036079746E+00 PR= 1.978331329612299E+03
+$$EOE
+*******************************************************************************
+ 
+TIME
+
+  Barycentric Dynamical Time ("TDB" or T_eph) output was requested. This
+continuous coordinate time is equivalent to the relativistic proper time
+of a clock at rest in a reference frame co-moving with the solar system
+barycenter but outside the system's gravity well. It is the independent
+variable in the solar system relativistic equations of motion.
+
+  TDB runs at a uniform rate of one SI second per second and is independent
+of irregularities in Earth's rotation.
+ 
+CALENDAR SYSTEM
+
+  Mixed calendar mode was active such that calendar dates after AD 1582-Oct-15
+(if any) are in the modern Gregorian system. Dates prior to 1582-Oct-5 (if any)
+are in the Julian calendar system, which is automatically extended for dates
+prior to its adoption on 45-Jan-1 BC.  The Julian calendar is useful for
+matching historical dates. The Gregorian calendar more accurately corresponds
+to the Earth's orbital motion and seasons. A "Gregorian-only" calendar mode is
+available if such physical events are the primary interest.
+
+REFERENCE FRAME AND COORDINATES
+
+  Ecliptic at the standard reference epoch
+
+    Reference epoch: J2000.0
+    X-Y plane: adopted Earth orbital plane at the reference epoch
+               Note: IAU76 obliquity of 84381.448 arcseconds wrt ICRF X-Y plane
+    X-axis   : ICRF
+    Z-axis   : perpendicular to the X-Y plane in the directional (+ or -) sense
+               of Earth's north pole at the reference epoch.
+
+  Symbol meaning [1 au= 149597870.700 km, 1 day= 86400.0 s]:
+
+    JDTDB    Julian Day Number, Barycentric Dynamical Time
+      EC     Eccentricity, e
+      QR     Periapsis distance, q (au)
+      IN     Inclination w.r.t X-Y plane, i (degrees)
+      OM     Longitude of Ascending Node, OMEGA, (degrees)
+      W      Argument of Perifocus, w (degrees)
+      Tp     Time of periapsis (Julian Day Number)
+      N      Mean motion, n (degrees/day)
+      MA     Mean anomaly, M (degrees)
+      TA     True anomaly, nu (degrees)
+      A      Semi-major axis, a (au)
+      AD     Apoapsis distance (au)
+      PR     Sidereal orbit period (day)
+
+ABERRATIONS AND CORRECTIONS
+
+ Geometric osculating elements have NO corrections or aberrations applied.
+
+Computations by ...
+
+    Solar System Dynamics Group, Horizons On-Line Ephemeris System
+    4800 Oak Grove Drive, Jet Propulsion Laboratory
+    Pasadena, CA  91109   USA
+
+    General site: https://ssd.jpl.nasa.gov/
+    Mailing list: https://ssd.jpl.nasa.gov/email_list.html
+    System news : https://ssd.jpl.nasa.gov/horizons/news.html
+    User Guide  : https://ssd.jpl.nasa.gov/horizons/manual.html
+    Connect     : browser        https://ssd.jpl.nasa.gov/horizons/app.html#/x
+                  API            https://ssd-api.jpl.nasa.gov/doc/horizons.html
+                  command-line   telnet ssd.jpl.nasa.gov 6775
+                  e-mail/batch   https://ssd.jpl.nasa.gov/ftp/ssd/horizons_batch.txt
+                  scripts        https://ssd.jpl.nasa.gov/ftp/ssd/SCRIPTS
+    Inquiries   : Jon.D.Giorgini@jpl.nasa.gov
+*******************************************************************************

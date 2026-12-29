@@ -101,7 +101,7 @@ internal sealed class HorizonsObserverSource : IHorizonsObserverSource
         var stepStr = string.Create(inv, $"{Math.Max(1, (int)Math.Round(step.TotalMinutes))} m");
 
         return $"{apiUri}?format=text"
-            + $"&COMMAND={Uri.EscapeDataString($"'DES={designation};CAP;'")}"
+            + $"&COMMAND={Uri.EscapeDataString(HorizonsComet.Command(designation))}"
             + "&MAKE_EPHEM=YES&EPHEM_TYPE=OBSERVER"
             + $"&CENTER={Uri.EscapeDataString("'coord@399'")}"
             + $"&COORD_TYPE={Uri.EscapeDataString("'GEODETIC'")}"
@@ -217,7 +217,8 @@ internal sealed class HorizonsObserverSource : IHorizonsObserverSource
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
             if (!TryParse(text, out var samples))
             {
-                _logger.LogWarning("Horizons returned no usable OBSERVER record for {Designation}", designation);
+                _logger.LogWarning("Horizons returned no usable OBSERVER record for {Designation}: {Reason}",
+                    designation, HorizonsComet.ReadRefusal(text).Reason);
                 return [];
             }
             _logger.LogDebug("Horizons OBSERVER track for {Designation}: {Count} samples over {Span}",

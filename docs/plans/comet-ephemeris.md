@@ -117,6 +117,23 @@ Pinned by `CometRepositoryTests.AHorizonsTimeoutIsLoggedAndBackedOffRatherThanEs
 throws the exact shape `HttpClient` produces and which asserts on the LOG -- the elements survive
 either way, so an assertion on them cannot see this.
 
+### A comet is asked for through `HorizonsComet.Command`, which says `NOFRAG` (#3037)
+
+`DES=73P;CAP;` matches the comet AND its fragments, 74 records, and Horizons answers a request that matches several with
+the list of them: HTTP 200, `Matching small-bodies`, no `$$SOE` block. The parser found no orbit in it, so **14 comets that
+broke up never got their current elements** (51P, 57P, 73P, 73P-A, 73P-B, 79P, 128P, 141P, 157P, 205P, 213P, 323P, 332P and
+P/2013 R3) and stayed 5 to 270 days off in perihelion time. A comet that breaks up today joins them: C/2026 X2 had a second
+record within days of its discovery.
+
+- **`DES=<designation>;CAP;NOFRAG;` returns the one record.** A fragment asked for by its own name (`73P-B`) is still found,
+  and a comet with no fragments gets the same answer as before. Both sources send it, the elements and the track of a stack.
+- **A reply without an ephemeris is read for its reason** (`HorizonsComet.ReadRefusal`), since Horizons says all of it with
+  HTTP 200. "No matches found" and "No ephemeris for target ... after" are about the comet and are settled. Several matches
+  is our request's fault and stays a failure, and so does anything unknown: an outage must never be remembered as "no such
+  comet".
+
+Pinned on frozen replies in `HorizonsCometTests`.
+
 ### JPL sends no CORS headers from EITHER comet host, so the browser bakes BOTH
 
 SBDB (the bulk fetch) was baked long ago. **Horizons -- the per-object apparition refinement -- is a
@@ -138,6 +155,10 @@ the point: a host check would make dev diverge from production at exactly the pl
   peak-ish magnitude `M1 + K1*log10(q)` -- the planner's own gate, not a new threshold: daily <=12,
   weekly <=15, monthly <=18, once beyond. About 30 requests per deploying day. **The tiers are a
   relevance budget, not physics**: osculating elements decay with time, not with brightness.
+- **The bake names every comet it did not resolve, with the reason** (#3037). It used to print a count, and `15 failed` stood
+  in every deploy's log with nobody the wiser. A settled refusal is kept in the file (`ApparitionCacheFile.Refusals`) and
+  asked again on the comet's own interval, so `D/1993 F2-P1`, a piece of Shoemaker-Levy 9, is asked once. `0 failed` is
+  therefore the normal line, and any other number is something to look at.
 
 ### Comets are NOT in `ICelestialObjectDB`
 
