@@ -805,8 +805,9 @@ public static class CalibrationResolver
     internal static double FinishedMasterPenalty(bool finished) => finished ? FinishedMasterDays / 365.25 * TimePenaltyPerYear : 0.0;
 
     /// <summary>How far off the flats a finished dark that states no temperature is taken to be as a flat's pedestal. Nothing says it was shot beside
-    /// them, as raw frames at their exposure were: more than the 3 degrees an uncooled night's dark flats lie off its flats, so those go first, and
-    /// little enough that it still leaves less than a bias does.</summary>
+    /// them, as raw frames at their exposure were: more than the 3 degrees the dark flats of the owner's uncooled nights lie off their flats, so those
+    /// go first, and little enough that it still leaves less than a bias does. Nothing bounds that distance: raw dark flats more than 4 degrees warmer
+    /// than their flats, or about 7.7 colder, lose to a finished one near enough in date.</summary>
     internal const double UnstatedFinishedDarkDegrees = 4.0;
 
     /// <summary>A light-dark must fall within this factor of the light's exposure to be a candidate.
@@ -1128,8 +1129,8 @@ public static class CalibrationResolver
     /// <para>Raw frames with an exposure that state no temperature pay nothing for it, as <see cref="FlatPedestalThermalError"/> says, and nor does
     /// any where the flat states none. Until 2026-12-29 a tie-break charged them <see cref="TempPenalty"/>'s 100 degrees all the same, a whole
     /// second, and a bias went before the dark flats of every flat shorter than that.</para>
-    /// <para>A finished dark that states none is taken to be <see cref="UnstatedFinishedDarkDegrees"/> off, so the raw dark flats of an uncooled
-    /// night go before it and it goes before a bias of the same date. Like every finished master it stands behind raw frames by
+    /// <para>A finished dark that states none is taken to be <see cref="UnstatedFinishedDarkDegrees"/> off, so raw dark flats nearer their flats than
+    /// that go before it and it goes before a bias of the same date. Like every finished master it stands behind raw frames by
     /// <see cref="FinishedMasterPenalty"/>.</para>
     /// </remarks>
     /// <param name="finished">The candidate is another program's finished master.</param>
