@@ -1229,6 +1229,7 @@ namespace TianWen.Lib.Tests
             TapAt(viewer, labelX, labelY);
 
             var selected = state.SelectedObject.ShouldNotBeNull("a label you can see is a label you can click");
+            beside.Result.ShouldBe(new HitResult.ButtonHit($"SkyMapObjectLabel:{selected.Name}"), "and it selects what it says");
             viewer.Render(document, state);
             tab.State.HostSelection.ShouldNotBeNull().Index.ShouldBe(selected.Index.ShouldNotBeNull(),
                 "and the map is told to name it in the host's colour");

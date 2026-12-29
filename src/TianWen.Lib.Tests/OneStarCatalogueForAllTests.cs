@@ -29,6 +29,7 @@ public class OneStarCatalogueForAllTests
         ["SharedCatalogDB.cs"] = "the shared load itself",
         ["CelestialObjectDBBenchmarkTests.cs"] = "times the load",
         ["CelestialObjectDBDuplicateTests.cs"] = "fills an empty one by hand",
+        ["CelestialObjectDBUsualNameTests.cs"] = "fills an empty one by hand",
         ["CoreStarsTests.cs"] = "reads one that was never loaded",
         ["DataFileSourceTests.cs"] = "loads from the files a test hands it",
         ["HdHipCrossSnapshotTests.cs"] = "applies a snapshot to an empty one",

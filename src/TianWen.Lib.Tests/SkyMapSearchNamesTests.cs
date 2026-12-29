@@ -66,7 +66,7 @@ public class SkyMapSearchNamesTests
     [Theory]
     [InlineData("galaxy", "NGC 5128", "NGC 224")]       // Galaxy Cen A, Andromeda Galaxy
     [InlineData("nebula", "NGC 1976", "NGC 6905")]      // Nebula of Orion, Blue Flash Nebula
-    [InlineData("running man", "NGC 1545", "NGC 1977")] // Running Man Cluster, the Running Man Nebula
+    [InlineData("running man", "NGC 1545", "NGC 1977")] // Running Man Cluster, Running Man Nebula
     public async Task ANameIsFoundByAnyPartOfIt(string typed, string begins, string holds)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);

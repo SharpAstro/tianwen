@@ -20,9 +20,10 @@ namespace TianWen.UI.Abstractions
         /// the point reaches the host, otherwise it is posted as <see cref="SkyMapClickSelectSignal"/>
         /// for the atlas's own handler. The FITS viewer sets it, because its backdrop map's label
         /// regions win the hit test over the viewer's own press and used to consume a tap on a label
-        /// into a signal nothing there subscribed to: the label could be seen and not clicked.
+        /// into a signal nothing there subscribed to: the label could be seen and not clicked. The third value is the
+        /// object of a written name, which the host selects as it is.
         /// </summary>
-        public Action<float, float>? HostSelectAt { get; set; }
+        public Action<float, float, CatalogIndex?>? HostSelectAt { get; set; }
 
         /// <summary>
         /// Registers a label's click region where the label is SEEN: a host's photograph over the map
@@ -44,17 +45,20 @@ namespace TianWen.UI.Abstractions
         /// <summary>
         /// The one exit for a selection request; see <see cref="HostSelectAt"/>. The point is the
         /// OBJECT's screen position for a label click (the bridges re-synthesise it there), so the
-        /// host resolves it exactly as it would a tap on the marker.
+        /// host resolves it exactly as it would a tap on the marker. A catalogue object's label also says
+        /// which object it names (<paramref name="named"/>): the point alone does not, because a smaller entry
+        /// may lie on the same spot. Sh2-236 is half an arcminute from the middle of the Tadpoles, and a click
+        /// on "Tadpoles Nebula" opened that.
         /// </summary>
-        protected void EmitSelectAt(float screenX, float screenY, InputModifier modifiers)
+        protected void EmitSelectAt(float screenX, float screenY, InputModifier modifiers, CatalogIndex? named = null)
         {
             if (HostSelectAt is { } host)
             {
-                host(screenX, screenY);
+                host(screenX, screenY, named);
                 return;
             }
 
-            PostSignal(new SkyMapClickSelectSignal(screenX, screenY, modifiers));
+            PostSignal(new SkyMapClickSelectSignal(screenX, screenY, modifiers, named));
         }
 
         /// <summary>

@@ -102,6 +102,17 @@ public readonly record struct SkyMapInfoPanelData(
     }
 
     /// <summary>
+    /// What an object is called where only its Messier number stands in for a name (a marker's label, the viewer's context menu):
+    /// its common name, else its Messier number, else its primary designation.
+    /// </summary>
+    public static string ObjectName(in CelestialObject obj, ICelestialObjectDB? db)
+        => obj.CommonNames.Count > 0 ? obj.DisplayName : (MessierNumber(obj.Index, db) ?? obj.Index).ToCanonical();
+
+    // The number of Messier's list, which is a name to most people; a Caldwell number is not.
+    internal static CatalogIndex? MessierNumber(CatalogIndex index, ICelestialObjectDB? db)
+        => PopularDesignation(index, db) is { } number && number.ToCatalog() == Catalog.Messier ? number : null;
+
+    /// <summary>
     /// The panel's title: the object's common name, else the number people know it by (Messier, then
     /// Caldwell), else its primary designation. An unnamed Messier object is "M21", not "NGC 6531".
     /// </summary>
@@ -141,7 +152,7 @@ public readonly record struct SkyMapInfoPanelData(
     /// The Messier number of the object, else its Caldwell number: the index itself when it is one, or a
     /// cross-index alias. Null when it has neither, or with no catalogue to consult.
     /// </summary>
-    private static CatalogIndex? PopularDesignation(CatalogIndex index, ICelestialObjectDB? db)
+    internal static CatalogIndex? PopularDesignation(CatalogIndex index, ICelestialObjectDB? db)
     {
         var own = index.ToCatalog();
         if (own == Catalog.Messier)

@@ -294,6 +294,7 @@ public static class PlannerPersistence
         state.Proposals = [.. restoredProposals];
         state.MinHeightAboveHorizon = dto.MinHeightAboveHorizon;
         state.MinRatingFilter = dto.MinRatingFilter;
+        PlannerActions.KeyPinsUnderTheirOwnNames(state);
 
         // Sort proposals by peak altitude time and recompute sliders
         PlannerActions.SortProposalsByPeakTime(state);
@@ -369,7 +370,9 @@ public static class PlannerPersistence
         if (proposal.CatalogIndex.HasValue
             && catalogLookup.TryGetValue((CatalogIndex)proposal.CatalogIndex.Value, out var catalogMatch))
         {
-            return catalogMatch;
+            // The found target under the saved name: the pin's frame folder is named after it, and the catalogue may have
+            // another name for the object by now.
+            return catalogMatch with { Name = proposal.Name };
         }
 
         // Fallback 1: name + proximity against TonightsBest + SearchResults
@@ -381,7 +384,7 @@ public static class PlannerPersistence
                 var decDiff = Math.Abs(target.Dec - proposal.Dec);
                 if (raDiff < ProximityThresholdDeg && decDiff < ProximityThresholdDeg)
                 {
-                    return target;
+                    return target with { Name = proposal.Name };
                 }
             }
         }

@@ -1362,7 +1362,7 @@
             var viewingUtc = (_state.PlanningDate?.ToUniversalTime() ?? Time.GetUtcNow()) + skyState.TimeOffset;
             SkyMapSearchActions.SelectAtScreenPoint(
                 skyState, Db, _state.SiteLatitude, _state.SiteLongitude, viewingUtc,
-                sig.ScreenX, sig.ScreenY, sig.Modifiers, _state.Proposals, _state.Comets);
+                sig.ScreenX, sig.ScreenY, sig.Modifiers, _state.Proposals, _state.Comets, sig.Named);
             skyState.NeedsRedraw = true;
             // Deferred for the same reason ViewInPlannerSignal defers its switch: this runs inside
             // RenderFrame's bus pump and NavigateTo raises LocationChanged synchronously.
@@ -1391,14 +1391,10 @@
                 PlannerActions.CommitSuggestion(_state, Db, CreateSiteTransform(), sig.Name, _state.Comets);
             }
             var filtered = PlannerActions.GetFilteredTargets(_state);
-            for (var i = 0; i < filtered.Count; i++)
+            if (PlannerActions.IndexOfRow(filtered, target) is var row and >= 0)
             {
-                if (filtered[i].Target == target)
-                {
-                    _state.SelectedTargetIndex = i;
-                    _tab?.EnsureVisible(i);
-                    break;
-                }
+                _state.SelectedTargetIndex = row;
+                _tab?.EnsureVisible(row);
             }
             _tracker.Run(() => InvokeAsync(() => SwitchView(View.Planner)), "Switch to planner view");
         });

@@ -136,14 +136,18 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// A circle's radius is authored in SCREEN PIXELS but the shader only speaks arcminutes, so
-        /// the builder divides by the current scale. It has to come back out at the pixel size it
-        /// went in as, or every default marker changes size with the zoom instead of staying put.
+        /// the builder divides by the current scale. It has to come back out at the pixel size the marker
+        /// says, which the CPU's draw and the label's gap take too: a ring close in, a dot zoomed out, and
+        /// a ring again round what is pinned.
         /// </summary>
         [Theory]
-        [InlineData(180.0)]
-        [InlineData(60.0)]
-        [InlineData(5.0)]
-        public void ACircleRoundTripsThroughArcminutesAtItsPixelSize(double fovDeg)
+        [InlineData(180.0, false, 1.5f)]
+        [InlineData(90.0, false, 1.5f)]
+        [InlineData(45.0, false, 3.3f)]
+        [InlineData(15.0, false, 8f)]
+        [InlineData(5.0, false, 8f)]
+        [InlineData(180.0, true, 8f)]
+        public void ACircleRoundTripsThroughArcminutesAtItsPixelSize(double fovDeg, bool pinned, float expectedPx)
         {
             const float radiusPx = 8f;
             var arcminToPx = (float)(
@@ -151,13 +155,32 @@ namespace TianWen.Lib.Tests
 
             var instances = new List<float>();
             OverlayEllipseInstances.Build(
-                [Candidate(new OverlayCandidateMarker.Circle(radiusPx))], instances,
+                [Candidate(new OverlayCandidateMarker.Circle(radiusPx), pinned)], instances,
                 arcminToPx, dpiScale: 1f, fovAlpha: 1f, clipBelowHorizon: false, site: default,
                 SkyMapColors.Day, mirrored: false);
 
-            var c = At(instances, 0);
-            (c.MajArcmin * arcminToPx).ShouldBe(radiusPx, 1e-3f);
+            var c = At(instances, pinned ? 1 : 0); // a pinned one's halo comes first
+            (c.MajArcmin * arcminToPx).ShouldBe(expectedPx, 0.1f);
             c.MajArcmin.ShouldBe(c.MinArcmin);
+        }
+
+        /// <summary>The ring grows back without a step as the view closes in, on a dense screen as on a plain one.</summary>
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(2f)]
+        public void TheRingOfAnObjectOfUnknownSizeShrinksWithoutAStep(float dpiScale)
+        {
+            var circle = new OverlayCandidateMarker.Circle(8f);
+            var last = 8f * dpiScale;
+            for (var fov = 1.0; fov <= 180.0; fov *= 1.02)
+            {
+                var arcminToPx = (float)(TianWen.UI.Abstractions.SkyMapProjection.PixelsPerRadian(900f * dpiScale, fov) * Math.PI / (180.0 * 60.0));
+                var radius = circle.RadiusPx(isPinned: false, dpiScale, arcminToPx);
+                radius.ShouldBeInRange(last * 0.95f, last, $"{fov} degrees");
+                radius.ShouldBeGreaterThanOrEqualTo(1.5f * dpiScale);
+                last = radius;
+            }
+            last.ShouldBe(1.5f * dpiScale);
         }
 
         /// <summary>

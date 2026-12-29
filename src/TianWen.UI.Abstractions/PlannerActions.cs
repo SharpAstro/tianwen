@@ -162,6 +162,7 @@ public static class PlannerActions
         rescored.Sort((a, b) => b.TotalScore.CompareTo(a.TotalScore));
         state.TonightsBest = rescored.ToImmutableArray();
 
+        KeyPinsUnderTheirOwnNames(state);
         RecomputeHandoffSliders(state);
         ComputeMoonData(state, transform);
         state.NeedsRedraw = true;
@@ -245,6 +246,7 @@ public static class PlannerActions
         state.AltitudeProfiles = profilesBuilder.ToImmutable();
 
         // Recompute handoff sliders for any existing proposals
+        KeyPinsUnderTheirOwnNames(state);
         RecomputeHandoffSliders(state);
         ComputeMoonData(state, transform);
 
@@ -513,12 +515,12 @@ public static class PlannerActions
     {
         foreach (var s in tonightsBest)
         {
-            if (IsSameObject(s.Target, proposal.Target)) return s;
+            if (IsSameObject(s.Target, proposal.Target)) return UnderThePinsName(s, proposal.Target);
         }
 
         foreach (var s in searchResults)
         {
-            if (IsSameObject(s.Target, proposal.Target)) return s;
+            if (IsSameObject(s.Target, proposal.Target)) return UnderThePinsName(s, proposal.Target);
         }
 
         if (state.ScoredTargets.TryGetValue(proposal.Target, out var fromCache))
@@ -545,6 +547,45 @@ public static class PlannerActions
             OptimalStart: state.AstroDark,
             OptimalDuration: TimeSpan.Zero,
             ObjectType: proposal.ObjectType);
+    }
+
+    /// <summary>A pinned row is shown under the pin's name, which for a restored pin is the name it was saved with.</summary>
+    private static ScoredTarget UnderThePinsName(ScoredTarget scored, Target pin)
+        => scored.Target.Name == pin.Name || scored.Target.CatalogIndex is { } idx && (idx.IsSolarSystemObject || idx.IsMeteorShower)
+            ? scored
+            : scored with { Target = scored.Target with { Name = pin.Name } };
+
+    /// <summary>
+    /// Files tonight's score, altitude curve and alias of a pinned object under the pin's own <see cref="Target"/> too, where
+    /// the list has it under another name. Those are looked up by the target's value, which includes its name, and a restored
+    /// pin keeps the name it was saved with. To be called wherever the pins or those tables are replaced.
+    /// </summary>
+    internal static void KeyPinsUnderTheirOwnNames(PlannerState state)
+    {
+        foreach (var proposal in state.Proposals)
+        {
+            var pin = proposal.Target;
+            foreach (var listed in state.TonightsBest.Concat(state.SearchResults))
+            {
+                if (listed.Target.Name == pin.Name || listed.Target with { Name = pin.Name } != pin)
+                {
+                    continue;
+                }
+
+                state.ScoredTargets = state.ScoredTargets.SetItem(pin, listed with { Target = pin });
+                if (state.AltitudeProfiles.TryGetValue(listed.Target, out var profile))
+                {
+                    state.AltitudeProfiles = state.AltitudeProfiles.SetItem(pin, profile);
+                }
+
+                if (state.TargetAliases.TryGetValue(listed.Target, out var alias))
+                {
+                    state.TargetAliases = state.TargetAliases.SetItem(pin, alias);
+                }
+
+                break;
+            }
+        }
     }
 
     private static readonly IReadOnlyDictionary<RaDecEventTime, RaDecEventInfo> EmptyElevationProfile
@@ -901,7 +942,7 @@ public static class PlannerActions
                 var filtered = GetFilteredTargets(state);
                 for (var j = 0; j < filtered.Count; j++)
                 {
-                    if (filtered[j].Target == state.TonightsBest[existingIdx].Target)
+                    if (IsSameObject(filtered[j].Target, state.TonightsBest[existingIdx].Target))
                     {
                         return j;
                     }
@@ -923,6 +964,7 @@ public static class PlannerActions
             state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
             state.SearchResults = state.SearchResults.Add(scored);
             PopulateTargetAlias(state, objectDb, target);
+            KeyPinsUnderTheirOwnNames(state);
         }
 
         // Comet result: comets are not in objectDb, so resolve via the repository (same key forms as
@@ -963,7 +1005,7 @@ public static class PlannerActions
             var filtered = GetFilteredTargets(state);
             for (var i = 0; i < filtered.Count; i++)
             {
-                if (filtered[i].Target == state.SearchResults[0].Target)
+                if (IsSameObject(filtered[i].Target, state.SearchResults[0].Target))
                 {
                     return i;
                 }
@@ -1093,7 +1135,7 @@ public static class PlannerActions
                 var filtered = GetFilteredTargets(state);
                 for (var j = 0; j < filtered.Count; j++)
                 {
-                    if (filtered[j].Target == state.TonightsBest[i].Target)
+                    if (IsSameObject(filtered[j].Target, state.TonightsBest[i].Target))
                     {
                         return j;
                     }
@@ -1116,18 +1158,10 @@ public static class PlannerActions
         state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
         state.SearchResults = state.SearchResults.Add(scored);
         PopulateTargetAlias(state, objectDb, target);
+        KeyPinsUnderTheirOwnNames(state);
         state.NeedsRedraw = true;
 
-        var filteredList = GetFilteredTargets(state);
-        for (var i = 0; i < filteredList.Count; i++)
-        {
-            if (filteredList[i].Target == target)
-            {
-                return i;
-            }
-        }
-
-        return -1;
+        return IndexOfRow(GetFilteredTargets(state), target);
     }
 
     // Materializes a resolved comet as a planner search result at (ra, dec): if it is already a
@@ -1147,7 +1181,7 @@ public static class PlannerActions
                 var filtered = GetFilteredTargets(state);
                 for (var j = 0; j < filtered.Count; j++)
                 {
-                    if (filtered[j].Target == state.TonightsBest[i].Target)
+                    if (IsSameObject(filtered[j].Target, state.TonightsBest[i].Target))
                     {
                         return j;
                     }
@@ -1169,6 +1203,7 @@ public static class PlannerActions
 
         state.ScoredTargets = state.ScoredTargets.SetItem(target, scored);
         state.SearchResults = state.SearchResults.Add(scored);
+        KeyPinsUnderTheirOwnNames(state);
         return -1;
     }
 
@@ -1382,15 +1417,33 @@ public static class PlannerActions
     /// </para>
     /// <para>
     /// For a solar-system body (<c>CatalogIndex.IsSolarSystemObject</c> -- planets, the Moon, Sol,
-    /// comets) identity is therefore the <see cref="Target.CatalogIndex"/> alone. Everything else
-    /// keeps exact record equality: a fixed object's coordinates come from the catalog and do not
-    /// drift, and widening the rule there would collapse distinct same-index entries (mosaic panels
-    /// share a catalog index and differ only by their offset centre).
+    /// comets) identity is therefore the <see cref="Target.CatalogIndex"/> alone, and for a meteor shower
+    /// likewise. A fixed object is its index AND its position, whatever it is called: a pin keeps the name
+    /// it was saved with while the catalogue may name the object otherwise by now. The position stays part
+    /// of it because mosaic panels share a catalog index and differ only by their offset centre.
     /// </para>
     /// </summary>
     public static bool IsSameObject(Target a, Target b)
         => a == b
-            || (a.CatalogIndex is { } ai && b.CatalogIndex is { } bi && ai == bi && (ai.IsSolarSystemObject || ai.IsMeteorShower));
+            || (a.CatalogIndex is { } ai && b.CatalogIndex is { } bi && ai == bi
+                && (ai.IsSolarSystemObject || ai.IsMeteorShower || (a.RA == b.RA && a.Dec == b.Dec)));
+
+    /// <summary>
+    /// The row of <paramref name="rows"/> that shows <paramref name="target"/> (<see cref="IsSameObject"/>, so a pin under its
+    /// saved name is found by the object's current one), or -1.
+    /// </summary>
+    public static int IndexOfRow(IReadOnlyList<ScoredTarget> rows, Target target)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (IsSameObject(rows[i].Target, target))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
 
     public static void AddProposal(PlannerState state, int tonightsBestIndex, ObservationPriority priority = ObservationPriority.Normal)
     {
@@ -1481,7 +1534,7 @@ public static class PlannerActions
         {
             for (var i = 0; i < filtered.Count; i++)
             {
-                if (filtered[i].Target == target)
+                if (IsSameObject(filtered[i].Target, target))
                 {
                     state.SelectedTargetIndex = i;
                     followed = true;

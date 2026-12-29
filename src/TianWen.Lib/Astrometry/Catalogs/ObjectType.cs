@@ -234,6 +234,12 @@ public static class ObjectTypeEx
 
         public bool IsCandidate => EnumHelper.FindCharInValue((ulong)objectType, '?');
 
-        public bool IsStar => EnumHelper.FindCharInValue((ulong)objectType, '*');
+        /// <summary>
+        /// Whether this is a star, single, double or variable. The star sign of SIMBAD's code does not say it alone: an association of stars
+        /// ("As*"), a cluster ("Cl*") and a stream ("St*") have it too. They counted as stars once, and M24 and the Coathanger were on no
+        /// wide map and never proposed as a target.
+        /// </summary>
+        public bool IsStar => EnumHelper.FindCharInValue((ulong)objectType, '*')
+            && objectType is not (ObjectType.Association or ObjectType.ClusterStar or ObjectType.Stream);
     }
 }

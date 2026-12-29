@@ -201,7 +201,7 @@ public class CelestialObjectDBTests
     [InlineData("Carina Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
     [InlineData("eta Car Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
     [InlineData("Keyhole Nebula", CatalogIndex.NGC3372, CatalogIndex.GUM033, CatalogIndex.RCW_0053)]
-    [InlineData("Cave Nebula", CatalogIndex.C009, CatalogIndex.Ced0201, CatalogIndex.DG0179)]
+    [InlineData("Cave Nebula", CatalogIndex.C009)] // SIMBAD has it on Ced 201 (DG 179) too, nine degrees away: ObjectNameTable
     [InlineData("Coalsack Nebula", CatalogIndex.C099)]
     [InlineData("tet01 Eri", CatalogIndex.HD018622, CatalogIndex.HR0897)]
     [InlineData("Trifid Nebula", CatalogIndex.NGC6514, CatalogIndex.M020, CatalogIndex.Cr360)]
@@ -226,6 +226,27 @@ public class CelestialObjectDBTests
         matches.ShouldBe(expectedMatches);
     }
 
+    /// <summary>
+    /// SIMBAD writes van den Bergh and Hagen's southern clusters "VDBH 152", which was read as vdB 152: a reflection nebula in Cepheus.
+    /// The search led from the one to the other, and the cluster's panel listed the nebula's number.
+    /// </summary>
+    [Theory]
+    [InlineData("NGC 5281", "vdB 152")]
+    [InlineData("IC 2714", "vdB 116")]
+    [InlineData("NGC 3603", "vdB 115")]
+    public async Task ASouthernClusterIsNotJoinedToTheNebulaOfTheSameNumber(string cluster, string nebula)
+    {
+        var db = await InitDBAsync();
+        db.TryLookupByIndex(cluster, out var south).ShouldBeTrue();
+        CatalogUtils.TryGetCleanedUpCatalogName(nebula, out var number).ShouldBeTrue();
+
+        db.TryGetCrossIndices(south.Index, out var others).ShouldBeTrue("a cluster of Collinder's or a nebula of Gum's too");
+
+        others.ShouldNotContain(number);
+        db.TryLookupByIndex(number, out var north).ShouldBeTrue();
+        north.Dec.ShouldBeGreaterThan(south.Dec + 30.0);
+    }
+
     [Theory]
     [InlineData(CatalogIndex.HR0897, "tet01 Eri")]
     [InlineData(CatalogIndex.HR1084, "18 Eri", "eps Eri", "Ran")]
@@ -242,7 +263,7 @@ public class CelestialObjectDBTests
     [InlineData(CatalogIndex.HD035411, "28 Ori", "eta Ori")]
     [InlineData(CatalogIndex.C009, "Cave Nebula")]
     [InlineData(CatalogIndex.Sh2_0155, "Cave Nebula")]
-    [InlineData(CatalogIndex.Ced0201, "Cave Nebula")]
+    [InlineData(CatalogIndex.Ced0201)] // no Cave, whatever SIMBAD says
     public async Task GivenACatalogIndexWhenTryingToGetCommonNamesThenTheyAreFound(CatalogIndex catalogIndex, params string[] expectedNames)
     {
         // given

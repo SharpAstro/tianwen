@@ -858,11 +858,12 @@ internal static partial class Program
     /// <summary>
     /// Writes <c>object_names.tsv</c>: for every object of the article table that is no star, what English Wikipedia calls its article
     /// and which titles it forwards there, less the designations and what the catalogue calls the object already
-    /// (<see cref="ObjectNameTable"/>). The article was verified by position, so its other titles name the same thing.
+    /// (<see cref="ObjectNameTable"/>). The article was verified by position, so its other titles name the same thing. What is kept by
+    /// hand joins them (<see cref="ObjectNameTable.WithHandKept"/>).
     /// </summary>
     private static async Task<int> BakeNamesAsync(HttpClient http, string table, string output, CancellationToken ct)
     {
-        var db = new CelestialObjectDB();
+        var db = new CelestialObjectDB { WithoutObjectNames = true };
         await db.InitDBAsync(waitForTycho2BulkLoad: false, cancellationToken: ct);
 
         // An article about a star is left out even where a nebula carries it too: Antares lights Ced 132, and is not its name.
@@ -918,8 +919,7 @@ internal static partial class Program
             }
         }
 
-        // What the catalogues call their objects, read off the objects: the names the catalogue answers to hold this table's own too,
-        // and a second bake would find every one of them known.
+        // What the catalogues call their objects (WithoutObjectNames: with this table's own, a second bake would find every one of them known).
         var owners = new Dictionary<string, CatalogIndex>(StringComparer.Ordinal);
         foreach (var index in db.AllObjectIndices)
         {
@@ -950,7 +950,7 @@ internal static partial class Program
         var temp = full + ".tmp";
         using (var writer = new StreamWriter(temp, append: false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
         {
-            ObjectNameTable.Write(writer, rows);
+            ObjectNameTable.Write(writer, ObjectNameTable.WithHandKept(rows));
         }
         File.Move(temp, full, overwrite: true);
         Log($"wrote {full}: {rows.Count} names of {rows.Select(r => r.Index).Distinct().Count()} objects, from {asked.Count} articles and {forwards.Values.Sum(f => f.Count - 1)} titles that forward to them");

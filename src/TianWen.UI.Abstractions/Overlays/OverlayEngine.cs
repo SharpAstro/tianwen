@@ -21,7 +21,7 @@ namespace TianWen.UI.Abstractions.Overlays;
 public static class OverlayEngine
 {
     /// <summary>
-    /// Maximum number of overlay labels to emit (to prevent clutter).
+    /// Maximum number of overlay labels to emit (to prevent clutter). A map has fewer the wider its field (<see cref="MapLabelLimits"/>).
     /// </summary>
     public const int MaxOverlayLabels = 80;
 
@@ -51,7 +51,7 @@ public static class OverlayEngine
     /// </summary>
     public static bool IsExtendedObjectType(ObjectType ot) => ot is
         ObjectType.Galaxy or ObjectType.PairG or ObjectType.GroupG or
-        ObjectType.OpenCluster or ObjectType.GlobCluster or
+        ObjectType.OpenCluster or ObjectType.GlobCluster or ObjectType.ClusterStar or
         ObjectType.GalNeb or ObjectType.PlanetaryNeb or ObjectType.EmObj or
         ObjectType.HIIReg or ObjectType.RefNeb or ObjectType.DarkNeb or
         ObjectType.SNRemnant or ObjectType.Association or
@@ -118,7 +118,8 @@ public static class OverlayEngine
         // longest-then-alphabetical, so the two agree. DisplayName itself falls back to the
         // canonical designation when there are no common names; we keep null in that case so
         // the `?? canonical` below, and the "add canonical" logic further down, are unchanged.
-        string? bestName = obj.CommonNames.Count > 0 ? obj.DisplayName : null;
+        // An object without a name goes by its Messier number where it has one, in the panel's title too: "M22" is what people call it.
+        string? bestName = obj.CommonNames.Count > 0 ? obj.DisplayName : SkyMapInfoPanelData.MessierNumber(idx, db)?.ToCanonical();
 
         if (zoom <= 0.5f)
         {
@@ -164,7 +165,7 @@ public static class OverlayEngine
             }
 
             // Add canonical designation if not already shown as a common name
-            if (bestName is not null && !obj.CommonNames.Contains(canonical))
+            if (bestName is not null && bestName != canonical && !obj.CommonNames.Contains(canonical))
             {
                 lines.Add(canonical);
             }
@@ -183,8 +184,8 @@ public static class OverlayEngine
                     if (added >= MaxCrossIndices) break;
 
                     var crossCanon = crossIdx.ToCanonical();
-                    // Skip Tycho entries (too verbose) and already-shown canonical
-                    if (crossIdx.ToCatalog() != Catalog.Tycho2 && crossCanon != canonical)
+                    // Skip Tycho entries (too verbose) and what already stands above
+                    if (crossIdx.ToCatalog() != Catalog.Tycho2 && crossCanon != canonical && crossCanon != bestName)
                     {
                         lines.Add(crossCanon);
                         added++;
@@ -482,10 +483,12 @@ public static class OverlayEngine
 
     /// <summary>
     /// Computes a label priority score (higher = more important) used to decide
-    /// which labels to place when crowded. Factors in: has-common-name bonus,
+    /// which labels to place when crowded. Factors in: has-a-name bonus,
     /// brightness (V_Mag), and on-sky size (shape major axis).
     /// </summary>
     /// <remarks>
+    /// <para>A name outweighs a number of about the same brightness: at six points for any name at all, the bare "NGC 6633" (magnitude
+    /// 4.6) was written over a quarter of the sky before the North America Nebula, which nobody gave a magnitude.</para>
     /// The score is a stable function of the object alone; it does not depend
     /// on the current viewport or on neighbouring objects. That is what makes
     /// priority-based label placement stable under panning: the relative order
@@ -495,37 +498,37 @@ public static class OverlayEngine
     {
         var priority = 0f;
 
-        // Having a common name (e.g. "Andromeda", "Sirius") is the strongest
-        // signal that the object is culturally / observationally significant.
-        if (obj.CommonNames.Count > 0)
+        // Having a name (e.g. "Andromeda", "Sirius") is the strongest
+        // signal that the object is culturally / observationally significant,
+        // and a Messier number says it is one that people look for.
+        if (obj.HasProperName)
         {
-            priority += 6f;
+            priority += 10f;
         }
-
-        // Brightness: V_Mag 0 contributes ~15, V_Mag 15 contributes 0. Objects
-        // with unknown magnitude get a small baseline so they can still be
-        // labeled in sparse regions.
-        if (!Half.IsNaN(obj.V_Mag))
+        if (SkyMapInfoPanelData.MessierNumber(idx, db) is not null)
         {
-            priority += Math.Max(0f, 15f - (float)obj.V_Mag);
-        }
-        else
-        {
-            priority += 2f;
+            priority += 3f;
         }
 
         // Size: log-scaled so a 1 deg object doesn't dominate a 0.1 deg one
         // by 10x. Capped so giant nebulae don't drown everything else.
+        var size = 0f;
         if (db.TryGetShape(idx, out var shape) && !Half.IsNaN(shape.MajorAxis))
         {
             var majorArcmin = (float)shape.MajorAxis;
             if (majorArcmin > 0f)
             {
-                priority += Math.Clamp(MathF.Log10(majorArcmin + 1f), 0f, 3f);
+                size = Math.Clamp(MathF.Log10(majorArcmin + 1f), 0f, 3f);
             }
         }
 
-        return priority;
+        // Brightness: V_Mag 0 contributes ~15, V_Mag 15 contributes 0. Objects
+        // with unknown magnitude get a small baseline so they can still be
+        // labeled in sparse regions, and more the larger they are: the large
+        // nebulae are the ones without one.
+        priority += Half.IsNaN(obj.V_Mag) ? 2f + (3f * size) : Math.Max(0f, 15f - (float)obj.V_Mag);
+
+        return priority + size;
     }
 
     /// <summary>
@@ -577,8 +580,10 @@ public static class OverlayEngine
     /// gather and what the map's pointer lands on.
     /// </summary>
     /// <remarks>
-    /// <para>An object nobody gave a magnitude passes at every field, because the large nebulae have none, and so does a star of a star
-    /// catalogue, a bright one whose row lacks the number (481 of the Bright Star Catalogue's).</para>
+    /// <para>An object nobody gave a magnitude passes at every field, because the large nebulae have none.</para>
+    /// <para><b>A star of a star catalogue whose row lacks the number</b> (481 of the Bright Star Catalogue's) is one the eye can see and
+    /// none of the brightest, so it counts as magnitude <see cref="UnmeasuredStarMag"/>: 183 of them have a designation to show, and at
+    /// every field they wrote "49 Leo", "10 Vir" and "32 Boo" over half the sky.</para>
     /// <para><b>A star only a catalogue of nebulae or clusters lists, and without a magnitude, is a faint one</b>: the infrared source
     /// that drives a jet (HH 30 IRS, LDN 1551 IRS 5), or the star an observer once took for a nebula (NGC 1554). It passed at every field
     /// too, and put "LDN 1551 IRS 5 3rd Component" on a map twenty degrees wide where a star has to be brighter than magnitude 1
@@ -587,16 +592,21 @@ public static class OverlayEngine
     public static bool PassesMagnitudeCutoff(in CelestialObject obj, double cutoff)
         => !Half.IsNaN(obj.V_Mag)
             ? (double)obj.V_Mag <= cutoff
-            : !IsFaintStarWithoutMagnitude(in obj) || cutoff >= FaintestStarMagCutoff;
+            : IsFaintStarWithoutMagnitude(in obj) ? cutoff >= FaintestStarMagCutoff
+            : !IsStarWithoutMagnitude(in obj) || cutoff >= UnmeasuredStarMag;
 
     /// <summary>
-    /// A star without a magnitude that no star catalogue lists: see <see cref="PassesMagnitudeCutoff"/>. An association, a cluster and
-    /// a stream carry the star sign in their type too and are no star.
+    /// A star without a magnitude that no star catalogue lists: see <see cref="PassesMagnitudeCutoff"/>.
     /// </summary>
     public static bool IsFaintStarWithoutMagnitude(in CelestialObject obj)
-        => Half.IsNaN(obj.V_Mag) && IsStarType(obj.ObjectType) && !IsExtendedObjectType(obj.ObjectType)
-            && obj.ObjectType is not (ObjectType.ClusterStar or ObjectType.Stream)
+        => IsStarWithoutMagnitude(in obj)
             && obj.Index.ToCatalog() is not (Catalog.HR or Catalog.HD or Catalog.HIP or Catalog.Tycho2 or Catalog.Pl);
+
+    private static bool IsStarWithoutMagnitude(in CelestialObject obj)
+        => Half.IsNaN(obj.V_Mag) && IsStarType(obj.ObjectType) && obj.Index.ToCatalog() is not Catalog.Pl;
+
+    // What a star of a star catalogue counts as where its row has no magnitude: the catalogue ends at 6.5, and most are near the end.
+    private const double UnmeasuredStarMag = 5.0;
 
     // The star cutoff of the narrowest fields (GetStarMagCutoff): what a star of unknown brightness has to wait for.
     private const double FaintestStarMagCutoff = 7.0;
@@ -1509,6 +1519,10 @@ public static class OverlayEngine
     // What a pin adds to a label's priority (see AppendCandidate).
     private const float PinnedLabelPriorityBoost = 100f;
 
+    // The size an object without one is taken to have when a map asks whether to write its number (OverlayItem.NumberedArcmin): that
+    // of a small nebula, so a field of some twelve degrees and under has them.
+    private const float UnknownSizeArcmin = 5f;
+
     /// <summary>
     /// The pinned set closed over cross-catalog aliases, so a per-object pin test is two hash
     /// lookups rather than a per-object closure. Returns null when nothing is pinned, which is the
@@ -1671,6 +1685,9 @@ public static class OverlayEngine
             LabelSlotHint = (int)((ulong)catIdx & 3),
             ScreenSizeFilterArcmin = sizeFilterArcmin,
             HasPicture = HasVerifiedPicture(db, catIdx),
+            NumberedArcmin = obj.HasProperName || !IsExtendedObjectType(obj.ObjectType) || SkyMapInfoPanelData.MessierNumber(catIdx, db) is not null ? null
+                : shapeKnown && !Half.IsNaN(shape.MajorAxis) ? (float)shape.MajorAxis
+                : UnknownSizeArcmin,
         };
         reuse?.Made.TryAdd((catIdx, tier), candidate);
         output.Add(isPinned ? candidate with { IsPinned = true, LabelPriority = priority + PinnedLabelPriorityBoost } : candidate);
@@ -1825,7 +1842,7 @@ public static class OverlayEngine
                     marker = OverlayMarker.Cross(c.ArmPxAtDpi1 * dpiScale);
                     break;
                 case OverlayCandidateMarker.Circle c:
-                    marker = OverlayMarker.Circle(c.RadiusPxAtDpi1 * dpiScale);
+                    marker = OverlayMarker.Circle(c.RadiusPx(cand.IsPinned, dpiScale, arcminToPixels));
                     break;
                 default:
                     continue;
@@ -1856,6 +1873,7 @@ public static class OverlayEngine
                 StableSortKey = (ulong)cand.CatalogIndex,
                 CandidateIndex = candIndex,
                 HasPicture = cand.HasPicture,
+                NumberedArcmin = cand.NumberedArcmin,
             };
             if (reuse is not null && candIndex < reuse.Length)
             {
@@ -1905,7 +1923,7 @@ public static class OverlayEngine
 
         private OverlayItem? _first;
 
-        public static LabelOrder Build(IReadOnlyList<OverlayItem> items, CatalogIndex? first = null)
+        public static LabelOrder Build(IReadOnlyList<OverlayItem> items, CatalogIndex? first, float minNumberedArcmin)
         {
             var heap = ArrayPool<OverlayItem>.Shared.Rent(Math.Max(items.Count, 1));
             OverlayItem? ahead = null;
@@ -1916,7 +1934,7 @@ public static class OverlayEngine
                 {
                     ahead = items[i];
                 }
-                else
+                else if (items[i].IsPinned || !(items[i].NumberedArcmin < minNumberedArcmin))
                 {
                     heap[n++] = items[i];
                 }
@@ -2015,6 +2033,8 @@ public static class OverlayEngine
     /// pass collides. Zero, the default, reserves nothing and leaves every box as it was.</param>
     /// <param name="placeFirst">The object whose label is placed before every other, whatever their priorities: the host's
     /// selection, which the host leaves the map to name.</param>
+    /// <param name="minNumberedArcmin">An object whose label is a number (<see cref="OverlayItem.NumberedArcmin"/>) is left without it
+    /// under this size; 0, the default, leaves none out.</param>
     public static void PlaceLabels(
         IReadOnlyList<OverlayItem> items,
         float labelSize,
@@ -2024,7 +2044,9 @@ public static class OverlayEngine
         int maxLabels = MaxOverlayLabels,
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
         float pictureMarkWidth = 0f,
-        CatalogIndex? placeFirst = null)
+        CatalogIndex? placeFirst = null,
+        float minNumberedArcmin = 0f,
+        RectF32 pane = default)
     {
         // Iterate in priority order (high -> low) so bright / named / large
         // objects claim their preferred slot first; lower-priority labels drop
@@ -2042,18 +2064,23 @@ public static class OverlayEngine
             placedLabels.AddRange(reservedRegions);
         }
         var labelCount = 0;
+        var named = new List<OverlayItem>();
 
-        var order = LabelOrder.Build(items, placeFirst);
+        var order = LabelOrder.Build(items, placeFirst, minNumberedArcmin);
         try
         {
             while (order.TryPop(out var item))
             {
-                if (labelCount >= maxLabels || item.LabelLines.Count == 0)
+                if ((labelCount >= maxLabels && !item.IsPinned) || item.LabelLines.Count == 0 || !IsIn(pane, item))
                 {
                     continue;
                 }
 
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
+                if (IsNamedBeside(named, item, maxLineW))
+                {
+                    continue;
+                }
                 var lineH = labelSize * 1.2f;
                 var totalH = lineH * item.LabelLines.Count;
 
@@ -2063,11 +2090,12 @@ public static class OverlayEngine
                 for (var p = 0; p < 4; p++)
                 {
                     var (lx, ly) = LabelCorner(item, item.LabelSlotHint + p, maxLineW, totalH, labelPad);
-                    if (IsFree(placedLabels, lx, ly, maxLineW, totalH))
+                    if (IsSeenWhole(pane, lx, ly, maxLineW, totalH) && IsFree(placedLabels, lx, ly, maxLineW, totalH))
                     {
                         drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
                         placedLabels.Add((lx, ly, maxLineW, totalH));
-                        labelCount++;
+                        named.Add(item);
+                        labelCount += item.IsPinned ? 0 : 1;
                         break;
                     }
                 }
@@ -2089,7 +2117,8 @@ public static class OverlayEngine
     /// <summary>
     /// The labels of a crowded map: each item's label goes to the side its <see cref="OverlayItem.LabelSlotHint"/> says (a pure
     /// function of the catalog index) and to no other, and gives way where a more important label already stands. So a label is drawn
-    /// or not, but never jumps to another side while the map is panned, and no label is drawn over another.
+    /// or not, but never jumps to another side while the map is panned, and no label is drawn over another. The one exception is the
+    /// pane's edge: a name that would be cut off there goes to the side where it is seen whole.
     /// </summary>
     /// <remarks>
     /// <para>Until 2026-12-28 there was no test between labels at all ("Stellarium-style"), for its O(N^2) cost over the hundreds of
@@ -2097,7 +2126,7 @@ public static class OverlayEngine
     /// <paramref name="maxLabels"/> of them, and what a label costs is measuring its text. The browser placed every label this way at
     /// every zoom, and around Lynds 1551 six of them stood on one spot, none of them readable.</para>
     /// <para>A label that gives way takes no place of the cap, so the next one gets it. Only so many are looked at
-    /// (<see cref="LabelTriesPerPlace"/> for each place), which bounds a field where nearly all of them stand on one spot.</para>
+    /// (<see cref="LabelTriesPerPlace"/>), which bounds a field where nearly all of them stand on one spot.</para>
     /// </remarks>
     public static void PlaceLabelsBestEffort(
         IReadOnlyList<OverlayItem> items,
@@ -2108,7 +2137,9 @@ public static class OverlayEngine
         int maxLabels = MaxOverlayLabels,
         IReadOnlyList<(float X, float Y, float W, float H)>? reservedRegions = null,
         float pictureMarkWidth = 0f,
-        CatalogIndex? placeFirst = null)
+        CatalogIndex? placeFirst = null,
+        float minNumberedArcmin = 0f,
+        RectF32 pane = default)
     {
         // A reserved box belongs to something more important than a catalog name (the mount reticle's label, the host's
         // photograph), so it is there before the first label.
@@ -2117,30 +2148,42 @@ public static class OverlayEngine
         {
             placedLabels.AddRange(reservedRegions);
         }
+        var maxTries = LabelTriesPerPlace * (long)Math.Max(maxLabels, MaxOverlayLabels);
         var labelCount = 0;
         var tries = 0;
-        var order = LabelOrder.Build(items, placeFirst);
+        var named = new List<OverlayItem>();
+        var order = LabelOrder.Build(items, placeFirst, minNumberedArcmin);
         try
         {
             while (order.TryPop(out var item))
             {
-                if (labelCount >= maxLabels || tries >= maxLabels * (long)LabelTriesPerPlace || item.LabelLines.Count == 0)
+                // What a person pinned is named whatever the zoom, and takes no other's place. The pins come first, so the end is
+                // reached at the first object that is none.
+                if ((!item.IsPinned && (labelCount >= maxLabels || tries >= maxTries)) || item.LabelLines.Count == 0)
                 {
                     break;
                 }
-                tries++;
+                if (!IsIn(pane, item))
+                {
+                    continue;
+                }
 
                 var (maxLineW, firstLineW) = MeasureLabel(item, labelSize, measureText, pictureMarkWidth);
                 var totalH = labelSize * 1.2f * item.LabelLines.Count;
-                var (lx, ly) = LabelCorner(item, item.LabelSlotHint, maxLineW, totalH, labelPad);
-                if (!IsFree(placedLabels, lx, ly, maxLineW, totalH))
+                if (!TrySideSeenWhole(pane, item, maxLineW, totalH, labelPad, out var lx, out var ly))
+                {
+                    continue;
+                }
+                tries += item.IsPinned ? 0 : 1;
+                if (!IsFree(placedLabels, lx, ly, maxLineW, totalH) || IsNamedBeside(named, item, maxLineW))
                 {
                     continue;
                 }
 
                 drawLabelLines(new PlacedLabel(item, lx, ly, maxLineW, totalH) { FirstLineWidth = firstLineW });
                 placedLabels.Add((lx, ly, maxLineW, totalH));
-                labelCount++;
+                named.Add(item);
+                labelCount += item.IsPinned ? 0 : 1;
             }
         }
         finally
@@ -2149,7 +2192,52 @@ public static class OverlayEngine
         }
     }
 
-    /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw.</summary>
+    /// <summary>
+    /// Whether the same name stands already at another object close by: two parts of the Eastern Veil, a nebula and the cluster in it.
+    /// It is written once where it is all the label says; closer in, a second line has the number that tells them apart.
+    /// </summary>
+    private static bool IsNamedBeside(List<OverlayItem> named, OverlayItem item, float width)
+    {
+        if (item.LabelLines.Count == 1)
+        {
+            foreach (var other in named)
+            {
+                if (MathF.Abs(other.ScreenX - item.ScreenX) < SameNameReach * width && MathF.Abs(other.ScreenY - item.ScreenY) < SameNameReach * width
+                    && other.LabelLines.Count == 1 && other.LabelLines[0] == item.LabelLines[0])
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // How far, in widths of the name, one name serves two objects.
+    private const float SameNameReach = 1.5f;
+
+    /// <summary>Whether an object's centre is in the pane: a name beside one that is not would name nothing one sees. Without a pane (the
+    /// viewer's overlay) every one is.</summary>
+    private static bool IsIn(RectF32 pane, OverlayItem item)
+        => pane.Width <= 0f || pane.Contains(item.ScreenX, item.ScreenY);
+
+    /// <summary>Whether all of a label would be seen in the pane.</summary>
+    private static bool IsSeenWhole(RectF32 pane, float x, float y, float w, float h)
+        => pane.Width <= 0f || (x >= pane.X && y >= pane.Y && x + w <= pane.X + pane.Width && y + h <= pane.Y + pane.Height);
+
+    /// <summary>The object's own side, or where the pane ends there the opposite one, or right or left of it. Where a label stands follows
+    /// from the object and the pane alone, never from its neighbours.</summary>
+    private static bool TrySideSeenWhole(RectF32 pane, OverlayItem item, float w, float h, float labelPad, out float x, out float y)
+    {
+        (x, y) = LabelCorner(item, item.LabelSlotHint, w, h, labelPad);
+        for (var other = 0; other < 3 && !IsSeenWhole(pane, x, y, w, h); other++)
+        {
+            (x, y) = LabelCorner(item, other == 0 ? item.LabelSlotHint ^ 1 : other - 1, w, h, labelPad);
+        }
+        return IsSeenWhole(pane, x, y, w, h);
+    }
+
+    /// <summary>How many labels <see cref="PlaceLabelsBestEffort"/> looks at for each it may draw, and never for fewer than
+    /// <see cref="MaxOverlayLabels"/>: with a place for ten, forty that stand on each other would leave the map bare.</summary>
     private const int LabelTriesPerPlace = 4;
 
     /// <summary>At or under so many objects in view, a map's labels start to look for a free side (<see cref="PlaceMapLabels"/>).</summary>
@@ -2168,9 +2256,11 @@ public static class OverlayEngine
     /// the same view was readable in one and not in the other (reported 2026-12-28).
     /// </remarks>
     /// <param name="freeSides">Which of the two the host's last placement was; the host keeps it from frame to frame.</param>
+    /// <param name="limits">How many names this view has room for (<see cref="MapLabelLimits.For"/>).</param>
     /// <inheritdoc cref="PlaceLabels"/>
     public static void PlaceMapLabels(
         ref bool freeSides,
+        in MapLabelLimits limits,
         IReadOnlyList<OverlayItem> items,
         float labelSize,
         float labelPad,
@@ -2183,13 +2273,15 @@ public static class OverlayEngine
         freeSides = items.Count <= (freeSides ? FreeSideExit : FreeSideEnter);
         if (freeSides)
         {
-            PlaceLabels(items, labelSize, labelPad, measureText, drawLabelLines,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst);
+            PlaceLabels(items, labelSize, labelPad, measureText, drawLabelLines, limits.MaxLabels,
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin,
+                pane: limits.Pane);
         }
         else
         {
-            PlaceLabelsBestEffort(items, labelSize, labelPad, measureText, drawLabelLines,
-                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst);
+            PlaceLabelsBestEffort(items, labelSize, labelPad, measureText, drawLabelLines, limits.MaxLabels,
+                reservedRegions: reservedRegions, pictureMarkWidth: pictureMarkWidth, placeFirst: placeFirst, minNumberedArcmin: limits.MinNumberedArcmin,
+                pane: limits.Pane);
         }
     }
 

@@ -12,15 +12,17 @@ namespace TianWen.Lib.Astrometry.Catalogs;
 /// <summary>
 /// The names people know an object by that no catalogue we read has: "Seagull Nebula" for IC 2177, "Thor's Helmet" for NGC 2359. They
 /// are what English Wikipedia calls the article <see cref="ObjectArticleTable"/> verified for the object, and the titles it forwards
-/// there. <c>tools/bake-object-imagery --names</c> writes the file.
+/// there, with what a person added (<see cref="Usual"/>, <see cref="ForTheSearch"/>). <c>tools/bake-object-imagery --names</c> writes
+/// the file.
 /// </summary>
 /// <remarks>
-/// <para><b>For search.</b> The catalogue answers to these names (<see cref="ICelestialObjectDB.TryResolveCommonName"/>, the lists the
-/// searches read), but they are not among an object's own <see cref="CelestialObject.CommonNames"/>: an object may have five of them and
-/// nothing here says which is the usual one, while a common name is what the map writes, and it weighs in which labels are drawn and in
-/// the planner's score.</para>
-/// <para><b>A text file</b>, a name and a designation on a line with a tab between, in order of the designations: a review reads what a
-/// bake brought. A line that is wrong goes into <see cref="Struck"/> with its reason, or the next bake brings it back.</para>
+/// <para><b>One name is shown, the others are for the search.</b> The catalogue answers to all of them
+/// (<see cref="ICelestialObjectDB.TryResolveCommonName"/>, the lists the searches read). An object may have five, and a common name is
+/// what the map writes, and weighs in which labels are drawn and in the planner's score, so only the one marked as usual joins the
+/// object's own <see cref="CelestialObject.CommonNames"/>, and is what the object is shown by (<see cref="NamesWithUsual"/>).</para>
+/// <para><b>A text file</b>, a name and a designation on a line with a tab between and a star after the usual one, in order of the
+/// designations: a review reads what a bake brought. A line that is wrong goes into <see cref="Struck"/> with its reason, or the next
+/// bake brings it back.</para>
 /// </remarks>
 internal static partial class ObjectNameTable
 {
@@ -142,10 +144,10 @@ internal static partial class ObjectNameTable
     }
 
     /// <summary>Reads the table. A line that is no name and designation throws, for <c>CelestialObjectDB</c> to go without.</summary>
-    public static List<(string Name, CatalogIndex Index)> Read(Stream stream)
+    public static List<Row> Read(Stream stream)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
-        var rows = new List<(string Name, CatalogIndex Index)>(700);
+        var rows = new List<Row>(700);
         while (reader.ReadLine() is { } line)
         {
             if (line.Length == 0 || line[0] == '#')
@@ -154,24 +156,30 @@ internal static partial class ObjectNameTable
             }
 
             var tab = line.IndexOf('\t');
-            if (tab <= 0 || !CatalogUtils.TryGetCleanedUpCatalogName(line[(tab + 1)..], out var index))
+            var usual = line.EndsWith(UsualMark, StringComparison.Ordinal);
+            var end = usual ? line.Length - UsualMark.Length : line.Length;
+            if (tab <= 0 || tab >= end || !CatalogUtils.TryGetCleanedUpCatalogName(line[(tab + 1)..end], out var index))
             {
                 throw new InvalidDataException($"Not a name and a designation: '{line}'.");
             }
-            rows.Add((line[..tab], index));
+            rows.Add(new(line[..tab], index, usual));
         }
 
         return rows;
     }
 
-    /// <summary>Writes the table: two lines that say what it is, then the names in the order of their designations.</summary>
-    public static void Write(TextWriter to, IEnumerable<(string Name, CatalogIndex Index)> rows)
+    // What stands after the designation where the object is shown by the name.
+    private const string UsualMark = "\t*";
+
+    /// <summary>Writes the table: three lines that say what it is, then the names in the order of their designations.</summary>
+    public static void Write(TextWriter to, IEnumerable<Row> rows)
     {
         to.Write("# Names people know an object by that no catalogue has, from the titles English Wikipedia forwards to its verified article.\n");
+        to.Write("# A star marks the one the object is shown by; the others are for the search. Both can be chosen in ObjectNameTable.ByHand.cs.\n");
         to.Write("# Written by tools/bake-object-imagery --names. Take a wrong one out through ObjectNameTable.Struck, not here.\n");
-        foreach (var (name, index) in rows.OrderBy(r => r.Index.ToCanonical(), StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal))
+        foreach (var (name, index, usual) in rows.OrderBy(r => r.Index.ToCanonical(), StringComparer.Ordinal).ThenBy(r => r.Name, StringComparer.Ordinal))
         {
-            to.Write($"{name}\t{index.ToCanonical()}\n");
+            to.Write($"{name}\t{index.ToCanonical()}{(usual ? UsualMark : "")}\n");
         }
     }
 }

@@ -249,6 +249,17 @@ public class TonightsBestTests
         }
     }
 
+    /// <summary>M24 is an association of stars by its type, and while that counted as a star it was never a target.</summary>
+    [Fact]
+    public async Task MelbourneWinter_M24IsATarget()
+    {
+        var db = await InitDBAsync();
+        db.TryLookupByIndex("M24", out var m24).ShouldBeTrue();
+        var transform = CreateTransform(MelbourneLat, MelbourneLon, new DateTimeOffset(2025, 7, 15, 21, 0, 0, TimeSpan.FromHours(10)));
+
+        ObservationScheduler.TonightsBest(db, transform, MelbourneMinHeight).Take(200).ShouldContain(r => r.Target.CatalogIndex == m24.Index);
+    }
+
     [Fact]
     public async Task PlanetaryNebulaeGetTypeBonus()
     {

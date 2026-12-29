@@ -59,8 +59,11 @@ internal sealed record SimbadMergeSnapshot(
     /// (ResolveToDirectIndex) so alias-only identifiers -- every Messier number -- anchor on their
     /// direct entry. Records whose only main-catalog identifier is an M-number (e.g. Sh2-25's
     /// "M 8" for the Lagoon) now cross-link instead of landing as standalone duplicates.
+    ///
+    /// v5: "VDBH 152" is no vdB number (CatalogUtils). Some fifty southern clusters and nebulae were cross-linked with the
+    /// northern reflection nebula of the same number: NGC 5281 with vdB 152, IC 2714 with vdB 116.
     /// </summary>
-    public const uint AlgorithmVersion = 4;
+    public const uint AlgorithmVersion = 5;
 }
 
 /// <summary>

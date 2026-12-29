@@ -63,10 +63,13 @@ namespace TianWen.UI.Abstractions
                     // The map's label regions win the hit test over this widget's press, so a tap on
                     // one has to come back here as a selection rather than leave as a signal nothing
                     // in this host subscribes to. The point is the object's own screen position, so
-                    // it resolves exactly as a tap on the marker would.
-                    value.HostSelectAt = (x, y) =>
+                    // it resolves exactly as a tap on the marker would; a name says which object it is.
+                    value.HostSelectAt = (x, y, named) =>
                     {
-                        if (_state is { } current && TrySelectObjectAt(current, x, y))
+                        if (_state is { } current
+                            && (named is { } index && LoadedCatalog is { } db && db.TryLookupByIndex(index, out var obj)
+                                ? TrySelect(current, obj, index)
+                                : TrySelectObjectAt(current, x, y)))
                         {
                             current.NeedsRedraw = true;
                         }

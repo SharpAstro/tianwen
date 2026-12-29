@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -71,6 +72,9 @@ public readonly record struct OverlayCandidate
     /// time, once per candidate, not per frame.
     /// </summary>
     public bool HasPicture { get; init; }
+
+    /// <summary>See <see cref="OverlayItem.NumberedArcmin"/>.</summary>
+    public float? NumberedArcmin { get; init; }
 }
 
 /// <summary>Marker payload that still requires the current view matrix (for screen PA)
@@ -86,6 +90,26 @@ public abstract record OverlayCandidateMarker
     /// <summary>Fixed-size cross marker (stars) -- pixel size is a function of dpi only.</summary>
     public sealed record Cross(float ArmPxAtDpi1) : OverlayCandidateMarker;
 
-    /// <summary>Fixed-size circle marker (default / no shape) -- pixel size is dpi-only.</summary>
-    public sealed record Circle(float RadiusPxAtDpi1) : OverlayCandidateMarker;
+    /// <summary>
+    /// An object whose size no catalogue of ours has: 1,046 of the 1,352 nebulae, and a few clusters. Zoomed out it is a dot, as an object
+    /// is whose size is known, and close in a ring, to be found among the stars.
+    /// </summary>
+    /// <remarks>
+    /// The ring says nothing about the size. Until 2026-12-29 it was drawn in every view, sixteen pixels across, and zoomed out a thousand
+    /// of them covered the Milky Way.
+    /// </remarks>
+    /// <param name="RadiusPxAtDpi1">The ring's radius close in, in design units.</param>
+    public sealed record Circle(float RadiusPxAtDpi1) : OverlayCandidateMarker
+    {
+        // The ring never covers more of the sky than this, in radius, so it starts to shrink at some twenty degrees of field.
+        private const float MostArcmin = 10f;
+
+        private const float DotRadiusPxAtDpi1 = 1.5f;
+
+        /// <summary>The radius on the screen, in pixels. A pinned object keeps its ring at every zoom, inside its halo.</summary>
+        public float RadiusPx(bool isPinned, float dpiScale, float arcminToPixels)
+            => isPinned
+                ? RadiusPxAtDpi1 * dpiScale
+                : Math.Clamp(MostArcmin * arcminToPixels, DotRadiusPxAtDpi1 * dpiScale, RadiusPxAtDpi1 * dpiScale);
+    }
 }

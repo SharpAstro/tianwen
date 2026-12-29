@@ -126,4 +126,11 @@ public sealed class OverlayItem
     /// collides like the text does.
     /// </summary>
     public bool HasPicture { get; init; }
+
+    /// <summary>
+    /// The size in arcminutes of an object whose label is a catalogue number and nothing more, or null for one with a name, a Messier
+    /// number or a star's label. A map writes such a number only where the object is large enough to be seen
+    /// (<see cref="MapLabelLimits.MinNumberedArcmin"/>).
+    /// </summary>
+    public float? NumberedArcmin { get; init; }
 }

@@ -19,4 +19,12 @@ public class ObjectTypeTests
     {
         objectType.ToName().ShouldBe(expectedToName);
     }
+
+    // SIMBAD marks these four with the star sign: "**", "As*", "Cl*" and "St*". Only the first is a star.
+    [Theory]
+    [InlineData(ObjectType.DoubleStar, true)]
+    [InlineData(ObjectType.Association, false)]
+    [InlineData(ObjectType.ClusterStar, false)]
+    [InlineData(ObjectType.Stream, false)]
+    public void AGroupOfStarsIsNoStar(ObjectType objectType, bool isStar) => objectType.IsStar.ShouldBe(isStar);
 }

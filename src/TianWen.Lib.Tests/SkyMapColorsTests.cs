@@ -356,13 +356,14 @@ public class SkyMapColorsThemeTests
         tab.State.ShowGrid = false;
         tab.State.ShowLayerPalette = false;
 
-        // The names of nebulae and galaxies, in the colours of their kinds. The first frame of a view places no name.
+        // The names of nebulae, clusters and galaxies, in the colours of their kinds: a map this wide names ten objects, half of them stars, whose
+        // colour other words have too. The first frame of a view places no name.
         RGBAColor32[] NamesDrawn(SkyMapColors colors)
         {
             tab.Render(state, content, time);
             renderer.Inks.Clear();
             tab.Render(state, content, time);
-            return [.. renderer.Inks.Select(static i => i.Color).Where(c => new[] { colors.Nebula, colors.Galaxy }.Any(k => c with { Alpha = 0xFF } == k))];
+            return [.. renderer.Inks.Select(static i => i.Color).Where(c => new[] { colors.Nebula, colors.Cluster, colors.Galaxy }.Any(k => c with { Alpha = 0xFF } == k))];
         }
 
         var byDay = NamesDrawn(SkyMapColors.Day);

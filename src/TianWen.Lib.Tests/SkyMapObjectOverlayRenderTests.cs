@@ -181,13 +181,14 @@ public sealed class SkyMapObjectOverlayRenderTests
 
     // The middle of a night of this month at the test site, and the map looking at one place of it, at rest.
     private static OverlayTestSkyMapTab At(
-        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night)
+        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night, double latitude = 48.0,
+        SignalBus? bus = null)
     {
         night = new DateTimeOffset(2026, month, 21, 0, 0, 0, TimeSpan.FromHours(1));
-        var state = new PlannerState { ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
+        var state = new PlannerState { ObjectDb = db, SiteLatitude = latitude, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
         var time = new FakeTimeProviderWrapper(night);
         var content = new RectF32(0, 0, renderer.Width, renderer.Height);
-        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true };
+        var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true, Bus = bus };
         tab.State.ShowObjectOverlay = true;
         tab.Render(state, content, time);
         (tab.State.CenterRA, tab.State.CenterDec, tab.State.FieldOfViewDeg) = (ra, dec, fov);
@@ -229,6 +230,41 @@ public sealed class SkyMapObjectOverlayRenderTests
         => a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
 
     /// <summary>
+    /// The map had room for 80 names at every zoom and used it: over a quarter of the sky there were sixty, most of them bare numbers
+    /// (reported 2026-12-29). Zoomed out it names fewer, and what it names is what people know.
+    /// </summary>
+    [Theory]
+    [InlineData("desk", 1400u, 900u)]
+    [InlineData("phone", 390u, 620u)]
+    public async Task TheNamesThinOutAsTheMapIsZoomedOut(string pane, uint width, uint height)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        using var renderer = new RgbaImageRenderer(width, height);
+
+        string[] Names(double fov)
+        {
+            var tab = At(renderer, db, 6, 18.0, -10.0, fov, 1f, out _);
+            HomeSharingTests.Keep(renderer, $"names-{pane}-{fov:0}");
+            return LabelsOf(tab);
+        }
+
+        var (near, mid, wide, all) = (Names(30.0), Names(60.0), Names(90.0), Names(150.0));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{pane}: {near.Length} names at 30 degrees, {mid.Length} at 60, {wide.Length} at 90, {all.Length} at 150");
+        mid.Length.ShouldBeLessThan(near.Length, string.Join(", ", near));
+        wide.Length.ShouldBeLessThan(mid.Length, string.Join(", ", mid));
+        all.Length.ShouldBeLessThan(wide.Length, string.Join(", ", wide));
+        all.Length.ShouldBeGreaterThanOrEqualTo(4, string.Join(", ", all));
+        foreach (var names in new[] { wide, all })
+        {
+            names.Where(n => n.Any(char.IsAsciiDigit) && !(n[0] == 'M' && n.Skip(1).All(char.IsAsciiDigit))).ShouldBeEmpty("a bare number: " + string.Join(", ", names));
+            names.ShouldBeUnique();
+        }
+        wide.ShouldContain("Lagoon Nebula");
+        wide.ShouldContain("Antares");
+    }
+
+    /// <summary>
     /// A planet's name is drawn before the objects' names, by a routine that looks at nothing: in the reported view "Uranus" stood on
     /// "IC 2016". An object's name gives way to it, and to a comet's and a radiant's, which come the same way.
     /// </summary>
@@ -243,6 +279,82 @@ public sealed class SkyMapObjectOverlayRenderTests
         var uranus = tab.NamesBefore.ShouldHaveSingleItem();
         tab.PlacedMapLabels.Count.ShouldBeGreaterThan(3);
         tab.PlacedMapLabels.Where(l => Overlap(l.Box, uranus)).ShouldBeEmpty(string.Join(", ", LabelsOf(tab)));
+    }
+
+    /// <summary>
+    /// A click on an object's marker, its name's click too, opens the object the map drew there. Both of these have other entries
+    /// cross-linked to them: 47 Tucanae a star's numbers at the same place, the Prawn Nebula a star inside it. The Coathanger and M24 are
+    /// made of stars, and one of those lies in the middle.
+    /// </summary>
+    [Theory]
+    [InlineData("NGC 104", "47 Tucanae", 12, 5.0)]
+    [InlineData("IC 4628", "Prawn Nebula", 6, 5.0)]
+    [InlineData("IC 4628", "Prawn Nebula", 6, 30.0)]
+    [InlineData("Cr 399", "Coathanger", 7, 30.0)]
+    [InlineData("IC 4715", "Small Sagittarius Star Cloud", 6, 30.0)]
+    public async Task AClickOnAMarkerOpensTheObjectTheMapDrew(string designation, string name, int month, double fov)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, latitude: -35.0); // all of them stand high enough there
+        LabelsOf(tab).ShouldContain(name);
+        var search = new SkyMapSearchState();
+        var site = SiteContext.Create(-35.0, 11.0, night);
+
+        SkyMapSearchActions.SelectObjectByClick(search, tab.State, db, -35.0, 11.0, night, site,
+            renderer.Width / 2f, renderer.Height / 2f, tab.State.CurrentViewMatrix,
+            SkyMapProjection.PixelsPerRadian(renderer.Height, fov), renderer.Width / 2f, renderer.Height / 2f).ShouldBeTrue();
+
+        var panel = search.InfoPanel.ShouldNotBeNull();
+        panel.Name.ShouldBe(name);
+        panel.Index.ShouldBe(drawn.Index);
+    }
+
+    /// <summary>
+    /// A written name opens the object it names, also where a smaller entry lies on the same spot. A click on the marker takes the
+    /// smallest there, and the name's click did the same: "Tadpoles Nebula" opened Sh2-236, half an arcminute beside its middle.
+    /// </summary>
+    [Theory]
+    [InlineData("IC 410", "Tadpoles Nebula", 12, 5.0)]
+    [InlineData("IC 1795", "Fish Head Nebula", 10, 5.0)]
+    [InlineData("NGC 5457", "Pinwheel Galaxy", 4, 5.0)]
+    public async Task AClickOnANameOpensWhatItSays(string designation, string name, int month, double fov)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+        var bus = new SignalBus();
+        var clicks = new System.Collections.Generic.List<SkyMapClickSelectSignal>();
+        bus.Subscribe<SkyMapClickSelectSignal>(clicks.Add);
+        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, bus: bus);
+
+        var label = tab.GetRegisteredRegions().Single(r => r.Result is HitResult.ButtonHit { Action: var action } && action == "SkyMapObjectLabel:" + name);
+        label.OnClick.ShouldNotBeNull()(InputModifier.None);
+        bus.ProcessPending();
+
+        var click = clicks.ShouldHaveSingleItem();
+        SkyMapSearchActions.SelectAtScreenPoint(tab.State, db, 48.0, 11.0, night, click.ScreenX, click.ScreenY, click.Modifiers, [], named: click.Named)
+            .ShouldBeTrue();
+        var panel = tab.State.Search.InfoPanel.ShouldNotBeNull();
+        panel.Name.ShouldBe(name);
+        panel.Index.ShouldBe(drawn.Index);
+    }
+
+    /// <summary>
+    /// An association counted as a star (<see cref="ObjectType"/>'s IsStar) and was held to the brightness a star needs, so the only two
+    /// bright ones, known to everyone with binoculars, were on no map wider than two degrees.
+    /// </summary>
+    [Theory]
+    [InlineData("Cr 399", "Coathanger", 7)]
+    [InlineData("IC 4715", "Small Sagittarius Star Cloud", 6)]
+    public async Task ABrightAssociationIsNamedOnAWideMap(string designation, string name, int month)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+
+        LabelsOf(At(renderer, db, month, drawn.RA, drawn.Dec, 30.0, 1f, out _)).ShouldContain(name);
     }
 
     /// <summary>

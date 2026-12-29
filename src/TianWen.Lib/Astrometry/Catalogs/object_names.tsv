@@ -1,85 +1,102 @@
 # Names people know an object by that no catalogue has, from the titles English Wikipedia forwards to its verified article.
+# A star marks the one the object is shown by; the others are for the search. Both can be chosen in ObjectNameTable.ByHand.cs.
 # Written by tools/bake-object-imagery --names. Take a wrong one out through ObjectNameTable.Struck, not here.
+Seahorse Nebula	Barnard 150	*
+Wolf's Cave Nebula	Barnard 175	*
 Horse head nebula	Barnard 33
 Horse's Head nebula	Barnard 33
+Dark Horse Nebula	Barnard 78
 Double Cluster in Perseus	C14
 Double Cluster of Perseus	C14
 H & chi per	C14
 H and Chi Persei	C14
 H and chi per	C14
 H and chi perseus	C14
+Cave Nebula	C9	*
 Coal Sack	C99
 Coal Sack Nebula	C99
 Coalsack	C99
 Coalsack Dark Nebula	C99
 Southern Coalsack	C99
+God's Hand	CG 4	*
 Al Sufi's Nebula	Cr 399
 Brocchi Cluster	Cr 399
 Coat Hanger Cluster	Cr 399
+Coathanger	Cr 399	*
 Coathanger cluster	Cr 399
-The Coathanger	Cr 399
 Fornax Dwarf	ESO 356-004
 Fornax Dwarf Galaxy	ESO 356-004
 Greater Magellanic Cloud	ESO 56-115
 Large Cloud	ESO 56-115
 Magellan galaxy	ESO 56-115
 The Large Cloud of Magellan	ESO 56-115
+Vela Supernova Remnant	GUM 16	*
 Seyfert Sextet	HCG 79
+Red Rectangle Nebula	HD 44179
+Homunculus Nebula	HR 4210
 Kepler Supernova	HR 6515
 Kepler's Nova	HR 6515
 Kepler's Star	HR 6515
-Kepler's Supernova	HR 6515
+Kepler's Supernova	HR 6515	*
 Twiddlebug Nebula	IC 1283
-Fish Head Nebula	IC 1795
-Heart Nebula	IC 1805
+Elephant's Trunk Nebula	IC 1396
+Fish Head Nebula	IC 1795	*
+Heart Nebula	IC 1805	*
 Heart and Soul Nebulae	IC 1848
-Soul Nebula	IC 1848
-Seagull Nebula	IC 2177
+Soul Nebula	IC 1848	*
+Seagull Nebula	IC 2177	*
 Omicron Vel Cluster	IC 2391
-Omicron Velorum Cluster	IC 2391
+Omicron Velorum Cluster	IC 2391	*
 Hoopskirt Cluster	IC 2488
 Strings of Pearls Cluster	IC 2488
-Southern Pleiades	IC 2602
+Southern Pleiades	IC 2602	*
 Theta Carinae Cluster	IC 2602
 Rip Torn Cluster	IC 2714
 Lambda Centauri Nebula	IC 2944
-Running Chicken Nebula	IC 2944
+Running Chicken Nebula	IC 2944	*
 Thackeray's Globules	IC 2944
-Hidden Galaxy	IC 342
-Lemon Slice Nebula	IC 3568
+Hidden Galaxy	IC 342	*
+Lemon Slice Nebula	IC 3568	*
 Sliced Lime Nebula	IC 3568
 Theoretician's Nebula	IC 3568
 Theoretician's Planetary	IC 3568
 Theoretician's Planetary Nebula	IC 3568
-Spider Nebula	IC 417
+Tadpoles Nebula	IC 410	*
+Spider Nebula	IC 417	*
 Colored Contacts Nebula	IC 418
 Raspberry Nebula	IC 418
-Spirograph Nebula	IC 418
-Retina Nebula	IC 4406
+Spirograph Nebula	IC 418	*
+Retina Nebula	IC 4406	*
 Dreyer's Nebula	IC 447
-Blue Horsehead Nebula	IC 4592
+Blue Horsehead Nebula	IC 4592	*
 White-Eye Pea Nebula	IC 4593
 White-Eyed Pea Nebula	IC 4593
-Prawn Nebula	IC 4628
+Prawn Nebula	IC 4628	*
 Black Swallowtail Butterfly Cluster	IC 4665
 Poseidon's Trident	IC 4665
 Eagle Cluster	IC 4703
 Eagle Nebula Cluster	IC 4703
+Pillars of Creation	IC 4703
 Star Queen Nebula	IC 4703
 Delle Caustiche	IC 4715
 Milky Way Star Cloud	IC 4715
-Small Sagittarius Star Cloud	IC 4715
+Small Sagittarius Star Cloud	IC 4715	*
 Scattered Jewel in Sagittarius	IC 4725
 Graff's Cluster	IC 4756
 Secret Garden Cluster	IC 4756
 Tweedledee Cluster	IC 4756
 Ghost Ring Nebula	IC 5148
 Spare Tire Nebula	IC 5148
-Spare Tyre Nebula	IC 5148
-Ghost of Cassiopeia	IC 63
+Spare Tyre Nebula	IC 5148	*
+Ghost of Cassiopeia	IC 63	*
 Ghost of Cassiopeia Nebula	IC 63
 Papillon Galaxy	IC 708
-Snake Nebula	LDN 66
+Dark Shark Nebula	LDN 1235
+Shark Nebula	LDN 1235	*
+Rotten Fish Nebula	LDN 1251	*
+Boogeyman Nebula	LDN 1622	*
+Pipe Nebula	LDN 1773	*
+Snake Nebula	LDN 66	*
 Cobweb Cluster	Mel 111
 Coma Berenices Star Cluster	Mel 111
 Flying Witch Cluster	Mel 111
@@ -87,22 +104,23 @@ Thisbe's Veil	Mel 111
 Alpha Persei Moving Cluster	Mel 20
 Little Cloud of Pirates	Mel 20
 Mini Dipper	Mel 22
+Pleiades	Mel 22	*
 Pleiades Cluster	Mel 22
 Pleiades Open Cluster	Mel 22
 Perseus Lenticular	NGC 1023
 Perseus Lenticular Galaxy	NGC 1023
 Spiral Cluster	NGC 1039
-47 Tucanae	NGC 104
+47 Tucanae	NGC 104	*
 Cetus A	NGC 1068
 Cetus A Galaxy	NGC 1068
-Squid Galaxy	NGC 1068
+Squid Galaxy	NGC 1068	*
 Peanut Galaxy	NGC 1175
 Eye of God Galaxy	NGC 1232
 Patrick Starfish Cluster	NGC 1245
 Golden Eye Galaxy	NGC 1269
 Goldeneye Galaxy	NGC 1269
 Snow Collar Galaxy	NGC 1269
-Topsy Turvy Galaxy	NGC 1313
+Topsy Turvy Galaxy	NGC 1313	*
 Phantom Tiara Nebula	NGC 1333
 Giant Squid Galaxy	NGC 134
 Island in the Universe	NGC 134
@@ -110,45 +128,50 @@ Little Scorpion Cluster	NGC 1342
 Sea Robin Cluster	NGC 1342
 Stingray Cluster	NGC 1342
 Comet Planetary Nebula	NGC 1360
-Robin's Egg Nebula	NGC 1360
+Robin's Egg Nebula	NGC 1360	*
 Fornax Propeller	NGC 1365
 Fornax Propeller Galaxy	NGC 1365
+Great Barred Spiral Galaxy	NGC 1365	*
 Tempel's Nebula	NGC 1435
 Blue Oyster Nebula	NGC 1501
 Camel Eye Nebula	NGC 1501
 Camel's Eye	NGC 1501
 Camel's Eye Nebula	NGC 1501
-Oyster Nebula	NGC 1501
+Oyster Nebula	NGC 1501	*
 Golden Harp Cluster	NGC 1502
 Jolly Roger Cluster	NGC 1502
-Crystal Ball Nebula	NGC 1514
+Kemble's Cascade	NGC 1502
+Crystal Ball Nebula	NGC 1514	*
 Haley's Coronet	NGC 1532
 Celestial Jellyfish Nebula	NGC 1535
 Cleopatra's Eye	NGC 1535
-Cleopatra's Eye Nebula	NGC 1535
+Cleopatra's Eye Nebula	NGC 1535	*
 Ghost of Neptune	NGC 1535
 Ghost of Neptune Nebula	NGC 1535
 Magic Pentagram Cluster	NGC 1545
 Running Man Cluster	NGC 1545
+Spanish Dancer Galaxy	NGC 1566	*
 Northern Trifid	NGC 1579
-Northern Trifid Nebula	NGC 1579
+Northern Trifid Nebula	NGC 1579	*
 Pirate Moon Cluster	NGC 1647
 Trekkie Galaxy	NGC 1701
 Cluster of Clusters	NGC 1746
-Cosmic Bat Nebula	NGC 1788
+Cosmic Bat Nebula	NGC 1788	*
 Foxface Nebula	NGC 1788
 Poor Man's Double Cluster	NGC 1817
 Polarissima Cluster	NGC 188
-Starfish Cluster	NGC 1912
-Fly Nebula	NGC 1931
-Pinwheel Cluster	NGC 1960
+Witch Head Nebula	NGC 1909	*
+Starfish Cluster	NGC 1912	*
+Fly Nebula	NGC 1931	*
+Pinwheel Cluster	NGC 1960	*
 Great Nebula in Orion	NGC 1976
 Nebula of Orion	NGC 1976
 Orion Nebula Cluster	NGC 1976
 Mermaid's Purse Nebula	NGC 1977
+Running Man Nebula	NGC 1977	*
 Lost Jewel of Orion	NGC 1980
 Coal Car Cluster	NGC 1981
-De Mairan's Nebula	NGC 1982
+De Mairan's Nebula	NGC 1982	*
 Cosmic Keyhole	NGC 1999
 Rubber Stamp Nebula	NGC 1999
 Collarbone Nebula	NGC 2022
@@ -159,16 +182,17 @@ Ghost of Alnitak Nebula	NGC 2024
 Lips Nebula	NGC 2024
 One Piece Nebula	NGC 2024
 Tank Tracks Nebula	NGC 2024
-Dragon's Head Nebula	NGC 2035
+Dragon's Head Nebula	NGC 2035	*
 Casper the Friendly Ghost Nebula	NGC 2068
 30 Doradus	NGC 2070
-Ghost Head Nebula	NGC 2080
-Salt and Pepper Cluster	NGC 2099
+Ghost Head Nebula	NGC 2080	*
+Salt and Pepper Cluster	NGC 2099	*
 Dusty Hand Galaxy	NGC 2146
 Shoe Buckle Cluster	NGC 2168
-37 Cluster	NGC 2169
+37 Cluster	NGC 2169	*
 Little Pleiades	NGC 2169
 Shopping Cart Cluster	NGC 2169
+Angel Nebula	NGC 2170	*
 Cosmic Owl Galaxies	NGC 2207
 Satellite Cluster	NGC 2239
 33 Andromedae	NGC 224
@@ -176,52 +200,56 @@ Great Andromeda Nebula	NGC 224
 Great Andromeda Spiral Galaxy	NGC 224
 N Andromedae	NGC 224
 Sailboat Cluster	NGC 225
+Hubble's Variable Nebula	NGC 2261	*
 R Mon	NGC 2261
 R Monocerotis	NGC 2261
+Cone Nebula	NGC 2264
+Fox Fur Nebula	NGC 2264
 Snowflake Cluster	NGC 2264
 Xmas Tree Cluster	NGC 2264
-Broken Heart Cluster	NGC 2281
-Little Beehive Cluster	NGC 2287
+Broken Heart Cluster	NGC 2281	*
+Little Beehive Cluster	NGC 2287	*
 Hagrid's Dragon	NGC 2301
 Hagrid's Dragon Cluster	NGC 2301
-Heart-Shaped Cluster	NGC 2323
+Heart-Shaped Cluster	NGC 2323	*
 Crimson Butterfly Nebula	NGC 2346
 Avery's Island	NGC 2353
 Avery's Island Cluster	NGC 2353
 Jedi Knight Cluster	NGC 2355
 Duck Head Nebula	NGC 2359
 Flying Eye Nebula	NGC 2359
-Thor's Helmet	NGC 2359
+Thor's Helmet	NGC 2359	*
 Thor's Helmet Nebula	NGC 2359
 Tau CMa Cluster	NGC 2362
-Tau Canis Majoris Cluster	NGC 2362
-Double Bubble Nebula	NGC 2371
+Tau Canis Majoris Cluster	NGC 2362	*
+Double Bubble Nebula	NGC 2371	*
 Clown Face Nebula	NGC 2392
 Clownface Nebula	NGC 2392
 Double Shelled Planetary Nebula	NGC 2392
 Lion's head nebula	NGC 2392
 Intergalactic Tramp	NGC 2419
-Intergalactic Wanderer	NGC 2419
+Intergalactic Wanderer	NGC 2419	*
 Twinkling Comet Cluster	NGC 2420
 Albino Butterfly Nebula	NGC 2440
 Kiss Nebula	NGC 2440
 Little Lips Nebula	NGC 2440
 Meat Hook Galaxy	NGC 2442
-Meathook Galaxy	NGC 2442
+Meathook Galaxy	NGC 2442	*
 Critter Cluster	NGC 2447
 Stinging Scorpion Cluster	NGC 2451
-Skull Nebula	NGC 246
-Skull and Crossbones Nebula	NGC 2467
+Skull Nebula	NGC 246	*
+Skull and Crossbones Nebula	NGC 2467	*
 Claw Galaxy	NGC 247
 Needle's Eye Galaxy	NGC 247
 Termite Hole Cluster	NGC 2477
 Diamond Cluster	NGC 2516
 Southern Beehive	NGC 2516
-Southern Beehive Cluster	NGC 2516
-Sculptor Galaxy	NGC 253
+Southern Beehive Cluster	NGC 2516	*
+Sculptor Galaxy	NGC 253	*
 Silver Coin Galaxy	NGC 253
 Silver Dollar Galaxy	NGC 253
 Bear Claw Galaxy	NGC 2537
+Bear-Paw Galaxy	NGC 2537	*
 Dish Cluster	NGC 2539
 Heart & Dagger Cluster	NGC 2546
 Heart and Dagger Cluster	NGC 2546
@@ -229,25 +257,25 @@ Wounded Heart Cluster	NGC 2546
 Golden Earring Cluster	NGC 2547
 Malus Cluster	NGC 2547
 Polarissima Australis Galaxy	NGC 2573
-Beehive Cluster	NGC 2632
+Beehive Cluster	NGC 2632	*
 Praesepium	NGC 2632
 Golden Eye Cluster	NGC 2682
 Goldeneye Cluster	NGC 2682
 King Cobra Cluster	NGC 2682
-UFO Galaxy	NGC 2683
+UFO Galaxy	NGC 2683	*
 Supernova Factory Galaxy	NGC 2770
 Lafitte's Grand Isle	NGC 281
 Lafitte's Grand Isle Nebula	NGC 281
 Pac Man Nebula	NGC 281
-Pacman Nebula	NGC 281
+Pacman Nebula	NGC 281	*
 Tiger Eye Galaxy	NGC 2841
-Tiger's Eye Galaxy	NGC 2841
+Tiger's Eye Galaxy	NGC 2841	*
 Lesser Magellanic Cloud	NGC 292
 Nubecula Minor	NGC 292
 Penguin Galaxy	NGC 2936
 Porpoise Galaxy	NGC 2936
 Sculptor Pinwheel	NGC 300
-Sculptor Pinwheel Galaxy	NGC 300
+Sculptor Pinwheel Galaxy	NGC 300	*
 Bode Galaxy	NGC 3031
 Bode's Nebula	NGC 3031
 Northern Cigar Galaxy	NGC 3034
@@ -255,13 +283,14 @@ Garland Galaxy	NGC 3077
 The Garland	NGC 3077
 Phantom Frisbee Galaxy	NGC 3079
 Spindle Galaxy in Sextans	NGC 3115
+Southern Ring Nebula	NGC 3132	*
 Polarissima Borealis Galaxy	NGC 3172
-Little Pinwheel Galaxy	NGC 3184
-Banana Nebula	NGC 3199
+Little Pinwheel Galaxy	NGC 3184	*
+Banana Nebula	NGC 3199	*
 Carina's Smile	NGC 3199
 Carina's Smile Nebula	NGC 3199
 Eye of Jupiter Nebula	NGC 3242
-Ghost of Jupiter	NGC 3242
+Ghost of Jupiter	NGC 3242	*
 Ghost of Jupiter Nebula	NGC 3242
 Jupiter's Ghost	NGC 3242
 Little Jewel Box	NGC 3293
@@ -269,9 +298,10 @@ Little Jewel Box Cluster	NGC 3293
 Spider Spit Cluster	NGC 3293
 Bow & Arrow Galaxy	NGC 3310
 Bow and Arrow Galaxy	NGC 3310
-Gabriela Mistral Nebula	NGC 3324
+Gabriela Mistral Nebula	NGC 3324	*
 Sliced Onion Galaxy	NGC 3344
 Silverado Galaxy	NGC 3370
+Carina Nebula	NGC 3372	*
 Carinae Nebula	NGC 3372
 Eta Carina Nebula	NGC 3372
 Eta Carinae Nebula	NGC 3372
@@ -281,12 +311,13 @@ Black Arrow Cluster	NGC 3532
 Football Cluster	NGC 3532
 Pin Cushion Cluster	NGC 3532
 Pincushion Cluster	NGC 3532
-Surfboard Galaxy	NGC 3556
+Surfboard Galaxy	NGC 3556	*
 Ambartsumian's Knot	NGC 3561
-Statue Of Liberty Nebula	NGC 3576
+Statue of Liberty Nebula	NGC 3576	*
 Frame Galaxy	NGC 3621
 Southern Cross Galaxy	NGC 3621
-Hamburger Galaxy	NGC 3628
+Leo Triplet	NGC 3627
+Hamburger Galaxy	NGC 3628	*
 King Hamlet's Ghost	NGC 3628
 King Hamlet's Ghost Galaxy	NGC 3628
 Sarah's Galaxy	NGC 3628
@@ -306,7 +337,7 @@ Ringtail peculiar galaxy	NGC 4038
 The Antennae	NGC 4038
 Ghost of Mirach	NGC 404
 Lost Pearl Galaxy	NGC 404
-Mirach's Ghost	NGC 404
+Mirach's Ghost	NGC 404	*
 Mirach's Ghost Galaxy	NGC 404
 Mirach's Ghost Nebula	NGC 404
 Kick the Can Cluster	NGC 4147
@@ -314,27 +345,30 @@ Medusa Merger	NGC 4194
 Silver Streak Galaxy	NGC 4216
 Weaver's Shuttle Galaxy	NGC 4216
 Swish Galaxy	NGC 4236
-Silver Needle Galaxy	NGC 4244
-Coma Pinwheel Galaxy	NGC 4254
+Silver Needle Galaxy	NGC 4244	*
+Coma Pinwheel Galaxy	NGC 4254	*
 Angeleye Galaxy	NGC 4274
 Swelling Spiral Galaxy	NGC 4303
 Mirror Galaxy	NGC 4321
 Garden Sprinkler Nebula	NGC 4361
 Lawn Sprinkler Nebula	NGC 4361
 Sprinkler Nebula	NGC 4361
+Markarian's Chain	NGC 4406
 Dusty Spiral	NGC 4414
 Dusty Spiral Galaxy	NGC 4414
-Eyes Galaxies	NGC 4435
+Eyes Galaxies	NGC 4435	*
+Eyes Galaxies	NGC 4438	*
 Box Galaxy	NGC 4449
 Smoking Gun Galaxy	NGC 4486
 Vir A	NGC 4486
-Virgo A	NGC 4486
+Virgo A	NGC 4486	*
 Virgo A Galaxy	NGC 4486
 Hairy Eyebrow Galaxy	NGC 4526
 Koi Fish Galaxy	NGC 4559
 Butterfly Galaxy	NGC 4567
 Siamese Twin Galaxies	NGC 4567
 Siamese Twins Galaxies	NGC 4567
+Dragonfly Cluster	NGC 457
 E. T. Cluster	NGC 457
 ET Cluster	NGC 457
 Ring Bearer Galaxy	NGC 4579
@@ -345,20 +379,21 @@ Crowbar Galaxy	NGC 4656
 Fish Hook Galaxy	NGC 4656
 Fishhook Galaxy	NGC 4656
 Hockey Stick Galaxies	NGC 4656
-Hockey Stick Galaxy	NGC 4656
+Hockey Stick Galaxy	NGC 4656	*
 Hook Galaxy	NGC 4656
 Hummingbird Galaxy	NGC 4656
 Messier's Hockey Stick	NGC 4656
 Messier's Hockey Stick Galaxy	NGC 4656
-Mice Galaxies	NGC 4676
+Mice Galaxies	NGC 4676	*
 Mouse Galaxy	NGC 4676
 Vinyl LP Galaxy	NGC 4699
 Cat Eye Galaxy	NGC 4736
 Cat's Eye Galaxy	NGC 4736
-Croc's Eye Galaxy	NGC 4736
+Croc's Eye Galaxy	NGC 4736	*
 Crocodile Eye Galaxy	NGC 4736
 Crocodile's Eye Galaxy	NGC 4736
 Dust Devil Galaxy	NGC 4753
+Jewel Box	NGC 4755	*
 Jewel Box Cluster	NGC 4755
 Jewelbox cluster	NGC 4755
 Paper Kite Galaxy	NGC 4762
@@ -380,17 +415,17 @@ Galaxy Cen A	NGC 5128
 Globular Cluster Omega Cen	NGC 5139
 Omega Cen	NGC 5139
 Spiral Planetary	NGC 5189
-Spiral Planetary Nebula	NGC 5189
+Spiral Planetary Nebula	NGC 5189	*
 Rosse's Galaxy	NGC 5194
 Flying Ghost	NGC 520
 Flying Ghost Galaxies	NGC 520
 Flying Ghost Galaxy	NGC 520
 Seashell Galaxy	NGC 5236
 Southern Pinwheel	NGC 5236
-Pinwheel Galaxy	NGC 5457
+Pinwheel Galaxy	NGC 5457	*
 Snowglobe Cluster	NGC 5466
 Southern Cigar Galaxy	NGC 55
-String of Pearls Galaxy	NGC 55
+String of Pearls Galaxy	NGC 55	*
 Ghost's Goblet	NGC 559
 Dracula Cluster	NGC 5617
 Gypsy Moth Cluster	NGC 5662
@@ -405,40 +440,44 @@ Ghost Globular Cluster	NGC 5897
 Rose Cluster	NGC 5904
 Cat Scratch Galaxy	NGC 5907
 Knife Edge Galaxy	NGC 5907
-Splinter Galaxy	NGC 5907
+Splinter Galaxy	NGC 5907	*
+Triangulum Galaxy	NGC 598	*
 Triangulum I	NGC 598
 Triangulum I Galaxy	NGC 598
 Triangulum spiral	NGC 598
 Triangulum Nebula	NGC 604
-S Normae Cluster	NGC 6087
+S Normae Cluster	NGC 6087	*
 Blinking Galaxy	NGC 6118
 Spider Cluster	NGC 6121
 Spider Globular	NGC 6121
 Spider Globular Cluster	NGC 6121
 Crucifix Cluster	NGC 6171
+Fighting Dragons of Ara	NGC 6188
 Firebird Nebula	NGC 6188
 Firebird Cluster	NGC 6193
 Great Cluster in Hercules	NGC 6205
 Great Globular Cluster in Hercules	NGC 6205
 Great Hercules Cluster	NGC 6205
 Great Hercules Globular Cluster	NGC 6205
-Turtle Nebula	NGC 6210
+Turtle Nebula	NGC 6210	*
 Gumball Cluster	NGC 6218
 Gumball Globular Cluster	NGC 6218
 Prize Comet Cluster	NGC 6229
 Baby Scorpion Cluster	NGC 6231
 Crocodile Cluster	NGC 6231
 False Comet Cluster	NGC 6231
-Northern Jewel Box	NGC 6231
+Northern Jewel Box	NGC 6231	*
 Starfish Galaxy	NGC 6240
 Flickering Cluster	NGC 6266
 Flickering Globular	NGC 6266
 Flickering Globular Cluster	NGC 6266
-Phantom Galaxy	NGC 628
+Phantom Galaxy	NGC 628	*
 Moth Wing Cluster	NGC 6281
 Exclamation Mark Nebula	NGC 6309
-Cheerio Nebula	NGC 6337
+Cheerio Nebula	NGC 6337	*
 Ghostly Cheerio	NGC 6337
+Lobster Nebula	NGC 6357	*
+War and Peace Nebula	NGC 6357
 Ghost of Mars Nebula	NGC 6369
 Long John Silver Cluster	NGC 6400
 Phantom Cluster	NGC 6400
@@ -446,7 +485,7 @@ Silver Nugget Cluster	NGC 6441
 Ptolemy Cluster	NGC 6475
 Scorpion's Tail	NGC 6475
 Little Dumbbell	NGC 650
-Lost In Space Galaxy	NGC 6503
+Lost in Space Galaxy	NGC 6503	*
 Castaway Cluster	NGC 6520
 Dead Man's Chest Cluster	NGC 6520
 Webb's Cross	NGC 6531
@@ -455,39 +494,41 @@ Fuzzy Butterfly Cluster	NGC 654
 Cacciatore Cluster	NGC 6541
 Cateye nebula	NGC 6543
 Emerald Eye Nebula	NGC 6572
-Emerald Nebula	NGC 6572
+Emerald Nebula	NGC 6572	*
 Green Nebula	NGC 6572
 Planet Krypton Nebula	NGC 6572
 Yin Yang Cluster	NGC 659
 Black Swan Cluster	NGC 6613
 Horseshoe Nebula	NGC 6618
+Omega Nebula	NGC 6618	*
 Lawnmower Cluster	NGC 663
 Captain Hook Cluster	NGC 6633
 Tweedledum Cluster	NGC 6633
 Wasp Waist Cluster	NGC 6633
 Crackerjack Cluster	NGC 6656
-Great Sagittarius Cluster	NGC 6656
+Great Sagittarius Cluster	NGC 6656	*
 Great Sagittarius Globular Cluster	NGC 6656
 Sagittarius Globular Cluster	NGC 6656
 Santa's Sleigh Cluster	NGC 6664
 Teacup Cluster	NGC 6664
+Wild Duck Cluster	NGC 6705	*
 Flying Unicorn Cluster	NGC 6709
 Chandelier Cluster	NGC 6723
 Phantom Streak	NGC 6741
-Pavo Galaxy	NGC 6744
+Pavo Galaxy	NGC 6744	*
 Dandelion Puff Ball Nebula	NGC 6751
 Dandelion Puffball Nebula	NGC 6751
 Glowing Eye	NGC 6751
-Glowing Eye Nebula	NGC 6751
-Great Peacock Globular	NGC 6752
+Glowing Eye Nebula	NGC 6751	*
+Great Peacock Globular	NGC 6752	*
 Ghost of the Moon	NGC 6781
 Ghost of the Moon Nebula	NGC 6781
 Snow Globe Nebula	NGC 6781
-Snowglobe Nebula	NGC 6781
+Snowglobe Nebula	NGC 6781	*
 Specter Cluster	NGC 6809
 Spectre Cluster	NGC 6809
 Hole in a Cluster	NGC 6811
-Hole in the Cluster	NGC 6811
+Hole in the Cluster	NGC 6811	*
 Reliquary Cluster	NGC 6811
 Smoke Ring Cluster	NGC 6811
 Green Mars Nebula	NGC 6818
@@ -499,30 +540,33 @@ Blinking Planetary Nebula	NGC 6826
 Poodle Cluster	NGC 6830
 Angelfish Cluster	NGC 6838
 Frigate Bird Cluster	NGC 6866
-Condor Galaxy	NGC 6872
+Condor Galaxy	NGC 6872	*
 20 Vulpeculae Cluster	NGC 6882
 Caged Spirit Nebula	NGC 6905
 Inchworm Cluster	NGC 6910
-Cooling Tower Cluster	NGC 6913
+Cooling Tower Cluster	NGC 6913	*
 Cooling Towers Cluster	NGC 6913
 Flying Geese Cluster	NGC 6939
 Ghost Bush Cluster	NGC 6939
 Silk Fan Cluster	NGC 6939
 Mothra Cluster	NGC 6940
 Cirrus Nebula	NGC 6960
+Western Veil	NGC 6960	*
 Witch's Broom Nebula	NGC 6960
+Eastern Veil	NGC 6992	*
+Eastern Veil	NGC 6995	*
 American Nebula	NGC 7000
 North American Nebula	NGC 7000
 Coat Button Nebula	NGC 7008
-Fetus Nebula	NGC 7008
-Cheeseburger Nebula	NGC 7026
+Fetus Nebula	NGC 7008	*
+Cheeseburger Nebula	NGC 7026	*
 Green Rectangle Nebula	NGC 7027
-Jewel Bug Nebula	NGC 7027
+Jewel Bug Nebula	NGC 7027	*
 Magic Carpet Nebula	NGC 7027
 Pink Pillow Nebula	NGC 7027
 Sugar Pops Nebula	NGC 7027
 Peek-A-Boo Nebula	NGC 7048
-Great Pegasus Cluster	NGC 7078
+Great Pegasus Cluster	NGC 7078	*
 Great Pegasus Globular Cluster	NGC 7078
 Pegasus Globular Cluster	NGC 7078
 Pyramid Cluster	NGC 7092
@@ -533,21 +577,22 @@ Swimming Alligator Cluster	NGC 7160
 Star Lizard Cluster	NGC 7209
 Eye of God	NGC 7293
 Four Filter Fusion Galaxy	NGC 7329
+Deer Lick Group	NGC 7331
 Harry Potter and the Golden Snitch	NGC 7380
 Harry Potter and the Golden Snitch Nebula	NGC 7380
-Superman Galaxy	NGC 7479
+Superman Galaxy	NGC 7479	*
 Dormouse Cluster	NGC 7510
 Brain Nebula	NGC 7538
-Northern Lagoon Nebula	NGC 7538
+Northern Lagoon Nebula	NGC 7538	*
 Cassiopeia Salt and Pepper Cluster	NGC 7654
 Scorpion Cluster	NGC 7654
 Blue Snowball	NGC 7662
-Blue Snowball Nebula	NGC 7662
+Blue Snowball Nebula	NGC 7662	*
 Snowball Nebula	NGC 7662
 Fiddlehead Galaxy	NGC 772
-Fried Egg Galaxy	NGC 7742
+Fried Egg Galaxy	NGC 7742	*
 Caroline's Haystack	NGC 7789
-Caroline's Rose	NGC 7789
+Caroline's Rose	NGC 7789	*
 Caroline's Rose Cluster	NGC 7789
 Crab Cluster	NGC 7789
 Herschel's Spiral Cluster	NGC 7789
@@ -557,7 +602,7 @@ Widow's Web Cluster	NGC 7790
 Bond's Galaxy	NGC 7793
 H Persei	NGC 869
 Outer Limits Galaxy	NGC 891
-Silver Sliver Galaxy	NGC 891
+Silver Sliver Galaxy	NGC 891	*
 Darth Vader's Fighter Galaxy	NGC 936
 Darth Vader's Starfighter Galaxy	NGC 936
 Lundmark's Nebula	PGC 143
@@ -566,9 +611,16 @@ Wolf-Lundmark-Melotte system	PGC 143
 Sextans Dwarf	PGC 88608
 Sextans Dwarf Galaxy	PGC 88608
 Hourglass Nebula	RCW 77
+Tulip Nebula	Sh2-101	*
 Cygnus Loop Complex	Sh2-103
-Lambda Orionis Ring	Sh2-264
+Flying Bat Nebula	Sh2-129	*
+Lion Nebula	Sh2-132	*
+Lobster Claw Nebula	Sh2-157	*
+Simeis 147	Sh2-240
+Spaghetti Nebula	Sh2-240	*
+Lambda Orionis Ring	Sh2-264	*
 Barnard ring	Sh2-276
+Dolphin Head Nebula	Sh2-308
 Leo I Dwarf	UGC 5470
 Leo I Dwarf Galaxy	UGC 5470
 Leo I galaxy	UGC 5470
