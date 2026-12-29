@@ -504,7 +504,7 @@ public static class CaptureDetection
 
         if (frame.Meta.IsMaster && frame.FrameType != FrameType.None)
         {
-            var what = frame.FrameType switch { FrameType.DarkFlat => "dark flat", var kind => NameOf(kind).ToLowerInvariant() };
+            var what = frame.FrameType switch { FrameType.DarkFlat => "dark flat", var other => NameOf(other).ToLowerInvariant() };
             return (frame.FrameType, $"its cards say it is a finished master {what} of another program", false);
         }
 
