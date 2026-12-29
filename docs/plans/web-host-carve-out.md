@@ -127,7 +127,9 @@ The page will still exist and still be a page; the target is that it reads like 
   latched flag is a permanently frozen canvas. Absent the `wwwroot/raf-pump.js` module the call falls
   back to painting synchronously -- never to skipping.
 - **`WebGlRenderer.RequestFrame` is `RequestRenderCoalesced` only while a text box has the focus and the pump works**, set at the top of
-  `RenderFrame` and null otherwise (#3018; WebGl 3.3 fills new characters in over several frames with it). Typed text is where new characters
+  `RenderFrame` and null otherwise (#3018; with it WebGl.Renderer fills new characters in over several frames). Since 3.5 (#3034) it gives a
+  picture's glyphs as long as the page needed for the rest of its frame, 4 to 100 ms, and 4 ms in the first two frames of a text; a dense
+  Chinese character costs more than that, so it is still one a frame. Typed text is where new characters
   come from on this page. It is null too on the first frame of a view just switched to. Set always, the page came up, and each view was first shown, with a glyph atlas lacking its letters: words were
   drawn with letters missing over several frames (`docs/measurements/new-text-frames.md`). It is called inside `Present` and must not draw
   there, and `RequestRenderCoalesced` paints directly while the pump is missing, so a failed schedule turns it off before painting. Without it

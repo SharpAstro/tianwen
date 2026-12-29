@@ -560,7 +560,8 @@ writer, and so do a stack's manifest and a dataset session's record (#3017). For
 
 **New Chinese text no longer holds the window** (#3018). In the window, characters that were not drawn before
 are made in the background and fill in over a few frames; in the web page, characters typed into a text field fill in
-one frame after another. Neither pauses for long. Chinese lines wrap
+over several frames, which for Chinese is one character a frame, so a long name takes a few seconds (#3034 made each
+frame cheaper). Neither pauses for long. Chinese lines wrap
 between their characters, also in the Notifications list, where a long Chinese message now shows all of it. An input
 method types in the text field that has the focus.
 
