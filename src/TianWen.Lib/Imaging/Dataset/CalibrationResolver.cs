@@ -1096,11 +1096,17 @@ public static class CalibrationResolver
 
     /// <summary>What a pedestal candidate costs a flat, the least the best: the error it leaves (<see cref="FlatPedestalThermalError"/>), then gain,
     /// date and, for biases among themselves, temperature. The bake (<see cref="BestFlatPedestal"/>) and <c>tianwen stack</c> both ask it.</summary>
-    internal static double FlatPedestalScore(MasterGroupKey candidate, DateTimeOffset candidateDate, MasterGroupKey flat, DateTimeOffset flatDate) =>
-        FlatPedestalThermalError(candidate, flat)
-        + TempPenalty(candidate, flat) * FlatPedestalTempTiebreak
-        + GainPenalty(candidate, flat)
-        + TimePenalty(candidateDate, flatDate);
+    /// <remarks>Where a temperature is not stated, a candidate with an exposure pays nothing for it, as <see cref="FlatPedestalThermalError"/> says. Until
+    /// 2026-12-29 the tie-break charged it <see cref="TempPenalty"/>'s 100 degrees all the same, a whole second, and a bias went before the dark flats of
+    /// every flat shorter than that. Among biases, which all leave the same, one that states its temperature still goes first.</remarks>
+    internal static double FlatPedestalScore(MasterGroupKey candidate, DateTimeOffset candidateDate, MasterGroupKey flat, DateTimeOffset flatDate)
+    {
+        var shotBesideTheFlat = candidate.Exposure > TimeSpan.Zero && (candidate.TemperatureC is null || flat.TemperatureC is null);
+        return FlatPedestalThermalError(candidate, flat)
+            + (shotBesideTheFlat ? 0.0 : TempPenalty(candidate, flat) * FlatPedestalTempTiebreak)
+            + GainPenalty(candidate, flat)
+            + TimePenalty(candidateDate, flatDate);
+    }
 
     internal static CalGroup? BestFlatPedestal(List<CalGroup>? biases, List<CalGroup>? darkFlats, List<CalGroup>? darks, CalGroup flatGroup)
     {

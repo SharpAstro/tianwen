@@ -973,7 +973,9 @@ out over the owner's archive: another flat than the night's own on 23 of the 51 
   nights level with one of theirs). The log and the Calibrate page say how far it lies from the others.
 - **Two telescopes' flats never share a master**: the telescope and focal length are part of what a flat set is (`CalTrain`), as in the bake.
 - **A flat's own offset is chosen by the heat each candidate would leave in it** (`CalibrationResolver.FlatPedestalScore`, the bake's too).
-  Charged by the degree, a bias one degree nearer went before the dark flats shot beside warm flats, though it leaves all their heat in.
+  Charged by the degree, a bias one degree nearer went before the dark flats shot beside warm flats, though it leaves all their heat in. A dark
+  flat that states no temperature is taken to be shot beside its flats and pays nothing for it (until then, in the bake too, a flat shorter than
+  a second went onto a bias instead).
 
 **A finished master of another program is a set of one frame** (`MasterSet.IsFinished`, `StackCalibration.PlanFinished`) beside the sets of
 raw frames, for all four kinds: a finished flat alone would do harm, since its lights would keep an offset that only the finished dark or bias

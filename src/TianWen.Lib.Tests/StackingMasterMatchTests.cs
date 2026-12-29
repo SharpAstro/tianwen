@@ -186,8 +186,8 @@ namespace TianWen.Lib.Tests
         public void Flat_AFinishedOneStandsBehindTheRawFramesOfItsNight_AndBeforeThoseOfAnotherWeek()
         {
             var raw = Set(Frame(FrameType.Flat, 1, 20, when: Now.AddHours(8)));
-            // A capture's hour is not always kept: this one's card says the day alone, which is its midnight.
-            var finished = Set(Frame(FrameType.Flat, 1, 20, when: Now.AddHours(-12), isMaster: true, path: "MF-IG.fits"));
+            // A capture's hour is not always kept: by its card this one lies nearer to the lights than the frames it was made of.
+            var finished = Set(Frame(FrameType.Flat, 1, 20, when: Now, isMaster: true, path: "MF-IG.fits"));
             var older = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(-7)));
 
             Flat([raw, finished, older], Lights(Now)).ShouldBeSameAs(raw);
@@ -195,9 +195,10 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
-        public void Flat_TheStackAndTheDatasetBakeTakeTheSameOneOfOneNight()
+        public void Flat_OfThoseTheDatasetBakeDoesNotRefuseTheStackTakesTheSameOne()
         {
-            // The one order, asked by both over many shelves of flats. Where the bake refuses all of them it has no say.
+            // The one order, asked by both over many shelves of flats. What the bake refuses (another filter, other optics, optics nobody states on a flat
+            // of another month) the stack takes where a person put nothing better beside the lights, so those are off the shelf here.
             var random = new Random(590);
             Filter?[] filters = [Ha, Oiii, null];
             var agreed = 0;
@@ -213,13 +214,18 @@ namespace TianWen.Lib.Tests
                 }
 
                 var lights = Lights(Now, 1, filter: filters[random.Next(3)]);
-                if (CalibrationResolver.BestFlat(CalibrationResolver.GroupCalibration(flats)[FrameType.Flat], lights[0]) is not { } bake)
+                var lightKey = MasterGroupKey.FromFrame(lights[0]);
+                var groups = CalibrationResolver.GroupCalibration(flats)[FrameType.Flat];
+                if (CalibrationResolver.BestFlat(groups, lights[0]) is not { } bake)
                 {
                     continue;
                 }
 
-                var sets = StackCalibration.PlanMasters(flats);
-                var stack = sets[StackCalibration.BestFlat(sets, lights, MasterGroupKey.FromFrame(lights[0]))];
+                var kept = groups.Where(group => CalibrationResolver.IsFlatCandidate(group, lightKey, CalibrationResolver.CalTrain.OpticalTrain(lights[0]), Now, out _))
+                    .Select(static group => group.Frames[0].Path).ToHashSet(StringComparer.Ordinal);
+                var sets = StackCalibration.PlanMasters(flats).Where(set => kept.Contains(set.Frames[0].Path)).ToList();
+                sets.Count.ShouldBe(kept.Count, "both combine the same frames");
+                var stack = sets[StackCalibration.BestFlat(sets, lights, lightKey)];
                 stack.Frames.Select(static frame => frame.Path).ShouldBe(bake.Frames.Select(static frame => frame.Path), $"shelf {shelf}");
                 agreed++;
             }
@@ -231,6 +237,9 @@ namespace TianWen.Lib.Tests
         [InlineData(20, 19, 20)]
         [InlineData(20, 23, 20)]
         [InlineData(24, 22, -5)]
+        // A finished dark flat of Astro Pixel Processor states no temperature.
+        [InlineData(24, float.NaN, 24)]
+        [InlineData(float.NaN, 24, 24)]
         public void Pedestal_AnUncooledFlatTakesItsDarkFlats_NotABiasNearerInTemperature(float flatC, float darkFlatC, float biasC)
         {
             // Ten a degree made one degree cost more than all the heat a flat of a second gathers, which the bias leaves in.
