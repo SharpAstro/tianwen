@@ -3,12 +3,29 @@
 Tianwen #3018: text with characters that were not drawn before (a notification from elsewhere, a name typed into the
 planner's search box) held the window while their glyphs were made, and the first Chinese character cost tens of
 megabytes of managed memory. This page holds what was measured before and after the pins moved to DIR.Lib 14.15,
-SdlVulkan.Renderer 9.9 and WebGl.Renderer 3.3.
+SdlVulkan.Renderer 9.9 and WebGl.Renderer 3.3, and then what the web page did after the move to WebGl.Renderer 3.5
+(#3034).
 
 **The published site ships no face with Chinese.** Every web figure here is with a Chinese face that the probe puts in
 place of the page's own. A visitor of the site today sees no Chinese characters drawn on the canvas.
 
 ## In short
+
+The web page with WebGl.Renderer 3.5, against 3.3 built from the same source
+([the figures](#webglrenderer-35-on-the-web-2026-12-29)):
+
+| | 3.3 | 3.5 |
+|---|---|---|
+| Longest gap between animation frames (median) | 0.15 to 0.28 s | 0.10 to 0.15 s |
+| Until every character is drawn (median) | 3.3 to 13.5 s | 2.2 to 8.1 s |
+| Frames with characters waiting, 40 and 100 new characters | 39 and 99 | 39 and 99 |
+| Loading the page: frames with a character left out | none | none |
+
+With 3.5 the text appears sooner than with 3.3 and the longest gap is shorter, at both widths and both counts. It is
+still not smooth, and a character is still made per frame.
+
+The first move, from WebGl.Renderer 3.0 to 3.3 (measured before the second one; its figures are a set of their own and
+are not compared with the table above):
 
 | | Before | After |
 |---|---|---|
@@ -18,7 +35,69 @@ place of the page's own. A visitor of the site today sees no Chinese characters 
 | Web, loading the page: frames with a character left out | none | none |
 | First Chinese character, managed memory (desktop) | 44.2 MB | 1.4 MB |
 
-The window no longer freezes. On the web it is still not smooth, and the text as a whole now takes longer to appear.
+The window no longer froze. On the web it was still not smooth, and the text as a whole took longer to appear than
+with 3.0. Whether 3.5 is quicker overall than 3.0 was not measured: the two were never run side by side.
+
+## WebGl.Renderer 3.5 on the web (2026-12-29)
+
+The same probe, page, face and viewports as under [Web](#web). Both sides are this branch published as `pages.yml`
+publishes it, with only the pins different:
+
+| | 3.3 side | 3.5 side |
+|---|---|---|
+| SharpAstro.WebGl | 3.3.991 | 3.5.1041 |
+| SharpAstro.DIR | 14.15.17151 | 14.16.17241 |
+| SharpAstro.Fonts | 3.7.2311 | 3.10.2541 |
+
+The three moved together, so what follows is what the set does; the share of each was not measured.
+
+The two sites were served side by side and the probe run against them in turn (3.3, 3.5, three times each, five rounds
+a run), then the page loads once a side. The whole job was done twice. In the first, on a machine shared with other
+builds and tests (processor load read between 3 and 100 % at the start and end of the runs), the second pair of runs
+disagreed with the other two at 480 px (100 new characters were all drawn after 6.6 s with 3.3 and 7.9 s with 3.5), so
+it was repeated with the machine's other pilot jobs held. That repeat gives the tables below. Its load read 3 to 18 %
+until the end of the third 3.3 run and then 96 to 100 % to the end of the job, from something outside those jobs, which
+fell on the whole third 3.5 run and little of the third 3.3 run. No load was made on purpose. The medians are the median
+of the three runs' medians, the worst is the worst of all rounds.
+
+| Viewport | New characters | Longest gap 3.3, median | worst | Longest gap 3.5, median | worst | All drawn 3.3, median | worst | All drawn 3.5, median | worst |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 480 x 900 | 40 | 150 ms | 317 ms | 100 ms | 233 ms | 3.3 s | 5.1 s | 2.2 s | 4.1 s |
+| 480 x 900 | 100 | 183 ms | 1617 ms | 100 ms | 183 ms | 9.3 s | 12.5 s | 5.4 s | 10.4 s |
+| 1600 x 1000 | 40 | 283 ms | 450 ms | 150 ms | 300 ms | 4.9 s | 7.6 s | 2.9 s | 5.4 s |
+| 1600 x 1000 | 100 | 267 ms | 433 ms | 150 ms | 317 ms | 13.5 s | 20.6 s | 8.1 s | 15.3 s |
+
+| Viewport | New characters | Longest long-animation-frame 3.3, median | worst | 3.5, median | worst | Frames with characters waiting, 3.3 and 3.5 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 480 x 900 | 40 | 139 ms | 315 ms | 110 ms | 233 ms | 39 |
+| 480 x 900 | 100 | 177 ms | 1617 ms | 88 ms | 184 ms | 99 |
+| 1600 x 1000 | 40 | 233 ms | 409 ms | 123 ms | 248 ms | 39 |
+| 1600 x 1000 | 100 | 242 ms | 380 ms | 124 ms | 265 ms | 99 |
+
+The first job, on the shared machine, the same way:
+
+| Viewport | New characters | Longest gap 3.3, median | worst | Longest gap 3.5, median | worst | All drawn 3.3, median | worst | All drawn 3.5, median | worst |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 480 x 900 | 40 | 217 ms | 300 ms | 100 ms | 283 ms | 4.7 s | 6.0 s | 2.1 s | 5.1 s |
+| 480 x 900 | 100 | 233 ms | 317 ms | 100 ms | 183 ms | 11.7 s | 15.6 s | 5.4 s | 9.4 s |
+| 1600 x 1000 | 40 | 317 ms | 433 ms | 150 ms | 317 ms | 5.8 s | 7.3 s | 3.2 s | 5.4 s |
+| 1600 x 1000 | 100 | 333 ms | 400 ms | 167 ms | 300 ms | 15.9 s | 21.1 s | 8.4 s | 15.5 s |
+
+- **Better with 3.5:** in both jobs the median and the worst of the longest gap and of the time until all is drawn are
+  lower at both widths and counts.
+- Run against run it is not always so. In the repeat, the third pair at 480 px and 40 characters is level (gap 150 ms
+  on both sides, all drawn 3.28 s with 3.3 and 3.32 s with 3.5), with the full processor on the 3.5 run.
+- **The number of frames did not change.** In every run of both sides the page reported characters waiting in 39 frames
+  for 40 new characters and in 99 for 100. WebGl.Renderer 3.5 gives glyphs as long as the page needs for the rest of
+  its frame (4 to 100 ms) in place of a fixed 4 ms, and a dense character still costs more than that. The time saved is
+  in what each frame costs.
+- The one gap of 1617 ms is a single round of 3.3; the next worst there was 233 ms.
+- No load, in either job or on either side, had a frame with characters waiting, nor did the first switch to the other
+  view after it.
+- **Captures at 1:1, at 480 and 1600 px:** no letter is missing, cut, moved or drawn differently. The frames at 1600 px
+  with the text arriving and finished are the same pixel for pixel where both captures had the same weather forecast;
+  such a pair at 480 px differs by at most 1 in a pixel value in a few rows. The other differences are the forecast and,
+  on the sky just loaded, the clock.
 
 ## Desktop
 
@@ -45,6 +124,8 @@ so every row is over 15 rounds.
 The planner's search box on the page published as `pages.yml` publishes it (`Lightweight`, `RunAOTCompilation`), served
 locally, headless bundled Chromium 151. The page's `Fonts/DejaVuSans.ttf` is answered with `NotoSansSC-Regular.ttf`. Each
 round puts 40 or 100 new characters in the field; 15 rounds of each, as above.
+
+The figures from here to the end of this section are the move from 3.0 to 3.3.
 
 Longest gap between animation frames (median of the three runs' medians, and the worst of all):
 
@@ -119,6 +200,8 @@ before against after; on the web also each view just loaded. The captures are ke
 Not covered by any of this: a real input method typing Chinese into a field of the GUI window.
 
 ## How it was measured
+
+The move from 3.0 to 3.3 (desktop and web). The 3.5 runs are described in their own section.
 
 Measured 2026-12-29 on the desktop machine: Windows 11 x64, 16 cores, NVIDIA GTX 1070 (driver 582.66). Before and after
 were run in turn, three times each, inside one job, so that whatever else the machine was doing fell on both. It was
