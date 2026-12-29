@@ -489,8 +489,8 @@ or Empty workflow; the dialog and refusal rules are unchanged.
 
 Before a project is created, `CaptureDetection.DetectAsync(folder)` (Lib; `tianwen workbench detected <folder>`) says what the
 capture holds (#2553, design: `docs/designs/workbench/Import.dc.html`). It is not a second classifier: the files are the
-stack's own scan (`StackingPipeline.ScanFramesAsync`: no `workdir`, maps, masters or integrations), the kinds are the frame
-types the scan read, the calibration sets are `CalibrationResolver.GroupCalibration`'s and a light has a dark when
+stack's own scan (`StackingPipeline.ScanFramesAsync`: no `workdir`, maps or integrations; another program's finished masters apart),
+the kinds are the frame types the scan read, the calibration sets are `CalibrationResolver.GroupCalibration`'s and a light has a dark when
 `CalibrationResolver.BestDark` finds one.
 
 - **Groups:** Lights (one per target, exposure, filter, gain, camera; the detail reads `10P/Tempel 2 · 60 s · IDAS LPS-D3 ·
@@ -502,6 +502,9 @@ types the scan read, the calibration sets are `CalibrationResolver.GroupCalibrat
   `CaptureDetection.GradeAsync(capture)`, which the frame group panel asks for in the background (bounded-parallel, each image
   released once graded, `LightGrading.Verdict` read against the graded lights of the file's own light group so a group of another
   exposure or gain never sets its baselines).
+- **A finished calibration master of another program** (`DetectedFile.IsFinishedMaster`, #682) stands in a group of its own after the raw frames
+  of its kind (`Flats · finished by another program`) and can be given another kind or left out like any file. Its bad pixel map is listed as not
+  stacked and is nothing to look at.
 - **Order of evidence:** the cards, then the folder's names (the deepest folder holding a whole word such as `darks`), then,
   only if asked (`GuessKindFromPixels`), the pixels for a file both leave open; otherwise that file is `KindUnknown`. **The folder's
   word is the scan's own** (`FolderFrameKind`, `FrameInfo.KindFolder`), so the stack takes such a file for the kind this page says it is;
@@ -639,8 +642,9 @@ when the stack runs, already in the masters folder, already applied (the lights'
   guard first, then the resolver's gates and penalties as the stack adds them). The inspector reads the same routines. It is not the
   dataset bake (`CalibrationResolver.Choose`): **the stack scales no dark's level**, so a dark inside the exposure band goes on with the level it has and
   the reasons say how far its dark current is off; of its warm photosites a light loses as much as it has (`DarkWarmth`, #455), whatever the headers say; **a bias stands in only where no dark fits**, to take the offset out before the flat
-  divides; **a flat of another filter is priced, not refused**, so a group with none of its own filter takes another's, said with its fix
-  (`CalibrationPick.NeedsAttention`).
+  divides; **a flat of another filter or another telescope is ranked last, not refused**, so a group with none of its own takes another's, said
+  with its fix (`CalibrationPick.NeedsAttention`). A flat's reasons are the filter, the telescope and the days, the order it is chosen in;
+  its temperature is none. Another program's finished masters are among the sets (`PlanSets`), named by their file where one is taken.
 - **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the project's masters folder
   (`StepStore.MastersIn`), where the Calibrate step builds them and the Stack step takes them from, declares these very frames.
 - **A missing master says what is missing and what fixes it** (shoot darks at the lights' exposure, gain and temperature; flats for the
@@ -655,8 +659,8 @@ when the stack runs, already in the masters folder, already applied (the lights'
   of two, or is a correction the lights' CALSTAT already applied). The inspection is read off the render thread (`RequestCalibration`)
   when a group is selected and when a file is reassigned. Mockup `Main.dc.html`, changed first.
 - Tests: `CalibrationCoverageTests` (synthetic headers in memory for the words; and the real pipeline on small FITS captures where the
-  stack's rule and the bake's differ, another filter's flat, a warm flat of the night against a cold one weeks old, a 30 s dark on 60 s
-  lights, lights at two temperatures, no dark with a bias, asserting the inspection names the masters the stack's log names, and that the
+  stack's rule and the bake's differ or there is a choice to get wrong, another filter's flat, a warm flat of the night against a cold one weeks old,
+  a 30 s dark on 60 s lights, lights at two temperatures, no dark with a bias, dark flats against a bias, another program's masters, asserting the inspection names the masters the stack's log names, and that the
   masters it built read as cached) and `WorkbenchCalibrationPanelTests` (the headless host at DPI 1 and 1.5; captures at 1280x800 and
   2000x1100 at DPI 1 and 1280x800 at DPI 1.5 in Light, Dark and Night, nothing cut without its whole text on hover).
 - Calibrate as a step of its own (a calibrated light kept in the store, #2567) is not part of this.

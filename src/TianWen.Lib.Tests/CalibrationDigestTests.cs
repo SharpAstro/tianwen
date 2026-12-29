@@ -179,7 +179,9 @@ public sealed class CalibrationDigestTests : IDisposable
     }
 
     private static GroupCalibrationChoice ChooseForStack(ImagingSession session, IReadOnlyDictionary<FrameType, List<CalibrationResolver.CalGroup>> groups)
-        => StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]), groups[FrameType.Dark], [], [], static g => g.Key, static g => g.EpochStart, requireGainMatch: true);
+        => StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]),
+            [.. groups[FrameType.Dark].Select(static g => new MasterSet(g.Key, new CalibrationEpochs.CalibrationSet(g.EpochStart, g.EpochEnd, g.Key.TemperatureC, [.. g.Frames], g.EpochSuffix), "dark.fits"))],
+            [], [], requireGainMatch: true);
 
     [Fact]
     public void ANewSetItWouldChoose_MakesTheSessionStale_AndOneItWouldNot_DoesNot()
@@ -201,6 +203,24 @@ public sealed class CalibrationDigestTests : IDisposable
         chosen.Frames.ShouldContain(f => Path.GetFileName(f.Path).StartsWith("a_dark_night", StringComparison.Ordinal),
             "the precondition: the nearer set is the one chosen");
         Digest(session, nearer).ShouldNotBe(before);
+    }
+
+    [Fact]
+    public void ASessionWhoseFlatsOffsetIsAFinishedMaster_IsMadeAgain()
+    {
+        // Such a flat kept its offset, the finished master being left out unread; the frames chosen are the same, so the digest has to say it.
+        var frame = Frame("MDF-IG.fits", FrameType.DarkFlat, "Camera A", 1, -10, Night);
+        var path = Path.Combine(_dir, "gone.fits");
+        var pedestal = new CalibrationResolver.CalGroup(MasterGroupKey.FromFrame(frame), CalibrationResolver.CalTrain.Camera(frame),
+            [frame with { Path = path }], IsMaster: true);
+
+        // The digest as it was: a file that is not there hashes as missing, so it is the same on every run.
+        var before = new System.IO.Hashing.XxHash128();
+        before.Append(System.Text.Encoding.UTF8.GetBytes(
+            $"dark:none\nflat:none\nflat-pedestal:{pedestal.Key.Slug()}{pedestal.Train.SlugSuffix()}|master:True\n{path}|missing\ndark-bias:none\n"));
+
+        DatasetSessionLedger.CalibrationDigest(new CalibrationResolver.CalibrationChoice(null, null, pedestal, null))
+            .ShouldNotBe(ContentDigest.Format(before.GetCurrentHash()));
     }
 
     [Fact]

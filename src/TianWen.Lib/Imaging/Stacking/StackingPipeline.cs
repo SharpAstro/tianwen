@@ -355,15 +355,16 @@ public sealed partial class StackingPipeline(
         var sw = Stopwatch.StartNew();
         var scan = await ScanFramesAsync(options.DataRoot, outputDir, options.IncludeIntegrations, options.IncludeSuspectedCloud, options.Reassigned, ct);
         var allFrames = scan.Frames;
-        var (integrationSkipped, rejectionMapSkipped, integrationKept, masterSkipped) =
-            (scan.IntegrationsSkipped, scan.RejectionMapsSkipped, scan.IntegrationsKept, scan.MastersSkipped);
+        var (integrationSkipped, rejectionMapSkipped, integrationKept) =
+            (scan.IntegrationsSkipped, scan.RejectionMapsSkipped, scan.IntegrationsKept);
         if (rejectionMapSkipped > 0)
         {
             logger.LogInformation("[scan] ignored {Count} map sidecar(s) (rejection, coverage, bad pixel, saturation, standard error)", rejectionMapSkipped);
         }
-        if (masterSkipped > 0)
+        if (scan.Masters.Count > 0)
         {
-            logger.LogInformation("[scan] ignored {Count} foreign master frame(s) (IMAGETYP=MASTER*); stacker builds masters from raw subs only", masterSkipped);
+            logger.LogInformation("[scan] {Count} finished master(s) of another program ({Kinds}): one that the lights or a flat take is used as it is", scan.Masters.Count,
+                string.Join(", ", scan.Masters.GroupBy(static master => master.FrameType).Select(static kind => $"{kind.Count()} {kind.Key}")));
         }
         if (integrationSkipped > 0)
         {
@@ -401,6 +402,7 @@ public sealed partial class StackingPipeline(
             {
                 SuspectedCloudSkipped = scan.SuspectedCloudSkipped,
                 KindsFromFolders = scan.KindsFromFolders,
+                FinishedMasters = scan.Masters.Count,
             }));
         hostTracker.Log(logger, "scan");
 
@@ -418,14 +420,12 @@ public sealed partial class StackingPipeline(
         // stage alone (Calibrate, #2567) moves through every master and does not start again at each.
         // The frames of the sets the plan makes a master of, never every frame of a kind: a set PlanMasters leaves out (under two frames)
         // has no share, so the last master's end is the bar's (pilot's review of #2659).
-        var biases = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.Bias));
-        var darks = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.Dark));
-        var darkFlats = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.DarkFlat));
-        // Each flat with its pedestal, chosen among the SETS before any master is built, so a flat's file can say which pedestal is in it.
-        var flats = StackCalibration.PlanFlats(byType.GetValueOrDefault(FrameType.Flat), biases, darks, darkFlats);
-        _calibrationFrames = biases.Concat(darks).Concat(darkFlats).Concat(flats).Sum(static planned => planned.Frames.Count);
-        _calibrationFramesBefore = 0;
+        // Another program's finished masters are sets too, of the one file they are.
         sw.Restart();
+        var sets = await PlanSetsAsync(byType, scan.Masters, ct);
+        var (biases, darks, darkFlats, flats) = sets;
+        _calibrationFrames = sets.All.Sum(static planned => planned.Frames.Count);
+        _calibrationFramesBefore = 0;
         var biasMasters = await BuildMastersAsync(biases, static (set, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
         var darkMasters = await BuildMastersAsync(darks, static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
         // A dark-flat master is built exactly like a dark (median, pedestal retained); its job is
@@ -675,8 +675,7 @@ public sealed partial class StackingPipeline(
         // the lights' own software already applied is never applied again. A light that arrives with its
         // bias or dark already out has no pedestal left for a bias to stand in for.
         // The whole choice is StackCalibration.ChooseFor's, which Calibrate's inspection asks too.
-        var choice = StackCalibration.ChooseFor(lightList, calKey, darkMasters, flatMasters, biasMasters,
-            static m => m.Set.Key, static m => m.Set.Date, options.RequireGainMatch);
+        var choice = StackCalibration.ChooseFor(lightList, calKey, SetsOf(darkMasters), SetsOf(flatMasters), SetsOf(biasMasters), options.RequireGainMatch);
         var (preCalibrated, mixedCalStat) = (choice.PreCalibrated, choice.MixedCalStat);
         if (preCalibrated != CalibrationApplied.None)
         {
@@ -706,6 +705,25 @@ public sealed partial class StackingPipeline(
         }
         Image[] hotDarks = [.. new[] { dark ?? defectDark, acrossDark }.OfType<Image>()];
         logger.LogInformation("  flat master: {Flat}", flatKey is null ? "NONE" : flatKey.Slug());
+        if (choice.Flat >= 0)
+        {
+            var taken = flatMasters[choice.Flat].Set;
+            logger.LogInformation("  the flat is {File}, shot {Days}{Finished}", taken.FileName,
+                StackCalibration.DaysFrom(taken, lightList) is not { } days ? "on a date the cards do not state"
+                    : days.Farthest - days.Nearest < 1 ? $"{days.Nearest:0.0} days from the lights" : $"{days.Nearest:0.0} to {days.Farthest:0.0} days from the lights, which are of several nights",
+                taken.IsFinished ? $", another program's finished master ({Path.GetFileName(taken.Frames[0].Path)})" : "");
+            // The least bad there is, and by the measure no better than none (CalibrationResolver.FlatRank): a person should know.
+            if (CalibrationResolver.StatesAnotherFilter(taken.Key, calKey))
+            {
+                logger.LogWarning("  no flat of the lights' filter ({Lights}) is here: they are divided by one of {Flat}, whose dust and shading are not theirs",
+                    calKey.FilterIdentity, taken.Key.FilterIdentity);
+            }
+            else if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
+            {
+                logger.LogWarning("  no flat of the lights' telescope ({Lights}) is here: they are divided by one of {Flat}, whose dust and shading are not theirs",
+                    through.Describe(), taken.Train.Describe());
+            }
+        }
         if (dark is null && !pedestalAlreadyOut)
         {
             logger.LogInformation("  bias master: {Bias} (no dark matched, so the bias carries the pedestal)",
@@ -3027,8 +3045,12 @@ public sealed partial class StackingPipeline(
     /// <summary>What <see cref="ScanFramesAsync"/> found: the frames a stack takes, in the order the folder gave them,
     /// and how many of each kind it left out (or, for integrations, kept).</summary>
     internal sealed record FrameScan(List<FrameInfo> Frames, int IntegrationsSkipped, int RejectionMapsSkipped,
-        int IntegrationsKept, int MastersSkipped, int SuspectedCloudSkipped, int WorkdirSkipped = 0)
+        int IntegrationsKept, int SuspectedCloudSkipped, int WorkdirSkipped = 0)
     {
+        /// <summary>The finished calibration masters of another program (<see cref="FrameInfo.IsMaster"/>): beside the frames and never among
+        /// them, since whoever combines or lists raw frames must not take a whole master for one (#682).</summary>
+        public IReadOnlyList<FrameInfo> Masters { get; init; } = [];
+
         /// <summary>How many of <see cref="Frames"/> say nothing of their kind and were taken for what their folder's name says (<see cref="FrameInfo.KindFolder"/>).</summary>
         public int KindsFromFolders => Frames.Count(static frame => frame.KindFolder is not null);
     }
@@ -3040,8 +3062,9 @@ public sealed partial class StackingPipeline(
     /// The frames a stack takes from <paramref name="dataRoot"/>, read recursively: every FITS under it less anything
     /// under <paramref name="outputDir"/>, anything under the capture's own project folder (<c>&lt;dataRoot&gt;/</c><see cref="WorkdirName"/>,
     /// counted in <see cref="FrameScan.WorkdirSkipped"/>; a <c>workdir</c> deeper down is read like any other folder), a
-    /// map sidecar (rejection, coverage, bad pixel, saturation, standard error), a foreign master calibration frame, and an integration (ours, or another tool's such as Astro
-    /// Pixel Processor's composites) or any other TianWen product unless <paramref name="includeIntegrations"/>. A file whose cards
+    /// map sidecar (rejection, coverage, bad pixel, saturation, standard error), and an integration (ours, or another tool's such as Astro
+    /// Pixel Processor's composites) or any other TianWen product unless <paramref name="includeIntegrations"/>. Another program's finished
+    /// calibration masters come apart from the frames, in <see cref="FrameScan.Masters"/>. A file whose cards
     /// say nothing of its kind takes the one its folder's name says (<see cref="FolderFrameKind"/>, noted in <see cref="FrameInfo.KindFolder"/>);
     /// a file named in <paramref name="reassigned"/> takes the kind the person set over what its cards and folder say. The one scan a stack and
     /// a comet's track request share (<see cref="CometTrackFetch.RequestForAsync"/>), so a track is asked for the night the
@@ -3070,7 +3093,7 @@ public sealed partial class StackingPipeline(
             : Path.GetFullPath(outputDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var integrationSkipped = 0;
         var integrationKept = 0;
-        var masterSkipped = 0;
+        var masters = new List<FrameInfo>();
         await foreach (var frame in source.EnumerateAsync(ct))
         {
             // Skip anything under outputDir: masters and previous runs' outputs would otherwise be ingested as fresh
@@ -3082,25 +3105,27 @@ public sealed partial class StackingPipeline(
             // Map sidecars (rejection, coverage, bad pixel, saturation, standard error) never reach here:
             // FitsFolderFrameSource leaves them out by name before the header read and counts them in
             // MapSidecarsSkipped, which is the one count this scan reports.
+            // A kind the person set stands over what the cards and the folder said.
+            var place = FrameReassignment.PlaceOf(dataRoot, frame.Path);
+            var set = kinds.Count > 0 && place is not null && kinds.TryGetValue(place, out var kind) ? kind : null as FrameType?;
             // A foreign MASTER calibration frame (IMAGETYP=MASTERDARK / MASTERFLAT /
-            // MASTERBIAS) now parses to its underlying FrameType (Dark / Flat / Bias)
-            // so the dataset builder can ingest it directly -- but the stacker builds
-            // masters ONLY from raw subs whose provenance it controls (the "never
-            // ingest foreign masters" invariant). Feeding a pre-integrated master into
-            // BuildMastersAsync would fold a whole master in as if it were one raw
-            // frame. Skip masters here to keep the stacker raw-only (before master
-            // parsing was added these were inert FrameType.None frames anyway).
-            if (frame.Meta.IsMaster)
+            // MASTERBIAS, or APP's CALFRAME) parses to its underlying FrameType (Dark / Flat /
+            // Bias). It goes into a list of its own, never among the raw frames: combining it
+            // with them would fold a whole master in as if it were one raw frame. Until
+            // 2026-12-29 it was left out altogether (#682).
+            if (frame.Meta.IsMaster && (set ?? frame.FrameType) is FrameType.Bias or FrameType.Dark or FrameType.DarkFlat or FrameType.Flat)
             {
-                masterSkipped++;
+                masters.Add(set is { } ofMaster ? frame with { Meta = frame.Meta with { FrameType = ofMaster } } : frame);
                 continue;
             }
-            // Two markers identify a TianWen-produced FITS that must not be
+            // Three markers identify a stacked or derived FITS that must not be
             // re-ingested as a fresh light:
             //   * IsIntegration -- a stacking master (the rejection branch above
             //     already filtered rejection maps, so this is an integrated
             //     master), ours by STACK_N or a foreign one by its own count
             //     card or a live stack's accumulated EXPTIME.
+            //   * IMAGETYP='Master Light' -- PixInsight's integration, which
+            //     carries no count card.
             //   * A TianWen SWCREATE -- ANY of our derived products. An AI
             //     sharpen / enhance output inherits the master's SWCREATE but
             //     carries NO STACK_N and an IMAGETYP=Light copied from the
@@ -3108,10 +3133,14 @@ public sealed partial class StackingPipeline(
             //     is exactly how processed outputs in an adjacent output-*/ dir
             //     get partitioned into ghost MasterGroupKey buckets and silently
             //     re-stacked.
-            // Default policy is to drop both. IncludeIntegrations opts in for
+            // Default policy is to drop all three. IncludeIntegrations opts in for
             // two-stage mosaic stacking where each panel is integrated
             // separately, then the panel masters are re-stacked.
-            if (frame.IsIntegration || IntegrationFitsWriter.IsTianWenProduct(frame.Meta.SWCreator, frame.Meta.SWModifier))
+            // A finished calibration master is none of them: here is only one that
+            // the person called a light, or nothing (None).
+            var calledOtherwise = set is not null && frame.Meta is { IsMaster: true, FrameType: FrameType.Bias or FrameType.Dark or FrameType.DarkFlat or FrameType.Flat };
+            if (!calledOtherwise && (frame.IsIntegration || frame.Meta is { IsMaster: true, FrameType: FrameType.Light }
+                || IntegrationFitsWriter.IsTianWenProduct(frame.Meta.SWCreator, frame.Meta.SWModifier)))
             {
                 if (includeIntegrations)
                 {
@@ -3123,12 +3152,11 @@ public sealed partial class StackingPipeline(
                     continue;
                 }
             }
-            // A kind the person set stands over what the cards and the folder said; None leaves the file out of the stack
-            // (a frame of no kind is neither light nor calibration), and it is told apart from a file the scan never met.
-            var place = FrameReassignment.PlaceOf(dataRoot, frame.Path);
-            if (kinds.Count > 0 && place is not null && kinds.TryGetValue(place, out var kind))
+            // None leaves the file out of the stack (a frame of no kind is neither light nor calibration), and it is told apart from a
+            // file the scan never met.
+            if (set is { } ofFrame)
             {
-                allFrames.Add(frame with { Meta = frame.Meta with { FrameType = kind } });
+                allFrames.Add(frame with { Meta = frame.Meta with { FrameType = ofFrame } });
                 continue;
             }
             // No card says what this is, but its folder does (darks/): until 2026-12-22 the import page listed such a file as
@@ -3142,7 +3170,7 @@ public sealed partial class StackingPipeline(
             allFrames.Add(frame);
         }
 
-        return new FrameScan(allFrames, integrationSkipped, source.MapSidecarsSkipped, integrationKept, masterSkipped, source.SuspectedCloudSkipped, source.ExcludedSkipped);
+        return new FrameScan(allFrames, integrationSkipped, source.MapSidecarsSkipped, integrationKept, source.SuspectedCloudSkipped, source.ExcludedSkipped) { Masters = masters };
     }
 
     /// <summary>
@@ -3170,11 +3198,47 @@ public sealed partial class StackingPipeline(
     private int _calibrationFrames;
     private int _calibrationFramesBefore;
 
+    // Another program's finished masters as they were read, by their file, until they are filed with the others (BuildMastersAsync).
+    private readonly Dictionary<string, Image> _finishedMasters = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The sets this run makes a master of: every set of raw frames, and of another program's finished masters those something here takes
+    /// (<see cref="StackCalibration.OnlyTaken"/>), each read now. A scan reads headers alone, so one that is cut off in its pixels, or whose
+    /// scale cannot be told, is found out only here; it is no candidate, and the choice is made again without it.
+    /// </summary>
+    private async Task<StackCalibration.Sets> PlanSetsAsync(IReadOnlyDictionary<FrameType, List<FrameInfo>> byType, IReadOnlyList<FrameInfo> finished, CancellationToken ct)
+    {
+        while (true)
+        {
+            var sets = StackCalibration.OnlyTaken(StackCalibration.PlanSets(byType, finished), byType.GetValueOrDefault(FrameType.Light), options);
+            var unread = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var set in sets.All.Where(set => set.IsFinished && !_finishedMasters.ContainsKey(set.Frames[0].Path)))
+            {
+                if (await FinishedMaster.LoadAsync(set.Frames[0], set.RawFullScale, logger, cancellationToken: ct) is { } master)
+                {
+                    _finishedMasters[set.Frames[0].Path] = master;
+                }
+                else
+                {
+                    unread.Add(set.Frames[0].Path);
+                }
+            }
+
+            if (unread.Count == 0)
+            {
+                return sets;
+            }
+
+            finished = [.. finished.Where(master => !unread.Contains(master.Path))];
+        }
+    }
+
     /// <summary>
     /// One master per calibration set of <paramref name="sets"/>, cached under <paramref name="mastersDir"/>. The sets, their keys, their
     /// pedestals and their files are <see cref="StackCalibration"/>'s (<see cref="StackCalibration.PlanMasters"/>,
     /// <see cref="StackCalibration.PlanFlats"/>), which Calibrate's inspection reads too. The builder is handed the set, whose key its master is
-    /// filed and matched under, so nothing downstream re-derives it from a single frame.
+    /// filed and matched under, so nothing downstream re-derives it from a single frame. Another program's finished master is not combined: it
+    /// is filed as it was read (<see cref="PlanSetsAsync"/>).
     /// </summary>
     internal async Task<List<(MasterSet Set, Image Master)>> BuildMastersAsync(
         IReadOnlyList<MasterSet> sets,
@@ -3193,6 +3257,8 @@ public sealed partial class StackingPipeline(
             _calibrationFramesBefore += list.Count;
             void Tick(StackingProgress tick) => progress?.Report(tick with { RunShareFrom = shareFrom, RunShareSpan = shareSpan });
             var masterPath = Path.Combine(mastersDir, planned.FileName);
+            // Another program's finished master as it was read, which is held here no longer: it is this list's from now on, or its file's is.
+            var finished = planned.IsFinished && _finishedMasters.Remove(list[0].Path, out var read) ? read : null;
 
             // Cache hit: a master from a previous run, trusted only when it declares THIS set of
             // frames. A master is a pure function of its inputs and the builder, but its NAME
@@ -3209,7 +3275,7 @@ public sealed partial class StackingPipeline(
                     && Image.TryReadFitsFile(masterPath, out var cached) && cached is not null)
                 {
                     masters.Add((planned, cached));
-                    _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: true));
+                    _masters.Add(new MasterMade(KindOf(list), planned.FileName, planned.RawFrames, WasThere: true));
                     logger.LogInformation("  cached {File} ({Count} input frames)", Path.GetFileName(masterPath), list.Count);
                     // Its whole share is done: every frame of it counted, so the bar stands at the share's end, not its start.
                     Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), list.Count, list.Count)
@@ -3222,7 +3288,8 @@ public sealed partial class StackingPipeline(
                     Path.GetFileName(masterPath), list.Count, planned.Pedestal is null ? "" : ", or on another pedestal");
             }
 
-            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {list.Count} frames" });
+            var from = planned.IsFinished ? Path.GetFileName(list[0].Path) : $"{list.Count} frames";
+            Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0) { Item = $"building {Path.GetFileName(masterPath)} from {from}" });
             var buildStart = Stopwatch.GetTimestamp();
             // Each frame read is a tick of its own (done of the set's total), so a master of a hundred frames never stands still.
             var slug = key.Slug();
@@ -3238,7 +3305,8 @@ public sealed partial class StackingPipeline(
                 Unit = "strip",
                 Item = $"{readFile}: combined strip {strip.Done} of {strip.Total}",
             }));
-            var master = await builder(planned, reads, combines, ct);
+            var master = !planned.IsFinished ? await builder(planned, reads, combines, ct)
+                : finished ?? throw new InvalidOperationException($"{list[0].Path} is a finished master that was never read, and one is not built of itself.");
             masters.Add((planned, master));
             // Shared provenance cards (SWCREATE + DATE-BEG/DATE-END): this write had the same
             // defect the dataset cache had -- the master inherited its subs' SWCREATE and
@@ -3247,29 +3315,31 @@ public sealed partial class StackingPipeline(
             var headers = MasterFrameBuilder.ProvenanceHeaders(list);
             planned.AddInputSetCards(headers);
             master.WriteToFitsFile(masterPath, null, headers);
-            _masters.Add(new MasterMade(KindOf(list), planned.FileName, list.Count, WasThere: false));
+            _masters.Add(new MasterMade(KindOf(list), planned.FileName, planned.RawFrames, WasThere: false));
             logger.LogInformation("  built {File} ({Count} input frames, {Start:yyyy-MM-dd}..{End:yyyy-MM-dd}, {Range})",
                 Path.GetFileName(masterPath), list.Count, set.Start, set.End, TemperatureClusters.DescribeRange(list));
             Tick(new StackingProgress(StackingPhase.BuildingMasters, key.Slug(), masters.Count, 0)
             {
-                Item = $"built {Path.GetFileName(masterPath)} from {list.Count} frames in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
+                Item = $"built {Path.GetFileName(masterPath)} from {from} in {Stopwatch.GetElapsedTime(buildStart).TotalSeconds:0.#} s",
             });
         }
         return masters;
     }
 
+    private static List<MasterSet> SetsOf(List<(MasterSet Set, Image Master)> masters) => [.. masters.Select(static master => master.Set)];
+
     // The kind of frames a master combines, as its set's frames say.
     private static string KindOf(IReadOnlyList<FrameInfo> set) => set.Count > 0 ? set[0].Meta.FrameType.ToString() : string.Empty;
 
-    /// <summary>What a master is being matched FOR, because the three consumers weight different
+    /// <summary>What a master is being matched FOR, because the consumers weight different
     /// physics: a DARK must be a plausible light-dark (exposure band excludes mislabeled dark-flats,
     /// gain is a hard gate -- a wrong-gain dark mis-scales the fixed pattern it exists to remove); a
-    /// FLAT must carry the same filter's dust/vignetting (exposure is irrelevant, gain a score); a
-    /// flat PEDESTAL keeps the legacy exposure-proximity ranking (its exposure term is a proxy for
-    /// the thermal signal the candidate removes; the caller pre-gates the candidate pool).</summary>
-    internal enum MasterMatchKind { Dark, Flat, FlatPedestal, Bias }
+    /// flat PEDESTAL is ranked by the error it leaves in the flat (the caller pre-gates the candidate
+    /// pool). A FLAT is no kind here: what suits lights in one is an order of its own
+    /// (<see cref="StackCalibration.BestFlat"/>).</summary>
+    internal enum MasterMatchKind { Dark, FlatPedestal, Bias }
 
-    /// <summary>The master at <paramref name="index"/> of a <see cref="StackCalibration.ChooseFor{T}"/> answer, or none for -1.</summary>
+    /// <summary>The master at <paramref name="index"/> of a <see cref="StackCalibration.ChooseFor"/> answer, or none for -1.</summary>
     private static (Image? Master, MasterGroupKey? Key) Picked(List<(MasterSet Set, Image Master)> masters, int index)
         => index < 0 ? (null, null) : (masters[index].Master, masters[index].Set.Key);
 

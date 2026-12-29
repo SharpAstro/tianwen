@@ -938,8 +938,8 @@ integrations from one stream, **each with its own rejector** (`BuildRejector` fo
 count), so the bake's master, halves and pier sides cost two passes over the raw lights, not two
 each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with the halo removed.
 
-**Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS
-(`STACK_N > 0` OR a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
+**Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
+(`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
 failure mode and the `ScanSummary` reporting: the architecture doc above.
 
 **Calibration is grouped by temperature RUN, never by the degree, and a session is matched on its
@@ -953,6 +953,56 @@ and key a session with `CalibrationResolver.SessionKey`, in the resolver, the co
 145 sessions got masters of 2 to 7 frames; by `Lights[0]`, one unsettled first frame chose the dark.
 Flats rank filter, proof tier, then DAYS from the lights; temperature only breaks ties (a cold flat set
 had taken 18 sessions from their own). `docs/known-limitations.md`, 2026-09-24.
+
+### Which flat the lights take, and another program's finished masters (2026-12-29, #590, #682)
+
+**One order for the bake and the stack: filter, telescope, days, and only then gain and temperature** (`CalibrationResolver.FlatRank`,
+asked by `CalibrationResolver.BestFlat` and `StackCalibration.BestFlat`). A flat says what dust and shading lay before the sensor; the
+days between it and the lights are what the dust had time to do, and its temperature says nothing about either. Until then the stack
+charged a flat ten a degree and one a YEAR, so a cold flat of another season went before the night's own, shot with the cooler off. Worked
+out over the owner's archive: another flat than the night's own on 23 of the 51 nights with more than one flat of their camera and filter,
+0.27 % rms left in the middle, 1.7 % on the worst, where the right one lay beside it.
+
+- **The two differ in what they refuse.** The bake refuses a flat of another filter, of other optics, or of unproven optics and more than 14
+  days away. The stack's flats were put beside the lights by a person, so it refuses only another camera's or another frame size's and
+  takes the least bad of the rest: another telescope's and then another filter's come last, with a warning in the log and the fix on the
+  Calibrate page. Measured between the archive's 54 flat runs, what is left in the middle: another lens with the same filter 0.9 % rms,
+  another filter through the same lens 1.6 %, no flat at all 1.1 %. So another filter's flat is no better than none.
+- **A group of lights takes one flat, whatever number of nights it is of**, the one of the night most of its lights are of
+  (`StackCalibration.DaysFrom`: the days are averaged by their square roots, since a plain mean puts a flat that lies between two
+  nights level with one of theirs). The log and the Calibrate page say how far it lies from the others.
+- **Two telescopes' flats never share a master**: the telescope and focal length are part of what a flat set is (`CalTrain`), as in the bake.
+- **A flat's own offset is chosen by the heat each candidate would leave in it** (`CalibrationResolver.FlatPedestalScore`, the bake's too).
+  Charged by the degree, a bias one degree nearer went before the dark flats shot beside warm flats, though it leaves all their heat in. A dark
+  flat that states no temperature is taken to be shot beside its flats and pays nothing for it (until then, in the bake too, a flat shorter than
+  a second went onto a bias instead). The degree tie-break between biases is charged to biases alone. A finished dark that states no temperature
+  is taken to be 4 degrees off (`UnstatedFinishedDarkDegrees`): the raw dark flats of the owner's uncooled nights, up to 3 degrees off, go before
+  it, and it still goes before a bias of the same date.
+
+**A finished master of another program is a set of one frame** (`MasterSet.IsFinished`, `StackCalibration.PlanFinished`) beside the sets of
+raw frames, for all four kinds: a finished flat alone would do harm, since its lights would keep an offset that only the finished dark or bias
+beside it takes out. The scan hands them on apart from the frames (`FrameScan.Masters`), so nothing combines one with raw frames, and the
+person's word on the import page stands over its kind. `FinishedMaster.LoadAsync` is the one loader of the bake and the stack.
+
+- **What says so**: `IMAGETYP` or `FRAMETYP` beginning with MASTER, else Astro Pixel Processor's (APP) `CALFRAME`: 252 of its 391 masters and
+  maps in the owner's archive have only that. Its `FILTER` or `FILT-1` of `RGB`, `MONO` or `all channels` is the camera's channels and no
+  filter. One without a capture date is dated by its `DATE`, the day it was made (39 of 65 of APP's flats).
+- **Scale**: APP stores masters from 0 to 1 since its version 1.083 and in the raw frames' numbers before. A dark, dark flat or bias from 0 to 1
+  is multiplied by the raw frames' full scale (`BitDepth.UnsignedFullScale`); with none known (raw frames stored as fractions) it is no
+  candidate. A flat is brought to a mean of 1, colour by colour, and no offset is taken out: the program that made it did that. It then loses
+  its droplets in the same step as a flat of ours (`MasterFrameBuilder.RepairFlatInPlace`), by their shape alone: its frames, which would show
+  what changed during the run, are gone.
+- **Colour pattern and rows** (`FinishedMaster.On`, the bake's too): the pattern is the raw frames', not the file's card. APP repeats the pattern a capture program stated and drops
+  the offset stated beside it, so three flats say GBRG over an RGGB sensor. The rows lie as the raw frames': of 51 of APP's flats that a raw
+  flat of their camera tells apart from their mirror images, all 51.
+- **Raw frames of its own night go first** (half a day is added to its distance, `CalibrationResolver.FinishedMasterDays`, in the bake, the
+  stack and the import page alike), and **one that nothing takes is not read** (`StackCalibration.OnlyTaken`): most lie beside the frames they
+  were made of. **A master that states only `DATE` is the exception**: it is dated by the day it was made, so it can go before raw frames taken
+  before that day. **So are raw dark flats far from their flats' temperature**: more than 4 degrees warmer, or about 7.7 colder, they leave more
+  error than a finished dark flat that states no temperature is taken to, and one near enough in date goes before them.
+- **One that cannot be read is no candidate**, and the choice is made again without it (`StackingPipeline.PlanSetsAsync`). A scan reads headers
+  alone, so a file cut off in its pixels is found out only then.
+- It is filed with the masters we build (`master_..._finished.fits`), so Calibrate, the cache and the inspection treat it as one.
 
 **The archive scan is ONE function, `SessionDiscovery.ScanAsync`, and it never excludes before
 reading.** The build, its discovery listing and the coverage report all call it (three loops used to,

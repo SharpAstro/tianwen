@@ -127,9 +127,9 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// (2026-12-24, #2922): a camera's two greens are brought to one level, as in its version 6. Version 10 (2026-12-27, #453): the sensor's known defects are
     /// repaired before the demosaic, as in its version 7. Version 11 (2026-12-27): so are those that went bad between the dark and the lights, as in its version 8. Version 12
     /// (2026-12-28): the sky that goes back, dew on the sensor and places without data, as in its version 9. Version 13 (2026-12-28, #455): as much of the dark as a light
-    /// has, as in its version 10.</remarks>
+    /// has, as in its version 10. Version 14 (2026-12-29, #590, #682): the flat by its night, and another program's finished masters, as in its version 11.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 13, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 14, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

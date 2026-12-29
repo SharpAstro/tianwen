@@ -17,9 +17,9 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// Calibrate's inspection, headless (#1644). The master a lights group takes is the one the STACK takes (<see cref="StackCalibration"/>, which
 /// <see cref="StackingPipeline"/> runs on), never the dataset bake's: the in-memory tests read the words on synthetic headers, and the stack tests
-/// run the real pipeline on small FITS captures where the bake's rule and the stack's differ (another filter's flat, a warm flat of the night
-/// against a cold one weeks old, a dark of half the exposure, lights at two temperatures, no dark at all) and assert the inspection names the
-/// masters the stack's own log names.
+/// run the real pipeline on small FITS captures where the bake's rule and the stack's differ (another filter's flat, a dark of half the exposure,
+/// lights at two temperatures, no dark at all) or where there is a choice to get wrong (a warm flat of the night against a cold one weeks old, dark
+/// flats against a bias, another program's finished masters) and assert the inspection names the masters the stack's own log names.
 /// </summary>
 public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDisposable
 {
@@ -159,6 +159,45 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
+    public void AFlatOfAnotherTelescopeIsSaidWithItsFix_AndOneThatStatesNoFilterIsTakenToFit()
+    {
+        static FrameInfo Through(FrameInfo flat, string telescope, int focalLength) => flat with { Meta = flat.Meta with { Telescope = telescope, FocalLength = focalLength } };
+
+        var other = Group(Lights().Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L").Select(static flat => Through(flat, "Refractor", 700)))).Of(CalibrationRole.Flat);
+        other.Reasons.ShouldContain("through Refractor at 700 mm, not the lights' Scope at 400 mm: no flat of their telescope fits, so the stack divides by this one");
+        other.Fix.ShouldContain("Shoot flats for L");
+        other.Fix.ShouldContain("through Scope at 400 mm");
+        other.NeedsAttention.ShouldBeTrue();
+
+        var own = Group(Lights().Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "L"))).Of(CalibrationRole.Flat);
+        own.Reasons.ShouldContain("through Scope at 400 mm as the lights");
+        own.Fix.ShouldBeEmpty();
+
+        // What says nothing is no other filter's and no other telescope's: nothing a person must act on.
+        var silent = Group(Lights().Concat(Set(FrameType.Flat, "Flats", 4, 2).Select(static flat => Through(flat, "", -1)))).Of(CalibrationRole.Flat);
+        silent.Reasons.ShouldContain(static reason => reason.StartsWith("filter not stated on the flat, so it is taken to be the lights'", StringComparison.Ordinal));
+        silent.Reasons.ShouldContain("telescope not stated on one side, so it is taken to match");
+        silent.Fix.ShouldBeEmpty();
+        silent.NeedsAttention.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void AFlatIsSaidByItsDaysFromTheLightsAndNeverByItsTemperature()
+    {
+        // The night's own, shot with the cooler off, beside a cold set of three weeks before.
+        var warm = Group(Lights().Concat(Set(FrameType.Flat, "Night", 4, 2, temperature: 22, filter: "L")).Concat(Set(FrameType.Flat, "Old", 4, 2, filter: "L", days: -21))).Of(CalibrationRole.Flat);
+        warm.Paths.ShouldAllBe(static path => path.Contains("/Night/", StringComparison.Ordinal));
+        warm.Reasons.ShouldContain("shot with the lights");
+        warm.Reasons.ShouldNotContain(static reason => reason.Contains("°C", StringComparison.Ordinal));
+
+        // One group of two nights takes one flat, and is told how far it lies from the other's lights.
+        IEnumerable<FrameInfo> later = Enumerable.Range(0, 3).Select(static i => Frame(FrameType.Light, "Later", i, 60, filter: "L", days: 20));
+        var twoNights = Group(Lights().Concat(later).Concat(Set(FrameType.Flat, "Night", 4, 2, filter: "L")).Concat(Set(FrameType.Flat, "Later flats", 4, 3, filter: "L", days: 20))).Of(CalibrationRole.Flat);
+        twoNights.Paths.ShouldAllBe(static path => path.Contains("/Night/", StringComparison.Ordinal), "five of the eight lights are of that night");
+        twoNights.Reasons.ShouldContain("shot with the lights of one night; others are up to 20 days away");
+    }
+
+    [Fact]
     public void ADarkNoneOfTheSetsFitsIsMissingAndNamesWhatThereIs()
     {
         // The only dark is another gain, which the stack's strict gain gate refuses.
@@ -240,9 +279,10 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
 
     // ---- The stack's own pick, read off its log, against the inspection's ----
 
-    public static TheoryData<string> Captures() => ["another filter's flat", "a warm flat of the night against a cold one weeks old", "a dark of half the exposure", "lights at two temperatures", "no dark, a bias"];
+    public static TheoryData<string> Captures() => ["another filter's flat", "a warm flat of the night against a cold one weeks old", "a dark of half the exposure", "lights at two temperatures", "no dark, a bias",
+        "warm flats with dark flats a degree off and a bias at their own", "another program's masters"];
 
-    // Writes a capture whose calibration the bake's rule (CalibrationResolver.Choose) and the stack's would answer differently.
+    // Writes a capture whose calibration the bake's rule (CalibrationResolver.Choose) and the stack's would answer differently, or where there is a choice to get wrong.
     private static void WriteCapture(string root, string capture)
     {
         switch (capture)
@@ -254,7 +294,7 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
                 WriteSet(root, "FLAT", FrameType.Flat, 3, 2, -10, "OIII");
                 break;
             case "a warm flat of the night against a cold one weeks old":
-                // Choose ranks by days first; the stack prices temperature ten times over.
+                // Both rank by days first (CalibrationResolver.FlatRank); until 2026-12-29 the stack took the cold one.
                 WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
                 WriteSet(root, "FLAT/night", FrameType.Flat, 3, 2, 5, "L");
                 WriteSet(root, "FLAT/old", FrameType.Flat, 3, 2, -10, "L", days: -18);
@@ -273,6 +313,19 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
                 WriteSet(root, "DARK/cold", FrameType.Dark, 3, 60, -12);
                 WriteSet(root, "DARK/warm", FrameType.Dark, 3, 60, -10);
                 break;
+            case "warm flats with dark flats a degree off and a bias at their own":
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "FLAT", FrameType.Flat, 3, 2, 22, "L");
+                WriteSet(root, "DARKFLAT", FrameType.DarkFlat, 3, 2, 21);
+                WriteSet(root, "BIAS", FrameType.Bias, 3, 0, 22);
+                break;
+            case "another program's masters":
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
+                WriteSet(root, "MASTER", FrameType.Dark, 1, 60, -10, finished: true);
+                WriteSet(root, "MASTER", FrameType.Flat, 1, 2, 22, "L", finished: true);
+                // Raw flats of another month, colder: the finished one is of the night.
+                WriteSet(root, "FLAT", FrameType.Flat, 3, 2, -10, "L", days: -30);
+                break;
             default:
                 // Choose takes no bias for the lights; the stack lets one stand in for the missing dark.
                 WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "L");
@@ -282,7 +335,7 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
         }
     }
 
-    private static void WriteSet(string root, string folder, FrameType type, int count, double exposure, int temperature, string filter = "", int days = 0)
+    private static void WriteSet(string root, string folder, FrameType type, int count, double exposure, int temperature, string filter = "", int days = 0, bool finished = false)
     {
         var dir = Path.Combine(root, folder.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(dir);
@@ -301,9 +354,13 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
             }
 
             new Image(data: [pixels], bitDepth: BitDepth.Int16, maxValue: 4095f, minValue: 0f, pedestal: 0f, imageMeta: Meta(type, i, exposure, temperature, 121, filter, days))
-                .WriteToFitsFile(Path.Combine(dir, $"{type}_{temperature}_{i:00}.fits"));
+                .WriteToFitsFile(Path.Combine(dir, $"{type}_{temperature}_{i:00}.fits"), null, finished ? FinishedCards(type) : null);
         }
     }
+
+    // The cards that make a frame another program's master, as N.I.N.A.'s users have them from Astro Pixel Processor.
+    private static Dictionary<string, (object Value, string Comment)> FinishedCards(FrameType type)
+        => new[] { "FRAMETYP", "IMAGETYP" }.ToDictionary(static card => card, card => ((object)$"MASTER{type.ToString().ToUpperInvariant()}", string.Empty));
 
     // What the stack took for each group, as its log names it: the dark, the flat, the bias standing in, and the flat's pedestal.
     private static Dictionary<string, (string Dark, string Flat, string Bias)> StackPicks(string[] messages)
@@ -372,7 +429,7 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
 
         var stack = StackPicks(log.Messages);
         var scan = await StackingPipeline.ScanFramesAsync(workspace.RootDir, workspace.OutputDir, false, false, [], ct);
-        var inspection = CalibrationInspector.Inspect(scan.Frames, options);
+        var inspection = CalibrationInspector.Inspect(scan.Frames, options, finished: scan.Masters);
         foreach (var line in inspection.Describe())
         {
             output.WriteLine(line);
@@ -386,7 +443,7 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
             SlugOrNone(group.Of(CalibrationRole.Flat)).ShouldBe(flat, $"{capture}: the flat of {group.Slug}");
             var biasPick = group.Of(CalibrationRole.Bias);
             (biasPick.State == CalibrationState.NotNeeded ? "-" : SlugOrNone(biasPick)).ShouldBe(bias, $"{capture}: the bias of {group.Slug}");
-            if (group.Of(CalibrationRole.Flat) is { IsChosen: true } chosenFlat)
+            if (group.Of(CalibrationRole.Flat) is { IsChosen: true } chosenFlat && group.Of(CalibrationRole.FlatPedestal).State != CalibrationState.NotNeeded)
             {
                 var pedestals = StackPedestals(log.Messages);
                 var flatFile = pedestals.Keys.Single(file => file.StartsWith("master_" + chosenFlat.MasterSlug, StringComparison.Ordinal));
@@ -394,11 +451,30 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
             }
         }
 
+        // The choice itself, where there is one to get wrong.
+        switch (capture)
+        {
+            case "a warm flat of the night against a cold one weeks old":
+                inspection.Groups.Single().Of(CalibrationRole.Flat).Name.ShouldContain("5 °C");
+                break;
+            case "warm flats with dark flats a degree off and a bias at their own":
+                inspection.Groups.Single().Of(CalibrationRole.FlatPedestal).MasterSlug.ShouldStartWith("darkflat");
+                break;
+            case "another program's masters":
+                var finished = inspection.Groups.Single();
+                foreach (var role in new[] { CalibrationRole.Dark, CalibrationRole.Flat })
+                {
+                    finished.Of(role).Paths.ShouldHaveSingleItem().ShouldContain("MASTER", Case.Sensitive);
+                }
+
+                break;
+        }
+
         // The masters the stack just built are in its masters folder, under the names the inspection asks for.
-        var built = CalibrationInspector.Inspect(scan.Frames, options, Path.Combine(workspace.OutputDir, "masters"));
+        var built = CalibrationInspector.Inspect(scan.Frames, options, Path.Combine(workspace.OutputDir, "masters"), scan.Masters);
         built.Groups.SelectMany(static group => group.Picks).Where(static pick => pick.MasterSlug.Length > 0)
             .ShouldAllBe(static pick => pick.State == CalibrationState.Cached, "every master the stack built is said to be in the masters folder");
-        CalibrationInspector.Inspect(scan.Frames, options, _folders.Create("empty-").FullName).Groups.SelectMany(static group => group.Picks)
+        CalibrationInspector.Inspect(scan.Frames, options, _folders.Create("empty-").FullName, scan.Masters).Groups.SelectMany(static group => group.Picks)
             .ShouldAllBe(static pick => pick.State != CalibrationState.Cached, "a folder without them says each is built when the stack runs");
     }
 }

@@ -264,14 +264,14 @@ public record struct ImageMeta(
     /// calibration frame (e.g. N.I.N.A. "MASTERDARK", Astro Pixel Processor master), as opposed to
     /// a raw sub. <see cref="FrameType"/> already carries the underlying type (a "MASTERDARK" reads
     /// as <see cref="Imaging.FrameType.Dark"/>); this flag preserves the master-vs-raw distinction
-    /// that the type alone loses. The dataset builder uses it to ingest a foreign master directly
-    /// (a single-file group needs no &gt;=2-raw median rebuild); the stacking pipeline uses it to
-    /// skip masters entirely and stay raw-only. Default false.
+    /// that the type alone loses. The dataset builder and the stacking pipeline use it to take a
+    /// foreign master as it is (a single-file group needs no &gt;=2-raw median rebuild) and never to
+    /// combine it with raw subs. Default false.
     /// </summary>
     public bool IsMaster { get; init; } = false;
 
     /// <summary>
-    /// What the file's frame-type card (<c>FRAMETYP</c>, <c>IMAGETYP</c> or <c>FRAME</c>) says, where that names no kind of frame known here
+    /// What the file's frame-type card (<c>FRAMETYP</c>, <c>IMAGETYP</c>, <c>CALFRAME</c> or <c>FRAME</c>) says, where that names no kind of frame known here
     /// (<c>BADPIXELMAP</c>, <c>SNAPSHOT</c>): <see cref="FrameType"/> is then <see cref="Imaging.FrameType.None"/>, as it is for a file with no
     /// such card, and this tells the two apart. A file that has said it is something else is never taken for what its folder is called.
     /// Null where the card is absent, empty, or was understood.

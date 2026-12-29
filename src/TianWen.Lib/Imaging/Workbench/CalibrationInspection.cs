@@ -53,7 +53,7 @@ public enum CalibrationState
 /// <param name="Role">What it is for.</param>
 /// <param name="State">Where it stands.</param>
 /// <param name="Name">The master's set in words (<c>60 s · −10 °C · gain 121</c>); empty where none is chosen.</param>
-/// <param name="Frames">How many frames it is built from.</param>
+/// <param name="Frames">How many frames it is built from; for another program's finished master, how many its header says are in it (1 where it does not say).</param>
 /// <param name="Paths">The frames' full paths: what a calibration group's file list is matched against.</param>
 /// <param name="Reasons">Why this one, each a clause of words: <c>−10 °C as the lights</c>, <c>gain 121 as the lights</c>.</param>
 /// <param name="Summary">The row in one line: what it takes, or what is missing.</param>
@@ -198,8 +198,8 @@ public readonly record struct CalibrationInspectResult(CalibrationInspection? In
 /// </summary>
 /// <remarks>
 /// The stack is not the dataset bake (<see cref="CalibrationResolver.Choose"/>): it never scales a dark, so a dark of another exposure inside the
-/// band goes on as it is and there is no bias for scaling; a bias stands in only when no dark fits; and a flat of another filter is priced, not
-/// refused, so a group with no flat of its own filter is divided by another's, which the inspection says with what fixes it.
+/// band goes on as it is and there is no bias for scaling; a bias stands in only when no dark fits; and a flat of another filter or another
+/// telescope is ranked last, not refused, so a group with no flat of its own is divided by another's, which the inspection says with what fixes it.
 /// </remarks>
 public static class CalibrationInspector
 {
@@ -225,22 +225,19 @@ public static class CalibrationInspector
         }
     }
 
-    private static MasterGroupKey KeyOf(MasterSet set) => set.Key;
-
-    private static DateTimeOffset DateOf(MasterSet set) => set.Date;
-
     /// <summary>
     /// Inspects <paramref name="frames"/> (every frame of a capture as the stack's scan reads it; lights and calibration alike).
     /// </summary>
     /// <param name="frames">The frames.</param>
     /// <param name="options">The stack's options: its grouping (temperature tolerance, pier side, filters) and <see cref="StackingOptions.RequireGainMatch"/>; null for the defaults.</param>
     /// <param name="mastersFolder">The folder the stack builds its masters into and serves them from; null where there is none to keep them, so every master is built when the stack runs.</param>
-    public static CalibrationInspection Inspect(IReadOnlyList<FrameInfo> frames, StackingOptions? options = null, string? mastersFolder = null)
+    /// <param name="finished">Another program's finished masters the scan found beside the frames (<see cref="StackingPipeline.FrameScan.Masters"/>); null for none.</param>
+    public static CalibrationInspection Inspect(IReadOnlyList<FrameInfo> frames, StackingOptions? options = null, string? mastersFolder = null, IReadOnlyList<FrameInfo>? finished = null)
     {
         ArgumentNullException.ThrowIfNull(frames);
         options ??= new StackingOptions(string.Empty, string.Empty);
         var byType = frames.GroupBy(static frame => frame.FrameType).ToDictionary(static g => g.Key, static g => g.ToList());
-        var library = LibraryOf(byType);
+        var library = LibraryOf(byType, finished ?? []);
         if (!byType.TryGetValue(FrameType.Light, out var lights) || lights.Count == 0)
         {
             return new CalibrationInspection([], []);
@@ -268,15 +265,12 @@ public static class CalibrationInspector
         return new CalibrationInspection(groups.ToImmutable(), [.. leftOut, .. filtered]);
     }
 
-    private static Library LibraryOf(Dictionary<FrameType, List<FrameInfo>> byType)
+    private static Library LibraryOf(Dictionary<FrameType, List<FrameInfo>> byType, IReadOnlyList<FrameInfo> finished)
     {
-        // The pools as StackingPipeline.RunAsync builds them, through the same routines.
-        var biases = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.Bias));
-        var darks = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.Dark));
-        var darkFlats = StackCalibration.PlanMasters(byType.GetValueOrDefault(FrameType.DarkFlat));
-        var flatFrames = byType.GetValueOrDefault(FrameType.Flat);
-        return new Library(darks, StackCalibration.PlanFlats(flatFrames, biases, darks, darkFlats), biases,
-            byType.GetValueOrDefault(FrameType.Dark)?.Count ?? 0, flatFrames?.Count ?? 0);
+        // The pools as StackingPipeline.RunAsync builds them, through the same routine.
+        var sets = StackCalibration.PlanSets(byType, finished);
+        return new Library(sets.Darks, sets.Flats, sets.Biases,
+            byType.GetValueOrDefault(FrameType.Dark)?.Count ?? 0, byType.GetValueOrDefault(FrameType.Flat)?.Count ?? 0);
     }
 
     private static string HeadingOf(List<FrameInfo> lights)
@@ -291,7 +285,7 @@ public static class CalibrationInspector
         var lightFrame = sub.Frames[0];
         var start = lightFrame.Meta.ExposureStartTime;
         // The one choice: the stack's own, CALSTAT guard and all.
-        var choice = StackCalibration.ChooseFor(sub.Frames, lightKey, library.Darks, library.Flats, library.Biases, KeyOf, DateOf, requireGainMatch);
+        var choice = StackCalibration.ChooseFor(sub.Frames, lightKey, library.Darks, library.Flats, library.Biases, requireGainMatch);
         var applied = choice.PreCalibrated;
 
         var dark = applied.HasFlag(CalibrationApplied.Dark)
@@ -308,7 +302,7 @@ public static class CalibrationInspector
         else if (choice.Flat >= 0)
         {
             var set = library.Flats[choice.Flat];
-            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, lightKey, lightFrame, start), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
+            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, sub.Frames, lightKey, lightFrame), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
         }
         else
         {
@@ -324,7 +318,9 @@ public static class CalibrationInspector
         {
             // As the stack builds the flat: on the pedestal its plan gave it.
             var chosenFlat = library.Flats[choice.Flat];
-            pedestal = chosenFlat.Pedestal is { } under
+            pedestal = chosenFlat.IsFinished
+                ? NotNeeded(CalibrationRole.FlatPedestal, "the flat is finished: the program that made it took its offset out")
+                : chosenFlat.Pedestal is { } under
                 ? Chosen(CalibrationRole.FlatPedestal, library, under, PedestalReasons(under, chosenFlat), mastersFolder)
                 : Missing(CalibrationRole.FlatPedestal, ("the flat keeps its own offset: no bias or dark flat of this camera was shot",
                     "Shoot a bias, or darks at the flat's " + CaptureWords.Seconds(chosenFlat.Key.Exposure.TotalSeconds) + ", and add them to the capture."));
@@ -359,10 +355,9 @@ public static class CalibrationInspector
     {
         var state = library.IsBuilt(set, mastersFolder) ? CalibrationState.Cached : CalibrationState.ToBuild;
         var name = NameOf(set.Key);
-        var summary = state == CalibrationState.Cached
-            ? $"{name}, {set.Frames.Count} frames, already built"
-            : $"{name}, {set.Frames.Count} frames, built when the stack runs";
-        return new CalibrationPick(role, state, name, set.Frames.Count, [.. set.Frames.Select(static frame => frame.Path)], reasons, summary, MasterSlug: set.Key.Slug());
+        var what = set.IsFinished ? "a finished master of another program" : $"{set.Frames.Count} frames";
+        var when = state == CalibrationState.Cached ? "already built" : set.IsFinished ? "taken as it is when the stack runs" : "built when the stack runs";
+        return new CalibrationPick(role, state, name, set.RawFrames, [.. set.Frames.Select(static frame => frame.Path)], reasons, $"{name}, {what}, {when}", MasterSlug: set.Key.Slug());
     }
 
     private static CalibrationPick Missing(CalibrationRole role, (string What, string Fix) missing)
@@ -407,7 +402,21 @@ public static class CalibrationInspector
     private static string Days(double days) => days < 0.5 ? "with the lights" : days < 1.5 ? "a day from the lights" : $"{days:0} days from the lights";
 
     private static string Shot(DateTimeOffset master, DateTimeOffset lights)
-        => master.Year < 1990 || lights.Year < 1990 ? "shot on a date the cards do not state" : "shot " + Days(Math.Abs((lights - master).TotalDays));
+        => Shot(master.Year < 1990 || lights.Year < 1990 ? null : Math.Abs((lights - master).TotalDays));
+
+    private static string Shot(double? days) => days is { } known ? "shot " + Days(known) : "shot on a date the cards do not state";
+
+    // Over lights of several nights one flat serves them all: how near and how far.
+    private static string Shot(StackCalibration.FlatDays? days)
+        => days is not { } known || known.Farthest - known.Nearest < 1.5 ? Shot(days?.Nearest)
+            : known.Nearest < 0.5 ? $"shot with the lights of one night; others are up to {known.Farthest:0} days away"
+            : $"shot {known.Nearest:0} to {known.Farthest:0} days from the lights, which are of several nights";
+
+    // What a set is made of: its frames, or the file another program finished them into (that it is finished the row's own line says).
+    private static string Made(MasterSet set, string frames)
+        => !set.IsFinished
+            ? frames
+            : $"{(set.Frames[0].StackedFrameCount > 0 ? $"{set.RawFrames} frames in" : "the file")} {Path.GetFileName(set.Frames[0].Path)}";
 
     private static string Gain(MasterGroupKey group, MasterGroupKey light, string of)
         => group.Gain >= 0 && light.Gain >= 0
@@ -449,27 +458,44 @@ public static class CalibrationInspector
             exposure,
             Gain(dark.Key, light, "the lights"),
             Offset(dark.Key, light),
-            $"{dark.Frames.Count} frames",
+            Made(dark, $"{dark.Frames.Count} frames"),
             Shot(dark.Date, start));
     }
 
-    private static ImmutableArray<string> FlatReasons(MasterSet flat, MasterGroupKey light, FrameInfo lightFrame, DateTimeOffset start)
+    // The order they are chosen in (CalibrationResolver.FlatRank): the filter, the telescope, the days. The temperature is no reason to take one
+    // or leave one: its offset and its heat are out of a flat before it divides anything (the flat offset's own row says by what).
+    private static ImmutableArray<string> FlatReasons(MasterSet flat, List<FrameInfo> lights, MasterGroupKey light, FrameInfo lightFrame)
     {
         var filter = flat.Key.SameFilterAs(light)
             ? light.FilterIdentity.Length > 0 ? $"filter {FilterWords(lightFrame)} as the lights" : "no filter stated on the lights"
-            : $"filter {(flat.Key.FilterIdentity.Length > 0 ? FilterWords(flat.Frames[0]) : "not stated")}, not the lights' {(light.FilterIdentity.Length > 0 ? FilterWords(lightFrame) : "none stated")}: no flat of their filter fits, so the stack divides by this one";
+            : CalibrationResolver.StatesAnotherFilter(flat.Key, light)
+                ? $"filter {FilterWords(flat.Frames[0])}, not the lights' {FilterWords(lightFrame)}: no flat of their filter fits, so the stack divides by this one"
+                : light.FilterIdentity.Length > 0 ? $"filter not stated on the flat, so it is taken to be the lights' {FilterWords(lightFrame)}" : $"filter {FilterWords(flat.Frames[0])}; the lights state none";
+        var through = CalibrationResolver.CalTrain.OpticalTrain(lightFrame);
+        var telescope = !flat.Train.TrainCompatibleWith(through)
+            ? $"through {OpticsWords(flat.Frames[0])}, not the lights' {OpticsWords(lightFrame)}: no flat of their telescope fits, so the stack divides by this one"
+            : flat.Train.ProvesOpticsOf(through) ? $"through {OpticsWords(lightFrame)} as the lights" : "telescope not stated on one side, so it is taken to match";
         return Compact(
             filter,
-            Temperature(flat.Key, light, "the lights", "the lights'"),
+            telescope,
+            Shot(StackCalibration.DaysFrom(flat, lights)),
             Gain(flat.Key, light, "the lights"),
-            Shot(flat.Date, start),
-            $"{flat.Frames.Count} frames in {RunsOf(flat)}");
+            Made(flat, $"{flat.Frames.Count} frames in {RunsOf(flat)}"));
     }
 
     private static string FlatFix(MasterSet flat, MasterGroupKey light, FrameInfo lightFrame)
-        => flat.Key.SameFilterAs(light)
-            ? string.Empty
-            : $"Shoot flats{(light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty)} on this optical train and add them to the capture: another filter's dust and vignetting are not the lights'.";
+    {
+        var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
+        return CalibrationResolver.StatesAnotherFilter(flat.Key, light)
+            ? $"Shoot flats{filter} on this optical train and add them to the capture: another filter's dust and vignetting are not the lights'."
+            : !flat.Train.TrainCompatibleWith(CalibrationResolver.CalTrain.OpticalTrain(lightFrame))
+                ? $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'."
+                : string.Empty;
+    }
+
+    // The telescope as the file names it, with its focal length where it states one.
+    private static string OpticsWords(FrameInfo frame)
+        => string.Join(" at ", new[] { frame.Meta.Telescope?.Trim() ?? string.Empty, frame.Meta.FocalLength > 0 ? $"{frame.Meta.FocalLength} mm" : string.Empty }.Where(static word => word.Length > 0));
 
     // The filter as the file names it, as the file list shows it, never the identity key.
     private static string FilterWords(FrameInfo frame) => frame.Meta.Filter.RawName ?? frame.Meta.Filter.DisplayName;
@@ -487,7 +513,8 @@ public static class CalibrationInspector
             kind + ", the offset the flat was recorded with",
             Temperature(pedestal.Key, flat.Key, "the flat", "the flat's"),
             Gain(pedestal.Key, flat.Key, "the flat"),
-            pedestal.Key.Type == FrameType.Bias ? string.Empty : $"exposure {CaptureWords.Seconds(pedestal.Key.Exposure.TotalSeconds)} against the flat's {CaptureWords.Seconds(flat.Key.Exposure.TotalSeconds)}");
+            pedestal.Key.Type == FrameType.Bias ? string.Empty : $"exposure {CaptureWords.Seconds(pedestal.Key.Exposure.TotalSeconds)} against the flat's {CaptureWords.Seconds(flat.Key.Exposure.TotalSeconds)}",
+            pedestal.IsFinished ? Made(pedestal, string.Empty) : string.Empty);
     }
 
     private static ImmutableArray<string> BiasReasons(MasterSet bias, MasterGroupKey light, DateTimeOffset start)
@@ -496,7 +523,7 @@ public static class CalibrationInspector
             Gain(bias.Key, light, "the lights"),
             Offset(bias.Key, light),
             Temperature(bias.Key, light, "the lights", "the lights'"),
-            $"{bias.Frames.Count} frames",
+            Made(bias, $"{bias.Frames.Count} frames"),
             Shot(bias.Date, start));
 
     private static (string What, string Fix) DarkMissing(Library library, MasterGroupKey light, MasterSet? hotPixelsOf)
@@ -550,7 +577,7 @@ public static class CalibrationInspector
 
         var options = StackOperation.OptionsOf(stack.Settings, frames, string.Empty);
         var scan = await StackingPipeline.ScanFramesAsync(frames, outputDir: null, options.IncludeIntegrations, options.IncludeSuspectedCloud, options.Reassigned, cancellationToken);
-        var inspection = Inspect(scan.Frames, options, StepStore.MastersIn(projectFolder));
+        var inspection = Inspect(scan.Frames, options, StepStore.MastersIn(projectFolder), scan.Masters);
         if (!string.IsNullOrEmpty(group))
         {
             inspection = inspection with

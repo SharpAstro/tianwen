@@ -1,37 +1,43 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Shouldly;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
-using TianWen.Lib.Devices;
 
 namespace TianWen.Lib.Tests
 {
     /// <summary>
-    /// Pins <see cref="StackCalibration.Match{T}"/>'s post-#25 semantics, which are the dataset
-    /// resolver's own gates and penalties: until 2026-08-17 the stacker's matcher never consulted
-    /// gain, offset, filter or capture date at all -- a g252 dark silently calibrated g121 lights
-    /// whenever it won on temperature/exposure, a mislabeled 6.7s dark-flat could calibrate 60s
-    /// lights when it was the only candidate, and a Ha flat could serve an OIII group.
+    /// Pins what <see cref="StackCalibration"/> takes for a group of lights, by the dataset resolver's own gates, penalties and order.
+    /// <see cref="StackCalibration.Match"/>: until 2026-08-17 the stacker's matcher never consulted gain, offset, filter or capture date at
+    /// all -- a g252 dark silently calibrated g121 lights whenever it won on temperature/exposure, a mislabeled 6.7s dark-flat could
+    /// calibrate 60s lights when it was the only candidate, and a Ha flat could serve an OIII group.
+    /// <see cref="StackCalibration.BestFlat"/>: until 2026-12-29 a flat was priced by the degree, ten times a YEAR's price each, so a
+    /// cold flat of another season went before the night's own, shot with the cooler off (#590).
     /// </summary>
     [Collection("Stacking")]
     public class StackingMasterMatchTests
     {
-        private static (MasterGroupKey Key, Image Master) Master(
-            FrameType type, double expoSec, float tempC, short gain = 121, int offset = 25,
-            Filter? filter = null, DateTimeOffset? when = null)
-        {
-            var meta = new ImageMeta(
+        private static readonly DateTimeOffset Now = new(2026, 2, 10, 12, 0, 0, TimeSpan.Zero);
+        private static readonly Filter Ha = new("Ha", "Ha", Bandpass.None);
+        private static readonly Filter Oiii = new("OIII", "O3", Bandpass.None);
+
+        private static FrameInfo Frame(
+            FrameType type, double expoSec, float tempC, short gain = 121, int offset = 25, Filter? filter = null, DateTimeOffset? when = null,
+            string telescope = "T", int focalLength = 135, string path = "m.fits", bool isMaster = false)
+            => new(path, 2, 2, 1, BitDepth.Int16, new ImageMeta(
                 Instrument: "TestCam",
-                ExposureStartTime: when ?? new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+                ExposureStartTime: when ?? Now,
                 ExposureDuration: TimeSpan.FromSeconds(expoSec),
                 FrameType: type,
-                Telescope: "T",
+                Telescope: telescope,
                 PixelSizeX: 3.76f,
                 PixelSizeY: 3.76f,
-                FocalLength: 135,
+                FocalLength: focalLength,
                 FocusPos: FocuserPositions.None,
                 Filter: filter ?? Filter.None,
                 BinX: 1,
@@ -44,43 +50,41 @@ namespace TianWen.Lib.Tests
                 Latitude: float.NaN,
                 Longitude: float.NaN,
                 Gain: gain,
-                Offset: offset);
-            var image = new Image(
-                data: [new float[2, 2]],
-                bitDepth: BitDepth.Float32,
-                maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: meta);
-            var frame = new FrameInfo("m.fits", 2, 2, 1, BitDepth.Int16, meta);
-            return (MasterGroupKey.FromFrame(frame), image);
-        }
+                Offset: offset)
+            { IsMaster = isMaster });
 
-        private static MasterGroupKey LightKey(
-            double expoSec, float tempC, short gain = 121, int offset = 25, Filter? filter = null)
+        // A set of two frames of one kind, as the stack builds a master of, or one finished master of another program.
+        private static MasterSet Set(FrameInfo frame)
+            => frame.IsMaster
+                ? StackCalibration.PlanFinished([frame], frame.FrameType, []).ShouldHaveSingleItem()
+                : StackCalibration.PlanMasters([frame, frame with { Path = "2" + frame.Path }]).ShouldHaveSingleItem();
+
+        private static List<FrameInfo> Lights(DateTimeOffset when, int count = 3, float tempC = -5, Filter? filter = null, string telescope = "T", int focalLength = 135)
+            => [.. Enumerable.Range(0, count).Select(i => Frame(FrameType.Light, 60, tempC, filter: filter, when: when.AddMinutes(i), telescope: telescope, focalLength: focalLength))];
+
+        private static MasterSet? Dark(IReadOnlyList<MasterSet> darks, MasterGroupKey light, bool requireGainMatch = true)
+            => StackCalibration.Match(darks, light, StackingPipeline.MasterMatchKind.Dark, Now, requireGainMatch) is var best and >= 0 ? darks[best] : null;
+
+        // The flat the lights take, whichever way round the candidates stand.
+        private static MasterSet Flat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights)
         {
-            var (key, _) = Master(FrameType.Light, expoSec, tempC, gain, offset, filter);
-            return key;
+            var key = MasterGroupKey.FromFrame(lights[0]);
+            var best = flats[StackCalibration.BestFlat(flats, lights, key)];
+            MasterSet[] turned = [.. flats.Reverse()];
+            turned[StackCalibration.BestFlat(turned, lights, key)].ShouldBeSameAs(best, "the choice is not the order's");
+            return best;
         }
 
-        private static readonly DateTimeOffset Now = new(2026, 2, 10, 0, 0, 0, TimeSpan.Zero);
-
-        // The matcher over the stack's built masters, each with the date its meta carries: the pair it takes, or no pair.
-        private static (MasterGroupKey? Key, Image? Master) Match(
-            IReadOnlyList<(MasterGroupKey Key, Image Master)> masters, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, bool requireGainMatch = true)
-        {
-            var best = StackCalibration.Match(masters, static m => m.Key, static m => m.Master.ImageMeta.ExposureStartTime, lightKey, kind, Now, requireGainMatch);
-            return best < 0 ? (null, null) : (masters[best].Key, masters[best].Master);
-        }
+        private static MasterGroupKey LightKey(double expoSec, float tempC, short gain = 121) => MasterGroupKey.FromFrame(Frame(FrameType.Light, expoSec, tempC, gain));
 
         [Fact]
         public void Dark_AWrongGainDarkIsRejected_UnlessTheGateIsLoosened()
         {
-            var wrongGain = Master(FrameType.Dark, 60, -5, gain: 252);
-            var masters = new List<(MasterGroupKey, Image)> { wrongGain };
+            var wrongGain = Set(Frame(FrameType.Dark, 60, -5, gain: 252));
             var lightKey = LightKey(60, -5, gain: 121);
 
-            Match(masters, lightKey, StackingPipeline.MasterMatchKind.Dark)
-                .Key.ShouldBeNull("a wrong-gain dark mis-scales the fixed pattern; NO dark beats a wrong one");
-            Match(masters, lightKey, StackingPipeline.MasterMatchKind.Dark, requireGainMatch: false)
-                .Key.ShouldBe(wrongGain.Key, "the lenient escape hatch still serves it");
+            Dark([wrongGain], lightKey).ShouldBeNull("a wrong-gain dark mis-scales the fixed pattern; NO dark beats a wrong one");
+            Dark([wrongGain], lightKey, requireGainMatch: false).ShouldBeSameAs(wrongGain, "the lenient escape hatch still serves it");
         }
 
         [Fact]
@@ -89,39 +93,238 @@ namespace TianWen.Lib.Tests
             // N.I.N.A. writes flat-matched short darks as IMAGETYP=DARK; the exposure band
             // (0.5x..2x) is what keeps a 6.7s frame from calibrating 60s lights when it is the
             // only candidate.
-            var darkFlat = Master(FrameType.Dark, 6.68, -5);
-            var masters = new List<(MasterGroupKey, Image)> { darkFlat };
-
-            Match(masters, LightKey(60, -5), StackingPipeline.MasterMatchKind.Dark)
-                .Key.ShouldBeNull();
+            Dark([Set(Frame(FrameType.Dark, 6.68, -5))], LightKey(60, -5)).ShouldBeNull();
         }
 
         [Fact]
         public void Dark_TheNearestEpochWins_WhenThePhysicsTie()
         {
-            var early = Master(FrameType.Dark, 60, -5, when: new DateTimeOffset(2021, 9, 27, 0, 0, 0, TimeSpan.Zero));
-            var late = Master(FrameType.Dark, 60, -5, when: new DateTimeOffset(2026, 1, 29, 0, 0, 0, TimeSpan.Zero));
-            var lightKey = LightKey(60, -5);
+            var early = Set(Frame(FrameType.Dark, 60, -5, when: new DateTimeOffset(2021, 9, 27, 0, 0, 0, TimeSpan.Zero)));
+            var late = Set(Frame(FrameType.Dark, 60, -5, when: new DateTimeOffset(2026, 1, 29, 0, 0, 0, TimeSpan.Zero)));
 
-            Match([early, late], lightKey, StackingPipeline.MasterMatchKind.Dark)
-                .Master.ShouldBeSameAs(late.Master);
-            Match([late, early], lightKey, StackingPipeline.MasterMatchKind.Dark)
-                .Master.ShouldBeSameAs(late.Master);
+            Dark([early, late], LightKey(60, -5)).ShouldBeSameAs(late);
+            Dark([late, early], LightKey(60, -5)).ShouldBeSameAs(late);
         }
 
         [Fact]
         public void Flat_TheMatchingFilterBeatsACloserTemperature()
         {
-            var ha = new Filter("Ha", "Ha", Bandpass.None);
-            var oiii = new Filter("OIII", "O3", Bandpass.None);
-            var wrongFilter = Master(FrameType.Flat, 3, -5, filter: ha);
-            var rightFilter = Master(FrameType.Flat, 3, -15, filter: oiii);
-            var lightKey = LightKey(60, -5, filter: oiii);
+            // A flat encodes the filter's dust and transmission, and a Ha flat is simply wrong for OIII.
+            var wrongFilter = Set(Frame(FrameType.Flat, 3, -5, filter: Ha));
+            var rightFilter = Set(Frame(FrameType.Flat, 3, -15, filter: Oiii));
 
-            // 10C of temperature (penalty 100) must lose to the filter mismatch (1000): a flat
-            // encodes the filter's dust and transmission, and a Ha flat is simply wrong for OIII.
-            Match([wrongFilter, rightFilter], lightKey, StackingPipeline.MasterMatchKind.Flat)
-                .Key.ShouldBe(rightFilter.Key);
+            Flat([wrongFilter, rightFilter], Lights(Now, filter: Oiii)).ShouldBeSameAs(rightFilter);
+        }
+
+        [Theory]
+        [InlineData(24)]
+        [InlineData(-2)]
+        public void Flat_TheNightsOwnShotWarmGoesBeforeAColdOneOfAnotherMonth(float warm)
+        {
+            // The lights at -5 C, their own flats shot with the cooler off or before it settled, and a set of the month before at the lights' degree.
+            var own = Set(Frame(FrameType.Flat, 1, warm, when: Now.AddHours(8)));
+            var cold = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(-30)));
+
+            Flat([own, cold], Lights(Now)).ShouldBeSameAs(own, "the days between a flat and the lights are what its dust had time to do; its heat its own dark flats take out");
+        }
+
+        [Fact]
+        public void Flat_AFlatThatStatesNoTemperatureIsNoWorseForIt()
+        {
+            // Priced as a hundred degrees off, it lost to any flat with a CCD-TEMP card.
+            var own = Set(Frame(FrameType.Flat, 1, float.NaN, when: Now.AddHours(8)));
+            var old = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(-200)));
+
+            Flat([own, old], Lights(Now)).ShouldBeSameAs(own);
+        }
+
+        [Fact]
+        public void Flat_TheFilterLeads_ThenTheTelescope_ThenTheDays()
+        {
+            var lights = Lights(Now, filter: Ha);
+            // From the best to the worst; each beats all behind it, however near and cold those are.
+            MasterSet[] order =
+            [
+                Set(Frame(FrameType.Flat, 1, 20, filter: Ha, when: Now.AddDays(3))),
+                Set(Frame(FrameType.Flat, 1, 20, filter: Ha, when: Now.AddDays(-40))),
+                Set(Frame(FrameType.Flat, 1, 10, filter: Ha, telescope: "", focalLength: -1, when: Now.AddDays(1))),
+                Set(Frame(FrameType.Flat, 1, 0, filter: Ha, focalLength: 700, when: Now.AddHours(8))),
+                Set(Frame(FrameType.Flat, 1, 0, when: Now.AddHours(8))),
+                Set(Frame(FrameType.Flat, 1, -5, filter: Oiii, when: Now.AddHours(8))),
+            ];
+            for (var i = 0; i < order.Length; i++)
+            {
+                Flat(order[i..], lights).ShouldBeSameAs(order[i], $"number {i}: {order[i].Key.Slug()} of {order[i].Date:yyyy-MM-dd}");
+            }
+        }
+
+        [Fact]
+        public void Flat_OfAnotherCameraOrFrameSizeIsNoFlatOfTheseLights()
+        {
+            var flat = Frame(FrameType.Flat, 1, -5);
+            var lights = Lights(Now);
+
+            StackCalibration.BestFlat([Set(flat with { Meta = flat.Meta with { Instrument = "Another" } }), Set(flat with { Width = 4 })], lights, MasterGroupKey.FromFrame(lights[0])).ShouldBe(-1);
+        }
+
+        [Fact]
+        public void Flat_LightsOfSeveralNightsTakeTheFlatOfTheNightMostOfThemAreOf()
+        {
+            // The first light's night decided it alone: five lights of a first try chose the flat of the forty after them.
+            var first = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddHours(8)));
+            var between = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(10)));
+            var second = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(20).AddHours(8)));
+            MasterSet[] flats = [first, between, second];
+
+            Flat(flats, [.. Lights(Now, 5), .. Lights(Now.AddDays(20), 40)]).ShouldBeSameAs(second);
+            Flat(flats, [.. Lights(Now, 40), .. Lights(Now.AddDays(20), 5)]).ShouldBeSameAs(first);
+            // Two nights alike: one of their own flats serves half of them, one from between them none.
+            Flat(flats, [.. Lights(Now, 20), .. Lights(Now.AddDays(20), 20)]).ShouldNotBeSameAs(between);
+        }
+
+        [Fact]
+        public void Flat_AFinishedOneStandsBehindTheRawFramesOfItsNight_AndBeforeThoseOfAnotherWeek()
+        {
+            var raw = Set(Frame(FrameType.Flat, 1, 20, when: Now.AddHours(8)));
+            // A capture's hour is not always kept: by its card this one lies nearer to the lights than the frames it was made of.
+            var finished = Set(Frame(FrameType.Flat, 1, 20, when: Now, isMaster: true, path: "MF-IG.fits"));
+            var older = Set(Frame(FrameType.Flat, 1, -5, when: Now.AddDays(-7)));
+
+            Flat([raw, finished, older], Lights(Now)).ShouldBeSameAs(raw);
+            Flat([finished, older], Lights(Now)).ShouldBeSameAs(finished);
+        }
+
+        [Fact]
+        public void Flat_OfThoseTheDatasetBakeDoesNotRefuseTheStackTakesTheSameOne()
+        {
+            // The one order, asked by both over many shelves of flats. What the bake refuses (another filter, other optics, optics nobody states on a flat
+            // of another month) the stack takes where a person put nothing better beside the lights, so those are off the shelf here.
+            var random = new Random(590);
+            Filter?[] filters = [Ha, Oiii, null];
+            var agreed = 0;
+            for (var shelf = 0; shelf < 300; shelf++)
+            {
+                List<FrameInfo> flats = [];
+                for (var i = 0; i < 6; i++)
+                {
+                    var flat = Frame(FrameType.Flat, 1, random.Next(-10, 25), gain: (short)(random.Next(3) == 0 ? 0 : 121), filter: filters[random.Next(3)],
+                        when: Now.AddDays(random.Next(-400, 40)).AddHours(random.Next(24)).AddMinutes(i), telescope: random.Next(4) == 0 ? "" : "T",
+                        focalLength: random.Next(3) switch { 0 => -1, 1 => 135, _ => 400 }, path: $"{i}/flat_1.fits");
+                    flats.AddRange([flat, flat with { Path = $"{i}/flat_2.fits" }]);
+                }
+
+                var lights = Lights(Now, 1, filter: filters[random.Next(3)]);
+                var lightKey = MasterGroupKey.FromFrame(lights[0]);
+                var groups = CalibrationResolver.GroupCalibration(flats)[FrameType.Flat];
+                if (CalibrationResolver.BestFlat(groups, lights[0]) is not { } bake)
+                {
+                    continue;
+                }
+
+                var kept = groups.Where(group => CalibrationResolver.IsFlatCandidate(group, lightKey, CalibrationResolver.CalTrain.OpticalTrain(lights[0]), Now, out _))
+                    .Select(static group => group.Frames[0].Path).ToHashSet(StringComparer.Ordinal);
+                var sets = StackCalibration.PlanMasters(flats).Where(set => kept.Contains(set.Frames[0].Path)).ToList();
+                sets.Count.ShouldBe(kept.Count, "both combine the same frames");
+                var stack = sets[StackCalibration.BestFlat(sets, lights, lightKey)];
+                stack.Frames.Select(static frame => frame.Path).ShouldBe(bake.Frames.Select(static frame => frame.Path), $"shelf {shelf}");
+                agreed++;
+            }
+
+            agreed.ShouldBeGreaterThan(200, "the bake had a flat to take on most shelves");
+        }
+
+        [Theory]
+        [InlineData(20, 19, 20)]
+        [InlineData(20, 23, 20)]
+        [InlineData(24, 22, -5)]
+        // A finished dark flat of Astro Pixel Processor states no temperature.
+        [InlineData(24, float.NaN, 24)]
+        [InlineData(float.NaN, 24, 24)]
+        public void Pedestal_AnUncooledFlatTakesItsDarkFlats_NotABiasNearerInTemperature(float flatC, float darkFlatC, float biasC)
+        {
+            // Ten a degree made one degree cost more than all the heat a flat of a second gathers, which the bias leaves in.
+            FrameInfo[] Two(FrameInfo frame) => [frame, frame with { Path = "2" + frame.Path }];
+            var darkFlats = StackCalibration.PlanMasters(Two(Frame(FrameType.DarkFlat, 1, darkFlatC, when: Now.AddHours(9))));
+            var biases = StackCalibration.PlanMasters(Two(Frame(FrameType.Bias, 0, biasC, when: Now.AddHours(9))));
+
+            var flat = StackCalibration.PlanFlats(Two(Frame(FrameType.Flat, 1, flatC, when: Now.AddHours(8))), biases, [], darkFlats).ShouldHaveSingleItem();
+
+            flat.Pedestal.ShouldBeSameAs(darkFlats[0]);
+            // Written as darks, as N.I.N.A. does, they are the same frames.
+            var asDarks = StackCalibration.PlanMasters(Two(Frame(FrameType.Dark, 1, darkFlatC, when: Now.AddHours(9))));
+            StackCalibration.PlanFlats(Two(Frame(FrameType.Flat, 1, flatC, when: Now.AddHours(8))), biases, asDarks, []).ShouldHaveSingleItem().Pedestal.ShouldBeSameAs(asDarks[0]);
+        }
+
+        [Theory]
+        // Up to 3 degrees warmer or colder than their flats, on 53 of the owner's 90 nights; a flat of a second and one of a LED panel.
+        [InlineData(1, 41, -25)]
+        [InlineData(1, 35, -25)]
+        [InlineData(0.05, 41, -25)]
+        [InlineData(0.05, 35, -25)]
+        [InlineData(1, 41, 0)]
+        [InlineData(0.05, 41, 0)]
+        public void Pedestal_RawDarkFlatsBesideTheFlatsGoBeforeAFinishedOneThatStatesNoTemperature(double seconds, float darkFlatC, int finishedDay)
+        {
+            var finished = Frame(FrameType.DarkFlat, seconds, float.NaN, when: Now.AddDays(finishedDay).AddHours(9), isMaster: true, path: "MDF-IG.fits");
+
+            Pedestal(seconds, Two(Frame(FrameType.DarkFlat, seconds, darkFlatC, when: Now.AddHours(9))), finished).ShouldBe("m.fits");
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(0.05)]
+        public void Pedestal_AFinishedDarkFlatThatStatesNoTemperatureGoesBeforeABias(double seconds)
+        {
+            var finished = Frame(FrameType.DarkFlat, seconds, float.NaN, when: Now.AddHours(9), isMaster: true, path: "MDF-IG.fits");
+
+            Pedestal(seconds, [], finished).ShouldBe("MDF-IG.fits");
+        }
+
+        [Fact]
+        public void Dark_TheBakeAndTheImportPageTakeRawDarksBeforeAFinishedOneOfTheSameCards()
+        {
+            var light = Frame(FrameType.Light, 60, -5);
+            // By its card the finished one lies nearer the lights than the frames it was made of.
+            var finished = Frame(FrameType.Dark, 60, -5, when: Now.AddMinutes(-1), isMaster: true, path: "MD-IG.fits");
+            var groups = CalibrationResolver.GroupCalibration([.. Two(Frame(FrameType.Dark, 60, -5, when: Now.AddHours(-1))), finished])[FrameType.Dark];
+
+            CalibrationResolver.BestDark(groups, light).ShouldNotBeNull().IsMaster.ShouldBeFalse();
+        }
+
+        private static FrameInfo[] Two(FrameInfo frame) => [frame, frame with { Path = "2" + frame.Path }];
+
+        // The file of the pedestal a flat of 38 degrees takes beside a bias of its night, which the stack and the bake must agree on.
+        private static string Pedestal(double seconds, FrameInfo[] rawDarkFlats, FrameInfo finished)
+        {
+            var flats = Two(Frame(FrameType.Flat, seconds, 38, when: Now.AddHours(8)));
+            var biases = Two(Frame(FrameType.Bias, 0, 38, when: Now.AddHours(8), path: "bias.fits"));
+            var stack = StackCalibration.PlanFlats(
+                flats, StackCalibration.PlanMasters(biases), [],
+                [.. StackCalibration.PlanMasters(rawDarkFlats), .. StackCalibration.PlanFinished([finished], FrameType.DarkFlat, [])])
+                .ShouldHaveSingleItem().Pedestal.ShouldNotBeNull();
+
+            var groups = CalibrationResolver.GroupCalibration([.. flats, .. biases, .. rawDarkFlats, finished]);
+            var bake = CalibrationResolver.BestFlatPedestal(groups[FrameType.Bias], groups[FrameType.DarkFlat], null, groups[FrameType.Flat].ShouldHaveSingleItem())
+                .ShouldNotBeNull();
+            bake.Frames[0].Path.ShouldBe(stack.Frames[0].Path, "one rule for the bake and the stack");
+            return stack.Frames[0].Path;
+        }
+
+        [Fact]
+        public void TheFlatsOfTwoTelescopesOfOneCameraAreTwoMastersInTwoFiles()
+        {
+            var frame = Frame(FrameType.Flat, 1, -5, path: "a.fits");
+            FrameInfo[] frames =
+            [
+                frame, frame with { Path = "b.fits" },
+                .. new[] { "c.fits", "d.fits" }.Select(path => frame with { Path = path, Meta = frame.Meta with { Telescope = "Refractor", FocalLength = 400 } }),
+            ];
+
+            var sets = StackCalibration.PlanMasters(frames);
+
+            sets.Select(static set => string.Join(" ", set.Frames.Select(static each => each.Path))).Order(StringComparer.Ordinal).ShouldBe(["a.fits b.fits", "c.fits d.fits"]);
+            sets.Select(static set => set.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(2, "neither is written over the other");
+            StackCalibration.PlanMasters(frames[..2]).ShouldHaveSingleItem().FileName.ShouldBe("master_flat_1s_-5C_nofilter_g121.fits", "a folder of one telescope keeps the names it always had");
         }
     }
 }

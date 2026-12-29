@@ -796,11 +796,12 @@ public sealed partial class WorkbenchScreen<TSurface>
                 Layout.Builder.Text(count, BaseFontSize * 0.9f, ReadableDim(palette), TextAlign.Far).WAuto())
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         // A column too narrow for the label, the timing and the count beside the bar (the canvas beside a wide Inspect panel) shows
-        // the words alone before the bar, cut with an ellipsis, and the whole line on hover: never text drawn over text.
+        // the words alone before the bar, cut with an ellipsis, and the whole line on hover: never text drawn over text. Narrower still the
+        // two share the room (a narrow form has no narrow form of its own): a bar of its whole width lay over the words there.
         var whole = string.Join(" · ", new[] { words, timing, count }.Where(static part => part.Length > 0));
         var narrow = Layout.Builder.HStack(
-                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(whole),
-                bar)
+                Layout.Builder.Text(words, BaseFontSize * 0.9f, failed ? palette.Error : palette.BodyText, trim: TextTrim.End).WStar(3f).WithTooltip(whole),
+                bar.WStar(1f, max: ProgressWidth))
             .WithGap(Gap).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg).WStar().HFixed(RunBarHeight);
         return full.OrWhenNarrow(narrow);
     }

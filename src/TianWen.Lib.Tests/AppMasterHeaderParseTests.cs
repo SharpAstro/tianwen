@@ -218,18 +218,151 @@ namespace TianWen.Lib.Tests
             info.Meta.Offset.ShouldBe(20);
         }
 
+        [Theory]
+        [InlineData("MasterFlat", FrameType.Flat, true)]
+        [InlineData("MasterDark", FrameType.Dark, true)]
+        [InlineData("MasterDarkFlat", FrameType.DarkFlat, true)]
+        [InlineData("MasterBias", FrameType.Bias, true)]
+        [InlineData("BadPixelMap", FrameType.None, false)]
+        public void AMasterThatStatesItsKindInCalframeAlone_IsThatMaster(string calframe, FrameType kind, bool isMaster)
+        {
+            // APP copies IMAGETYP off the frames it combines and writes its own word in CALFRAME: made of frames
+            // with no IMAGETYP, 252 of the 391 masters and maps in the owner's archive have CALFRAME alone, and
+            // read as frames of no kind (with NUMFRAME: as integrations).
+            var path = Path.Combine(_dir, $"{calframe}.fits");
+            WriteFits(path, extra: h => AppCards(h, calframe), dated: false);
+
+            Image.TryReadFitsHeader(path, out var info).ShouldBeTrue();
+            info.ShouldNotBeNull();
+            (info.FrameType, info.IsMaster).ShouldBe((kind, isMaster));
+            info.Meta.UnknownFrameType.ShouldBe(isMaster ? null : calframe, "a word that names no kind of frame is said, so that no folder's name is asked");
+            info.StackedFrameCount.ShouldBe(isMaster ? 40 : 0);
+            info.Meta.Gain.ShouldBe((short)120);
+        }
+
+        [Fact]
+        public void AMastersOwnWordStandsBeforeCalframe()
+        {
+            var path = Path.Combine(_dir, "both.fits");
+            WriteFits(path, extra: h =>
+            {
+                AppCards(h, "MasterDark");
+                h.AddValue("IMAGETYP", "MASTERDARKFLAT", "");
+            });
+
+            Image.TryReadFitsHeader(path, out var info).ShouldBeTrue();
+            info.ShouldNotBeNull().FrameType.ShouldBe(FrameType.DarkFlat);
+        }
+
+        [Theory]
+        // Its own word for a colour camera's channels, where the frames named no filter: none is stated.
+        [InlineData("RGB", null, 1, "")]
+        [InlineData(null, "RGB", 1, "")]
+        [InlineData(null, "all channels", 1, "")]
+        [InlineData(null, "MONO", 1, "")]
+        // One colour or line: the filter, in the words our own filters are known by.
+        [InlineData(null, "Luminance", 1, "L")]
+        [InlineData(null, "LUM", 1, "L")]
+        [InlineData(null, "Red", 1, "R")]
+        [InlineData(null, "H-Alpha", 1, "Ha")]
+        [InlineData(null, "Sulphur II", 1, "SII")]
+        // The capture's own, which stands before it.
+        [InlineData("L-Ultimate", "RGB", 1, "L-Ultimate")]
+        // A master of several filters is no one filter's.
+        [InlineData(null, "Red", 3, "")]
+        public void AnAppMastersFilterIsAFilter_NotTheChannelOfItsCamera(string? filter, string? channel, int filters, string expected)
+        {
+            var path = Path.Combine(_dir, "filter.fits");
+            WriteFits(path, extra: h =>
+            {
+                AppCards(h, "MasterFlat");
+                h.AddValue("FILTNUM", filters, "");
+                if (filter is not null)
+                {
+                    h.AddValue("FILTER", filter, "");
+                }
+                if (channel is not null)
+                {
+                    h.AddValue("FILT-1", channel, "");
+                }
+            }, dated: false);
+
+            Image.TryReadFitsHeader(path, out var info).ShouldBeTrue();
+            info.ShouldNotBeNull().Meta.Filter.IdentityKey.ShouldBe(expected.Length == 0 ? "" : Filter.FromName(expected).IdentityKey);
+        }
+
+        [Fact]
+        public void ALightsOwnRgbFilterIsStillOne()
+        {
+            // Only a file of APP's (CALFRAME) says RGB for its channels.
+            var path = Path.Combine(_dir, "light-rgb.fits");
+            WriteFits(path, extra: h =>
+            {
+                h.AddValue("IMAGETYP", "LIGHT", "");
+                h.AddValue("FILTER", "RGB", "");
+            });
+
+            Image.TryReadFitsHeader(path, out var info).ShouldBeTrue();
+            info.ShouldNotBeNull().Meta.Filter.IdentityKey.ShouldBe(Filter.FromName("RGB").IdentityKey);
+            info.Meta.Filter.IdentityKey.ShouldNotBeEmpty();
+        }
+
+        [Fact]
+        public void AMasterWithoutACaptureDateIsDatedByTheDayItWasMade_AndAFrameIsNot()
+        {
+            var master = Path.Combine(_dir, "made.fits");
+            WriteFits(master, extra: h => AppCards(h, "MasterFlat"), dated: false);
+            Image.TryReadFitsHeader(master, out var made).ShouldBeTrue();
+            made.ShouldNotBeNull().Meta.ExposureStartTime.ShouldBe(new DateTimeOffset(2022, 3, 12, 1, 26, 31, TimeSpan.Zero));
+
+            var dated = Path.Combine(_dir, "dated.fits");
+            WriteFits(dated, extra: h => AppCards(h, "MasterFlat"));
+            Image.TryReadFitsHeader(dated, out var captured).ShouldBeTrue();
+            captured.ShouldNotBeNull().Meta.ExposureStartTime.ShouldBe(new DateTimeOffset(2025, 12, 20, 5, 27, 6, TimeSpan.Zero), "the capture date where there is one");
+
+            // DATE on a raw frame is when the file was written, copied or converted: no capture date.
+            var raw = Path.Combine(_dir, "raw.fits");
+            WriteFits(raw, extra: h =>
+            {
+                h.AddValue("IMAGETYP", "FLAT", "");
+                h.AddValue("DATE", "2022-03-12T01:26:31", "");
+            }, dated: false);
+            Image.TryReadFitsHeader(raw, out var undated).ShouldBeTrue();
+            undated.ShouldNotBeNull().Meta.ExposureStartTime.ShouldBe(default);
+        }
+
+        /// <summary>The cards APP 1.08 to 2.0 writes on a calibration master of frames that state neither a kind nor a date: read
+        /// off the owner's archive (ASI294MM flats, 2022-03-12).</summary>
+        private static void AppCards(Header h, string calframe)
+        {
+            h.AddValue("DATE", "2022-03-12T01:26:31", "creation date of " + calframe);
+            h.AddValue("SOFTWARE", "Astro Pixel Processor by Aries Productions", "software");
+            h.AddValue("CALFRAME", calframe, "");
+            h.AddValue("INSTRUME", "ZWO ASI294MM", "");
+            h.AddValue("CFAIMAGE", "no", "");
+            h.AddValue("EXPTIME", 0.026825, "");
+            h.AddValue("GAIN", 120.0, "");
+            if (calframe != "BadPixelMap")
+            {
+                h.AddValue("NUMFRAME", 40, "");
+            }
+        }
+
         /// <summary>Writes a minimal float FITS with a valid DATE-OBS (so the header read doesn't
-        /// trip the missing-date guard) plus whatever cards <paramref name="extra"/> adds. A
+        /// trip the missing-date guard) unless <paramref name="dated"/> is off, plus whatever cards <paramref name="extra"/> adds. A
         /// <paramref name="channelCount"/> above 1 writes a 3-axis cube (jagged planes), matching
         /// the shape of a debayered RGB integration.</summary>
-        private static void WriteFits(string path, Action<Header> extra, int channelCount = 1)
+        private static void WriteFits(string path, Action<Header> extra, int channelCount = 1, bool dated = true)
         {
             object data = channelCount == 1
                 ? new float[4, 4]
                 : Enumerable.Range(0, channelCount).Select(_ => new float[4, 4]).ToArray();
             var fits = new Fits();
             var hdu = FitsFactory.HDUFactory(data);
-            hdu.Header.AddValue("DATE-OBS", FitsDate.GetFitsDateString(new DateTime(2025, 12, 20, 5, 27, 6, DateTimeKind.Utc)), "UT");
+            if (dated)
+            {
+                hdu.Header.AddValue("DATE-OBS", FitsDate.GetFitsDateString(new DateTime(2025, 12, 20, 5, 27, 6, DateTimeKind.Utc)), "UT");
+            }
             extra(hdu.Header);
             fits.AddHDU(hdu);
             using var bf = new BufferedFile(path, FileAccess.ReadWrite, FileShare.Read, 16 * 2880);

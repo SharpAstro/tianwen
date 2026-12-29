@@ -683,7 +683,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         get
         {
             var data = new TheoryData<uint, uint, UiThemeState, string>();
-            foreach (var page in new[] { "import", "needs-a-look", "workflow" })
+            foreach (var page in new[] { "import", "needs-a-look", "workflow", "finished-masters" })
             {
                 foreach (var theme in new[] { UiThemeState.Light, UiThemeState.Dark, UiThemeState.Night })
                 {
@@ -702,11 +702,25 @@ public sealed class WorkbenchImportScreenTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
+        if (page == "finished-masters")
+        {
+            // What another program made of the night, beside the frames it made it of (#682).
+            foreach (var (name, kind, exposure) in new[] { ("MF-IG_1600.0-E_2.0s-ZWO_ASI2600MC_Pro-6248x4176-all_channels-session_1", "MasterFlat", 2.0),
+                ("MD-IG_1600.0-E_60.0s-ZWO_ASI2600MC_Pro-6248x4176-all_channels-session_1", "MasterDark", 60.0), ("BPM-ZWO_ASI2600MC_Pro-6248x4176", "BadPixelMap", 60.0) })
+            {
+                FinishedMasterTests.WriteFinished(Path.Combine(capture, "proc"), name, kind, exposure, static (_, _) => 0.5f, days: 217, instrument: "ASI2600MC");
+            }
+        }
+
         GuiTheme.Apply(theme, desktopIsDark: true);
         try
         {
             await using var e2e = await StartAtImportAsync(1f, capture, ct, width, height);
-            if (page == "needs-a-look")
+            if (page == "finished-masters")
+            {
+                e2e.Click(e2e.Region($"Group:{e2e.State.Import.ShouldNotBeNull().Capture.ShouldNotBeNull().Groups.ToList().FindIndex(static g => g.Kind == DetectedGroupKind.Flats && g.Files.Any(static f => f.IsFinishedMaster))}"));
+            }
+            else if (page == "needs-a-look")
             {
                 e2e.Click(e2e.Region($"Group:{GroupIndex(e2e, DetectedGroupKind.NeedsALook)}"));
             }
@@ -715,13 +729,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
                 await GoToWorkflowAsync(e2e, ct);
             }
 
-            if (Environment.GetEnvironmentVariable("TIANWEN_KEEP_TEST_OUTPUT") == "1")
-            {
-                var surface = e2e.Renderer.Surface;
-                File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, $"workbench-new-{page}-{width}x{height}-{theme}.png"),
-                    Helpers.DisplayImageWriter.EncodePng(surface.Pixels, (int)surface.Width, (int)surface.Height));
-            }
-
+            Keep(e2e, $"workbench-new-{page}-{width}x{height}-{theme}");
             AssertNothingCutSilently(e2e);
         }
         finally
