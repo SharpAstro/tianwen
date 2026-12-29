@@ -306,6 +306,11 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     internal void AddEntry(CelestialObject entry, CatalogIndex duplicates = default)
     {
         _objectsByIndex[entry.Index] = entry;
+        foreach (var name in entry.CommonNames)
+        {
+            _objectsByCommonName.AddLookupEntry(name, entry.Index);
+        }
+
         if (duplicates != default)
         {
             _crossIndexLookuptable.AddLookupEntry(entry.Index, duplicates);
@@ -962,7 +967,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// The objects are shown by this name from here on, and the name leads to them alone. Another object a catalogue gave it to loses
     /// it: SIMBAD has "Cave Nebula" on Cederblad 201, nine degrees from the Cave, and the map wrote it at both.
     /// </summary>
-    private void ShowAs(string name, List<CatalogIndex> objects)
+    internal void ShowAs(string name, List<CatalogIndex> objects)
     {
         if (_objectsByCommonName.TryGetLookupEntries(name, out var having))
         {
@@ -976,7 +981,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                 }
                 else if (_objectsByIndex.TryGetValue(named, out var wrong))
                 {
-                    _objectsByIndex[named] = wrong with { CommonNames = wrong.CommonNames.Where(n => n != name).ToHashSet() };
+                    _objectsByIndex[named] = wrong with { CommonNames = Without(wrong.CommonNames, name) };
                 }
             }
         }
@@ -989,6 +994,16 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                 _objectsByCommonName.AddLookupEntry(name, index);
             }
         }
+    }
+
+    // The names but one. An object that has a usual name of its own goes on being shown by it: NGC 6618 loses "Lobster Nebula",
+    // which is NGC 6357's, and stays the "Omega Nebula", whichever of the two names is read first.
+    private static IReadOnlySet<string> Without(IReadOnlySet<string> names, string name)
+    {
+        var others = names.Where(n => n != name);
+        return names is NamesWithUsual { Usual: var usual } && usual != name
+            ? new NamesWithUsual(usual, others)
+            : others.ToHashSet();
     }
 
     /// <summary>

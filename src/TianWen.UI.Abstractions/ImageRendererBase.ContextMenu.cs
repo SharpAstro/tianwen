@@ -195,16 +195,8 @@ namespace TianWen.UI.Abstractions
         /// </remarks>
         private ImageContextMenuObject? FindObjectAt(PixelInfo pixel, double? fovDeg, double overlayFovArcmin)
             => FindCatalogObjectAt(pixel, fovDeg, overlayFovArcmin) is { } found
-                ? new ImageContextMenuObject(NameOf(found.Object), found.Object.Index.ToCanonical())
+                ? new ImageContextMenuObject(SkyMapInfoPanelData.ObjectName(found.Object, LoadedCatalog), found.Object.Index.ToCanonical())
                 : null;
-
-        /// <summary>
-        /// How an object is NAMED, once. <see cref="CelestialObject.DisplayName"/> is the overlay
-        /// label's own pick (priority, then longest-then-alphabetical), so the menu, the selection and
-        /// the marker beside them all name an object the same way.
-        /// </summary>
-        private static string NameOf(CelestialObject obj)
-            => obj.CommonNames.Count > 0 ? obj.DisplayName : obj.Index.ToCanonical();
 
         /// <summary>
         /// The sky map's answer for a tap OUTSIDE the picture while the map is painted behind it, or

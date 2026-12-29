@@ -928,6 +928,9 @@ public class OverlayEngineTests
         var desk = MapLabelLimits.For(60.0, s_desk, 1f);
         MapLabelLimits.For(60.0, s_phone, 1f).MaxLabels.ShouldBeInRange(5, desk.MaxLabels / 2, "a phone");
 
+        MapLabelLimits.For(10.0, new RectF32(0f, 0f, 3840f, 2160f), 1f).MaxLabels
+            .ShouldBe(OverlayEngine.MaxOverlayLabels, "a large pane names no more than the most there is room for");
+
         var dense = MapLabelLimits.For(60.0, new RectF32(0f, 0f, 2800f, 1800f), 2f);
         dense.MaxLabels.ShouldBe(desk.MaxLabels);
         dense.MinNumberedArcmin.ShouldBe(desk.MinNumberedArcmin, tolerance: 0.01f);

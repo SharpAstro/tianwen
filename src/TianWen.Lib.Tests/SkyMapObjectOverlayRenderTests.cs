@@ -181,10 +181,10 @@ public sealed class SkyMapObjectOverlayRenderTests
 
     // The middle of a night of this month at the test site, and the map looking at one place of it, at rest.
     private static OverlayTestSkyMapTab At(
-        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night)
+        RgbaImageRenderer renderer, ICelestialObjectDB db, int month, double ra, double dec, double fov, float dpi, out DateTimeOffset night, double latitude = 48.0)
     {
         night = new DateTimeOffset(2026, month, 21, 0, 0, 0, TimeSpan.FromHours(1));
-        var state = new PlannerState { ObjectDb = db, SiteLatitude = 48.0, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
+        var state = new PlannerState { ObjectDb = db, SiteLatitude = latitude, SiteLongitude = 11.0, SiteTimeZone = TimeSpan.FromHours(1), PlanningDate = night };
         var time = new FakeTimeProviderWrapper(night);
         var content = new RectF32(0, 0, renderer.Width, renderer.Height);
         var tab = new OverlayTestSkyMapTab(renderer) { FontPath = AppFace.Text, DpiScale = dpi, RecordPlacedLabels = true };
@@ -278,6 +278,33 @@ public sealed class SkyMapObjectOverlayRenderTests
         var uranus = tab.NamesBefore.ShouldHaveSingleItem();
         tab.PlacedMapLabels.Count.ShouldBeGreaterThan(3);
         tab.PlacedMapLabels.Where(l => Overlap(l.Box, uranus)).ShouldBeEmpty(string.Join(", ", LabelsOf(tab)));
+    }
+
+    /// <summary>
+    /// A click on an object's marker, its name's click too, opens the object the map drew there. Both of these have other entries
+    /// cross-linked to them: 47 Tucanae a star's numbers at the same place, the Prawn Nebula a star inside it.
+    /// </summary>
+    [Theory]
+    [InlineData("NGC 104", "47 Tucanae", 12, 5.0)]
+    [InlineData("IC 4628", "Prawn Nebula", 6, 5.0)]
+    [InlineData("IC 4628", "Prawn Nebula", 6, 30.0)]
+    public async Task AClickOnAMarkerOpensTheObjectTheMapDrew(string designation, string name, int month, double fov)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
+        using var renderer = new RgbaImageRenderer(1400, 900);
+        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, latitude: -35.0); // both are southern
+        LabelsOf(tab).ShouldContain(name);
+        var search = new SkyMapSearchState();
+        var site = SiteContext.Create(-35.0, 11.0, night);
+
+        SkyMapSearchActions.SelectObjectByClick(search, tab.State, db, -35.0, 11.0, night, site,
+            renderer.Width / 2f, renderer.Height / 2f, tab.State.CurrentViewMatrix,
+            SkyMapProjection.PixelsPerRadian(renderer.Height, fov), renderer.Width / 2f, renderer.Height / 2f).ShouldBeTrue();
+
+        var panel = search.InfoPanel.ShouldNotBeNull();
+        panel.Name.ShouldBe(name);
+        panel.Index.ShouldBe(drawn.Index);
     }
 
     /// <summary>

@@ -983,8 +983,9 @@ of them were bare numbers (NGC 7082, NGC 6633, "nu.02 Sco"), while the North Ame
 magnitude. Four rules, all in `OverlayEngine.PlaceMapLabels` and what it is given, so every host has them:
 
 - **The room shrinks with the field** (`MapLabelLimits.For`): 80 names up to 10 degrees, then 49 at 20, 37 at 30, 23 at 60, 17 at 90 and
-  11 over the whole sky, and fewer on a small pane (by the square root of its area: a phone has 8 at 90 degrees). There is no step in
-  it, so names go one at a time, the least important first, and come back in the same order.
+  11 over the whole sky. A pane smaller than 1400 by 900 design units names fewer at every zoom, narrow fields too (by the square
+  root of its area: a phone has 8 at 90 degrees), and being lower it also drops small bare numbers earlier. A larger one names no
+  more than 80. There is no step in it, so names go one at a time, the least important first, and come back in the same order.
 - **A bare number is written only where the object can be seen**, six design units across (`OverlayItem.NumberedArcmin`). An object without
   a size counts as five arcminutes. A name, a Messier number and a star's label are not asked for a size.
 - **A name outweighs a number** (`ComputeLabelPriority`): ten points for a name, three for a Messier number, none for a designation that
@@ -996,7 +997,7 @@ magnitude. Four rules, all in `OverlayEngine.PlaceMapLabels` and what it is give
 Only an object in the pane is named. The items hold what lies up to a hundred pixels beside it too, whose circles may reach in, and on a
 phone those are half of all. And no name is cut off at the edge: where its own side would be, it stands on the other.
 
-An object without a name goes by its Messier number where it has one, as its panel's title already did: "M22", not "NGC 6656". A pinned
+An object without a name goes by its Messier number where it has one, as its panel's title already did: "M21", not "NGC 6531". A pinned
 target is always named, and takes nobody's place; the host's selection is placed first, as before. The 183 stars of the Bright
 Star Catalogue whose row lacks a magnitude ("49 Leo", "10 Vir") were named over half the sky and count as magnitude 5 now.
 

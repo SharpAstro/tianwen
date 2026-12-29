@@ -16,8 +16,8 @@ bug they fix was "Venus is in a proposal but doesn't appear in the planner so I 
 - **`Target` is a positional record**, so its equality includes RA/Dec -- and for a planet, the Moon, or
   a comet those are *ephemeris values resolved at an instant*, not identity. Venus pinned at last
   night's `AstroDark` is a different `Target` value from tonight's Venus. Match through
-  **`PlannerActions.IsSameObject`** (index-equality gated on `CatalogIndex.IsSolarSystemObject`, exact
-  record equality otherwise), used by `FindProposalIndex` (the removal path), the proposal->score
+  **`PlannerActions.IsSameObject`** (index equality for a solar-system body or a meteor shower, index and
+  position otherwise), used by `FindProposalIndex` (the removal path), the proposal->score
   resolve, and `AddProposal`'s duplicate check. Do **not** widen it to all catalogued objects: mosaic
   panels share an index and differ only by their offset centre.
 - **`GetFilteredTargets` never drops a proposal.** The pinned section is a *projection* of `Proposals`
@@ -36,3 +36,16 @@ bug they fix was "Venus is in a proposal but doesn't appear in the planner so I 
   -- restores from the proposal directly instead of being discarded.
 
 Pinned by `PlannerSolarSystemPinTests`.
+
+## A pin keeps the name it was saved with (2026-12-29)
+
+A frame folder is `{index}_{name}`, and the catalogue may have another name for an object than it had when it was pinned
+(`IC 2177` is shown as `Seagull Nebula` by now). So a restored pin takes its found target **under the saved name**, and two
+consequences follow:
+
+- `IsSameObject` also answers yes for a fixed object of the same index **at the same position**, whatever either is called.
+  The position keeps mosaic panels apart. Compare rows with it, never with `==`.
+- The score, altitude curve and alias tables are keyed by the `Target` value, so `KeyPinsUnderTheirOwnNames` files them
+  under the pin too, wherever the pins or the tables are replaced.
+
+Pinned by `PlannerPinNameTests`.

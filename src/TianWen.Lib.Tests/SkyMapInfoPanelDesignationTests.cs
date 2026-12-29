@@ -29,6 +29,7 @@ public sealed class SkyMapInfoPanelDesignationTests
         db.TryLookupByIndex(lookup, out var obj).ShouldBeTrue(lookup);
 
         SkyMapInfoPanelData.PanelTitle(obj, db).ShouldBe(title);
+        SkyMapInfoPanelData.ObjectName(obj, db).ShouldBe(title, "the viewer's context menu calls it what the panel does");
         SkyMapInfoPanelData.DesignationLine(obj, db).ShouldBe(line);
     }
 

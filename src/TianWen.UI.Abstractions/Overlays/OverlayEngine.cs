@@ -119,7 +119,7 @@ public static class OverlayEngine
         // canonical designation when there are no common names; we keep null in that case so
         // the `?? canonical` below, and the "add canonical" logic further down, are unchanged.
         // An object without a name goes by its Messier number where it has one, in the panel's title too: "M22" is what people call it.
-        string? bestName = obj.CommonNames.Count > 0 ? obj.DisplayName : MessierNumber(idx, db)?.ToCanonical();
+        string? bestName = obj.CommonNames.Count > 0 ? obj.DisplayName : SkyMapInfoPanelData.MessierNumber(idx, db)?.ToCanonical();
 
         if (zoom <= 0.5f)
         {
@@ -196,10 +196,6 @@ public static class OverlayEngine
 
         return lines;
     }
-
-    // The number of Messier's list, which is a name to most people; a Caldwell number is not, and stays a second line.
-    private static CatalogIndex? MessierNumber(CatalogIndex index, ICelestialObjectDB db)
-        => SkyMapInfoPanelData.PopularDesignation(index, db) is { } number && number.ToCatalog() == Catalog.Messier ? number : null;
 
     /// <summary>
     /// Computes the screen-space position angle by projecting a small sky offset through the WCS.
@@ -509,7 +505,7 @@ public static class OverlayEngine
         {
             priority += 10f;
         }
-        if (MessierNumber(idx, db) is not null)
+        if (SkyMapInfoPanelData.MessierNumber(idx, db) is not null)
         {
             priority += 3f;
         }
@@ -1691,7 +1687,7 @@ public static class OverlayEngine
             LabelSlotHint = (int)((ulong)catIdx & 3),
             ScreenSizeFilterArcmin = sizeFilterArcmin,
             HasPicture = HasVerifiedPicture(db, catIdx),
-            NumberedArcmin = obj.HasProperName || !IsExtendedObjectType(obj.ObjectType) || MessierNumber(catIdx, db) is not null ? null
+            NumberedArcmin = obj.HasProperName || !IsExtendedObjectType(obj.ObjectType) || SkyMapInfoPanelData.MessierNumber(catIdx, db) is not null ? null
                 : shapeKnown && !Half.IsNaN(shape.MajorAxis) ? (float)shape.MajorAxis
                 : UnknownSizeArcmin,
         };

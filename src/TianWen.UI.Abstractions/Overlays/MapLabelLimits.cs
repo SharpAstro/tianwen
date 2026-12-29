@@ -26,8 +26,9 @@ public readonly record struct MapLabelLimits(int MaxLabels, float MinNumberedArc
     /// <summary>How fast they go beyond it: 80 names at 10 degrees, 37 at 30, 17 at 90 and 11 over the whole sky.</summary>
     private const double Falloff = 0.7;
 
-    /// <summary>The pane those numbers are for, in design units. A smaller one has fewer names, by the square root of its area: a name takes
-    /// the same room on a phone as on a desk.</summary>
+    /// <summary>The pane those numbers are for, in design units. A smaller one has fewer names at every zoom, by the square root of its area: a
+    /// name takes the same room on a phone as on a desk. A larger one has no more: <see cref="OverlayEngine.MaxOverlayLabels"/> is the
+    /// most.</summary>
     private const double ReferencePane = 1400.0 * 900.0;
 
     /// <summary>A number is written from this size on the screen, in design units: under it there is nothing to see that it would name.</summary>
@@ -40,7 +41,7 @@ public readonly record struct MapLabelLimits(int MaxLabels, float MinNumberedArc
     public static MapLabelLimits For(double fieldOfViewDeg, RectF32 pane, float dpiScale)
     {
         var zoom = Math.Min(1.0, Math.Pow(AllNamesFieldDeg / Math.Max(fieldOfViewDeg, 1e-3), Falloff));
-        var room = Math.Clamp(Math.Sqrt(pane.Width * (double)pane.Height / (dpiScale * dpiScale) / ReferencePane), 0.4, 1.5);
+        var room = Math.Clamp(Math.Sqrt(pane.Width * (double)pane.Height / (dpiScale * dpiScale) / ReferencePane), 0.4, 1.0);
         return new(
             Math.Max(1, (int)Math.Round(OverlayEngine.MaxOverlayLabels * zoom * room)),
             MinNumberedSize * dpiScale / OverlayEngine.GetArcminToPixels(pane.Height, fieldOfViewDeg),

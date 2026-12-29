@@ -943,6 +943,13 @@ public static class SkyMapSearchActions
         var containedRadiusPx = (float)ClickToleranceScreenPx;
         CatalogIndex? nearIdx = null;
         var nearDistSq = double.MaxValue;
+        // The object whose marker or label the pointer is on, as the map draws it: not a star, its centre within the marker's
+        // reach, one with a drawn shape before one without, then the nearest. It takes the place of a star or a cross-linked
+        // entry that lies on the same spot (see after the tiers).
+        CatalogIndex? markerIdx = null;
+        var markerShaped = false;
+        var markerDistSq = double.MaxValue;
+        var markerRadiusPx = (float)ClickToleranceScreenPx;
 
         // NO dedupe set, and that is a measured removal rather than an oversight. Two facts make one
         // unnecessary. An object is filed in exactly ONE cell (RaDecIndex.Add writes a single
@@ -1019,9 +1026,11 @@ public static class SkyMapSearchActions
             var hitRadiusPx = (double)ClickToleranceScreenPx;
             var footprint = MarkerSq;
             var hit = distSq <= MarkerSq;
+            var shaped = false;
             if (!preferPointSource && db.TryGetShape(idx, out var shape)
                 && (double)shape.MajorAxis > 0)
             {
+                shaped = true;
                 const double ArcminToRad = Math.PI / (180.0 * 60.0);
                 var semiMajorPx = (double)shape.MajorAxis * 0.5 * ArcminToRad * pixelsPerRadian;
                 var minorArcmin = (double)shape.MinorAxis;
@@ -1053,6 +1062,15 @@ public static class SkyMapSearchActions
                         hit = (along * along) + (across * across) <= 1.0;
                     }
                 }
+            }
+
+            if (!preferPointSource && distSq <= MarkerSq && !o.ObjectType.IsStar
+                && (markerIdx is null || (shaped && !markerShaped) || (shaped == markerShaped && distSq < markerDistSq)))
+            {
+                markerIdx = idx;
+                markerShaped = shaped;
+                markerDistSq = distSq;
+                markerRadiusPx = (float)hitRadiusPx;
             }
 
             if (hit)
@@ -1107,6 +1125,20 @@ public static class SkyMapSearchActions
             bestDsoIdx = near;
             bestDsoDistSq = nearDistSq;
             bestRadiusPx = ClickToleranceScreenPx;
+        }
+
+        // A catalogue can hold one place twice: HIP 1902 and HD 2051 lie on 47 Tucanae (NGC 104), HIP 82936 inside the Prawn's
+        // marker. Neither is what the map drew and named there, yet with no shape of their own they have the smaller footprint.
+        // So the marker's object wins over an entry cross-linked to it that has no shape, and over a star no nearer than it.
+        // Ctrl+click still reaches the star.
+        if (markerIdx is { } marked && bestDsoIdx is { } winner && winner != marked && db.TryLookupByIndex(winner, out var won)
+            && ((won.ObjectType.IsStar && markerDistSq <= bestDsoDistSq)
+                || (markerShaped && !db.TryGetShape(winner, out _)
+                    && db.TryGetCrossIndices(winner, out var linked) && linked.Contains(marked))))
+        {
+            bestDsoIdx = marked;
+            bestDsoDistSq = markerDistSq;
+            bestRadiusPx = markerRadiusPx;
         }
 
         CatalogIndex? bestIdx = bestDsoIdx;
