@@ -777,7 +777,7 @@ run (`--grade-only`) reads no colours at all, since it places no frame.
 **A drizzle does without the second reading** (2026-12-29). It demosaics nothing, so it has no use for what a demosaic leaves of the offsets, and
 reading that was a fifth of the measure pass: 69 of 330 s on 243 lights of 9 megapixels. But which way a stack goes is picked once its lights are
 registered. So the selector is asked before the pass as well, with what is known by then (every light of the group, a canvas of one frame's size, frames that
-lie apart until they are seen not to), and where it says a drizzle, or one is forced, the reading waits for the real pick. A layer that is demosaiced after
+lie apart until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
 all, because its frames lie in one place for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
 same to the bit whenever it was read (`ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick`). That costs such a night a second load of every
 light. A comet run does not wait unless a drizzle is forced, since one of its layers is demosaiced as a rule.
@@ -788,8 +788,9 @@ red, green, blue as x,y pairs, or twelve with the demosaiced reading after them,
 run (a starless or comet layer) takes a frame's recorded offsets with its recorded transform and does NOT measure that frame on
 its own plate, which for a starless plate has no stars to read: a layer built from a manifest is aligned exactly as the
 original run was, and writes the offsets through to its own manifest. Where the manifest is a drizzle's and the layer is demosaiced, the reading it
-lacks is taken on the run's own plates, or, where those have no stars, on the lights that the manifest names (by path and digest, uncalibrated: a star
-stands where it stands). Only where those are gone too do that layer's colours stay as they were, with a warning. A manifest written before this existed has none, so a
+lacks is taken on the lights that the manifest names (by path and digest, uncalibrated: a star stands where it stands), and on the run's own frames only
+where those are the lights themselves or the lights are gone: what a star remover leaves of a star passes for one, and is not one. Only where neither
+serves do that layer's colours stay as they were, with a warning. A manifest written before this existed has none, so a
 run measures those frames on its own plates as it always did, which works wherever stars exist and aligns with zero
 elsewhere. The schema version stays 1: an older reader ignores the key, a newer one reads its absence as `null`.
 `StackManifestTests` pins the round trip and the old file, and `ColourAlignmentStackingTests.AManifestRunUsesTheRecordedOffsetsAndDoesNotMeasure`

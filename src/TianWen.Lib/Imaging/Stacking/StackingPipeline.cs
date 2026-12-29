@@ -897,7 +897,7 @@ public sealed partial class StackingPipeline(
         // on when it was read. "The selector will probably pick drizzle" is a reason to wait, never one to leave the planes uncorrected.
         // A comet run reads at once where nothing is forced: as a rule one of its layers debayers.
         var demosaicedWaits = demosaicedShifts is not null
-            && (options.ForcedStrategy is { } stated ? DrizzleStrategy.Is(stated)
+            && (options.ForcedStrategy is { } stated ? DrizzleStrategy.Is(stated) && !options.DisableBayerDrizzle
                 : options is { CometRatePxPerHour: null, CometTrack: null, CometDesignation: null } && ADrizzleIsLikely());
         var waiting = new List<(FrameInfo Light, StarList Stars, ManifestFrame? Recorded)>();
         // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
@@ -918,22 +918,23 @@ public sealed partial class StackingPipeline(
         async Task ReadDemosaicedAsync(FrameInfo light, Image calibrated, StarList stars, ManifestFrame? recorded, CancellationToken token)
         {
             // A manifest written by a drizzle run holds the mosaic's reading only (recorded). This run debayers, so the half it lacks is
-            // read on this plate when the plate still has stars to read it on, else on the light that the plate was made from; a derived plate
-            // with neither stays uncorrected (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
+            // read on the light that this plate was made from, where that is another file and still there: what a star remover leaves of a
+            // star passes for one, and is not one. Else it is read on this frame itself (a run over the lights, or their lights gone); a
+            // plate with neither stays uncorrected (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
             if (recorded is null)
             {
                 demosaicedReadingOf[light.Path] = await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token);
+            }
+            else if (await ReadOnItsLightAsync(light, recorded, token) is { IsMeasured: true } onItsLight)
+            {
+                demosaicedReadingOf[light.Path] = onItsLight;
+                demosaicedReadOnTheLight++;
             }
             else if (stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
                 && await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: token) is { IsMeasured: true } onThePlate)
             {
                 demosaicedReadingOf[light.Path] = onThePlate;
                 demosaicedMeasuredOnRerun++;
-            }
-            else if (await ReadOnItsLightAsync(light, recorded, token) is { IsMeasured: true } onItsLight)
-            {
-                demosaicedReadingOf[light.Path] = onItsLight;
-                demosaicedReadOnTheLight++;
             }
             else
             {
@@ -972,14 +973,13 @@ public sealed partial class StackingPipeline(
             if (demosaicedMeasuredOnRerun > 0)
             {
                 logger.LogInformation(
-                    "  colour alignment: the manifest holds the mosaic reading only for {Count} frames; their demosaiced offsets were measured on this run's plates",
+                    "  colour alignment: the manifest holds the mosaic reading only for {Count} frames; their demosaiced offsets were measured on this run's own frames",
                     demosaicedMeasuredOnRerun);
             }
             if (demosaicedReadOnTheLight > 0)
             {
                 logger.LogInformation(
-                    "  colour alignment: the manifest holds the mosaic reading only, and the demosaiced offsets were read on the lights that the manifest names, for {Count} frames "
-                        + "(this run's plates have no stars to read them on)",
+                    "  colour alignment: the manifest holds the mosaic reading only, and the demosaiced offsets were read on the lights that the manifest names, for {Count} frames",
                     demosaicedReadOnTheLight);
             }
             if (demosaicedMissing > 0)
@@ -2990,8 +2990,8 @@ public sealed partial class StackingPipeline(
     ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c>), leaving the auto-pick path
     ///   still using the hardcoded 60.</item>
     /// </list>
-    /// <see cref="StackingOptions.ForcedStrategy"/> still wins either way (the override bypasses CanRun and the pool entirely), so a user
-    /// who passes both <c>--no-bayer-drizzle</c> and <c>--strategy=BayerDrizzle</c> gets drizzle.
+    /// <see cref="StackingOptions.ForcedStrategy"/> wins only where this pool holds it: it then bypasses CanRun, and one the pool does not hold is
+    /// ranked past. So <c>--no-bayer-drizzle</c> with <c>--strategy=BayerDrizzle</c> gets a demosaicing strategy, not a drizzle.
     /// </summary>
     private static IIntegrationStrategy[]? StrategyPool(StackingOptions options, int drizzleMinFrames)
     {

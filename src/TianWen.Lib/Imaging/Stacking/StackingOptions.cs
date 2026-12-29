@@ -150,9 +150,9 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// debayered + warp-rejected master instead -- e.g. for SPCC
 /// validation against a reference master, or when you specifically
 /// want the standard rejection kernel's outlier handling rather than
-/// drizzle's per-cell coverage map. <see cref="ForcedStrategy"/>
-/// overrides this either way (forcing BayerDrizzle still routes to
-/// the drizzle path even when this flag is true).</param>
+/// drizzle's per-cell coverage map. It wins over a drizzle stated in
+/// <see cref="ForcedStrategy"/>: drizzle is then not among the strategies,
+/// so the pick is made from the others.</param>
 /// <param name="ManifestPath">Path to a <see cref="StackManifest"/> written by an earlier run. When
 /// set it DRIVES the run rather than merely informing it: the frame list, the reference frame and
 /// every per-frame star transform come from the manifest, and measure + register are skipped

@@ -67,9 +67,12 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     /// <param name="platesOf">The folder of the lights that these are the plates of: the same exposures with their stars taken out, each of which names its light by the
     /// digest of that one's data, as a star remover's plates do.</param>
-    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false, string? platesOf = null)
+    /// <param name="remnant">The share of each star's light that a remover left on the plates, its red and blue moved the other way from the light's.</param>
+    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false, string? platesOf = null,
+        double remnant = 0d)
     {
-        var stars = platesOf is null ? StarField() : [];
+        var stars = platesOf is null ? StarField()
+            : remnant > 0d ? StarField().ConvertAll(s => (s.X, s.Y, Amplitude: s.Amplitude * remnant)) : [];
         var dither = new Random(7);
         var pattern = SensorType.RGGB.GetBayerPatternMatrix(0, 0);
         for (var f = 0; f < FrameCount; f++)
@@ -81,7 +84,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             var wanderY = f == 0 || still ? 0d : Math.Round((dither.NextDouble() * 6d) - 3d);
             var ditherX = still ? 0d : wanderX + ((f % 5) * 0.4d);
             var ditherY = still ? 0d : wanderY + ((f / 5) * 0.5d);
-            var dispersion = Dispersion(f);
+            var dispersion = remnant > 0d ? -Dispersion(f) : Dispersion(f);
             var rnd = new Random(100 + f);
             var data = new float[Size, Size];
             for (var y = 0; y < Size; y++)
@@ -445,6 +448,26 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A drizzle stated where drizzle is opted out is not among the strategies, so the night is demosaiced: that is known before a light is measured, and the
+    /// reading does not wait for the pick, which would load every light a second time.
+    /// </summary>
+    [Fact]
+    public async Task ADrizzleStatedWhereDrizzleIsOptedOutReadsAtOnce()
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+
+        var stacked = await StackAsync(workspace, IntegrationStrategyKind.BayerDrizzle, disableDrizzle: true, alignColours: true, manifestPath: null, nominal: true);
+
+        PickedKind().ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
+        output.Output.ShouldNotContain("what that leaves of their colours' offsets is read now");
+        foreach (var frame in await MatchedFramesAsync(stacked))
+        {
+            frame.ColourOffsets.ShouldNotBeNull().Length.ShouldBe(12);
+        }
+    }
+
+    /// <summary>
     /// That the frames do not lie apart is known only once they are registered. Such a night is demosaiced after all, and what the demosaic leaves of the colours'
     /// offsets is read then: the same reading on the same lights, so the master is the one of a run that knew from the start, to the bit.
     /// </summary>
@@ -473,10 +496,13 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     /// <summary>
     /// A drizzled stack's manifest holds the mosaic's reading alone. A layer of its lights with their stars taken out has nothing to read the other on, so that is
-    /// read on the lights the manifest names, and the layer's colours lie where those of a stack of the lights themselves do.
+    /// read on the lights the manifest names, and the layer's colours lie where those of a stack of the lights themselves do. So too where the remover left a
+    /// remnant of each star, which is not what the colours are read on.
     /// </summary>
-    [Fact]
-    public async Task ALayerWithoutStarsOfADrizzledStackIsReadOnTheLightsItsManifestNames()
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(0.1d)]
+    public async Task ALayerWithoutStarsOfADrizzledStackIsReadOnTheLightsItsManifestNames(double remnant)
     {
         using var lights = new TempStackingWorkspace();
         WriteLights(lights.LightsDir);
@@ -486,7 +512,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         named[0].ColourOffsets.ShouldNotBeNull().Length.ShouldBe(6);
 
         using var plates = new TempStackingWorkspace();
-        WriteLights(plates.LightsDir, platesOf: lights.LightsDir);
+        WriteLights(plates.LightsDir, platesOf: lights.LightsDir, remnant: remnant);
         var layer = await MatchedFramesAsync(await StackAsync(
             plates, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: false, alignColours: true, StackManifest.PathFor(drizzled.MasterFitsPath.ShouldNotBeNull())));
 
