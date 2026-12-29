@@ -3759,8 +3759,9 @@ to about 0.03, by made-up skies whose stars are known. From pixel to pixel 0.08,
 
 **Read: hardly.** On the two narrowband nights the program keeps what can be kept, to a hundredth. On the crowded broadband one it stays 0.01 to 0.02 under
 it up to nine times the noise, and above that it keeps nearly all. Nothing comes near the third that the stacking networks lost. What it still shows as faint
-stars is truer than in the stack: there up to 13 % of the faintest class's light was noise. The numbers of the table are those of the three colours
-together; by itself the red of the Magellanic Cloud comes off worst, 0.970 at 6 to 9 times the noise, 0.980 at 9 to 14 and 0.988 at 14 to 25.
+stars is truer than in the stack: there up to 13 % of the faintest class's light was noise. The table is for the three colours together. By single
+colours the worst are, below six times the noise, the blue of the Christmas Tree Cluster (0.860 at 3 to 4, 0.930 at 4 to 6), and above it the red of the
+Magellanic Cloud (0.970 at 6 to 9, 0.980 at 9 to 14, 0.988 at 14 to 25).
 
 **Why:** the star remover takes even these stars out before the denoiser runs, and they go back as they were. The plate that the denoiser is given holds
 3 to 10 % of the light of the faintest class and 1 to 6 % of the next. Of that it leaves next to nothing on the first two nights and four tenths on the third,
