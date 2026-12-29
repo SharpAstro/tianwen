@@ -4,7 +4,7 @@ name: pages
 #
 # TianWen.UI.Web is a standalone Blazor WebAssembly app hosting PlannerTab<WebGlContext>
 # (WebGl.Renderer) - a fully static site, no server. It publishes to
-# https://sharpastro.github.io/tianwen/. Design + findings: docs/plans/web-showcase.md.
+# https://sharpastro.app/tianwen/. Design + findings: docs/plans/web-showcase.md.
 # It is IN TianWen.slnx, so dotnet.yml's build job compiles it on every push and PR with the rest of
 # the solution, but only the QUICK interpreted way. This workflow is still the only thing that AOTs it,
 # trims it, bakes its assets or deploys it, so an AOT or trimming regression is visible here and
@@ -138,7 +138,7 @@ jobs:
           # rightly rejects an unknown argument (exit 2). DOTNET_NOLOGO is set in env: anyway.
           dotnet run --project tools/bake-comets/BakeComets.csproj -c Release -- \
             --out src/TianWen.UI.Web/wwwroot \
-            --seed https://sharpastro.github.io/tianwen/comets-apparitions.json \
+            --seed https://sharpastro.app/tianwen/comets-apparitions.json \
             --max-fetches 120
 
       # Stage the full Tycho-2 catalog as same-origin static assets. Lightweight strips the ~30 MB

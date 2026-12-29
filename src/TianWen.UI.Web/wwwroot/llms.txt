@@ -11,10 +11,10 @@
 
 An address can open the atlas on an object or a position, which is the way to show someone where something is:
 
-- `https://sharpastro.github.io/tianwen/?view=sky&object=M42` selects an object. `object` is a designation or name the atlas knows, spelled in full (`object=M4` selects M4, never M42): a catalogue designation (`M42`, `NGC%207293`, `HD%201273`), a common name, a planet, a comet or a meteor shower.
-- `https://sharpastro.github.io/tianwen/?view=sky&ra=83.82&dec=-5.39&fov=2` opens on a position. **`ra` is in degrees, not hours**; `dec` and `fov`, the width of the field, are in degrees too.
+- `https://sharpastro.app/tianwen/?view=sky&object=M42` selects an object. `object` is a designation or name the atlas knows, spelled in full (`object=M4` selects M4, never M42): a catalogue designation (`M42`, `NGC%207293`, `HD%201273`), a common name, a planet, a comet or a meteor shower.
+- `https://sharpastro.app/tianwen/?view=sky&ra=83.82&dec=-5.39&fov=2` opens on a position. **`ra` is in degrees, not hours**; `dec` and `fov`, the width of the field, are in degrees too.
 - `&t=2026-12-16T10:00:00Z` draws the sky at that moment, which matters for the Moon, planets and comets.
-- `https://sharpastro.github.io/tianwen/?view=planner` opens the planner.
+- `https://sharpastro.app/tianwen/?view=planner` opens the planner.
 
 ### The server's API
 
@@ -24,7 +24,7 @@ An address can open the atlas on an object or a position, which is the way to sh
 
 - [README](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/README.md): features, installation, and the command-line reference
 - [Native device drivers](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/src/TianWen.Devices.Native/README.md): the vendor SDK package and how to register it
-- [Image viewer user guide](https://sharpastro.github.io/guide/viewer.md): `tianwen-fits`, in the Microsoft Store as Astro Photo Viewer
+- [Image viewer user guide](https://sharpastro.app/guide/viewer.md): `tianwen-fits`, in the Microsoft Store as Astro Photo Viewer
 - [Hosting API](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/hosting-api.md): the server's routes and the rules behind them. Long, so search it rather than read it through
 - [Device architecture](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/device-architecture.md): device addresses, discovery and drivers
 - [Changelog](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/CHANGELOG.md): what each version changed, and what it breaks
@@ -34,5 +34,5 @@ An address can open the atlas on an object or a position, which is the way to sh
 - [Contributor rules](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/CLAUDE.md): read this before changing TianWen's own code
 - [Image pipeline](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/architecture/image-pipeline.md): how frames are read, owned, scaled and debayered
 - [Known limitations](https://raw.githubusercontent.com/SharpAstro/tianwen/HEAD/docs/known-limitations.md): problems whose cause is understood
-- [Roadmap](https://sharpastro.github.io/tianwen/roadmap.html): planned work by milestone, as HTML
-- [The libraries TianWen is built on](https://sharpastro.github.io/llms.txt): rendering, UI, fonts, image codecs and camera SDKs
+- [Roadmap](https://sharpastro.app/tianwen/roadmap.html): planned work by milestone, as HTML
+- [The libraries TianWen is built on](https://sharpastro.app/llms.txt): rendering, UI, fonts, image codecs and camera SDKs
