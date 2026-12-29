@@ -1,0 +1,27 @@
+API VERSION: 1.2
+API SOURCE: NASA/JPL Horizons API
+
+*******************************************************************************
+JPL/DASTCOM            Small-body Index Search Results     2026-Dec-28 22:49:51
+
+ Comets-only index search:
+
+    DES = 332P; CAP < 2461463.5;
+
+ Matching small-bodies: 
+
+    Record #  Epoch-yr  >MATCH DESIG<  Primary Desig  Name  
+    --------  --------  -------------  -------------  -------------------------
+    90001318    2010    332P           332P            Ikeya-Murakami
+    90001319    2016    1003445        332P-A          Ikeya-Murakami
+    90001320    2016    1003446        332P-B          Ikeya-Murakami
+    90001321    2016    1003447        332P-C          Ikeya-Murakami
+    90001322    2016    1003448        332P-D          Ikeya-Murakami
+    90001323    2016    1003458        332P-E          Ikeya-Murakami
+    90001324    2016    1003449        332P-F          Ikeya-Murakami
+    90001325    2016    1003452        332P-G          Ikeya-Murakami
+    90001326    2016    1003453        332P-H          Ikeya-Murakami
+    90001327    2016    1003459        332P-I          Ikeya-Murakami
+
+ (10 matches. To SELECT, enter record # (integer), followed by semi-colon.)
+*******************************************************************************

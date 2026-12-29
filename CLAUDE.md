@@ -224,7 +224,8 @@ Full rules: `docs/plans/plate-solver-performance.md`.
 - **Comets, meteor showers: never in `ICelestialObjectDB`.** Each consumer augments at its own layer
   (`ICometRepository`; `docs/plans/comet-ephemeris.md`, `docs/plans/yearly-planner.md` section E).
   - A failed Horizons fetch is remembered (`ApparitionRetryCooldown`). JPL sends no CORS headers: the browser bakes both
-    hosts. **A request timeout is not a cancellation**: filter on `ct.IsCancellationRequested`.
+    hosts. **A request timeout is not a cancellation**: filter on `ct.IsCancellationRequested`. **A comet is asked for
+    through `HorizonsComet.Command`** (`NOFRAG`, or a broken-up comet is a list and no orbit, #3037).
   - A shower's peak is the Sun reaching its solar longitude (`MeteorShowerCalendar.PeakNear`); its identity is the
     `CatalogIndex`; a night is judged at `MeteorShowerNights.NightInstant`; the atlas draws and hit-tests through
     `SkyMapState.ShouldDrawShowerRadiant`.
