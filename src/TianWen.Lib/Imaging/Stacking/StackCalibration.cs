@@ -407,7 +407,19 @@ internal static class StackCalibration
     /// inspection name where the lights go without a flat (<see cref="BestFlat"/>).
     /// </summary>
     public static List<MasterSet> FlatsOfOtherFilters(IReadOnlyList<MasterSet> flats, MasterGroupKey lightKey)
-        => [.. flats.Where(flat => LiesOn(flat, lightKey) && CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey)).DistinctBy(static flat => flat.Key.FilterIdentity)];
+    {
+        var others = new List<MasterSet>();
+        foreach (var flat in flats)
+        {
+            // One of each filter by the rule's own word for it (SameFilterAs): two spellings are one.
+            if (LiesOn(flat, lightKey) && CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey) && !others.Exists(kept => kept.Key.SameFilterAs(flat.Key)))
+            {
+                others.Add(flat);
+            }
+        }
+
+        return others;
+    }
 
     /// <summary>
     /// The best of <paramref name="candidates"/> for <paramref name="lightKey"/>, by the index it has there; -1 for none. A flat for lights is

@@ -722,7 +722,7 @@ public sealed partial class StackingPipeline(
         else if (!preCalibrated.HasFlag(CalibrationApplied.Flat) && StackCalibration.FlatsOfOtherFilters(_plannedFlats, calKey) is { Count: > 0 } others)
         {
             logger.LogWarning("  no flat for the lights' filter ({Lights}), so they are divided by none: the flats here are for {Flats}, and another filter's dust and shading are not theirs. "
-                + "If that is the same filter under another name, write one name into both (tianwen dataset tag-filter)",
+                + "If that is the same filter under another name, give one side the other's name: tianwen dataset tag-filter --path <folder> --filter <new name> --expect <old name> --overwrite-existing (a dry run until --apply)",
                 calKey.FilterIdentity, string.Join(", ", others.Select(static flat => flat.Key.FilterIdentity)));
         }
         if (dark is null && !pedestalAlreadyOut)

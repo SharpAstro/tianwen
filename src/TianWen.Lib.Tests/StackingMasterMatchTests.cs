@@ -189,6 +189,22 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
+        public void FlatsOfOtherFilters_NameOneFilterOnce_HoweverItIsSpelt()
+        {
+            var lights = Lights(Now, filter: Filter.FromName("Ha"));
+            MasterSet[] flats =
+            [
+                Set(Frame(FrameType.Flat, 1, -5, filter: Filter.FromName("IDAS LPS D3"))),
+                Set(Frame(FrameType.Flat, 1, -5, filter: Filter.FromName("IDAS LPS-D3"), when: Now.AddDays(10))),
+                Set(Frame(FrameType.Flat, 1, -5, filter: Filter.FromName("OIII"))),
+            ];
+
+            StackCalibration.FlatsOfOtherFilters(flats, MasterGroupKey.FromFrame(lights[0]))
+                .Select(static flat => flat.Key.FilterIdentity)
+                .ShouldBe(["IDAS LPS D3", "OxygenIII"]);
+        }
+
+        [Fact]
         public void Flat_LightsOfSeveralNightsTakeTheFlatOfTheNightMostOfThemAreOf()
         {
             // The first light's night decided it alone: five lights of a first try chose the flat of the forty after them.

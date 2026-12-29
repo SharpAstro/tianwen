@@ -467,7 +467,8 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
             case "another filter's flat" or "another program's flat of another filter":
                 inspection.Groups.Single().Of(CalibrationRole.Flat).IsMissing.ShouldBeTrue();
                 log.Messages.ShouldContain(static message => message.Contains("no flat for the lights' filter (HydrogenAlpha)", StringComparison.Ordinal)
-                    && message.Contains("the flats here are for OxygenIII", StringComparison.Ordinal), "a night that goes without its flat says so and why");
+                    && message.Contains("the flats here are for OxygenIII", StringComparison.Ordinal)
+                    && message.Contains("--expect <old name> --overwrite-existing", StringComparison.Ordinal), "a night that goes without its flat says so, why, and how to rename a filter");
                 break;
             case "a warm flat of the night against a cold one weeks old":
                 inspection.Groups.Single().Of(CalibrationRole.Flat).Name.ShouldContain("5 °C");
