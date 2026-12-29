@@ -30,7 +30,7 @@ public sealed partial class StackingPipeline
     /// <param name="Light">The light.</param>
     /// <param name="Stars">Its stars, which the registration needs too.</param>
     /// <param name="Metrics">Their middle size and shape.</param>
-    private sealed record MeasuredLight(FrameInfo Light, StarList Stars, FrameMetrics Metrics)
+    private sealed record LightReading(FrameInfo Light, StarList Stars, FrameMetrics Metrics)
     {
         /// <summary>How many samples were read.</summary>
         public required long Pixels { get; init; }
@@ -108,7 +108,7 @@ public sealed partial class StackingPipeline
     /// Loads, calibrates and reads one light: its stars, their size, what is dark on it, its votes on bad pixels, its colours' offsets and its grade. It looks at no other light and
     /// writes nothing that another one reads, so several are measured at once (<see cref="LightsAtOnce"/>); what the lights say together is made of it by the caller.
     /// </summary>
-    private async Task<MeasuredLight> MeasureLightAsync(FrameInfo light, Measuring setup, CancellationToken cancellationToken)
+    private async Task<LightReading> MeasureLightAsync(FrameInfo light, Measuring setup, CancellationToken cancellationToken)
     {
         var raw = await light.LoadFullAsync(cancellationToken);
         var pixels = (long)raw.Width * raw.Height;
@@ -170,7 +170,7 @@ public sealed partial class StackingPipeline
         var grade = setup.Grades && LightGrading.Grade(calibrated, stars) is { } read
             ? read with { SkyLevel = float.IsFinite(read.SkyLevel) ? rawSky : read.SkyLevel, ReferencePatchiness = rawPatchiness }
             : (LightGrade?)null;
-        return new MeasuredLight(light, stars, FrameRegistration.MetricsFrom(stars))
+        return new LightReading(light, stars, FrameRegistration.MetricsFrom(stars))
         {
             Pixels = pixels,
             GreensApart = apart,
