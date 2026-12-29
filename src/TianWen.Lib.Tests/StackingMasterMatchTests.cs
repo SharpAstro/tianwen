@@ -255,6 +255,61 @@ namespace TianWen.Lib.Tests
             StackCalibration.PlanFlats(Two(Frame(FrameType.Flat, 1, flatC, when: Now.AddHours(8))), biases, asDarks, []).ShouldHaveSingleItem().Pedestal.ShouldBeSameAs(asDarks[0]);
         }
 
+        [Theory]
+        // Up to 3 degrees warmer or colder than their flats, on 53 of the owner's 90 nights; a flat of a second and one of a LED panel.
+        [InlineData(1, 41, -25)]
+        [InlineData(1, 35, -25)]
+        [InlineData(0.05, 41, -25)]
+        [InlineData(0.05, 35, -25)]
+        [InlineData(1, 41, 0)]
+        [InlineData(0.05, 41, 0)]
+        public void Pedestal_RawDarkFlatsBesideTheFlatsGoBeforeAFinishedOneThatStatesNoTemperature(double seconds, float darkFlatC, int finishedDay)
+        {
+            var finished = Frame(FrameType.DarkFlat, seconds, float.NaN, when: Now.AddDays(finishedDay).AddHours(9), isMaster: true, path: "MDF-IG.fits");
+
+            Pedestal(seconds, Two(Frame(FrameType.DarkFlat, seconds, darkFlatC, when: Now.AddHours(9))), finished).ShouldBe("m.fits");
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(0.05)]
+        public void Pedestal_AFinishedDarkFlatThatStatesNoTemperatureGoesBeforeABias(double seconds)
+        {
+            var finished = Frame(FrameType.DarkFlat, seconds, float.NaN, when: Now.AddHours(9), isMaster: true, path: "MDF-IG.fits");
+
+            Pedestal(seconds, [], finished).ShouldBe("MDF-IG.fits");
+        }
+
+        [Fact]
+        public void Dark_TheBakeAndTheImportPageTakeRawDarksBeforeAFinishedOneOfTheSameCards()
+        {
+            var light = Frame(FrameType.Light, 60, -5);
+            // By its card the finished one lies nearer the lights than the frames it was made of.
+            var finished = Frame(FrameType.Dark, 60, -5, when: Now.AddMinutes(-1), isMaster: true, path: "MD-IG.fits");
+            var groups = CalibrationResolver.GroupCalibration([.. Two(Frame(FrameType.Dark, 60, -5, when: Now.AddHours(-1))), finished])[FrameType.Dark];
+
+            CalibrationResolver.BestDark(groups, light).ShouldNotBeNull().IsMaster.ShouldBeFalse();
+        }
+
+        private static FrameInfo[] Two(FrameInfo frame) => [frame, frame with { Path = "2" + frame.Path }];
+
+        // The file of the pedestal a flat of 38 degrees takes beside a bias of its night, which the stack and the bake must agree on.
+        private static string Pedestal(double seconds, FrameInfo[] rawDarkFlats, FrameInfo finished)
+        {
+            var flats = Two(Frame(FrameType.Flat, seconds, 38, when: Now.AddHours(8)));
+            var biases = Two(Frame(FrameType.Bias, 0, 38, when: Now.AddHours(8), path: "bias.fits"));
+            var stack = StackCalibration.PlanFlats(
+                flats, StackCalibration.PlanMasters(biases), [],
+                [.. StackCalibration.PlanMasters(rawDarkFlats), .. StackCalibration.PlanFinished([finished], FrameType.DarkFlat, [])])
+                .ShouldHaveSingleItem().Pedestal.ShouldNotBeNull();
+
+            var groups = CalibrationResolver.GroupCalibration([.. flats, .. biases, .. rawDarkFlats, finished]);
+            var bake = CalibrationResolver.BestFlatPedestal(groups[FrameType.Bias], groups[FrameType.DarkFlat], null, groups[FrameType.Flat].ShouldHaveSingleItem())
+                .ShouldNotBeNull();
+            bake.Frames[0].Path.ShouldBe(stack.Frames[0].Path, "one rule for the bake and the stack");
+            return stack.Frames[0].Path;
+        }
+
         [Fact]
         public void TheFlatsOfTwoTelescopesOfOneCameraAreTwoMastersInTwoFiles()
         {

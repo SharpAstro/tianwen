@@ -975,7 +975,9 @@ out over the owner's archive: another flat than the night's own on 23 of the 51 
 - **A flat's own offset is chosen by the heat each candidate would leave in it** (`CalibrationResolver.FlatPedestalScore`, the bake's too).
   Charged by the degree, a bias one degree nearer went before the dark flats shot beside warm flats, though it leaves all their heat in. A dark
   flat that states no temperature is taken to be shot beside its flats and pays nothing for it (until then, in the bake too, a flat shorter than
-  a second went onto a bias instead).
+  a second went onto a bias instead). The degree tie-break between biases is charged to biases alone. A finished dark that states no temperature
+  is taken to be 4 degrees off (`UnstatedFinishedDarkDegrees`): the raw dark flats of an uncooled night, up to 3 degrees off, go before it, and
+  it still goes before a bias of the same date.
 
 **A finished master of another program is a set of one frame** (`MasterSet.IsFinished`, `StackCalibration.PlanFinished`) beside the sets of
 raw frames, for all four kinds: a finished flat alone would do harm, since its lights would keep an offset that only the finished dark or bias
@@ -993,8 +995,10 @@ person's word on the import page stands over its kind. `FinishedMaster.LoadAsync
 - **Colour pattern and rows** (`FinishedMaster.On`, the bake's too): the pattern is the raw frames', not the file's card. APP repeats the pattern a capture program stated and drops
   the offset stated beside it, so three flats say GBRG over an RGGB sensor. The rows lie as the raw frames': of 51 of APP's flats that a raw
   flat of their camera tells apart from their mirror images, all 51.
-- **Raw frames of its own night go first** (half a day is added to its distance, `FinishedMasterDays`), and **one that nothing takes is not
-  read** (`StackCalibration.OnlyTaken`): most lie beside the frames they were made of.
+- **Raw frames of its own night go first** (half a day is added to its distance, `CalibrationResolver.FinishedMasterDays`, in the bake, the
+  stack and the import page alike), and **one that nothing takes is not read** (`StackCalibration.OnlyTaken`): most lie beside the frames they
+  were made of. **A master that states only `DATE` is the exception**: it is dated by the day it was made, so it can go before raw frames taken
+  before that day.
 - **One that cannot be read is no candidate**, and the choice is made again without it (`StackingPipeline.PlanSetsAsync`). A scan reads headers
   alone, so a file cut off in its pixels is found out only then.
 - It is filed with the masters we build (`master_..._finished.fits`), so Calibrate, the cache and the inspection treat it as one.

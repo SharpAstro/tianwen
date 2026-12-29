@@ -115,12 +115,6 @@ internal static class StackCalibration
     public const int MinSubGroupFrames = 4;
 
     /// <summary>
-    /// How much further from the lights a finished master of another program counts than its date says, in days. Half a day: enough that the raw
-    /// frames of its own night go before it whatever hour its card gives, and too little to put raw frames of another week before it.
-    /// </summary>
-    internal const double FinishedMasterDays = 0.5;
-
-    /// <summary>
     /// Every set of a capture there can be a master of, by kind: what <see cref="StackingPipeline"/> and Calibrate's inspection both choose
     /// from, so the two cannot differ.
     /// </summary>
@@ -392,7 +386,7 @@ internal static class StackCalibration
             }
 
             var days = DaysFrom(flat, lights)?.Ranked;
-            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, flat.IsFinished ? days + FinishedMasterDays : days, lightKey, lightTrain);
+            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished);
             var order = best < 0 ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && string.CompareOrdinal(flat.Key.Slug(), flats[best].Key.Slug()) < 0))
             {
@@ -488,18 +482,16 @@ internal static class StackCalibration
             return null;
         }
 
-        // A finished master stands behind the raw frames of its own day, whichever hour its card gives (FinishedMasterDays).
-        var finished = candidate.IsFinished ? FinishedMasterDays / 365.25 * CalibrationResolver.TimePenaltyPerYear : 0.0;
         if (kind is StackingPipeline.MasterMatchKind.FlatPedestal)
         {
-            return CalibrationResolver.FlatPedestalScore(key, date, lightKey, targetDate) + finished;
+            return CalibrationResolver.FlatPedestalScore(key, date, lightKey, targetDate, candidate.IsFinished);
         }
 
         return CalibrationResolver.TempPenalty(key, lightKey) * 10.0
             + CalibrationResolver.GainPenalty(key, lightKey)
             + CalibrationResolver.TimePenalty(date, targetDate)
             + CalibrationResolver.OffsetPenalty(key, lightKey)
-            + finished
+            + CalibrationResolver.FinishedMasterPenalty(candidate.IsFinished)
             // Charging a bias for its exposure difference would price in the one thing a
             // bias is defined by. Offset still counts -- it is what a bias measures.
             + (kind is StackingPipeline.MasterMatchKind.Dark ? Math.Abs((key.Exposure - lightKey.Exposure).TotalSeconds) : 0.0);

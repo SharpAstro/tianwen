@@ -711,11 +711,20 @@ public static class CalibrationResolver
 
     /// <summary>The <see cref="FlatRank"/> of a flat for lights.</summary>
     /// <param name="days">Days between the two; null where either is undated.</param>
-    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain) => new(
-        StatesAnotherFilter(flat, light) ? OtherFilterPenalty : FlatFilterPenalty(flat, light, days),
-        !flatTrain.TrainCompatibleWith(lightTrain) ? 2 : flatTrain.ProvesOpticsOf(lightTrain) ? 0 : 1,
-        days ?? TimeUnknownPenalty * 365.25,
-        GainPenalty(flat, light) + TempPenalty(flat, light));
+    /// <param name="finished">The flat is another program's finished master (<see cref="FinishedMasterDays"/>).</param>
+    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished)
+    {
+        if (finished)
+        {
+            days += FinishedMasterDays;
+        }
+
+        return new FlatRank(
+            StatesAnotherFilter(flat, light) ? OtherFilterPenalty : FlatFilterPenalty(flat, light, days),
+            !flatTrain.TrainCompatibleWith(lightTrain) ? 2 : flatTrain.ProvesOpticsOf(lightTrain) ? 0 : 1,
+            days ?? TimeUnknownPenalty * 365.25,
+            GainPenalty(flat, light) + TempPenalty(flat, light));
+    }
 
     /// <summary>Days between <paramref name="target"/> and the group's capture span, zero inside it;
     /// null when either side is undated.</summary>
@@ -782,6 +791,24 @@ public static class CalibrationResolver
             ? TimeUnknownPenalty
             : Math.Abs((epoch - target).TotalDays) / 365.25 * TimePenaltyPerYear;
 
+    /// <summary>
+    /// How much further from what it calibrates a finished master of another program counts than its date says, in days: the one rule by which it
+    /// stands behind raw frames, for a dark, a bias, a flat and a flat's pedestal, in the bake, the stack and the import page. Half a day: enough
+    /// that the raw frames of its own night go before it whatever hour its card gives, and too little to put raw frames of another week before it.
+    /// </summary>
+    /// <remarks>It holds where the master states when its frames were taken. One that states only <c>DATE</c> is dated by the day it was made
+    /// (<c>Image.Fits</c>), which is not before the capture and, of 16 of APP's that state both, up to 17 days after it: such a master can go
+    /// before raw frames that were taken before the day it was made.</remarks>
+    internal const double FinishedMasterDays = 0.5;
+
+    /// <summary><see cref="FinishedMasterDays"/> in the currency of <see cref="TimePenalty"/>; 0 for raw frames.</summary>
+    internal static double FinishedMasterPenalty(bool finished) => finished ? FinishedMasterDays / 365.25 * TimePenaltyPerYear : 0.0;
+
+    /// <summary>How far off the flats a finished dark that states no temperature is taken to be as a flat's pedestal. Nothing says it was shot beside
+    /// them, as raw frames at their exposure were: more than the 3 degrees an uncooled night's dark flats lie off its flats, so those go first, and
+    /// little enough that it still leaves less than a bias does.</summary>
+    internal const double UnstatedFinishedDarkDegrees = 4.0;
+
     /// <summary>A light-dark must fall within this factor of the light's exposure to be a candidate.
     /// The pipeline DOES dark-scale now (see the dark-scaling block in <see cref="ResolveAsync"/>),
     /// so a mismatch inside this band is corrected rather than merely tolerated, but the band stays
@@ -833,7 +860,8 @@ public static class CalibrationResolver
                 + Math.Abs((g.Key.Exposure - lightKey.Exposure).TotalSeconds)
                 + GainPenalty(g.Key, lightKey)
                 + OffsetPenalty(g.Key, lightKey)
-                + TimePenalty(g.EpochStart, light.Meta.ExposureStartTime);
+                + TimePenalty(g.EpochStart, light.Meta.ExposureStartTime)
+                + FinishedMasterPenalty(g.IsMaster);
             if (score < bestScore || (score == bestScore && SlugBefore(g, best)))
             {
                 bestScore = score;
@@ -961,7 +989,7 @@ public static class CalibrationResolver
             // Then proven before date-admitted, then, within each kind, the days between the flat
             // and the lights (an undated flat sits as far out as TimeUnknownPenalty's years), and
             // only then gain and temperature, as a tie-break (FlatRank, which the stack ranks by too).
-            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain);
+            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain, g.IsMaster);
             var order = best is null ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && SlugBefore(g, best)))
             {
@@ -1029,7 +1057,7 @@ public static class CalibrationResolver
             // time (scored against the DARK being split, not the lights) separates re-shot bias
             // libraries the physics cannot.
             var score = GainPenalty(g.Key, darkKey) * 10.0 + TempPenalty(g.Key, darkKey)
-                + TimePenalty(g.EpochStart, darkGroup.EpochStart);
+                + TimePenalty(g.EpochStart, darkGroup.EpochStart) + FinishedMasterPenalty(g.IsMaster);
             if (score < bestScore || (score == bestScore && SlugBefore(g, best)))
             {
                 best = g;
@@ -1059,9 +1087,8 @@ public static class CalibrationResolver
     /// by expressing both in the same currency (see <see cref="FlatPedestalThermalError"/>).</summary>
     internal const double DarkCurrentDoublingC = 6.0;
 
-    /// <summary>A vestigial per-degree weight that can only ever separate candidates whose thermal
-    /// error is already identical -- in practice two biases, which all carry the same t_flat. Small
-    /// enough that it can never outrank a real difference in thermal error.</summary>
+    /// <summary>A per-degree weight that separates biases, which all carry the same t_flat. Only biases pay it: it is seconds whatever the flat's
+    /// exposure, so charged to a dark flat too it put a bias before one 3 degrees off a flat of a few hundredths of a second.</summary>
     private const double FlatPedestalTempTiebreak = 0.01;
 
     /// <summary>The error a pedestal candidate leaves in the flat, expressed in SECONDS of the
@@ -1095,18 +1122,29 @@ public static class CalibrationResolver
     }
 
     /// <summary>What a pedestal candidate costs a flat, the least the best: the error it leaves (<see cref="FlatPedestalThermalError"/>), then gain,
-    /// date and, a hundredth of a second a degree, temperature, which mostly tells biases apart. The bake (<see cref="BestFlatPedestal"/>) and
-    /// <c>tianwen stack</c> both ask it.</summary>
-    /// <remarks>Where a temperature is not stated, a candidate with an exposure pays nothing for it, as <see cref="FlatPedestalThermalError"/> says. Until
-    /// 2026-12-29 the tie-break charged it <see cref="TempPenalty"/>'s 100 degrees all the same, a whole second, and a bias went before the dark flats of
-    /// every flat shorter than that. Among biases, which all leave the same, one that states its temperature still goes first.</remarks>
-    internal static double FlatPedestalScore(MasterGroupKey candidate, DateTimeOffset candidateDate, MasterGroupKey flat, DateTimeOffset flatDate)
+    /// date and, for a bias, temperature, a hundredth of a second a degree. The bake (<see cref="BestFlatPedestal"/>) and <c>tianwen stack</c>
+    /// both ask it.</summary>
+    /// <remarks>
+    /// <para>Raw frames with an exposure that state no temperature pay nothing for it, as <see cref="FlatPedestalThermalError"/> says, and nor does
+    /// any where the flat states none. Until 2026-12-29 a tie-break charged them <see cref="TempPenalty"/>'s 100 degrees all the same, a whole
+    /// second, and a bias went before the dark flats of every flat shorter than that.</para>
+    /// <para>A finished dark that states none is taken to be <see cref="UnstatedFinishedDarkDegrees"/> off, so the raw dark flats of an uncooled
+    /// night go before it and it goes before a bias of the same date. Like every finished master it stands behind raw frames by
+    /// <see cref="FinishedMasterPenalty"/>.</para>
+    /// </remarks>
+    /// <param name="finished">The candidate is another program's finished master.</param>
+    internal static double FlatPedestalScore(MasterGroupKey candidate, DateTimeOffset candidateDate, MasterGroupKey flat, DateTimeOffset flatDate, bool finished)
     {
-        var shotBesideTheFlat = candidate.Exposure > TimeSpan.Zero && (candidate.TemperatureC is null || flat.TemperatureC is null);
+        var isBias = candidate.Exposure <= TimeSpan.Zero;
+        var assumed = finished && !isBias && candidate.TemperatureC is null
+            ? flat.Exposure.TotalSeconds * (Math.Pow(2.0, UnstatedFinishedDarkDegrees / DarkCurrentDoublingC) - 1.0)
+            : 0.0;
         return FlatPedestalThermalError(candidate, flat)
-            + (shotBesideTheFlat ? 0.0 : TempPenalty(candidate, flat) * FlatPedestalTempTiebreak)
+            + assumed
+            + (isBias ? TempPenalty(candidate, flat) * FlatPedestalTempTiebreak : 0.0)
             + GainPenalty(candidate, flat)
-            + TimePenalty(candidateDate, flatDate);
+            + TimePenalty(candidateDate, flatDate)
+            + FinishedMasterPenalty(finished);
     }
 
     internal static CalGroup? BestFlatPedestal(List<CalGroup>? biases, List<CalGroup>? darkFlats, List<CalGroup>? darks, CalGroup flatGroup)
@@ -1144,7 +1182,7 @@ public static class CalibrationResolver
             {
                 if (!Buildable(g) || !DimensionCompatible(g.Key, flatKey) || !g.Train.CameraCompatibleWith(flatCamera)) continue;
                 if (exposureGate && !FlatPedestalExposureCompatible(g.Key.Exposure, flatKey.Exposure)) continue;
-                var score = FlatPedestalScore(g.Key, g.EpochStart, flatKey, flatGroup.EpochStart);
+                var score = FlatPedestalScore(g.Key, g.EpochStart, flatKey, flatGroup.EpochStart, g.IsMaster);
                 if (score < bestScore || (score == bestScore && SlugBefore(g, best)))
                 {
                     bestScore = score;

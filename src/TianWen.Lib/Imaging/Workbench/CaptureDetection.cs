@@ -199,7 +199,8 @@ public sealed record CaptureDetectionOptions
 /// leaves out <c>workdir</c>, maps and integrations, and hands another program's finished masters on apart), the kinds are the scan's frame types
 /// (<see cref="FrameTypeEx.FromFITSValue"/> read them, and <see cref="FolderFrameKind"/> where a file states none), the calibration sets are
 /// <see cref="CalibrationResolver.GroupCalibration"/>'s, and a light has a dark when <see cref="CalibrationResolver.BestDark"/>
-/// finds one. There is no second classifier: what this says a frame is, is what the stack will take it for, except where
+/// finds one, which takes the raw darks of a night before another program's finished one of the same cards, as the stack does
+/// (<see cref="CalibrationResolver.FinishedMasterDays"/>). There is no second classifier: what this says a frame is, is what the stack will take it for, except where
 /// the person reassigned it, which the stack takes too.</para>
 /// <para><b>A guess from the pixels is always marked unsure</b> and gathered under Needs a look, since a frame the cards and
 /// the folder leave open is one only a person can settle. The rule is plain (an even field mid-scale is a flat, a
