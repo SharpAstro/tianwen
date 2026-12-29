@@ -641,8 +641,8 @@ public static class CalibrationResolver
     /// <summary>How far a flat's filter is from the light's, as the leading ranking term. The same
     /// filter costs nothing; a filter stated on only ONE side costs 500, since nothing says it differs,
     /// unless it is the FLAT that states it and the flat was shot within <see cref="UnprovenFlatMaxDays"/>
-    /// of the lights. Two stated filters that differ never reach here: <see cref="IsFlatCandidate"/>
-    /// refuses them. Treating "stated on one side" like "differs" is the optics mistake again: in
+    /// of the lights. Two stated filters that differ never reach here (<see cref="StatesAnotherFilter"/>).
+    /// Treating "stated on one side" like "differs" is the optics mistake again: in
     /// Astro-Unsorted a session whose filter comes from a sidecar ("LPS") saw its own card-less flat
     /// from that morning as exactly as wrong as a narrowband set 575 days away, and the proven-train
     /// tier then chose the narrowband set.</summary>
@@ -678,8 +678,10 @@ public static class CalibrationResolver
     /// A filter mismatch used to be only the leading RANK, so a session whose only candidate was another
     /// filter's flat still took it: the Uranus-C 2023-08-09 Lagoon, shot through a dual-band, was
     /// flat-fielded with the broadband Semi-APO set of 2023-07-29, which printed that filter's dust on it
-    /// and left its own uncorrected. The owner's call, 2026-10-01: never. A filter stated on one side only
-    /// still ranks, because nothing says it differs.
+    /// and left its own uncorrected. The owner's call, 2026-10-01: never. <c>tianwen stack</c> went on taking
+    /// one where there was no other until 2026-12-29, when the owner said the same of it. A filter worked out
+    /// from the colours of a night and written into its files (<c>docs/plans/filter-inference.md</c>) is stated
+    /// like any other. One stated on one side only still ranks, because nothing says it differs.
     /// </remarks>
     internal static bool StatesAnotherFilter(MasterGroupKey flat, MasterGroupKey light) =>
         flat.FilterIdentity.Length > 0 && light.FilterIdentity.Length > 0 && !flat.SameFilterAs(light);
@@ -691,13 +693,13 @@ public static class CalibrationResolver
     /// its heat out, so a warm flat of the night is no worse for being warm).
     /// </summary>
     /// <remarks>
-    /// <para>The two differ in which flats they rank at all. The bake refuses a flat of another filter, of other optics, or of unproven optics
-    /// and far from the lights (<see cref="IsFlatCandidate"/>). The stack's flats were put beside the lights by a person, so it refuses none of
-    /// those and takes the least bad, which is what the last step of <paramref name="Filter"/> and <paramref name="Optics"/> is for.</para>
-    /// <para>The filter before the optics, measured: between the 54 flat runs of the owner's archive (2026-12-29) a flat of another filter
-    /// through the same lens leaves 1.6 % rms in the middle, one of another lens through the same filter 0.9 %, and no flat at all 1.1 %.</para>
+    /// <para>Neither ranks a flat of another stated filter (<see cref="StatesAnotherFilter"/>). Measured between the 54 flat runs of the owner's
+    /// archive (2026-12-29), two by two: one through the same lens leaves 1.6 % rms on the middle pair, no flat at all 1.1 %, and one of another lens
+    /// through the same filter 0.9 %, so the filter leads.</para>
+    /// <para>The bake also refuses other optics, and unproven optics far from the lights (<see cref="IsFlatCandidate"/>). The stack's flats were put
+    /// beside the lights by a person, so it takes the least bad of those, which is what the last step of <paramref name="Optics"/> is for.</para>
     /// </remarks>
-    /// <param name="Filter">0 for the lights' own filter, 500 for one stated on one side only (<see cref="FlatFilterPenalty"/>), <see cref="OtherFilterPenalty"/> for another.</param>
+    /// <param name="Filter">0 for the lights' own filter, 500 for one stated on one side only (<see cref="FlatFilterPenalty"/>).</param>
     /// <param name="Optics">0 where the cards prove the lights' optics, 1 where they do not say, 2 where they name others.</param>
     /// <param name="Days">Days between the flat and the lights; <see cref="TimeUnknownPenalty"/>'s years where either is undated.</param>
     /// <param name="TieBreak">Gain and temperature.</param>
@@ -706,10 +708,7 @@ public static class CalibrationResolver
         public int CompareTo(FlatRank other) => (Filter, Optics, Days, TieBreak).CompareTo((other.Filter, other.Optics, other.Days, other.TieBreak));
     }
 
-    /// <summary>What a flat of another stated filter costs in <see cref="FlatRank.Filter"/>, where it is ranked at all.</summary>
-    internal const double OtherFilterPenalty = 1000.0;
-
-    /// <summary>The <see cref="FlatRank"/> of a flat for lights.</summary>
+    /// <summary>The <see cref="FlatRank"/> of a flat for lights whose filter it does not contradict (<see cref="StatesAnotherFilter"/>).</summary>
     /// <param name="days">Days between the two; null where either is undated.</param>
     /// <param name="finished">The flat is another program's finished master (<see cref="FinishedMasterDays"/>).</param>
     internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished)
@@ -720,7 +719,7 @@ public static class CalibrationResolver
         }
 
         return new FlatRank(
-            StatesAnotherFilter(flat, light) ? OtherFilterPenalty : FlatFilterPenalty(flat, light, days),
+            FlatFilterPenalty(flat, light, days),
             !flatTrain.TrainCompatibleWith(lightTrain) ? 2 : flatTrain.ProvesOpticsOf(lightTrain) ? 0 : 1,
             days ?? TimeUnknownPenalty * 365.25,
             GainPenalty(flat, light) + TempPenalty(flat, light));

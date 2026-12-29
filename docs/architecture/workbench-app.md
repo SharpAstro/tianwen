@@ -642,8 +642,9 @@ when the stack runs, already in the masters folder, already applied (the lights'
   guard first, then the resolver's gates and penalties as the stack adds them). The inspector reads the same routines. It is not the
   dataset bake (`CalibrationResolver.Choose`): **the stack scales no dark's level**, so a dark inside the exposure band goes on with the level it has and
   the reasons say how far its dark current is off; of its warm photosites a light loses as much as it has (`DarkWarmth`, #455), whatever the headers say; **a bias stands in only where no dark fits**, to take the offset out before the flat
-  divides; **a flat of another filter or another telescope is ranked last, not refused**, so a group with none of its own takes another's, said
-  with its fix (`CalibrationPick.NeedsAttention`). A flat's reasons are the filter, the telescope and the days, the order it is chosen in;
+  divides; **a flat of another telescope is ranked last, not refused**, so a group with none of its own takes another's, said
+  with its fix (`CalibrationPick.NeedsAttention`). A flat of another known filter neither takes (`CalibrationResolver.StatesAnotherFilter`): the
+  group goes without, and the row names the filters that are there. A flat's reasons are the filter, the telescope and the days, the order it is chosen in;
   its temperature is none. Another program's finished masters are among the sets (`PlanSets`), named by their file where one is taken.
 - **Cached** is the stack's own check (`MasterSet.IsBuiltIn`): the master's file in the project's masters folder
   (`StepStore.MastersIn`), where the Calibrate step builds them and the Stack step takes them from, declares these very frames.
@@ -659,7 +660,7 @@ when the stack runs, already in the masters folder, already applied (the lights'
   of two, or is a correction the lights' CALSTAT already applied). The inspection is read off the render thread (`RequestCalibration`)
   when a group is selected and when a file is reassigned. Mockup `Main.dc.html`, changed first.
 - Tests: `CalibrationCoverageTests` (synthetic headers in memory for the words; and the real pipeline on small FITS captures where the
-  stack's rule and the bake's differ or there is a choice to get wrong, another filter's flat, a warm flat of the night against a cold one weeks old,
+  stack's rule and the bake's differ or there is a choice to get wrong, another filter's flat, raw and finished, a warm flat of the night against a cold one weeks old,
   a 30 s dark on 60 s lights, lights at two temperatures, no dark with a bias, dark flats against a bias, another program's masters, asserting the inspection names the masters the stack's log names, and that the
   masters it built read as cached) and `WorkbenchCalibrationPanelTests` (the headless host at DPI 1 and 1.5; captures at 1280x800 and
   2000x1100 at DPI 1 and 1280x800 at DPI 1.5 in Light, Dark and Night, nothing cut without its whole text on hover).
