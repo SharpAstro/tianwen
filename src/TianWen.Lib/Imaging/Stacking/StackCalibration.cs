@@ -105,8 +105,8 @@ internal readonly record struct GroupCalibrationChoice(CalibrationApplied PreCal
 /// <remarks>
 /// <para>This is the stack's rule, not the dataset bake's (<see cref="CalibrationResolver.Choose"/>): the stack never
 /// scales a dark (a dark of another exposure inside <see cref="CalibrationResolver.ExposureCompatible"/>'s band goes on
-/// as it is), lets a bias stand in for the pedestal only when no dark matched, and ranks a flat of another filter or
-/// another telescope last rather than refusing it. The gates, the penalties and the order of the flats
+/// as it is), lets a bias stand in for the pedestal only when no dark matched, and ranks a flat of another telescope
+/// last rather than refusing it. The gates, the penalties and the order of the flats
 /// (<see cref="CalibrationResolver.FlatRank"/>) are the resolver's own.</para>
 /// </remarks>
 internal static class StackCalibration
@@ -366,12 +366,13 @@ internal static class StackCalibration
 
     /// <summary>
     /// The flat of <paramref name="flats"/> the lights take, by its index; -1 for none: the first in <see cref="CalibrationResolver.FlatRank"/>'s
-    /// order, the dataset bake's own. Only another camera's or another frame size's is refused. Ties break by ordinal slug, then by place, and
-    /// the raw sets stand before the finished ones.
+    /// order, the dataset bake's own. Another camera's, another frame size's and another known filter's are refused
+    /// (<see cref="CalibrationResolver.StatesAnotherFilter"/>). Ties break by ordinal slug, then by place, and the raw sets stand before the
+    /// finished ones.
     /// </summary>
     /// <remarks>Until 2026-12-29 (#590) the stack charged a flat ten a degree away from the lights and one a YEAR, so a cold flat of last
     /// season went before the night's own, shot with the cooler off: worked out over the owner's archive, on 23 of the 51 nights that have
-    /// more than one flat of their camera and filter, where it left 0.27 % rms in the middle and 1.7 % at the worst.</remarks>
+    /// more than one flat of their camera and filter, where it left 0.27 % rms on the middle one of them and 1.7 % on the worst.</remarks>
     public static int BestFlat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
     {
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
@@ -380,7 +381,7 @@ internal static class StackCalibration
         for (var i = 0; i < flats.Count; i++)
         {
             var flat = flats[i];
-            if (!CalibrationResolver.DimensionCompatible(flat.Key, lightKey) || !CalibrationResolver.CameraCompatible(flat.Key, lightKey))
+            if (!LiesOn(flat, lightKey) || CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey))
             {
                 continue;
             }
@@ -395,6 +396,29 @@ internal static class StackCalibration
         }
 
         return best;
+    }
+
+    // A flat of the lights' camera and frame size: it can be divided into them photosite by photosite.
+    private static bool LiesOn(MasterSet flat, MasterGroupKey lightKey)
+        => CalibrationResolver.DimensionCompatible(flat.Key, lightKey) && CalibrationResolver.CameraCompatible(flat.Key, lightKey);
+
+    /// <summary>
+    /// The sets of <paramref name="flats"/> that the lights could take but for their filter, one of each filter: what the log and Calibrate's
+    /// inspection name where the lights go without a flat (<see cref="BestFlat"/>).
+    /// </summary>
+    public static List<MasterSet> FlatsOfOtherFilters(IReadOnlyList<MasterSet> flats, MasterGroupKey lightKey)
+    {
+        var others = new List<MasterSet>();
+        foreach (var flat in flats)
+        {
+            // One of each filter by the rule's own word for it (SameFilterAs): two spellings are one.
+            if (LiesOn(flat, lightKey) && CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey) && !others.Exists(kept => kept.Key.SameFilterAs(flat.Key)))
+            {
+                others.Add(flat);
+            }
+        }
+
+        return others;
     }
 
     /// <summary>

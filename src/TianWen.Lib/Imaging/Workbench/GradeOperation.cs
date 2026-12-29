@@ -192,10 +192,11 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
     /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so a light is judged in another group or on
     /// other masters. Version 4 (2026-12-29, #590, #682): the flat is chosen by its night and another program's finished masters are candidates, as
-    /// in <see cref="StackOperation"/>'s version 11, so a light is judged on other masters again.</remarks>
+    /// in <see cref="StackOperation"/>'s version 11, so a light is judged on other masters again. Version 5 (2026-12-29): no flat of another known filter, as in its
+    /// version 12.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "Grade",
         Verb: "stack",
         OperationOutputKind.Finding,

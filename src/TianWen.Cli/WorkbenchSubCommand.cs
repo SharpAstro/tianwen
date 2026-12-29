@@ -345,7 +345,7 @@ internal sealed class WorkbenchSubCommand(IConsoleHost consoleHost, OperationCat
         var cmd = new Command("calibration",
             "Which calibration masters each lights group the stack stacks takes and why: the dark, the flat, the flat's own offset (a bias or dark flat) and, where no dark fits, the bias that takes the lights' offset out, "
             + "each with the reasons in words (temperature, gain, exposure, filter, days from the lights), and what the group goes without with what fixes it. "
-            + "The stack never scales a dark, and a flat of another filter is taken where none of the lights' own fits, which is said with its fix. "
+            + "The stack never scales a dark, a flat of another telescope is taken where none of the lights' own fits, which is said with its fix, and a flat of another known filter never. "
             + "A light whose CALSTAT says a correction was already applied takes none. A master a Calibrate step has built is said to be in the masters folder; any other is built when the stack runs. "
             + "The choice is the stack's own; nothing is built or written.")
         {

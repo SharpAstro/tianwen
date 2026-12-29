@@ -133,7 +133,7 @@ button{font:inherit}
         <div class="dim" style="margin-top: 4px; font-size: 11px">Grade is running: 42 of 135 lights. The numbers come when it ends.</div>
         </sc-if>
       </div>
-      <!-- CALIBRATION (#1644): what the lights take for calibration and why, as the STACK takes it (never the dataset bake's choice): a dark is never scaled, a bias stands in only where no dark fits, a flat of another filter is taken with a fix. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without, or one that is not their own, is said in the warning colour with what fixes it. A step builds its masters again each run, so none reads as already built. -->
+      <!-- CALIBRATION (#1644): what the lights take for calibration and why, as the STACK takes it (never the dataset bake's choice): a dark is never scaled, a bias stands in only where no dark fits, a flat of another telescope is taken with a fix, and one of another known filter never. A row is the role, the master and its state; its reasons are dim words under it; a correction the lights go without, or one that is not their own, is said in the warning colour with what fixes it. A step builds its masters again each run, so none reads as already built. -->
       <div style="padding: 8px 16px; border-bottom: 1px solid #2a3039; display: flex; flex-direction: column; gap: 6px">
         <div style="font-size: 13px; font-weight: 600">Calibration: takes dark, flat; no flat offset</div>
         <sc-for list="{{calib.picks}}" as="c" hint-placeholder-count="3">

@@ -173,7 +173,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             PixelSizeY: 3.76f,
             FocalLength: 400,
             FocusPos: FocuserPositions.None,
-            Filter: filter.Length == 0 ? Filter.None : Filter.HydrogenAlpha,
+            Filter: filter.Length == 0 ? Filter.None : Filter.FromName(filter),
             BinX: 1,
             BinY: 1,
             CCDTemperature: -5,
@@ -187,13 +187,14 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         return new FrameInfo($"C:/capture/{folder}/{type}_{index:00}.fits", 100, 100, 1, BitDepth.Float32, meta);
     }
 
-    // Two lights groups: one takes a dark of another exposure, unscaled as the stack takes it, and has no flat; the other arrives calibrated.
+    // Two lights groups: one takes a dark of another exposure, unscaled as the stack takes it, and has flats of another filter alone; the other arrives calibrated.
     private static CalibrationInspection LongInspection()
     {
         var frames = new List<FrameInfo>();
         frames.AddRange(Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights", i, 60, "10P/Tempel 2", "Ha")));
         frames.AddRange(Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights calibrated by the telescope's own software", i, 120, "NGC 7000, the North America nebula", "Ha", calStat: "BDF")));
         frames.AddRange(Enumerable.Range(0, 5).Select(i => Synth(FrameType.Dark, "Darks 120 s", i, 120, "", "")));
+        frames.AddRange(Enumerable.Range(0, 5).Select(i => Synth(FrameType.Flat, "Flats", i, 2, "", "Baader OIII 8.5nm CMOS-optimised")));
         return CalibrationInspector.Inspect(frames);
     }
 
@@ -261,9 +262,9 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         }
     }
 
-    // The Lights panel with two long lights groups (a missing flat and a dark scaled with no bias, one group calibrated already), the same
-    // panel with another program's finished masters, and the
-    // Darks and Bias panels of a real capture, in every palette at both sizes and at DPI 1.5. Kept to PILOT_TEST_CAPTURE when set, to be looked at.
+    // The Lights panel with two long lights groups (flats of another filter alone and a dark of another exposure, one group calibrated already), the
+    // same panel with another program's finished masters, the Darks panel of a real capture, and the Flats panel where no lights take them, in every
+    // palette at both sizes and at DPI 1.5. Kept to PILOT_TEST_CAPTURE when set, to be looked at.
     [Theory(Timeout = 180_000)]
     [MemberData(nameof(CaptureCases))]
     public async Task ThePanelsAreCapturedInEveryPaletteAndCutNothingSilently(uint width, uint height, float dpi, UiThemeState theme)
@@ -281,7 +282,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             Keep(e2e, $"workbench-calibration-lights-{width}x{height}-dpi{dpi:0.0}-{theme}");
             AssertNothingCutSilently(e2e);
             var lights = Joined(e2e);
-            Has(lights, "no flat");
+            Has(lights, "no flat for H-Alpha: the flats here are for Baader OIII 8.5nm CMOS-optimised, and another filter's dust and shading are not the lights'");
             Has(lights, "it is not scaled");
             Has(lights, "To fix:");
             Has(lights, "lights already calibrated (BDF)");
@@ -300,6 +301,18 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             await ShowAsync(e2e, "Darks", ct);
             Keep(e2e, $"workbench-calibration-darks-{width}x{height}-dpi{dpi:0.0}-{theme}");
             AssertNothingCutSilently(e2e);
+
+            await ShowAsync(e2e, "Flats", ct);
+            Has(Joined(e2e), "Taken as the flat by");
+            e2e.State.Calibration = LongInspection();
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            Keep(e2e, $"workbench-calibration-flats-{width}x{height}-dpi{dpi:0.0}-{theme}");
+            AssertNothingCutSilently(e2e);
+            var flats = Joined(e2e);
+            Has(flats, "Taken by no lights group");
+            Has(flats, "a flat by its filter, telescope and date");
+            Has(flats, "a flat of another filter");
         }
         finally
         {

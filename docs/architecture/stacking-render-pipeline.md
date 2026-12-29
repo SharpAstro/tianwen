@@ -961,13 +961,17 @@ asked by `CalibrationResolver.BestFlat` and `StackCalibration.BestFlat`). A flat
 days between it and the lights are what the dust had time to do, and its temperature says nothing about either. Until then the stack
 charged a flat ten a degree and one a YEAR, so a cold flat of another season went before the night's own, shot with the cooler off. Worked
 out over the owner's archive: another flat than the night's own on 23 of the 51 nights with more than one flat of their camera and filter,
-0.27 % rms left in the middle, 1.7 % on the worst, where the right one lay beside it.
+0.27 % rms left on the middle one of the 23 and 1.7 % on the worst, where the right one lay beside it.
 
-- **The two differ in what they refuse.** The bake refuses a flat of another filter, of other optics, or of unproven optics and more than 14
-  days away. The stack's flats were put beside the lights by a person, so it refuses only another camera's or another frame size's and
-  takes the least bad of the rest: another telescope's and then another filter's come last, with a warning in the log and the fix on the
-  Calibrate page. Measured between the archive's 54 flat runs, what is left in the middle: another lens with the same filter 0.9 % rms,
-  another filter through the same lens 1.6 %, no flat at all 1.1 %. So another filter's flat is no better than none.
+- **Neither divides by a flat of another known filter** (`CalibrationResolver.StatesAnotherFilter`; the owner's rule, for the bake since
+  2026-10-01 and for the stack since 2026-12-29). Measured between the archive's 54 flat runs, two by two, straight slopes aside: another filter
+  through the same lens leaves 1.6 % rms on the middle pair, no flat at all 1.1 %, another lens with the same filter 0.9 %. A filter worked out
+  from the colours of a night and written into its files (`docs/plans/filter-inference.md`) is as known as one the capture software wrote. A filter that only
+  one side states is not known to differ, so such a flat is taken where none states the lights' own. Lights that go without a flat for this
+  reason are told so, in the log and on the Calibrate page, with the filters that are there and the fix for one filter under two names.
+- **They differ in what else they refuse.** The bake refuses other optics, and unproven optics more than 14 days away. The stack's flats were
+  put beside the lights by a person, so of the rest it refuses only another camera's or another frame size's and takes the least bad: another
+  telescope's comes last, with a warning in the log and the fix on the Calibrate page.
 - **A group of lights takes one flat, whatever number of nights it is of**, the one of the night most of its lights are of
   (`StackCalibration.DaysFrom`: the days are averaged by their square roots, since a plain mean puts a flat that lies between two
   nights level with one of theirs). The log and the Calibrate page say how far it lies from the others.
