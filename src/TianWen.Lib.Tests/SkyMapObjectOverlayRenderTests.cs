@@ -283,18 +283,21 @@ public sealed class SkyMapObjectOverlayRenderTests
 
     /// <summary>
     /// A click on an object's marker, its name's click too, opens the object the map drew there. Both of these have other entries
-    /// cross-linked to them: 47 Tucanae a star's numbers at the same place, the Prawn Nebula a star inside it.
+    /// cross-linked to them: 47 Tucanae a star's numbers at the same place, the Prawn Nebula a star inside it. The Coathanger and M24 are
+    /// made of stars, and one of those lies in the middle.
     /// </summary>
     [Theory]
     [InlineData("NGC 104", "47 Tucanae", 12, 5.0)]
     [InlineData("IC 4628", "Prawn Nebula", 6, 5.0)]
     [InlineData("IC 4628", "Prawn Nebula", 6, 30.0)]
+    [InlineData("Cr 399", "Coathanger", 7, 30.0)]
+    [InlineData("IC 4715", "Small Sagittarius Star Cloud", 6, 30.0)]
     public async Task AClickOnAMarkerOpensTheObjectTheMapDrew(string designation, string name, int month, double fov)
     {
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         db.TryLookupByIndex(designation, out var drawn).ShouldBeTrue();
         using var renderer = new RgbaImageRenderer(1400, 900);
-        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, latitude: -35.0); // both are southern
+        var tab = At(renderer, db, month, drawn.RA, drawn.Dec, fov, 1f, out var night, latitude: -35.0); // all of them stand high enough there
         LabelsOf(tab).ShouldContain(name);
         var search = new SkyMapSearchState();
         var site = SiteContext.Create(-35.0, 11.0, night);
@@ -339,8 +342,8 @@ public sealed class SkyMapObjectOverlayRenderTests
     }
 
     /// <summary>
-    /// An association has the star sign in its type ("As*") and was held to the brightness a star needs, so the only two bright ones,
-    /// known to everyone with binoculars, were on no map wider than two degrees.
+    /// An association counted as a star (<see cref="ObjectType"/>'s IsStar) and was held to the brightness a star needs, so the only two
+    /// bright ones, known to everyone with binoculars, were on no map wider than two degrees.
     /// </summary>
     [Theory]
     [InlineData("Cr 399", "Coathanger", 7)]

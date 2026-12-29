@@ -125,7 +125,7 @@ public sealed record SkyMapColors
     public RGBAColor32 Of(ObjectType kind) => kind switch
     {
         ObjectType.Galaxy or ObjectType.PairG or ObjectType.GroupG => Galaxy,
-        ObjectType.OpenCluster or ObjectType.GlobCluster or ObjectType.Association => Cluster,
+        ObjectType.OpenCluster or ObjectType.GlobCluster or ObjectType.ClusterStar or ObjectType.Association => Cluster,
         ObjectType.PlanetaryNeb => PlanetaryNebula,
         ObjectType.DarkNeb => DarkNebula,
         _ when kind.IsStar => Star,

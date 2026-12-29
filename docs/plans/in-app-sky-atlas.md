@@ -1006,8 +1006,9 @@ name's click used to go out as a click at the middle of its marker, where the sm
 half an arcminute beside its middle. A click on the marker itself still takes the smallest object drawn there, but never an entry for the
 same object from another catalogue, nor a star that is no nearer.
 
-**An association is no star**, though its type carries the star sign ("As*"). Held to the brightness a star needs, M24 and the Coathanger,
-the only two bright ones, were on no map wider than two degrees, while a click on the empty spot still opened them.
+**An association of stars is no star** (`ObjectType.IsStar`), though SIMBAD's code for it has the star sign ("As*"). Held to the brightness
+a star needs, M24 and the Coathanger, the only two bright ones, were on no map wider than two degrees, a click there opened a star of
+theirs, and the planner never proposed them.
 
 `TheNamesThinOutAsTheMapIsZoomedOut` draws both panes at four fields from the real catalogue.
 

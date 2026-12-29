@@ -51,7 +51,7 @@ public static class OverlayEngine
     /// </summary>
     public static bool IsExtendedObjectType(ObjectType ot) => ot is
         ObjectType.Galaxy or ObjectType.PairG or ObjectType.GroupG or
-        ObjectType.OpenCluster or ObjectType.GlobCluster or
+        ObjectType.OpenCluster or ObjectType.GlobCluster or ObjectType.ClusterStar or
         ObjectType.GalNeb or ObjectType.PlanetaryNeb or ObjectType.EmObj or
         ObjectType.HIIReg or ObjectType.RefNeb or ObjectType.DarkNeb or
         ObjectType.SNRemnant or ObjectType.Association or
@@ -596,16 +596,14 @@ public static class OverlayEngine
             : !IsStarWithoutMagnitude(in obj) || cutoff >= UnmeasuredStarMag;
 
     /// <summary>
-    /// A star without a magnitude that no star catalogue lists: see <see cref="PassesMagnitudeCutoff"/>. An association, a cluster and
-    /// a stream carry the star sign in their type too and are no star.
+    /// A star without a magnitude that no star catalogue lists: see <see cref="PassesMagnitudeCutoff"/>.
     /// </summary>
     public static bool IsFaintStarWithoutMagnitude(in CelestialObject obj)
         => IsStarWithoutMagnitude(in obj)
             && obj.Index.ToCatalog() is not (Catalog.HR or Catalog.HD or Catalog.HIP or Catalog.Tycho2 or Catalog.Pl);
 
     private static bool IsStarWithoutMagnitude(in CelestialObject obj)
-        => Half.IsNaN(obj.V_Mag) && IsStarType(obj.ObjectType) && !IsExtendedObjectType(obj.ObjectType)
-            && obj.ObjectType is not (ObjectType.ClusterStar or ObjectType.Stream) && obj.Index.ToCatalog() is not Catalog.Pl;
+        => Half.IsNaN(obj.V_Mag) && IsStarType(obj.ObjectType) && obj.Index.ToCatalog() is not Catalog.Pl;
 
     // What a star of a star catalogue counts as where its row has no magnitude: the catalogue ends at 6.5, and most are near the end.
     private const double UnmeasuredStarMag = 5.0;
@@ -832,10 +830,8 @@ public static class OverlayEngine
                         continue;
                     }
 
-                    // An association carries the star sign in its type and is no star: held to the stars' cutoff, the Coathanger
-                    // and M24 were on no view wider than two degrees.
                     var isExtended = IsExtendedObjectType(obj.ObjectType);
-                    var isStar = !isExtended && IsStarType(obj.ObjectType);
+                    var isStar = IsStarType(obj.ObjectType);
 
                     if (!isExtended && !isStar)
                     {
@@ -1378,10 +1374,8 @@ public static class OverlayEngine
                         continue;
                     }
 
-                    // An association carries the star sign in its type and is no star: held to the stars' cutoff, the Coathanger
-                    // and M24 were on no view wider than two degrees.
                     var isExtended = IsExtendedObjectType(obj.ObjectType);
-                    var isStar = !isExtended && IsStarType(obj.ObjectType);
+                    var isStar = IsStarType(obj.ObjectType);
 
                     // Pin recognition has to cover obj.Index (canonical), catIdx (the spatial-grid
                     // key we happened to enter on), AND any cross-refs -- otherwise a pinned target

@@ -39,6 +39,7 @@ public class OverlayEngineTests
     [InlineData(ObjectType.DarkNeb, true)]
     [InlineData(ObjectType.SNRemnant, true)]
     [InlineData(ObjectType.Association, true)]
+    [InlineData(ObjectType.ClusterStar, true)]
     [InlineData(ObjectType.Star, false)]
     [InlineData(ObjectType.DoubleStar, false)]
     [InlineData(ObjectType.Mira, false)]
@@ -662,8 +663,8 @@ public class OverlayEngineTests
         item.Marker.RadiusPx.ShouldBe(8f * layout.DpiScale, 1e-4f, "the same circle, at the same size");
     }
 
-    // On a frame more than five degrees wide a star has to be of magnitude 1 to be marked, and an extended object of 10.5. An association
-    // is the second, whatever the star sign in its type says.
+    // On a frame more than five degrees wide a star has to be of magnitude 1 to be marked, and an extended object, an association of
+    // stars too, of 10.5.
     [Theory]
     [InlineData(ObjectType.Association, 1)]
     [InlineData(ObjectType.Star, 0)]
@@ -1055,7 +1056,7 @@ public class OverlayEngineTests
     [InlineData("HH 30", ObjectType.YSO, 7.0, true)]             // the narrowest fields show it
     [InlineData("NGC 1554", ObjectType.DoubleStar, 1.0, false)]  // stars once taken for a nebula
     [InlineData("NGC 7000", ObjectType.HIIReg, 1.0, true)]       // the large nebulae have no magnitude
-    [InlineData("NGC 869", ObjectType.Association, 1.0, true)]   // no star, though its type carries the star sign
+    [InlineData("NGC 869", ObjectType.Association, 1.0, true)]   // an association of stars is no star
     public void AStarOfNoStarCatalogueWithoutAMagnitudeIsAFaintOne(string designation, ObjectType type, double cutoff, bool passes)
     {
         CatalogUtils.TryGetCleanedUpCatalogName(designation, out var index).ShouldBeTrue();
