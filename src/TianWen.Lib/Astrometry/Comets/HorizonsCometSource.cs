@@ -67,19 +67,19 @@ internal sealed partial class HorizonsCometSource : IHorizonsCometSource
     /// <summary>
     /// Builds the Horizons ELEMENTS query for one comet at one instant.
     ///
-    /// <para>Every parameter here is load-bearing. <c>CAP</c> selects the apparition in progress rather
-    /// than making the request ambiguous for a comet with several solutions; <c>OUT_UNITS=AU-D</c> is
-    /// what makes QR and A come back in AU instead of km (the default), which would otherwise be read
-    /// as an orbit 150 million times too large; <c>CENTER=500@10</c> asks for SUN-centred elements,
-    /// which is the frame the propagator assumes; and the one-day window with a one-day step is the
-    /// smallest request that returns exactly one record.</para>
+    /// <para>Every parameter here is load-bearing. The comet is named by <see cref="HorizonsComet.Command"/>,
+    /// which picks one record: this apparition, and not the fragments; <c>OUT_UNITS=AU-D</c> is what makes
+    /// QR and A come back in AU instead of km (the default), which would otherwise be read as an orbit 150
+    /// million times too large; <c>CENTER=500@10</c> asks for SUN-centred elements, which is the frame the
+    /// propagator assumes; and the one-day window with a one-day step is the smallest request that returns
+    /// exactly one record.</para>
     /// </summary>
     internal static string BuildQuery(Uri apiUri, string designation, DateTimeOffset at)
     {
         var start = at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var stop = at.UtcDateTime.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return $"{apiUri}?format=text"
-            + $"&COMMAND={Uri.EscapeDataString($"'DES={designation};CAP;'")}"
+            + $"&COMMAND={Uri.EscapeDataString(HorizonsComet.Command(designation))}"
             + "&MAKE_EPHEM=YES&EPHEM_TYPE=ELEMENTS"
             + $"&CENTER={Uri.EscapeDataString("'500@10'")}"
             + $"&OUT_UNITS={Uri.EscapeDataString("'AU-D'")}"
@@ -92,6 +92,14 @@ internal sealed partial class HorizonsCometSource : IHorizonsCometSource
 
     public async Task<CometElements?> TryFetchCurrentApparitionAsync(
         CometElements baseElements, DateTimeOffset at, CancellationToken cancellationToken)
+        => (await FetchCurrentApparitionAsync(baseElements, at, cancellationToken)).Elements;
+
+    /// <summary>
+    /// As <see cref="TryFetchCurrentApparitionAsync"/>, with the reason where there are no elements. For a
+    /// caller that asks for many comets and has to say which failed and why (the publish-time bake).
+    /// </summary>
+    internal async Task<(CometElements? Elements, HorizonsRefusal? Refusal)> FetchCurrentApparitionAsync(
+        CometElements baseElements, DateTimeOffset at, CancellationToken cancellationToken)
     {
         var designation = baseElements.Designation.ToCanonical();
         var url = BuildQuery(_apiUri, designation, at);
@@ -102,14 +110,15 @@ internal sealed partial class HorizonsCometSource : IHorizonsCometSource
 
         if (!TryParse(text, baseElements, out var refined))
         {
-            _logger.LogWarning("Horizons returned no usable element record for {Designation}", designation);
-            return null;
+            var refusal = HorizonsComet.ReadRefusal(text);
+            _logger.LogWarning("Horizons returned no usable element record for {Designation}: {Reason}", designation, refusal.Reason);
+            return (null, refusal);
         }
 
         _logger.LogDebug(
             "Horizons current-apparition elements for {Designation}: epoch {Epoch} (was {OldEpoch}), Tp {Tp} (was {OldTp})",
             designation, refined.EpochJdTt, baseElements.EpochJdTt, refined.PerihelionJdTt, baseElements.PerihelionJdTt);
-        return refined;
+        return (refined, null);
     }
 
     /// <summary>

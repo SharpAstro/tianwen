@@ -1,0 +1,13 @@
+API VERSION: 1.2
+API SOURCE: NASA/JPL Horizons API
+
+*******************************************************************************
+JPL/DASTCOM            Small-body Index Search Results     2026-Dec-28 22:49:53
+
+ Comets-only index search:
+
+    DES = 1993 F2-P1; CAP < 2461463.5; NOFRAG;
+
+ Matching small-bodies: 
+    No matches found.
+*******************************************************************************
