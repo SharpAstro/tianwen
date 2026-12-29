@@ -96,6 +96,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         };
     }
 
+    /// <summary>Whether <paramref name="kind"/> is one of the two drizzles, which put each photosite down where it belongs and demosaic nothing.</summary>
+    internal static bool Is(IntegrationStrategyKind kind) => kind is IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle;
+
     private readonly IntegrationCostModel _costs;
     private readonly int _minFrameCount;
 

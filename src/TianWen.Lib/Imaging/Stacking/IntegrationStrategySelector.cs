@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -121,7 +122,21 @@ public static class IntegrationStrategySelector
         RankingPolicy? policy = null,
         IntegrationStrategyKind? preferred = null,
         IEnumerable<IIntegrationStrategy>? pool = null)
+        => TryPick(probe, out var selection, out var refusal, budget, policy, preferred, pool) ? selection : throw new IntegrationRefusedException(refusal);
+
+    /// <summary>
+    /// As <see cref="Pick"/>, with the refusal handed back in words where no strategy fits: for who asks what the pick would be, before it is made for good.
+    /// </summary>
+    public static bool TryPick(
+        IntegrationProbe probe,
+        [NotNullWhen(true)] out Selection? selection,
+        [NotNullWhen(false)] out string? refusal,
+        ResourceBudget? budget = null,
+        RankingPolicy? policy = null,
+        IntegrationStrategyKind? preferred = null,
+        IEnumerable<IIntegrationStrategy>? pool = null)
     {
+        (selection, refusal) = (null, null);
         budget ??= new ResourceBudget();
         // Sink decision is orthogonal to strategy ranking: it depends only on
         // the canvas-to-available-RAM ratio. Computed once up front so both the
@@ -166,12 +181,13 @@ public static class IntegrationStrategySelector
                 var withZeroScores = evaluated
                     .Select(c => new Candidate(c.Strategy, c.Fit, 0))
                     .ToImmutableArray();
-                return new Selection(
+                selection = new Selection(
                     Chosen: match.Strategy,
                     Considered: withZeroScores,
                     RankedBy: policy,
                     Notes: $"user override --strategy {pref}" + (match.Fit.CanRun ? "" : " (warning: fit reports CanRun=false)"),
                     Sink: sinkKind);
+                return true;
             }
             // Preferred wasn't in the pool -- fall through to ranking.
         }
@@ -180,9 +196,9 @@ public static class IntegrationStrategySelector
         if (survivors.Count == 0)
         {
             var rationaleList = string.Join("; ", evaluated.Select(c => $"{c.Strategy.Kind}={c.Fit.Rationale}"));
-            throw new IntegrationRefusedException(
-                $"No integration strategy fits probe (N={probe.FrameCount}, canvas={probe.CanvasWidth}x{probe.CanvasHeight}, " +
-                $"ramFree={probe.AvailableRamBytes / 1e9:F1}GB, diskFree={probe.AvailableDiskBytes / 1e9:F1}GB): {rationaleList}");
+            refusal = $"No integration strategy fits probe (N={probe.FrameCount}, canvas={probe.CanvasWidth}x{probe.CanvasHeight}, " +
+                $"ramFree={probe.AvailableRamBytes / 1e9:F1}GB, diskFree={probe.AvailableDiskBytes / 1e9:F1}GB): {rationaleList}";
+            return false;
         }
 
         var minMs = survivors.Min(c => c.Fit.EstimatedDuration.TotalMilliseconds);
@@ -266,12 +282,13 @@ public static class IntegrationStrategySelector
             .OrderByDescending(c => c.Score)
             .First();
 
-        return new Selection(
+        selection = new Selection(
             Chosen: winner.Strategy,
             Considered: ranked,
             RankedBy: policy,
             Notes: $"score={winner.Score:F3} (fidelity={winner.Strategy.FidelityScore:F2}, eta={winner.Fit.EstimatedDuration.TotalSeconds:F0}s)",
             Sink: sinkKind);
+        return true;
     }
 
     /// <summary>Decide between in-RAM and mmap backing for the master canvas

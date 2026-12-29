@@ -46,18 +46,22 @@ internal static class ColourAlignmentReport
         if (larger != Vector3.Zero || (demosaicedLarger ?? Vector3.Zero) != Vector3.Zero)
         {
             var corner = measured[0].Middle.Length();
-            LogLarger("on the raw mosaic", larger, demosaicedLarger is null ? "every frame" : "a drizzled stack's frames");
+            LogLarger(logger, "on the raw mosaic", larger, corner, "a drizzled stack's frames");
             if (demosaicedLarger is { } left)
             {
-                LogLarger("in the demosaiced planes", left, "a debayered stack's frames");
+                LogDemosaiced(logger, left, corner);
             }
-
-            void LogLarger(string where, Vector3 share, string takenFrom) => logger.LogInformation(
-                "  colour alignment: {Where} the lens draws red {RedLarger:+0.000;-0.000;0} % and blue {BlueLarger:+0.000;-0.000;0} % larger than green, "
-                    + "{RedCorner:0.00} and {BlueCorner:0.00} px in the corners; taken out of {TakenFrom}",
-                where, share.X * 100, share.Z * 100, Math.Abs(share.X) * corner, Math.Abs(share.Z) * corner, takenFrom);
         }
     }
+
+    /// <summary>What a demosaic leaves of how much larger the lens draws a colour: said with the rest, or once it is read, where it waited for the way of stacking.</summary>
+    public static void LogDemosaiced(ILogger logger, Vector3 larger, float corner)
+        => LogLarger(logger, "in the demosaiced planes", larger, corner, "a debayered stack's frames");
+
+    private static void LogLarger(ILogger logger, string where, Vector3 share, float corner, string takenFrom) => logger.LogInformation(
+        "  colour alignment: {Where} the lens draws red {RedLarger:+0.000;-0.000;0} % and blue {BlueLarger:+0.000;-0.000;0} % larger than green, "
+            + "{RedCorner:0.00} and {BlueCorner:0.00} px in the corners; taken out of {TakenFrom}",
+        where, share.X * 100, share.Z * 100, Math.Abs(share.X) * corner, Math.Abs(share.Z) * corner, takenFrom);
 
     private static double Median(double[] values) => StatisticsHelper.MedianFast(values);
 

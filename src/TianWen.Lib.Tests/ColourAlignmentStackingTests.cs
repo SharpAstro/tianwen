@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
@@ -64,9 +65,11 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     private static double Gaussian(Random rnd)
         => Math.Sqrt(-2d * Math.Log(1d - rnd.NextDouble())) * Math.Cos(2d * Math.PI * rnd.NextDouble());
 
-    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false)
+    /// <param name="platesOf">The folder of the lights that these are the plates of: the same exposures with their stars taken out, each of which names its light by the
+    /// digest of that one's data, as a star remover's plates do.</param>
+    private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false, string? platesOf = null)
     {
-        var stars = StarField();
+        var stars = platesOf is null ? StarField() : [];
         var dither = new Random(7);
         var pattern = SensorType.RGGB.GetBayerPatternMatrix(0, 0);
         for (var f = 0; f < FrameCount; f++)
@@ -124,7 +127,14 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                 Gain = 100,
                 Offset = 25,
             };
-            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(lightsDir, $"light_{f:D2}.fits"));
+            var name = $"light_{f:D2}.fits";
+            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, meta).WriteToFitsFile(
+                Path.Combine(lightsDir, name),
+                wcs: null,
+                extraHeaders: platesOf is null ? null : new Dictionary<string, (object Value, string Comment)>
+                {
+                    [FrameProvenance.SourceDigestKeyword] = (StackManifest.DigestData(Path.Combine(platesOf, name)), "Data digest of the frame this was derived from"),
+                });
         }
     }
 
@@ -138,7 +148,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     private async Task<GroupResult> StackAsync(
         TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD)
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -150,7 +160,10 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             ManifestPath: manifestPath,
             RejectCloud: false,
             AlignColours: alignColours,
-            StackDebayerAlg: debayer);
+            StackDebayerAlg: debayer)
+        {
+            NominalProbe = nominal,
+        };
         var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
 
         var results = new List<GroupResult>();
@@ -378,5 +391,110 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             workspace, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: true, alignColours: true, tamperedPath));
         Math.Abs(reused.Red.Dx).ShouldBeGreaterThan(Tolerance * 3);
         Math.Abs(reused.Blue.Dx).ShouldBeGreaterThan(Tolerance * 1.5);
+    }
+
+    // The way the stack chose by itself, by its own log line. It chooses for the nominal host in these tests (nominal: true), so on every computer the same.
+    private IntegrationStrategyKind PickedKind()
+        => Enum.Parse<IntegrationStrategyKind>(Regex.Match(output.Output, @"\[strategy\] picked (\w+)").Groups[1].Value);
+
+    private static async Task<ManifestFrame[]> MatchedFramesAsync(GroupResult result)
+    {
+        var manifest = await StackManifest.TryReadAsync(StackManifest.PathFor(result.MasterFitsPath.ShouldNotBeNull()), TestContext.Current.CancellationToken);
+        var matched = Array.FindAll(manifest.ShouldNotBeNull().Frames, f => f.Fate is FrameFate.Matched);
+        matched.Length.ShouldBeGreaterThanOrEqualTo(FrameCount - 2);
+        return matched;
+    }
+
+    private static void ShouldBeTheSamePixels(Image master, Image other)
+    {
+        (master.Width, master.Height, master.ChannelCount).ShouldBe((other.Width, other.Height, other.ChannelCount));
+        for (var c = 0; c < master.ChannelCount; c++)
+        {
+            var one = master.GetChannelSpan(c);
+            var two = other.GetChannelSpan(c);
+            var different = 0;
+            for (var i = 0; i < one.Length; i++)
+            {
+                different += BitConverter.SingleToInt32Bits(one[i]) == BitConverter.SingleToInt32Bits(two[i]) ? 0 : 1;
+            }
+
+            different.ShouldBe(0, $"channel {c}, of {one.Length} pixels");
+        }
+    }
+
+    /// <summary>
+    /// What a demosaic leaves of the colours' offsets is of no use to a drizzle, which demosaics nothing, and reading it was a fifth of the measure pass. The drizzle
+    /// that the stack picks by itself does without it, as a forced one does, and its master is the same to the bit.
+    /// </summary>
+    [Fact]
+    public async Task ADrizzleTheStackPicksDoesNotReadWhatADemosaicWouldLeave()
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+
+        var picked = await StackAsync(workspace, forced: null, disableDrizzle: false, alignColours: true, manifestPath: null, nominal: true);
+        var kind = PickedKind();
+        kind.ShouldBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
+        foreach (var frame in await MatchedFramesAsync(picked))
+        {
+            frame.ColourOffsets.ShouldNotBeNull().Length.ShouldBe(6, "the mosaic's reading alone");
+        }
+
+        var master = LoadMaster(workspace, picked);
+        ShouldBeTheSamePixels(master, LoadMaster(workspace, await StackAsync(workspace, kind, disableDrizzle: false, alignColours: true, manifestPath: null)));
+    }
+
+    /// <summary>
+    /// That the frames do not lie apart is known only once they are registered. Such a night is demosaiced after all, and what the demosaic leaves of the colours'
+    /// offsets is read then: the same reading on the same lights, so the master is the one of a run that knew from the start, to the bit.
+    /// </summary>
+    [Fact]
+    public async Task ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick()
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, still: true);
+
+        var picked = await StackAsync(workspace, forced: null, disableDrizzle: false, alignColours: true, manifestPath: null, nominal: true);
+        var kind = PickedKind();
+        kind.ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
+        output.Output.ShouldContain($"{kind} demosaics the lights, so what that leaves of their colours' offsets is read now, on {FrameCount} lights");
+        var waited = await MatchedFramesAsync(picked);
+        var master = LoadMaster(workspace, picked);
+
+        var known = await StackAsync(workspace, kind, disableDrizzle: false, alignColours: true, manifestPath: null);
+        ShouldBeTheSamePixels(master, LoadMaster(workspace, known));
+        var readAtOnce = await MatchedFramesAsync(known);
+        for (var f = 0; f < waited.Length; f++)
+        {
+            waited[f].ColourOffsets.ShouldNotBeNull().Length.ShouldBe(12);
+            waited[f].ColourOffsets.ShouldBe(readAtOnce[f].ColourOffsets);
+        }
+    }
+
+    /// <summary>
+    /// A drizzled stack's manifest holds the mosaic's reading alone. A layer of its lights with their stars taken out has nothing to read the other on, so that is
+    /// read on the lights the manifest names, and the layer's colours lie where those of a stack of the lights themselves do.
+    /// </summary>
+    [Fact]
+    public async Task ALayerWithoutStarsOfADrizzledStackIsReadOnTheLightsItsManifestNames()
+    {
+        using var lights = new TempStackingWorkspace();
+        WriteLights(lights.LightsDir);
+        var themselves = await MatchedFramesAsync(await StackAsync(lights, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: false, alignColours: true, manifestPath: null));
+        var drizzled = await StackAsync(lights, IntegrationStrategyKind.BayerDrizzle, disableDrizzle: false, alignColours: true, manifestPath: null);
+        (await MatchedFramesAsync(drizzled))[0].ColourOffsets.ShouldNotBeNull().Length.ShouldBe(6);
+
+        using var plates = new TempStackingWorkspace();
+        WriteLights(plates.LightsDir, platesOf: lights.LightsDir);
+        var layer = await MatchedFramesAsync(await StackAsync(
+            plates, IntegrationStrategyKind.InRamAllFrames, disableDrizzle: false, alignColours: true, StackManifest.PathFor(drizzled.MasterFitsPath.ShouldNotBeNull())));
+
+        output.Output.ShouldContain($"read on the lights that the manifest names, for {FrameCount} frames");
+        foreach (var plate in layer)
+        {
+            var light = Array.Find(themselves, l => l.ExposureStartUtc == plate.ExposureStartUtc).ShouldNotBeNull();
+            plate.ColourOffsets.ShouldNotBeNull().Length.ShouldBe(12);
+            plate.ColourOffsets.ShouldBe(light.ColourOffsets.ShouldNotBeNull(), 1e-4);
+        }
     }
 }
