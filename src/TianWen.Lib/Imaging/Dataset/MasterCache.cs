@@ -40,8 +40,18 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
     // flag keeps a foreign already-integrated master group distinct from a raw group of the same
     // config (they take different paths -- direct load vs median build). The epoch suffix keeps two
     // EPOCHS of one config (task #25: a library re-shot years later) from cross-serving each other,
-    // exactly the same failure shape as the train.
-    private readonly ConcurrentDictionary<(MasterGroupKey Key, CalibrationResolver.CalTrain Train, bool IsMaster, string Epoch), Task<Image?>> _inFlight = new();
+    // exactly the same failure shape as the train. A foreign master also carries the scale it was
+    // asked for: from [0,1] that scale is in its pixels, and a load asked without one answers null,
+    // which must not be what a later asker who has one is given.
+    private readonly ConcurrentDictionary<(MasterGroupKey Key, CalibrationResolver.CalTrain Train, bool IsMaster, string Epoch, float? Scale), Task<Image?>> _inFlight = new();
+
+    /// <summary>
+    /// Said of a flat whose pedestal is a finished master, in its cache fingerprint and in the session
+    /// ledger's calibration digest. Such a pedestal stored from 0 to 1 was once asked for with no full
+    /// scale and so left out, under a fingerprint of the same frames; this makes that flat, and the
+    /// sessions calibrated with it, be made again.
+    /// </summary>
+    internal const string FinishedPedestalRecipe = "+scaled";
 
     /// <summary>
     /// Returns the master for a calibration group. For a raw group (<paramref name="isMaster"/> =
@@ -55,7 +65,8 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
     /// master ([0,1]) back into, so it can be subtracted from raw-ADU lights. Derived by the caller
     /// from the lights' storage bit depth (Int16 -&gt; 65535); null when it can't be determined (a
     /// float light), in which case a normalised subtractive master is skipped rather than
-    /// mis-subtracted. Ignored for raw builds and for flats (divisive, re-normalised to mean~1).</param>
+    /// mis-subtracted. Ignored for raw builds and for flats (divisive, re-normalised to mean~1). A
+    /// flat's pedestal is asked for with the raw flats' own full scale.</param>
     /// <param name="flatPedestal">Bias (or dark-flat) group to remove from each raw flat before it
     /// is normalised; see <see cref="MasterFrameBuilder.BuildFlatMasterAsync"/> for why that matters.
     /// Resolved recursively through this same cache, so the pedestal master is itself built once and
@@ -69,7 +80,7 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
         bool isMaster = false, float? normalizedAduScale = null,
         CalibrationResolver.CalGroup? flatPedestal = null, string epochSuffix = "",
         CancellationToken cancellationToken = default)
-        => _inFlight.GetOrAdd((key, train, isMaster, epochSuffix), _ => isMaster
+        => _inFlight.GetOrAdd((key, train, isMaster, epochSuffix, isMaster ? normalizedAduScale : null), _ => isMaster
             ? LoadForeignMasterAsync(inputs, normalizedAduScale, cancellationToken)
             : BuildOrLoadAsync(key, train, inputs, flatPedestal, epochSuffix, cancellationToken));
 
@@ -95,6 +106,10 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
         // forever on a slug match.
         var usePedestal = key.Type is FrameType.Flat && flatPedestal is not null;
         var fingerprint = MasterFrameBuilder.InputSetFingerprint(inputs, usePedestal ? flatPedestal?.Frames : null);
+        if (usePedestal && flatPedestal is { IsMaster: true })
+        {
+            fingerprint += FinishedPedestalRecipe;
+        }
 
         if (File.Exists(masterPath))
         {
@@ -112,8 +127,10 @@ public sealed class MasterCache(string mastersDir, ILogger? logger = null)
         Image? pedestalMaster = null;
         if (usePedestal && flatPedestal is not null)
         {
+            // The raw flats say the scale a finished pedestal stored from 0 to 1 is brought back to.
             pedestalMaster = await GetOrBuildAsync(
                 flatPedestal.Key, flatPedestal.Train, flatPedestal.Frames, flatPedestal.IsMaster,
+                normalizedAduScale: inputs[0].BitDepth.UnsignedFullScale is { } fullScale ? (float)fullScale : null,
                 epochSuffix: flatPedestal.EpochSuffix, cancellationToken: ct);
             logger?.LogInformation("  flat {Slug} pedestal: {Pedestal}",
                 key.Slug(), pedestalMaster is null ? "NONE (unbuildable)" : flatPedestal.Key.Slug());

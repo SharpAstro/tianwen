@@ -206,6 +206,24 @@ public sealed class CalibrationDigestTests : IDisposable
     }
 
     [Fact]
+    public void ASessionWhoseFlatsOffsetIsAFinishedMaster_IsMadeAgain()
+    {
+        // Such a flat kept its offset, the finished master being left out unread; the frames chosen are the same, so the digest has to say it.
+        var frame = Frame("MDF-IG.fits", FrameType.DarkFlat, "Camera A", 1, -10, Night);
+        var path = Path.Combine(_dir, "gone.fits");
+        var pedestal = new CalibrationResolver.CalGroup(MasterGroupKey.FromFrame(frame), CalibrationResolver.CalTrain.Camera(frame),
+            [frame with { Path = path }], IsMaster: true);
+
+        // The digest as it was: a file that is not there hashes as missing, so it is the same on every run.
+        var before = new System.IO.Hashing.XxHash128();
+        before.Append(System.Text.Encoding.UTF8.GetBytes(
+            $"dark:none\nflat:none\nflat-pedestal:{pedestal.Key.Slug()}{pedestal.Train.SlugSuffix()}|master:True\n{path}|missing\ndark-bias:none\n"));
+
+        DatasetSessionLedger.CalibrationDigest(new CalibrationResolver.CalibrationChoice(null, null, pedestal, null))
+            .ShouldNotBe(ContentDigest.Format(before.GetCurrentHash()));
+    }
+
+    [Fact]
     public void TheLibraryWideDigestItReplaced_WouldHaveInvalidatedTheSession()
     {
         // What the ledger used to do, stated so the difference is on record: any calibration frame

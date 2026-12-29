@@ -135,6 +135,11 @@ public static class DatasetSessionLedger
         AppendGroup(hash, "dark", choice.Dark);
         AppendGroup(hash, "flat", choice.Flat);
         AppendGroup(hash, "flat-pedestal", choice.FlatPedestal);
+        // A finished pedestal's flat is not the one a session with these files may have been made with.
+        if (choice.FlatPedestal is { IsMaster: true })
+        {
+            Append(hash, "flat-pedestal" + MasterCache.FinishedPedestalRecipe);
+        }
         AppendGroup(hash, "dark-bias", choice.DarkBias);
         // Only where there is one, so a session with a dark of its own keeps the digest it had before #453.
         if (choice.DefectDark is { } defects)

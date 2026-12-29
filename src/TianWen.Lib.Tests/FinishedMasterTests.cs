@@ -10,6 +10,7 @@ using nom.tam.fits;
 using nom.tam.util;
 using Shouldly;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Imaging.Workbench;
@@ -348,6 +349,42 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
         var flat = (await MastersOfAsync(capture)).Masters["Flat"].ShouldHaveSingleItem();
 
         (flat[0, 0, 0] / flat[0, Size / 2, Size / 2]).ShouldBe(ShapeAt(0, 0) / ShapeAt(Size / 2, Size / 2), 5e-4f);
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task TheBakeTakesAFinishedDarkFlatOutToo_AlsoOfAFlatItHadKeptWithTheOffsetIn()
+    {
+        const float Heat = 400f;
+        var capture = NewCapture();
+        WriteRaw(capture, FrameType.Light, 60, static (_, _) => 1200f, count: 5);
+        WriteRaw(capture, FrameType.Bias, 0, static (_, _) => Bias);
+        WriteRaw(capture, FrameType.Flat, 1, static (x, y) => Bias + Heat + (20000f * ShapeAt(x, y)));
+        WriteFinished(capture, "MDF-IG", "MasterDarkFlat", 1, static (_, _) => (Bias + Heat) / 65535f);
+
+        var ct = TestContext.Current.CancellationToken;
+        var scan = await StackingPipeline.ScanFramesAsync(capture, Path.Combine(capture, "output"), includeIntegrations: false, includeSuspectedCloud: false, reassigned: [], ct);
+        var session = new ImagingSession(capture, "night", "Synth", "M 8", "", [.. scan.Frames.Where(static frame => frame.FrameType == FrameType.Light)]);
+        var groups = CalibrationResolver.GroupCalibration([.. scan.Frames, .. scan.Masters]);
+        var mastersDir = Path.Combine(capture, "output", "bake");
+
+        async Task<Image> BakedFlatAsync()
+            => (await CalibrationResolver.ResolveAsync(session, groups, new MasterCache(mastersDir), cancellationToken: ct)).ShouldNotBeNull().Flat.ShouldNotBeNull();
+
+        static void ShouldHaveNoOffset(Image flat, string which)
+            => (flat[0, 0, 0] / flat[0, Size / 2, Size / 2]).ShouldBe(ShapeAt(0, 0) / ShapeAt(Size / 2, Size / 2), 5e-4f, which);
+
+        ShouldHaveNoOffset(await BakedFlatAsync(), "built");
+
+        // What the bake wrote when it could not read that dark flat: the flat with its offset in, under the fingerprint of the same frames.
+        var choice = CalibrationResolver.Choose(session, groups);
+        var (flats, pedestal) = (choice.Flat.ShouldNotBeNull().Frames, choice.FlatPedestal.ShouldNotBeNull());
+        pedestal.IsMaster.ShouldBeTrue("the finished dark flat goes before the bias");
+        var kept = await MasterFrameBuilder.BuildFlatMasterAsync(flats, pedestal: null, logger: null, ct);
+        var headers = MasterFrameBuilder.ProvenanceHeaders(flats);
+        MasterFrameBuilder.AddInputSetCards(headers, MasterFrameBuilder.InputSetFingerprint(flats, pedestal.Frames), flats.Length);
+        kept.WriteToFitsFile(Directory.GetFiles(mastersDir, "master_flat*.fits").ShouldHaveSingleItem(), null, headers);
+
+        ShouldHaveNoOffset(await BakedFlatAsync(), "kept from before");
     }
 
     [Fact(Timeout = 60_000)]
