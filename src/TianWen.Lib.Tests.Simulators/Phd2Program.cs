@@ -105,13 +105,15 @@ internal sealed class Phd2Program : IAsyncDisposable
             .. Profile(3, StuckProfile, stands),
             ""]);
 
-        // As it comes, the simulated camera has hot pixels, and a star barely wider than the narrowest PHD2 takes for one: it was lost in every second exposure.
+        // As it comes, the simulated camera has hot pixels, noise ten times as strong as here, and a star barely wider than the narrowest PHD2 takes for one:
+        // it was lost in every second exposure, and in every twenty-fifth with the noise alone.
         static string[] Profile(int id, string name, string[] mount) =>
         [
             $"/profile/{id}/name\t1\t{name}",
             $"/profile/{id}/camera/LastMenuChoice\t1\tSimulator",
             $"/profile/{id}/scope/LastMenuChoice\t1\tOn-camera",
             $"/profile/{id}/SimCam/nr_hot_pixels\t3\t0",
+            $"/profile/{id}/SimCam/noise\t4\t0.2",
             $"/profile/{id}/guider/StarMinHFD\t4\t0.5",
             .. mount.Select(setting => $"/profile/{id}/{setting}"),
         ];
