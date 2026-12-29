@@ -197,6 +197,29 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         return CalibrationInspector.Inspect(frames);
     }
 
+    // Lights of two nights and lights through another telescope, both on another program's finished masters under the names that program gives them (#682).
+    private static CalibrationInspection FinishedInspection()
+    {
+        static FrameInfo Finished(FrameType type, double exposure, string name, int days)
+        {
+            var frame = Synth(type, "proc", 0, exposure, "", type == FrameType.Flat ? "Ha" : "", days: days);
+            return frame with { Path = $"C:/capture/proc/{name}.fits", StackedFrameCount = 40, Meta = frame.Meta with { IsMaster = true } };
+        }
+
+        FrameInfo[] lights =
+        [
+            .. Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights", i, 60, "NGC 7000, the North America nebula", "Ha")),
+            .. Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights", i, 60, "NGC 7000, the North America nebula", "Ha", days: 6)),
+            .. Enumerable.Range(0, 4).Select(i => Synth(FrameType.Light, "Lights", i, 60, "10P/Tempel 2", "Ha"))
+                .Select(static frame => frame with { Meta = frame.Meta with { Telescope = "Samyang 135mm f/2.0 ED UMC", FocalLength = 135 } }),
+        ];
+        return CalibrationInspector.Inspect(lights, finished:
+        [
+            Finished(FrameType.Dark, 60, "MD-IG_100.0-E_60.0s-ZWO_ASI2600MC_Pro-6248x4176-all_channels-session_1", 0),
+            Finished(FrameType.Flat, 2, "MF-IG_100.0-E_2.0s-ZWO_ASI2600MC_Pro-6248x4176-H-Alpha-session_1", 0),
+        ]);
+    }
+
     public static TheoryData<uint, uint, float, UiThemeState> CaptureCases
     {
         get
@@ -238,7 +261,8 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
         }
     }
 
-    // The Lights panel with two long lights groups (a missing flat and a dark scaled with no bias, one group calibrated already), and the
+    // The Lights panel with two long lights groups (a missing flat and a dark scaled with no bias, one group calibrated already), the same
+    // panel with another program's finished masters, and the
     // Darks and Bias panels of a real capture, in every palette at both sizes and at DPI 1.5. Kept to PILOT_TEST_CAPTURE when set, to be looked at.
     [Theory(Timeout = 180_000)]
     [MemberData(nameof(CaptureCases))]
@@ -261,6 +285,17 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             Has(lights, "it is not scaled");
             Has(lights, "To fix:");
             Has(lights, "lights already calibrated (BDF)");
+
+            e2e.State.Calibration = FinishedInspection();
+            e2e.State.NeedsRedraw = true;
+            e2e.Frame();
+            Keep(e2e, $"workbench-calibration-finished-{width}x{height}-dpi{dpi:0.0}-{theme}");
+            AssertNothingCutSilently(e2e);
+            var finished = Joined(e2e);
+            Has(finished, "a finished master of another program, taken as it is when the stack runs");
+            Has(finished, "shot with the lights of one night; others are up to 6 days away");
+            Has(finished, "not the lights' Samyang 135mm f/2.0 ED UMC at 135 mm");
+            Has(finished, "To fix: Shoot flats for");
 
             await ShowAsync(e2e, "Darks", ct);
             Keep(e2e, $"workbench-calibration-darks-{width}x{height}-dpi{dpi:0.0}-{theme}");

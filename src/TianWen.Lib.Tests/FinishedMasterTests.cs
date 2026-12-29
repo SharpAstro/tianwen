@@ -83,7 +83,8 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
 
     // A master as APP writes it: its kind in CALFRAME, no IMAGETYP, no capture date, a gain with a decimal point. From 0 to 1 as floats, or
     // before its version 1.083 the raw frames' numbers in sixteen bits.
-    private static string WriteFinished(string root, string name, string kind, double exposure, Func<int, int, float> at, string pattern = "RGGB", double days = 0, bool sixteenBits = false)
+    internal static string WriteFinished(string root, string name, string kind, double exposure, Func<int, int, float> at, string pattern = "RGGB", double days = 0, bool sixteenBits = false,
+        string instrument = "Synth")
     {
         Directory.CreateDirectory(root);
         var path = Path.Combine(root, name + ".fits");
@@ -99,7 +100,7 @@ public sealed class FinishedMasterTests(ITestOutputHelper output) : IDisposable
         hdu.Header.AddValue("DATE", Night.AddDays(days).AddHours(10).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture), "creation date of " + kind);
         hdu.Header.AddValue("SOFTWARE", "Astro Pixel Processor by Aries Productions", "software");
         hdu.Header.AddValue("CALFRAME", kind, "");
-        hdu.Header.AddValue("INSTRUME", "Synth", "");
+        hdu.Header.AddValue("INSTRUME", instrument, "");
         hdu.Header.AddValue("CFAIMAGE", pattern, "");
         hdu.Header.AddValue("EXPTIME", exposure, "");
         hdu.Header.AddValue("GAIN", 100.0, "");
