@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
@@ -141,6 +142,37 @@ namespace TianWen.Lib.Tests
                     $"star position ({80 + dx},{80 + dy}) is an outlier in only 1 of {FrameCount} frames");
             }
             CountFlagged(mask[0]).ShouldBe(1, "noise cannot persist at one pixel across 80% of frames");
+        }
+
+        /// <summary>A frame's votes are its own, so they are read for several frames at once, and the counts are sums: the map is the one of a run that takes its frames one after another.</summary>
+        [Fact]
+        public void VotesReadAtTheSameTimeAndCountedInAnotherOrderMakeTheSameMap()
+        {
+            Image Frame(int i) => RggbFrame(900 + i, arr =>
+            {
+                arr[40, 41] += 5000f;             // a defect that every frame shows
+                arr[60, 60] += 14f;               // one that none shows by itself
+                arr[90, 20] = float.NaN;
+                arr[80 + Dither[i].DY, 80 + Dither[i].DX] += 3000f;
+            });
+            var oneByOne = new BadPixelAccumulator();
+            for (var i = 0; i < FrameCount; i++)
+            {
+                oneByOne.Accumulate(Frame(i));
+            }
+
+            var votes = new BadPixelVotes?[FrameCount];
+            Parallel.For(0, FrameCount, i => votes[i] = BadPixelAccumulator.VotesOf(Frame(i), BadPixelAccumulator.DefaultOutlierSigma));
+            var together = new BadPixelAccumulator();
+            foreach (var vote in Enumerable.Reverse(votes))
+            {
+                together.Add(vote);
+            }
+
+            together.FramesAccumulated.ShouldBe(oneByOne.FramesAccumulated);
+            var (expected, map) = (oneByOne.BuildMask(DitherTransforms()).ShouldNotBeNull(), together.BuildMask(DitherTransforms()).ShouldNotBeNull());
+            expected[0][40, 41].ShouldBeTrue();
+            map[0].AllWords.SequenceEqual(expected[0].AllWords).ShouldBeTrue();
         }
 
         /// <summary>

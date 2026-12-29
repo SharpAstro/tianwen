@@ -403,6 +403,12 @@ public sealed record StackingOptions(
     public long? MemoryBudgetBytes { get; init; }
 
     /// <summary>
+    /// How many lights the measure pass works on at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>). Never a
+    /// part of a result, so of no step's key either: the tests state it to show that.
+    /// </summary>
+    internal int? LightsAtOnce { get; init; }
+
+    /// <summary>
     /// The comet's track as a file (<see cref="Astrometry.Comets.CometTrack"/>, <c>--comet-track</c>): the run registers on
     /// the body by it and asks no network. The reference frame is still plate-solved, to project the track onto its pixels.
     /// It names its own comet, so it is not given with <see cref="CometDesignation"/>; <see cref="CometRatePxPerHour"/>

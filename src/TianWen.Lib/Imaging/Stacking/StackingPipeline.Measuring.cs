@@ -1,0 +1,233 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Grading;
+
+namespace TianWen.Lib.Imaging.Stacking;
+
+public sealed partial class StackingPipeline
+{
+    /// <summary>What the lights of a group are measured with (<see cref="MeasureLightAsync"/>). Nothing of it changes while they are.</summary>
+    /// <param name="Calibrator">The masters.</param>
+    /// <param name="KnownBad">The photosites the masters know to be defective, read as their neighbours by the star detection.</param>
+    /// <param name="VotesOnBadPixels">Whether each light says which photosites stand out in it (<see cref="BadPixelAccumulator.VotesOf"/>).</param>
+    /// <param name="Grades">Whether each light is graded (<see cref="LightGrading"/>).</param>
+    /// <param name="ReadsColours">Whether each light's colour offsets are read.</param>
+    /// <param name="ReadsDemosaiced">Whether what the stack's demosaic leaves of them is read at once: not where that waits for the pick of a strategy, nor where no colours are read.</param>
+    /// <param name="ManifestEntryOf">A light's entry in the manifest that drives the run, by the light and its data's digest; null where no manifest does.</param>
+    private sealed record Measuring(
+        Calibrator Calibrator,
+        BitMatrix[]? KnownBad,
+        bool VotesOnBadPixels,
+        bool Grades,
+        bool ReadsColours,
+        bool ReadsDemosaiced,
+        Func<FrameInfo, string, ManifestFrame?>? ManifestEntryOf);
+
+    /// <summary>What one light says by itself. It keeps no picture, only what was read off it.</summary>
+    /// <param name="Light">The light.</param>
+    /// <param name="Stars">Its stars, which the registration needs too.</param>
+    /// <param name="Metrics">Their middle size and shape.</param>
+    private sealed record MeasuredLight(FrameInfo Light, StarList Stars, FrameMetrics Metrics)
+    {
+        /// <summary>How many samples were read.</summary>
+        public required long Pixels { get; init; }
+
+        /// <summary>How far apart its two greens stood, in a pixel's noise; 0 where they were on one level.</summary>
+        public required float GreensApart { get; init; }
+
+        /// <summary>The part of its dark's warmth that it has (<see cref="DarkWarmth"/>); NaN where nothing says so.</summary>
+        public required float Warmth { get; init; }
+
+        /// <summary>The photosites that stand out in it; null where nobody asks, or it cannot vote.</summary>
+        public BadPixelVotes? Votes { get; init; }
+
+        /// <summary>What is darker on it than its darkest sky (<see cref="SensorDroplets.PatchesOn"/>).</summary>
+        public required DarkPatches Dark { get; init; }
+
+        /// <summary>Its data's digest, where a manifest drives the run.</summary>
+        public string? Digest { get; init; }
+
+        /// <summary>Its entry in that manifest, where that holds its colour offsets: they are taken from there, and not measured.</summary>
+        public ManifestFrame? OffsetsFrom { get; init; }
+
+        /// <summary>Its colours' offsets, read on its calibrated mosaic; null where nobody asks, where it has no colours, or where the manifest holds them.</summary>
+        public ChannelOffsetsResult? Mosaic { get; init; }
+
+        /// <summary>What the stack's demosaic leaves of them; null where that is not read, or not yet.</summary>
+        public DemosaicedReading? Demosaiced { get; init; }
+
+        /// <summary>Its grade; null where nobody asks, or it has none.</summary>
+        public LightGrade? Grade { get; init; }
+    }
+
+    /// <summary>On what the offsets that a demosaic leaves were read.</summary>
+    private enum DemosaicedOn
+    {
+        /// <summary>On the light itself.</summary>
+        TheLight,
+
+        /// <summary>For a plate: on the light it was made from.</summary>
+        ThePlatesLight,
+
+        /// <summary>For a plate: on the plate, whose light is gone or says nothing.</summary>
+        ThePlate,
+
+        /// <summary>For a plate: on neither.</summary>
+        Nothing,
+    }
+
+    /// <summary>What the stack's demosaic leaves of one light's colour offsets.</summary>
+    private readonly record struct DemosaicedReading(ChannelOffsetsResult? Offsets, DemosaicedOn On);
+
+    /// <summary>
+    /// How many lights the measure pass works on at once. One light keeps only a part of the processor busy: it is loaded, calibrated and its colours are read on one thread, and
+    /// only the star detection and the votes on bad pixels spread out.
+    /// </summary>
+    /// <remarks>
+    /// Each one under way holds its picture several times over, so there are never more than fit into half of the memory that is free. It changes no result, only the time:
+    /// what adds up over the lights is added in the lights' order.
+    /// </remarks>
+    /// <param name="width">The lights' width.</param>
+    /// <param name="height">The lights' height.</param>
+    /// <param name="processors">The computer's threads.</param>
+    /// <param name="freeBytes">The memory to plan into (<see cref="MemoryBudget.FreeBytes"/>).</param>
+    internal static int LightsAtOnce(int width, int height, int processors, long freeBytes)
+    {
+        var byMemory = freeBytes / 2 / Math.Max(1L, (long)width * height * sizeof(float) * PlanesPerLight);
+        return (int)Math.Clamp(Math.Min(processors / ThreadsPerLight, byMemory), 1, MostLightsAtOnce);
+    }
+
+    private const int ThreadsPerLight = 4;
+    private const int PlanesPerLight = 8;
+    private const int MostLightsAtOnce = 4;
+
+    /// <summary>
+    /// Loads, calibrates and reads one light: its stars, their size, what is dark on it, its votes on bad pixels, its colours' offsets and its grade. It looks at no other light and
+    /// writes nothing that another one reads, so several are measured at once (<see cref="LightsAtOnce"/>); what the lights say together is made of it by the caller.
+    /// </summary>
+    private async Task<MeasuredLight> MeasureLightAsync(FrameInfo light, Measuring setup, CancellationToken cancellationToken)
+    {
+        var raw = await light.LoadFullAsync(cancellationToken);
+        var pixels = (long)raw.Width * raw.Height;
+        // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
+        // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
+        var (rawSky, rawPatchiness) = setup.Grades
+            ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
+            : (float.NaN, float.NaN);
+        var calibrated = setup.Calibrator.Apply(raw, out var apart, out var warmth);
+        // The votes see the same values the integration producers' own Apply emits.
+        // (The outlier test is scale-invariant per frame, but seeing the producer's values
+        // is the invariant worth stating.)
+        var votes = setup.VotesOnBadPixels ? BadPixelAccumulator.VotesOf(calibrated, options.HotPixelSigma) : null;
+        var dark = SensorDroplets.PatchesOn(calibrated);
+        // Shared detect site (FrameRegistration.FindStarsAsync): pre-debayer luminance, which this
+        // path used to reach by detecting on channel 0 of the VNG-debayered frame. That is the
+        // interpolated RED plane, and measured on a real session its top-K detections could not
+        // produce even 20 mutual matches between consecutive subs where the mono route
+        // reproduced at 92%.
+        var (stars, masked) = await FrameRegistration.FindStarsAsync(
+            calibrated, options.SnrMin, options.MinStars, knownBad: setup.KnownBad, cancellationToken: cancellationToken);
+        // The colours are read on the CALIBRATED MOSAIC, before any demosaic pulls red and blue toward green
+        // (Image.ChannelOffsets: a 0.28 px red shift reads 0.22 px on an AHD frame), with the stars detection just found:
+        // no second detection pass. A mono frame has no colours to read; a colour frame with too few stars reads
+        // nothing and aligns with zero offsets, which the run's summary counts.
+        // A frame the manifest recorded offsets for takes them and is NOT measured: on a derived plate (a starless layer) there is
+        // nothing to read, and on a raw re-run the recorded reading is the one the transforms were solved beside. A frame it
+        // holds none for (written before colour alignment, or unmeasured then) is measured on this plate as ever.
+        string? digest = null;
+        ManifestFrame? offsetsFrom = null;
+        if (setup.ManifestEntryOf is { } entryOf)
+        {
+            digest = FrameProvenance.SourceDigestOf(light.Path);
+            offsetsFrom = setup.ReadsColours && entryOf(light, digest) is { } entry && entry.TryGetColourShifts(out _, out _) ? entry : null;
+        }
+        ChannelOffsetsResult? mosaic = null;
+        DemosaicedReading? demosaiced = null;
+        if (offsetsFrom is not null)
+        {
+            if (setup.ReadsDemosaiced && offsetsFrom.TryGetColourShifts(out _, out var known) && known is null)
+            {
+                demosaiced = await ReadDemosaicedAsync(light, calibrated, stars, offsetsFrom, cancellationToken);
+            }
+        }
+        else if (setup.ReadsColours && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3))
+        {
+            // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
+            // otherwise pull its colour's centroid.
+            mosaic = masked.ChannelOffsets(stars);
+            if (setup.ReadsDemosaiced && mosaic.IsMeasured)
+            {
+                demosaiced = await ReadDemosaicedAsync(light, calibrated, stars, recorded: null, cancellationToken);
+            }
+        }
+        // Patchiness within the run stays the calibrated frame's: the flat divides out vignetting a raw frame's surface fit
+        // cannot absorb, which halves the frame-to-frame noise the local tests read (2026-09-10: 51-62 % of the raw
+        // patchiness). A clear-night reference was recorded from raw frames, 2x that scale (5.40 against 2.64 at the
+        // clearest), so the raw light's is carried for that one comparison (#2005, LightGrade.OnReferenceScale).
+        var grade = setup.Grades && LightGrading.Grade(calibrated, stars) is { } read
+            ? read with { SkyLevel = float.IsFinite(read.SkyLevel) ? rawSky : read.SkyLevel, ReferencePatchiness = rawPatchiness }
+            : (LightGrade?)null;
+        return new MeasuredLight(light, stars, FrameRegistration.MetricsFrom(stars))
+        {
+            Pixels = pixels,
+            GreensApart = apart,
+            Warmth = warmth,
+            Votes = votes,
+            Dark = dark,
+            Digest = digest,
+            OffsetsFrom = offsetsFrom,
+            Mosaic = mosaic,
+            Demosaiced = demosaiced,
+            Grade = grade,
+        };
+    }
+
+    /// <summary>
+    /// What the stack's demosaic leaves of one light's offsets. No frame is demosaiced whole for it, only the ground of the stars it is read at. A frame
+    /// that is already three planes has nothing to demosaic: the mosaic reading IS the debayered one. This reads the demosaic of the unmasked calibrated frame while the mosaic
+    /// reading is on the masked one: that is what the stack itself demosaics, so the correction removes what the stack's own planes hold.
+    /// </summary>
+    /// <param name="light">The light, or the plate that stands in for it.</param>
+    /// <param name="calibrated">Its pixels.</param>
+    /// <param name="stars">The stars found on them.</param>
+    /// <param name="recorded">Where the light is a plate: the entry of the manifest it came with. Null for a light.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    private async Task<DemosaicedReading> ReadDemosaicedAsync(FrameInfo light, Image calibrated, StarList stars, ManifestFrame? recorded, CancellationToken cancellationToken)
+    {
+        // A manifest written by a drizzle run holds the mosaic's reading only (recorded). This run debayers, so the half it lacks is
+        // read on the light that this plate was made from, where that is another file and still there: what a star remover leaves of a
+        // star passes for one, and is not one. Else it is read on this frame itself (a run over the lights, or their lights gone); a
+        // plate with neither stays uncorrected (counted, and said below), never corrected by the mosaic's full shift, which overshoots.
+        if (recorded is null)
+        {
+            return new(await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: cancellationToken), DemosaicedOn.TheLight);
+        }
+        if (await ReadOnItsLightAsync(light, recorded, cancellationToken) is { IsMeasured: true } onItsLight)
+        {
+            return new(onItsLight, DemosaicedOn.ThePlatesLight);
+        }
+        return stars.Count > 0 && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3)
+            && await calibrated.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: cancellationToken) is { IsMeasured: true } onThePlate
+            ? new(onThePlate, DemosaicedOn.ThePlate)
+            : new(null, DemosaicedOn.Nothing);
+    }
+
+    /// <summary>
+    /// The same on the light that a plate was made from, as the plate's manifest names it: by its path, and by its data's digest, which says it is that light still. Not
+    /// calibrated, for a run of plates has no masters: a star stands where it stands without them, and the reading is the middle of many stars.
+    /// </summary>
+    private async Task<ChannelOffsetsResult?> ReadOnItsLightAsync(FrameInfo plate, ManifestFrame recorded, CancellationToken cancellationToken)
+    {
+        if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase) || !File.Exists(recorded.Path)
+            || StackManifest.DigestData(recorded.Path) != recorded.DataDigest || !Image.TryReadFitsFile(recorded.Path, out var light) || !light.IsCfaMosaic)
+        {
+            return null;
+        }
+        var mosaic = Calibrator.NoMasters.Apply(light);
+        var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
+        return stars.Count > 0 ? await mosaic.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: cancellationToken) : null;
+    }
+}

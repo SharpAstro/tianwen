@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Shouldly;
@@ -151,7 +152,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     private async Task<GroupResult> StackAsync(
         TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6)
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6, int? lightsAtOnce = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -166,6 +167,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             StackDebayerAlg: debayer)
         {
             NominalProbe = nominal,
+            LightsAtOnce = lightsAtOnce,
         };
         var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
 
@@ -529,5 +531,31 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             plate.ColourOffsets.ShouldNotBeNull().Length.ShouldBe(12);
             plate.ColourOffsets.ShouldBe(light.ColourOffsets.ShouldNotBeNull(), 1e-4);
         }
+    }
+
+    /// <summary>
+    /// How many lights are measured at once changes the time and nothing else: the master and every number that the manifest holds of a frame are the same to the bit. So for
+    /// a night whose frames lie apart, and for one that stands still and has its lights read once more, several at once there too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HowManyLightsAreMeasuredAtOnceChangesNothing(bool still)
+    {
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, still: still);
+
+        var alone = await StackAsync(workspace, forced: null, disableDrizzle: false, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: 1);
+        var (master, frames) = (LoadMaster(workspace, alone), await FramesAsJsonAsync(alone));
+
+        var together = await StackAsync(workspace, forced: null, disableDrizzle: false, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: 5);
+        ShouldBeTheSamePixels(master, LoadMaster(workspace, together));
+        (await FramesAsJsonAsync(together)).ShouldBe(frames);
+    }
+
+    private static async Task<string[]> FramesAsJsonAsync(GroupResult result)
+    {
+        var manifest = await StackManifest.TryReadAsync(StackManifest.PathFor(result.MasterFitsPath.ShouldNotBeNull()), TestContext.Current.CancellationToken);
+        return [.. manifest.ShouldNotBeNull().Frames.Select(static f => JsonSerializer.Serialize(f, StackManifestJsonContext.Default.ManifestFrame))];
     }
 }
