@@ -128,10 +128,11 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// repaired before the demosaic, as in its version 7. Version 11 (2026-12-27): so are those that went bad between the dark and the lights, as in its version 8. Version 12
     /// (2026-12-28): the sky that goes back, dew on the sensor and places without data, as in its version 9. Version 13 (2026-12-28, #455): as much of the dark as a light
     /// has, as in its version 10. Version 14 (2026-12-29, #590, #682): the flat by its night, and another program's finished masters, as in its version 11. Version 15
-    /// (2026-12-29): with a drizzle stated, the colours of a layer that cannot be drizzled lie on each other too, where they were left as the lights had them; and a layer
-    /// that follows another image stacks every frame of that one, where the gate and the cloud judge cut its frames a second time.</remarks>
+    /// (2026-12-29): no flat of another known filter, as in its version 12. 16 (2026-12-30): with a drizzle stated, the colours of a layer that cannot be drizzled lie on
+    /// each other too, where they were left as the lights had them; and a layer that follows another image stacks every frame of that one, where the gate and the cloud
+    /// judge cut its frames a second time.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 15, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 16, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

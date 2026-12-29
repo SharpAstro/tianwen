@@ -9,7 +9,7 @@ namespace TianWen.UI.Abstractions;
 // Calibrate's inspection (#1644) in the frame group panels, as docs/designs/workbench/Main.dc.html draws it. The Lights panel says what each
 // lights group takes for calibration and why; the Darks, Flats, Bias and Flat darks panels say which lights groups take them. Every word is
 // the Lib's (CalibrationInspection, the stack's own choice): a missing correction, or one taken that is not the lights' own (a flat of another
-// filter), is said in the warning colour with what fixes it, in words as well as colour.
+// telescope), is said in the warning colour with what fixes it, in words as well as colour.
 public sealed partial class WorkbenchScreen<TSurface>
 {
     private static bool IsCalibrationGroup(WorkbenchFrameGroup group) => group.Name is "Darks" or "Flats" or "Bias" or "Flat darks";
@@ -113,8 +113,9 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (taken.Count == 0)
         {
             nodes.Add(Words("Taken by no lights group", palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f));
-            nodes.Add(Words("The stack takes one master of each kind for a lights group, the nearest in temperature, gain and date, and refuses a dark of another gain or far from the lights' exposure, "
-                + "and any master of another camera or frame size. These lose to another set, do not fit, make no set of two frames, or are a correction the lights' CALSTAT say is already applied. "
+            nodes.Add(Words("The stack takes one master of each kind for a lights group: a dark or bias by its temperature, gain and date, a flat by its filter, telescope and date. It refuses a dark of "
+                + "another gain or far from the lights' exposure, a flat of another filter, and any master of another camera or frame size. "
+                + "These lose to another set, do not fit, make no set of two frames, or are a correction that the lights' CALSTAT says is already applied. "
                 + "They stay in the capture and calibrate no light.",
                 palette.DimText, FlowRoom.Panel, small));
             return nodes;

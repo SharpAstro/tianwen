@@ -17,9 +17,9 @@ namespace TianWen.Lib.Tests;
 /// <summary>
 /// Calibrate's inspection, headless (#1644). The master a lights group takes is the one the STACK takes (<see cref="StackCalibration"/>, which
 /// <see cref="StackingPipeline"/> runs on), never the dataset bake's: the in-memory tests read the words on synthetic headers, and the stack tests
-/// run the real pipeline on small FITS captures where the bake's rule and the stack's differ (another filter's flat, a dark of half the exposure,
-/// lights at two temperatures, no dark at all) or where there is a choice to get wrong (a warm flat of the night against a cold one weeks old, dark
-/// flats against a bias, another program's finished masters) and assert the inspection names the masters the stack's own log names.
+/// run the real pipeline on small FITS captures where the bake's rule and the stack's differ (a dark of half the exposure, lights at two
+/// temperatures, no dark at all) or where there is a choice to get wrong (a warm flat of the night against a cold one weeks old, another filter's flat,
+/// dark flats against a bias, another program's finished masters) and assert the inspection names the masters the stack's own log names.
 /// </summary>
 public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDisposable
 {
@@ -145,17 +145,22 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
-    public void AFlatOfAnotherFilterIsTakenAsTheStackTakesItAndSaidWithItsFix()
+    public void AFlatOfAnotherFilterIsTakenByNoLights_AndThatIsSaidWithItsFix()
     {
         var group = Group(Lights(filter: "Ha").Concat(Set(FrameType.Dark, "Darks", 4, 60)).Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "OIII")).Concat(Set(FrameType.Bias, "Bias", 4, 0)));
 
         var flat = group.Of(CalibrationRole.Flat);
-        flat.IsChosen.ShouldBeTrue("the stack prices another filter, it does not refuse it");
-        flat.Reasons.ShouldContain(static reason => reason.StartsWith("filter OIII, not the lights'", StringComparison.Ordinal));
-        flat.Fix.ShouldContain("Shoot flats for");
-        flat.NeedsAttention.ShouldBeTrue();
+        flat.State.ShouldBe(CalibrationState.Missing, "the stack refuses it, as the bake does");
+        flat.Summary.ShouldBe("no flat for H-Alpha: the flats here are for OIII, and another filter's dust and shading are not the lights'");
+        flat.Fix.ShouldStartWith("Shoot flats for H-Alpha on this optical train");
+        flat.Fix.ShouldContain("If that is the same filter under another name");
         group.NeedsAttention.ShouldHaveSingleItem().Role.ShouldBe(CalibrationRole.Flat);
-        group.Summary.ShouldContain("flat (not the lights' own)");
+        group.Summary.ShouldBe("takes dark; no flat");
+
+        // Flats of the right filter that cannot be taken for another reason are not said to be another filter's.
+        var others = Group(Lights(filter: "Ha").Concat(Set(FrameType.Flat, "Flats", 4, 2, filter: "Ha").Select(static flat => flat with { Width = 50 })));
+        others.Of(CalibrationRole.Flat).Summary.ShouldContain("none of the 1 flat set(s) is of the lights' camera and frame size");
+        others.Of(CalibrationRole.Flat).Fix.ShouldNotContain("under another name");
     }
 
     [Fact]
@@ -279,7 +284,7 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
 
     // ---- The stack's own pick, read off its log, against the inspection's ----
 
-    public static TheoryData<string> Captures() => ["another filter's flat", "a warm flat of the night against a cold one weeks old", "a dark of half the exposure", "lights at two temperatures", "no dark, a bias",
+    public static TheoryData<string> Captures() => ["another filter's flat", "another program's flat of another filter", "a warm flat of the night against a cold one weeks old", "a dark of half the exposure", "lights at two temperatures", "no dark, a bias",
         "warm flats with dark flats a degree off and a bias at their own", "another program's masters"];
 
     // Writes a capture whose calibration the bake's rule (CalibrationResolver.Choose) and the stack's would answer differently, or where there is a choice to get wrong.
@@ -288,10 +293,15 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
         switch (capture)
         {
             case "another filter's flat":
-                // Choose refuses another stated filter; the stack divides by it.
+                // Neither divides by it; until 2026-12-29 the stack did.
                 WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "Ha");
                 WriteSet(root, "DARK", FrameType.Dark, 3, 60, -10);
                 WriteSet(root, "FLAT", FrameType.Flat, 3, 2, -10, "OIII");
+                break;
+            case "another program's flat of another filter":
+                WriteSet(root, "LIGHT", FrameType.Light, 5, 60, -10, "Ha");
+                WriteSet(root, "DARK", FrameType.Dark, 3, 60, -10);
+                WriteSet(root, "MASTER", FrameType.Flat, 1, 2, -10, "OIII", finished: true);
                 break;
             case "a warm flat of the night against a cold one weeks old":
                 // Both rank by days first (CalibrationResolver.FlatRank); until 2026-12-29 the stack took the cold one.
@@ -454,6 +464,12 @@ public sealed class CalibrationCoverageTests(ITestOutputHelper output) : IDispos
         // The choice itself, where there is one to get wrong.
         switch (capture)
         {
+            case "another filter's flat" or "another program's flat of another filter":
+                inspection.Groups.Single().Of(CalibrationRole.Flat).IsMissing.ShouldBeTrue();
+                log.Messages.ShouldContain(static message => message.Contains("no flat for the lights' filter (HydrogenAlpha)", StringComparison.Ordinal)
+                    && message.Contains("the flats here are for OxygenIII", StringComparison.Ordinal)
+                    && message.Contains("--expect <old name> --overwrite-existing", StringComparison.Ordinal), "a night that goes without its flat says so, why, and how to rename a filter");
+                break;
             case "a warm flat of the night against a cold one weeks old":
                 inspection.Groups.Single().Of(CalibrationRole.Flat).Name.ShouldContain("5 °C");
                 break;
