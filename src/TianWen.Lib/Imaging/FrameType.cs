@@ -107,8 +107,8 @@ public static class FrameTypeEx
         /// <summary>True when a FITS IMAGETYP / FRAMETYP value denotes a MASTER calibration frame (an
         /// already-integrated dark / flat / bias, e.g. N.I.N.A.'s "MASTERDARK" or Astro Pixel
         /// Processor's master output) rather than a raw sub. Surfaced on
-        /// <see cref="ImageMeta.IsMaster"/> so the dataset builder can ingest a foreign master
-        /// directly (no &gt;=2-raw rebuild) while the stacker skips masters to stay raw-only.</summary>
+        /// <see cref="ImageMeta.IsMaster"/> so the dataset builder and the stacker take a foreign master
+        /// as it is (no &gt;=2-raw rebuild) and never combine it with raw subs.</summary>
         public static bool IsMasterFITSValue(string value) =>
             value is not null
             && value.Replace("-", "").Replace(" ", "").StartsWith("MASTER", StringComparison.OrdinalIgnoreCase);

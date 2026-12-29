@@ -20,12 +20,26 @@ internal sealed record MasterSet(MasterGroupKey Key, CalibrationEpochs.Calibrati
     public List<FrameInfo> Frames => Set.Frames;
 
     /// <summary>For a flat: the set whose master is taken out of each flat before it is normalised (<see cref="StackCalibration.PlanFlats"/>);
-    /// null for another kind, and for a flat no bias or dark flat fits.</summary>
+    /// null for another kind, for a flat no bias or dark flat fits, and for a finished one (<see cref="IsFinished"/>), whose program took it out.</summary>
     public MasterSet? Pedestal { get; init; }
+
+    /// <summary>The set is one finished master of another program (<see cref="StackCalibration.PlanFinished"/>, #682): its one frame IS the
+    /// master, brought to the raw frames' scale (<see cref="FinishedMaster"/>) and never combined with another.</summary>
+    public bool IsFinished { get; init; }
+
+    /// <summary>For a finished master: the full scale of the raw frames it goes onto, which one stored from 0 to 1 is brought back to. Null
+    /// where they have none (they are stored as fractions themselves), or none is of its camera and size.</summary>
+    public float? RawFullScale { get; init; }
+
+    /// <summary>What the frames were taken through: the whole optical train for a flat, the camera alone for another kind.</summary>
+    public CalibrationResolver.CalTrain Train => CalibrationResolver.CalTrain.ForFrame(Frames[0]);
+
+    /// <summary>How many raw frames are in the master: the set's own, or what a finished master's header counts (1 where it does not say).</summary>
+    public int RawFrames => IsFinished ? Math.Max(Frames[0].StackedFrameCount, 1) : Frames.Count;
 
     /// <summary>
     /// The date the built master carries (<see cref="MasterFrameBuilder"/> seeds its meta from the first frame it reads),
-    /// which <see cref="StackCalibration.Match{T}"/> prices against the lights.
+    /// which <see cref="StackCalibration.Match"/> prices against the lights.
     /// </summary>
     public DateTimeOffset Date => Frames[0].Meta.ExposureStartTime;
 
@@ -66,7 +80,7 @@ internal sealed record LightGroupPlan(
     IReadOnlyList<LightSubGroup> Ghosts);
 
 /// <summary>
-/// What one lights group takes (<see cref="StackCalibration.ChooseFor{T}"/>): the index of the dark, flat and bias in
+/// What one lights group takes (<see cref="StackCalibration.ChooseFor"/>): the index of the dark, flat and bias in
 /// their pools, or -1 for none, and what the lights' CALSTAT already say.
 /// </summary>
 /// <param name="PreCalibrated">The corrections the lights' own software already applied, none of which is applied again.</param>
@@ -91,8 +105,9 @@ internal readonly record struct GroupCalibrationChoice(CalibrationApplied PreCal
 /// <remarks>
 /// <para>This is the stack's rule, not the dataset bake's (<see cref="CalibrationResolver.Choose"/>): the stack never
 /// scales a dark (a dark of another exposure inside <see cref="CalibrationResolver.ExposureCompatible"/>'s band goes on
-/// as it is), lets a bias stand in for the pedestal only when no dark matched, and prices a flat of another filter
-/// (+1000) rather than refusing it. The gates and penalties it adds up are the resolver's own.</para>
+/// as it is), lets a bias stand in for the pedestal only when no dark matched, and ranks a flat of another filter or
+/// another telescope last rather than refusing it. The gates, the penalties and the order of the flats
+/// (<see cref="CalibrationResolver.FlatRank"/>) are the resolver's own.</para>
 /// </remarks>
 internal static class StackCalibration
 {
@@ -100,8 +115,116 @@ internal static class StackCalibration
     public const int MinSubGroupFrames = 4;
 
     /// <summary>
-    /// The sets the stack builds a master of from <paramref name="frames"/> (one kind of calibration frame): one per camera,
-    /// epoch and temperature run (<see cref="CalibrationEpochs.SplitSets"/>), flat runs joined by folder, and only sets of
+    /// How much further from the lights a finished master of another program counts than its date says, in days. Half a day: enough that the raw
+    /// frames of its own night go before it whatever hour its card gives, and too little to put raw frames of another week before it.
+    /// </summary>
+    internal const double FinishedMasterDays = 0.5;
+
+    /// <summary>
+    /// Every set of a capture there can be a master of, by kind: what <see cref="StackingPipeline"/> and Calibrate's inspection both choose
+    /// from, so the two cannot differ.
+    /// </summary>
+    /// <param name="Biases">The bias sets.</param>
+    /// <param name="Darks">The dark sets.</param>
+    /// <param name="DarkFlats">The dark-flat sets.</param>
+    /// <param name="Flats">The flat sets, each with its pedestal.</param>
+    public sealed record Sets(List<MasterSet> Biases, List<MasterSet> Darks, List<MasterSet> DarkFlats, List<MasterSet> Flats)
+    {
+        /// <summary>The sets of every kind, in the order their masters are built.</summary>
+        public IEnumerable<MasterSet> All => Biases.Concat(Darks).Concat(DarkFlats).Concat(Flats);
+    }
+
+    /// <summary>The <see cref="Sets"/> of a capture: its raw calibration frames combined, and beside them each finished master.</summary>
+    /// <param name="byType">The capture's raw frames by kind, the lights among them.</param>
+    /// <param name="finished">The finished masters of another program the scan found (<see cref="StackingPipeline.FrameScan.Masters"/>).</param>
+    public static Sets PlanSets(IReadOnlyDictionary<FrameType, List<FrameInfo>> byType, IReadOnlyList<FrameInfo> finished)
+    {
+        // What a finished master goes onto, first: the flats for a dark flat, the lights for any other; then whatever else the camera took.
+        List<MasterSet> Finished(FrameType kind)
+        {
+            var onto = kind is FrameType.DarkFlat ? FrameType.Flat : FrameType.Light;
+            return PlanFinished(finished, kind, [.. byType.OrderBy(each => each.Key != onto).SelectMany(static each => each.Value)]);
+        }
+
+        // The raw sets first: where two tie, the first stands.
+        List<MasterSet> Of(FrameType kind) => [.. PlanMasters(byType.GetValueOrDefault(kind)), .. Finished(kind)];
+        var (biases, darks, darkFlats) = (Of(FrameType.Bias), Of(FrameType.Dark), Of(FrameType.DarkFlat));
+        return new Sets(biases, darks, darkFlats, [.. PlanFlats(byType.GetValueOrDefault(FrameType.Flat), biases, darks, darkFlats), .. Finished(FrameType.Flat)]);
+    }
+
+    /// <summary>
+    /// <paramref name="sets"/> without the finished masters that no group of <paramref name="lights"/> and no flat takes. Most lie beside the raw
+    /// frames they were made of and lose to them, and one that nothing takes is not worth its reading. What the groups take stays the same.
+    /// </summary>
+    public static Sets OnlyTaken(Sets sets, IReadOnlyList<FrameInfo>? lights, StackingOptions options)
+    {
+        var taken = new HashSet<MasterSet>(sets.Flats.Select(static flat => flat.Pedestal).OfType<MasterSet>(), ReferenceEqualityComparer.Instance);
+        foreach (var group in lights is { Count: > 0 } ? PlanLightGroups(lights, options).SubGroups : [])
+        {
+            var choice = ChooseFor(group.Frames, group.Key.CalibrationKey, sets.Darks, sets.Flats, sets.Biases, options.RequireGainMatch);
+            foreach (var (pool, at) in new[] { (sets.Darks, choice.Dark), (sets.Flats, choice.Flat), (sets.Biases, choice.Bias), (sets.Darks, choice.DefectDark), (sets.Darks, choice.DefectDarkAcross) })
+            {
+                if (at >= 0)
+                {
+                    taken.Add(pool[at]);
+                }
+            }
+        }
+
+        List<MasterSet> Of(List<MasterSet> pool) => [.. pool.Where(set => !set.IsFinished || taken.Contains(set))];
+        return new Sets(Of(sets.Biases), Of(sets.Darks), Of(sets.DarkFlats), Of(sets.Flats));
+    }
+
+    /// <summary>
+    /// The finished masters among <paramref name="finished"/> of kind <paramref name="kind"/>, each a set of its own (<see cref="MasterSet.IsFinished"/>).
+    /// </summary>
+    /// <remarks>
+    /// Two things a finished master's own header does not say reliably are taken from a raw frame of its camera and size, which it lies on photosite
+    /// by photosite. Its scale: Astro Pixel Processor stores a dark from 0 to 1. And its colour pattern: the same program repeats the pattern a capture
+    /// program stated and drops the offset stated beside it, so three of the owner's flats say GBRG over an RGGB sensor (2026-12-29). The rows need
+    /// nothing: of 51 of its flats held against raw ones of their camera, every one lay as they do, most without a <c>ROWORDER</c> card.
+    /// </remarks>
+    /// <param name="finished">Finished masters of any kind.</param>
+    /// <param name="kind">The kind asked for.</param>
+    /// <param name="raw">The capture's raw frames, those the master goes onto first.</param>
+    public static List<MasterSet> PlanFinished(IReadOnlyList<FrameInfo> finished, FrameType kind, IReadOnlyList<FrameInfo> raw)
+    {
+        var planned = new List<MasterSet>();
+        foreach (var file in finished.Where(file => file.FrameType == kind).OrderBy(static file => file.Path, StringComparer.Ordinal))
+        {
+            var key = MasterGroupKey.FromFrame(file);
+            var onto = raw.FirstOrDefault(frame => MasterGroupKey.FromFrame(frame) is var of && CalibrationResolver.DimensionCompatible(key, of) && CalibrationResolver.CameraCompatible(key, of));
+            var frame = onto is null ? file : file with { Meta = file.Meta with { BayerOffsetX = onto.Meta.BayerOffsetX, BayerOffsetY = onto.Meta.BayerOffsetY } };
+            var date = file.Meta.ExposureStartTime;
+            planned.Add(new MasterSet(key, new CalibrationEpochs.CalibrationSet(date, date, key.TemperatureC, [frame], ""), $"master_{key.Slug()}_finished.fits")
+            {
+                IsFinished = true,
+                RawFullScale = onto?.BitDepth.UnsignedFullScale is { } full ? (float)full : null,
+            });
+        }
+
+        return EachUnderItsOwnName(planned);
+    }
+
+    // Two sets under one file name would write their masters one over the other, on a disk that does not tell capitals apart as on one that does.
+    private static List<MasterSet> EachUnderItsOwnName(List<MasterSet> planned)
+    {
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < planned.Count; i++)
+        {
+            var name = Path.GetFileNameWithoutExtension(planned[i].FileName);
+            for (var n = 2; !taken.Add(planned[i].FileName); n++)
+            {
+                planned[i] = planned[i] with { FileName = $"{name}-{n}.fits" };
+            }
+        }
+
+        return planned;
+    }
+
+    /// <summary>
+    /// The sets the stack builds a master of from <paramref name="frames"/> (one kind of raw calibration frame): one per camera (and, for
+    /// flats, telescope), epoch and temperature run (<see cref="CalibrationEpochs.SplitSets"/>), flat runs joined by folder, and only sets of
     /// two frames or more. Flats go through <see cref="PlanFlats"/>, which gives each its pedestal.
     /// </summary>
     /// <param name="frames">The frames of one kind; null or empty for none.</param>
@@ -116,8 +239,10 @@ internal static class StackCalibration
 
         // Temperature is left out of the grouping key and decided per set, by run rather than by
         // degree (CalibrationEpochs.SplitSets, the rule the dataset resolver groups by too).
-        var sets = new List<(bool Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
-        foreach (var group in frames.GroupBy(CalibrationEpochs.SetGroupKey))
+        // What a flat was taken through is part of what it is: two telescopes behind one camera share every
+        // other field of the key and neither vignetting nor dust.
+        var sets = new List<(CalibrationResolver.CalTrain Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
+        foreach (var group in frames.GroupBy(static frame => (Key: CalibrationEpochs.SetGroupKey(frame), Train: CalibrationResolver.CalTrain.ForFrame(frame))))
         {
             // One master per EPOCH (task #25): a config whose library was re-shot years later must
             // not blend both shoots into one master -- epoch merging attenuates recently-emerged
@@ -128,7 +253,7 @@ internal static class StackCalibration
             // master rather than one per degree it crossed.
             foreach (var set in CalibrationEpochs.SplitSets(group.ToList()))
             {
-                sets.Add((false, group.Key with { TemperatureC = set.TemperatureC }, set));
+                sets.Add((group.Key.Train, group.Key.Key with { TemperatureC = set.TemperatureC }, set));
             }
         }
 
@@ -144,26 +269,30 @@ internal static class StackCalibration
         }
 
         // The name says the configuration and not the camera, so two cameras' sets of one configuration would write one file, each over
-        // the other: then, and only then, each is named by its camera too.
+        // the other: then, and only then, each is named by its camera too. And two telescopes' flats of one camera by the whole train.
         for (var i = 0; i < planned.Count; i++)
         {
             var (key, set, _) = planned[i];
-            if (planned.Any(other => other.Key.Camera != key.Camera && other.Key.Slug() == key.Slug() && other.Set.EpochSuffix == set.EpochSuffix))
+            var train = planned[i].Train;
+            var alike = planned.Where(other => other.Key.Slug() == key.Slug() && other.Set.EpochSuffix == set.EpochSuffix && other.Train != train).ToList();
+            if (alike.Count > 0)
             {
-                planned[i] = planned[i] with { FileName = $"master_{key.Slug()}{key.CameraSuffix}{pathSuffix}{set.EpochSuffix}.fits" };
+                var of = alike.Exists(other => other.Key.Camera == key.Camera) ? train.SlugSuffix() : key.CameraSuffix;
+                planned[i] = planned[i] with { FileName = $"master_{key.Slug()}{of}{pathSuffix}{set.EpochSuffix}.fits" };
             }
         }
 
-        return planned;
+        return EachUnderItsOwnName(planned);
     }
 
     /// <summary>
     /// The flat sets the stack builds a master of, each with the set whose master is its pedestal (<see cref="MasterSet.Pedestal"/>), matched
     /// against the FLAT's own key and date and never a light's: the offset being removed is the one this flat was recorded with. One pool of
-    /// biases, dark flats and exposure-gated darks, because <see cref="Match{T}"/>'s exposure term is the physics of the choice: the error a
-    /// candidate leaves is the thermal signal over |t_cand - t_flat|, so an exposure-matched dark flat (gap ~0) beats a bias (gap = t_flat),
-    /// while a lone mismatched dark flat loses to a good bias instead of injecting thermal signal and glow the flat never gathered. Over a
-    /// pool of biases alone that term is a constant, so temperature decides.
+    /// biases, dark flats and exposure-gated darks, ranked by the error each would leave
+    /// (<see cref="CalibrationResolver.FlatPedestalScore"/>, the dataset bake's own): an exposure-matched dark flat beats a bias, a few
+    /// degrees apart or not, while a lone mismatched one loses to a good bias instead of injecting thermal signal and glow the flat never
+    /// gathered. Until 2026-12-29 the stack charged ten a degree here, so for flats shot with the cooler off a bias one degree nearer went
+    /// before the dark flats shot beside them.
     /// </summary>
     /// <param name="flats">The flat frames; null or empty for none.</param>
     /// <param name="biases">The bias sets.</param>
@@ -177,7 +306,7 @@ internal static class StackCalibration
         return [.. PlanMasters(flats, FlatSuffix(biases.Count > 0, darkFlats.Count > 0 || pedestalDarks.Count > 0)).Select(flat =>
         {
             var pool = PedestalPool(flat.Key, biases, darkFlats, pedestalDarks, static set => set.Key);
-            var pedestal = Match(pool, static set => set.Key, static set => set.Date, flat.Key, StackingPipeline.MasterMatchKind.FlatPedestal, flat.Date);
+            var pedestal = Match(pool, flat.Key, StackingPipeline.MasterMatchKind.FlatPedestal, flat.Date);
             return pedestal < 0 ? flat : flat with { Pedestal = pool[pedestal] };
         })];
     }
@@ -217,31 +346,87 @@ internal static class StackCalibration
         return candidates;
     }
 
+    /// <summary>How far a flat lies from the lights of a group, in days.</summary>
+    /// <param name="Nearest">From the light nearest to it; 0 for one within the span the flats were shot in.</param>
+    /// <param name="Farthest">From the light farthest from it.</param>
+    /// <param name="Ranked">What the flats are ranked by (<see cref="DaysFrom"/>).</param>
+    public readonly record struct FlatDays(double Nearest, double Farthest, double Ranked);
+
     /// <summary>
-    /// The best of <paramref name="candidates"/> for <paramref name="lightKey"/>, by the index it has there; -1 for none.
-    /// The gates and penalties are the dataset resolver's own (<see cref="CalibrationResolver"/>), so the two paths'
+    /// Days between the flat of <paramref name="flat"/> and each of <paramref name="lights"/>; null where the flat or every light is undated. A
+    /// group of several nights takes one flat, and it should be the one of the night most of its lights are of. So the flats are ranked by the
+    /// square of the mean square root of the days: for one night that is the days themselves, and over several the flat of one of them goes
+    /// before a flat that lies between two and is neither's, which a plain mean puts level with it.
+    /// </summary>
+    public static FlatDays? DaysFrom(MasterSet flat, IReadOnlyList<FrameInfo> lights)
+    {
+        var (nearest, farthest, roots, dated) = (double.PositiveInfinity, 0.0, 0.0, 0);
+        foreach (var light in lights)
+        {
+            if (CalibrationResolver.DaysFromSpan(flat.Set.Start, flat.Set.End, light.Meta.ExposureStartTime) is { } days)
+            {
+                (nearest, farthest, roots, dated) = (Math.Min(nearest, days), Math.Max(farthest, days), roots + Math.Sqrt(days), dated + 1);
+            }
+        }
+
+        return dated > 0 ? new FlatDays(nearest, farthest, roots / dated * (roots / dated)) : null;
+    }
+
+    /// <summary>
+    /// The flat of <paramref name="flats"/> the lights take, by its index; -1 for none: the first in <see cref="CalibrationResolver.FlatRank"/>'s
+    /// order, the dataset bake's own. Only another camera's or another frame size's is refused. Ties break by ordinal slug, then by place, and
+    /// the raw sets stand before the finished ones.
+    /// </summary>
+    /// <remarks>Until 2026-12-29 (#590) the stack charged a flat ten a degree away from the lights and one a YEAR, so a cold flat of last
+    /// season went before the night's own, shot with the cooler off: worked out over the owner's archive, on 23 of the 51 nights that have
+    /// more than one flat of their camera and filter, where it left 0.27 % rms in the middle and 1.7 % at the worst.</remarks>
+    public static int BestFlat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
+    {
+        var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
+        var best = -1;
+        var bestRank = default(CalibrationResolver.FlatRank);
+        for (var i = 0; i < flats.Count; i++)
+        {
+            var flat = flats[i];
+            if (!CalibrationResolver.DimensionCompatible(flat.Key, lightKey) || !CalibrationResolver.CameraCompatible(flat.Key, lightKey))
+            {
+                continue;
+            }
+
+            var days = DaysFrom(flat, lights)?.Ranked;
+            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, flat.IsFinished ? days + FinishedMasterDays : days, lightKey, lightTrain);
+            var order = best < 0 ? -1 : rank.CompareTo(bestRank);
+            if (order < 0 || (order == 0 && string.CompareOrdinal(flat.Key.Slug(), flats[best].Key.Slug()) < 0))
+            {
+                (best, bestRank) = (i, rank);
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// The best of <paramref name="candidates"/> for <paramref name="lightKey"/>, by the index it has there; -1 for none. A flat for lights is
+    /// <see cref="BestFlat"/>'s choice, not this one's. The gates and penalties are the dataset resolver's own (<see cref="CalibrationResolver"/>), so the two paths'
     /// arithmetic cannot drift: until 2026-08-17 the stack never consulted gain, offset, filter or capture date at all,
     /// so a g252 dark silently calibrated g121 lights whenever it won on temperature and exposure, and a mislabeled 6.7 s
     /// dark flat could calibrate 60 s lights when it was the only candidate. Ties break by ordinal slug, never by order.
     /// </summary>
-    /// <param name="candidates">The masters, or the sets they are built of.</param>
-    /// <param name="keyOf">A candidate's key.</param>
-    /// <param name="dateOf">The date a candidate's master carries.</param>
+    /// <param name="candidates">The sets the masters are built of.</param>
     /// <param name="lightKey">What is calibrated (a lights group's key, or a flat's for its pedestal).</param>
     /// <param name="kind">What the master is matched for.</param>
     /// <param name="targetDate">The date of what is calibrated.</param>
     /// <param name="requireGainMatch">A dark or bias of another gain is refused (the stack's setting).</param>
-    public static int Match<T>(
-        IReadOnlyList<T> candidates, Func<T, MasterGroupKey> keyOf, Func<T, DateTimeOffset> dateOf,
-        MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
+    public static int Match(
+        IReadOnlyList<MasterSet> candidates, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
     {
         var best = -1;
         MasterGroupKey? bestKey = null;
         var bestScore = double.PositiveInfinity;
         for (var i = 0; i < candidates.Count; i++)
         {
-            var key = keyOf(candidates[i]);
-            if (Score(key, dateOf(candidates[i]), lightKey, kind, targetDate, requireGainMatch) is not { } score)
+            var key = candidates[i].Key;
+            if (Score(candidates[i], lightKey, kind, targetDate, requireGainMatch) is not { } score)
             {
                 continue;
             }
@@ -260,14 +445,14 @@ internal static class StackCalibration
 
     // The dark that says which photosites are hot where none can be subtracted, by the dataset's own rule (CalibrationResolver.DefectDarkPenalty); with one known, only of those asked beside it
     // (CalibrationResolver.IsAskedAcross). -1 for none.
-    private static int DefectDarkOf<T>(IReadOnlyList<T> darks, Func<T, MasterGroupKey> keyOf, Func<T, DateTimeOffset> dateOf, MasterGroupKey lightKey, DateTimeOffset lightDate, int known = -1)
+    private static int DefectDarkOf(IReadOnlyList<MasterSet> darks, MasterGroupKey lightKey, DateTimeOffset lightDate, int known = -1)
     {
         var (best, least) = (-1, double.PositiveInfinity);
         for (var i = 0; i < darks.Count; i++)
         {
-            if ((known < 0 || CalibrationResolver.IsAskedAcross(keyOf(darks[i]), dateOf(darks[i]), dateOf(darks[known]), lightKey, lightDate))
-                && CalibrationResolver.DefectDarkPenalty(keyOf(darks[i]), dateOf(darks[i]), lightKey, lightDate) is { } penalty
-                && (penalty < least || (penalty == least && string.CompareOrdinal(keyOf(darks[i]).Slug(), keyOf(darks[best]).Slug()) < 0)))
+            if ((known < 0 || CalibrationResolver.IsAskedAcross(darks[i].Key, darks[i].Date, darks[known].Date, lightKey, lightDate))
+                && CalibrationResolver.DefectDarkPenalty(darks[i].Key, darks[i].Date, lightKey, lightDate) is { } penalty
+                && (penalty < least || (penalty == least && string.CompareOrdinal(darks[i].Key.Slug(), darks[best].Key.Slug()) < 0)))
             {
                 (best, least) = (i, penalty);
             }
@@ -276,11 +461,12 @@ internal static class StackCalibration
     }
 
     /// <summary>
-    /// What <see cref="Match{T}"/> prices a candidate at (lower is better), or null when a gate refuses it: the dimensions and
+    /// What <see cref="Match"/> prices a candidate at (lower is better), or null when a gate refuses it: the dimensions and
     /// the camera always; for a dark the exposure band and the gain; for a bias the gain.
     /// </summary>
-    public static double? Score(MasterGroupKey key, DateTimeOffset date, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
+    public static double? Score(MasterSet candidate, MasterGroupKey lightKey, StackingPipeline.MasterMatchKind kind, DateTimeOffset targetDate, bool requireGainMatch = true)
     {
+        var (key, date) = (candidate.Key, candidate.Date);
         // Another body's amp glow, hot pixels and dust are not this one's, whatever sensor they share: until 2026-12-22 the stack took such
         // a dark while the import page, which asks the resolver, said there was none.
         if (!CalibrationResolver.DimensionCompatible(key, lightKey) || !CalibrationResolver.CameraCompatible(key, lightKey))
@@ -304,23 +490,22 @@ internal static class StackCalibration
             return null;
         }
 
+        // A finished master stands behind the raw frames of its own day, whichever hour its card gives (FinishedMasterDays).
+        var finished = candidate.IsFinished ? FinishedMasterDays / 365.25 * CalibrationResolver.TimePenaltyPerYear : 0.0;
+        if (kind is StackingPipeline.MasterMatchKind.FlatPedestal)
+        {
+            return CalibrationResolver.FlatPedestalScore(key, date, lightKey, targetDate) + finished;
+        }
+
         return CalibrationResolver.TempPenalty(key, lightKey) * 10.0
             + CalibrationResolver.GainPenalty(key, lightKey)
             + CalibrationResolver.TimePenalty(date, targetDate)
-            + kind switch
-            {
-                // A flat's exposure says nothing about its dust; its filter says everything.
-                StackingPipeline.MasterMatchKind.Flat => key.SameFilterAs(lightKey) ? 0.0 : OtherFilterPenalty,
-                // Charging a bias for its exposure difference would price in the one thing a
-                // bias is defined by. Offset still counts -- it is what a bias measures.
-                StackingPipeline.MasterMatchKind.Bias => CalibrationResolver.OffsetPenalty(key, lightKey),
-                _ => Math.Abs((key.Exposure - lightKey.Exposure).TotalSeconds)
-                    + (kind is StackingPipeline.MasterMatchKind.Dark ? CalibrationResolver.OffsetPenalty(key, lightKey) : 0.0),
-            };
+            + CalibrationResolver.OffsetPenalty(key, lightKey)
+            + finished
+            // Charging a bias for its exposure difference would price in the one thing a
+            // bias is defined by. Offset still counts -- it is what a bias measures.
+            + (kind is StackingPipeline.MasterMatchKind.Dark ? Math.Abs((key.Exposure - lightKey.Exposure).TotalSeconds) : 0.0);
     }
-
-    /// <summary>What a flat of another filter costs: a price, not a refusal, so a group with no flat of its filter is divided by another's.</summary>
-    public const double OtherFilterPenalty = 1000.0;
 
     /// <summary>
     /// The dark, flat and bias one lights group takes from the pools, as the stack takes them. The CALSTAT read guard
@@ -328,32 +513,29 @@ internal static class StackCalibration
     /// the master dark was built with no bias taken out, so it carries the pedestal. WITHOUT a dark the bias stands in,
     /// because otherwise nothing removes the pedestal before the flat divides.
     /// </summary>
-    /// <param name="lights">The group's lights; the first one's date is the group's.</param>
+    /// <param name="lights">The group's lights; the first one's date is the group's, but for the flat (<see cref="DaysFrom"/>).</param>
     /// <param name="calKey">The group's calibration key.</param>
-    /// <param name="darks">The dark masters (or sets).</param>
-    /// <param name="flats">The flat masters (or sets).</param>
-    /// <param name="biases">The bias masters (or sets).</param>
-    /// <param name="keyOf">A candidate's key.</param>
-    /// <param name="dateOf">The date a candidate's master carries.</param>
+    /// <param name="darks">The dark sets.</param>
+    /// <param name="flats">The flat sets.</param>
+    /// <param name="biases">The bias sets.</param>
     /// <param name="requireGainMatch">The stack's setting.</param>
-    public static GroupCalibrationChoice ChooseFor<T>(
+    public static GroupCalibrationChoice ChooseFor(
         IReadOnlyList<FrameInfo> lights, MasterGroupKey calKey,
-        IReadOnlyList<T> darks, IReadOnlyList<T> flats, IReadOnlyList<T> biases,
-        Func<T, MasterGroupKey> keyOf, Func<T, DateTimeOffset> dateOf, bool requireGainMatch)
+        IReadOnlyList<MasterSet> darks, IReadOnlyList<MasterSet> flats, IReadOnlyList<MasterSet> biases, bool requireGainMatch)
     {
         var groupDate = lights[0].Meta.ExposureStartTime;
         var preCalibrated = PreCalibration.Across(lights, out var mixed);
         var dark = preCalibrated.HasFlag(CalibrationApplied.Dark)
             ? -1
-            : Match(darks, keyOf, dateOf, calKey, StackingPipeline.MasterMatchKind.Dark, groupDate, requireGainMatch);
+            : Match(darks, calKey, StackingPipeline.MasterMatchKind.Dark, groupDate, requireGainMatch);
         var flat = preCalibrated.HasFlag(CalibrationApplied.Flat)
             ? -1
-            : Match(flats, keyOf, dateOf, calKey, StackingPipeline.MasterMatchKind.Flat, groupDate);
-        var defects = dark < 0 ? DefectDarkOf(darks, keyOf, dateOf, calKey, groupDate) : -1;
+            : BestFlat(flats, lights, calKey);
+        var defects = dark < 0 ? DefectDarkOf(darks, calKey, groupDate) : -1;
         var known = dark < 0 ? defects : dark;
-        var choice = new GroupCalibrationChoice(preCalibrated, mixed, dark, flat, -1, defects, known < 0 ? -1 : DefectDarkOf(darks, keyOf, dateOf, calKey, groupDate, known));
+        var choice = new GroupCalibrationChoice(preCalibrated, mixed, dark, flat, -1, defects, known < 0 ? -1 : DefectDarkOf(darks, calKey, groupDate, known));
         return dark < 0 && !choice.PedestalAlreadyOut
-            ? choice with { Bias = Match(biases, keyOf, dateOf, calKey, StackingPipeline.MasterMatchKind.Bias, groupDate, requireGainMatch) }
+            ? choice with { Bias = Match(biases, calKey, StackingPipeline.MasterMatchKind.Bias, groupDate, requireGainMatch) }
             : choice;
     }
 

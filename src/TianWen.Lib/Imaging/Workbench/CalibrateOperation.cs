@@ -102,10 +102,12 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-12-22): a frame that states no <c>IMAGETYP</c> is what its folder's name says
     /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
-    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>).</remarks>
+    /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>). Version 3 (2026-12-29, #590, #682): a flat's
+    /// own offset is chosen by the heat each candidate would leave in it, two telescopes' flats never share a master, and another program's
+    /// finished master that something here takes is among them (<see cref="Calibration.FinishedMaster"/>).</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "Calibrate",
         Verb: "stack",
         OperationOutputKind.Finding,
@@ -115,7 +117,7 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
             new OperationSetting("reassign", "The kinds set by hand for files of the folder.") { Label = "Kinds set by hand" },
         ])
     {
-        Summary = "Combines the darks, flats and bias frames into masters, once: the steps after it take each master instead of building it again.",
+        Summary = "Combines the darks, flats and bias frames into masters, once: the steps after it take each master instead of building it again. A finished master of another program is taken as it is.",
         TakesFrameSet = true,
         FileEnding = ".json",
     };

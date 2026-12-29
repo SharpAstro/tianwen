@@ -178,4 +178,7 @@ public sealed record ScanSummary(
 
     /// <summary>Frames that state no kind and were taken for what their folder's name says (<see cref="FrameInfo.KindFolder"/>).</summary>
     public int KindsFromFolders { get; init; }
+
+    /// <summary>Finished calibration masters of another program found beside the frames (<see cref="FrameInfo.IsMaster"/>); not among <see cref="FramesScanned"/>.</summary>
+    public int FinishedMasters { get; init; }
 }

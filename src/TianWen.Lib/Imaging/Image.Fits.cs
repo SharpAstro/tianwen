@@ -512,6 +512,28 @@ public partial class Image
     /// <summary>The card a file says its samples are on a unit scale with, whatever its peak (<see cref="ImageMeta.UnitReferred"/>, #2504).</summary>
     internal const string UnitReferredCard = "UNITREF";
 
+    /// <summary>The card Astro Pixel Processor (APP) says the kind of a calibration master in.</summary>
+    private const string AppMasterCard = "CALFRAME";
+
+    /// <summary>
+    /// The filter a file names. On a calibration master of APP (it carries <see cref="AppMasterCard"/>) <c>FILTER</c> holds APP's own channel
+    /// where the capture named none, and <c>FILT-1</c> the same word where there is no <c>FILTER</c>. A channel of one colour or line
+    /// (<c>Luminance</c>, <c>H-Alpha</c>) is a filter; <c>RGB</c>, <c>MONO</c> and <c>all channels</c> say which camera it was and are none: read as a
+    /// name, a colour camera's flat was another filter's to every light that does name one.
+    /// </summary>
+    private static string? ReadFilterName(Header header)
+    {
+        var stated = header.GetStringValue("FILTER");
+        if (!header.ContainsKey(AppMasterCard))
+        {
+            return stated;
+        }
+
+        static string? Named(string? channel) => channel?.Trim().Replace('_', ' ').ToUpperInvariant() is null or "" or "RGB" or "MONO" or "ALL CHANNELS" ? null : channel;
+        // One master of several filters (FILTNUM above 1) is no one filter's.
+        return Named(stated) ?? (header.GetIntValue("FILTNUM", 1) == 1 ? Named(header.GetStringValue("FILT-1")) : null);
+    }
+
     // Shared metadata parse: pulled out of TryReadFitsFile so the header-only
     // path uses the same logic. Min/max value computation stays in the pixel
     // read path because the header DATAMIN/DATAMAX fields are often missing or
@@ -575,21 +597,33 @@ public partial class Image
                 _ => FrameCounterSource.Software,
             };
         var focusPos = hdu.Header.GetIntValue("FOCUSPOS", hdu.Header.GetIntValue("FOCPOS", FocuserPositions.None));
-        var filterName = hdu.Header.GetStringValue("FILTER");
+        var filterName = ReadFilterName(hdu.Header);
         var filterClassName = hdu.Header.GetStringValue("FILTCLAS");
         var sensorModel = hdu.Header.GetStringValue("SENSOR") ?? "";
         var readoutMode = hdu.Header.GetStringValue("READOUTM") is { } readoutCard && readoutCard.Trim() is { Length: > 0 } readoutName ? readoutName : null;
         var ccdTemp = hdu.Header.GetFloatValue("CCD-TEMP", float.NaN);
         var rowOrder = RowOrder.FromFITSValue(hdu.Header.GetStringValue("ROWORDER")) ?? RowOrder.TopDown;
-        // FRAME is Astro Pixel Processor's card and comes LAST, only when neither of the usual two
-        // is present: APP writes it on derived products ('Other/Processed') where there is no
-        // IMAGETYP at all, and that is the only thing distinguishing such a file from a light.
+        // CALFRAME and FRAME are Astro Pixel Processor's cards and come LAST, only when neither of the
+        // usual two is present. APP says what a calibration master is in CALFRAME ('MasterFlat',
+        // 'MasterDark', 'BadPixelMap'), and that is all it says of one made of frames without an IMAGETYP:
+        // 252 of the 391 in the owner's archive (2026-12-29). FRAME it writes on derived products
+        // ('Other/Processed') where there is no IMAGETYP at all, and that is the only thing distinguishing
+        // such a file from a light.
         var frameTypeRaw = hdu.Header.GetStringValue("FRAMETYP")
             ?? hdu.Header.GetStringValue("IMAGETYP")
+            ?? hdu.Header.GetStringValue(AppMasterCard)
             ?? hdu.Header.GetStringValue("FRAME");
         var statedType = FrameType.FromFITSValue(frameTypeRaw);
         var frameType = statedType ?? FrameType.None;
         var isMaster = FrameType.IsMasterFITSValue(frameTypeRaw);
+        // A finished master without a capture date is dated by the day it was made: 39 of 65 of APP's flats in the owner's archive state only
+        // that. Of the 16 that state both, none was made before its capture, 13 within two days of it and the last 17 days after (2026-12-29).
+        // Undated, one of last year and one of this week would weigh the same.
+        if (isMaster && exposureStartTime == default && hdu.Header.GetStringValue("DATE") is { } made
+            && DateTime.TryParse(made.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var madeAt))
+        {
+            exposureStartTime = madeAt;
+        }
         // Prefer FILTCLAS, fall back to FILTER. The blank guard is load-bearing: FromName(null)
         // returns None, NOT Unknown, so testing only `!= Unknown` accepted a missing FILTCLAS as a
         // definitive "no filter" and discarded FILTER unread. FILTCLAS is our own convention, so
@@ -828,7 +862,7 @@ public partial class Image
     /// <see cref="Stacking.IntegrationFitsWriter"/> stamps on our own masters and rejection maps,
     /// and <c>NUMFRAME</c> is Astro Pixel Processor's equivalent. Reading only the first missed
     /// every APP product, and for APP's LIGHT integrations it missed them ENTIRELY: APP marks a
-    /// calibration master with <c>IMAGETYP='MASTERFLAT'</c> and friends (which
+    /// calibration master with <c>IMAGETYP='MASTERFLAT'</c> and friends, or in <c>CALFRAME</c> alone (which
     /// <see cref="FrameType.IsMasterFITSValue"/> catches), but a light integration keeps
     /// <c>IMAGETYP='LIGHT'</c> and copies the reference sub's header verbatim -- right down to
     /// <c>SWCREATE='N.I.N.A. ...'</c> -- so neither the master flag nor the TianWen-product check

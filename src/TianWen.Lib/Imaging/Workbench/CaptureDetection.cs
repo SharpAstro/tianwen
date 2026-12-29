@@ -75,6 +75,7 @@ public readonly record struct DetectedGrade(float Share, GradeCause Causes);
 /// <see cref="FrameType.None"/> until the person sets it (or asks for the pixels, <see cref="CaptureDetectionOptions.GuessKindFromPixels"/>).</param>
 /// <param name="Cfa">The Bayer pattern as the sensor type and offsets give it (<c>RGGB</c>, <c>GRBG</c>, <c>GBRG</c>, <c>BGGR</c>); empty for a mono, direct-colour or unknown sensor.</param>
 /// <param name="Guiding">The guiding of this file's own exposure as its cards state it (GUIDERMS, GUIDEPK, GUIDEN); null where it states none.</param>
+/// <param name="IsFinishedMaster">The file is a finished calibration master of another program (<see cref="FrameInfo.IsMaster"/>), which the stack takes as it is and never combines with raw frames.</param>
 public sealed record DetectedFile(
     string Place,
     string FullPath,
@@ -96,7 +97,8 @@ public sealed record DetectedFile(
     string ObjectName = "",
     DateOnly? Night = null,
     bool KindUnknown = false,
-    GuidingStats? Guiding = null)
+    GuidingStats? Guiding = null,
+    bool IsFinishedMaster = false)
 {
     /// <summary>A person should look at this file: its kind is a guess, or it has a note.</summary>
     public bool NeedsALook => Unsure || Note is not null;
@@ -120,7 +122,7 @@ public sealed record DetectedGroup(DetectedGroupKind Kind, string Title, string 
 /// <summary>What a capture folder holds (<see cref="CaptureDetection.DetectAsync"/>).</summary>
 /// <param name="Folder">The capture folder.</param>
 /// <param name="Groups">The groups found, lights first, then the calibration, the comet track, what needs a look, what is not stacked.</param>
-/// <param name="Notes">What the scan left out, in words (an integration, a map, a master calibration frame).</param>
+/// <param name="Notes">What the scan left out, in words (an integration, a map).</param>
 /// <param name="LightFrames">The lights the scan read, with the person's reassignments laid over them (default where the capture was not scanned): handed on so Inspect plans
 /// the stack's groups without reading every header again.</param>
 public sealed record DetectedCapture(string Folder, ImmutableArray<DetectedGroup> Groups, ImmutableArray<string> Notes, ImmutableArray<FrameInfo> LightFrames = default)
@@ -194,7 +196,7 @@ public sealed record CaptureDetectionOptions
 /// </summary>
 /// <remarks>
 /// <para><b>One scan, one matcher.</b> The files are the stack's own scan (<see cref="StackingPipeline.ScanFramesAsync"/>, which
-/// leaves out <c>workdir</c>, maps, masters and integrations), the kinds are the scan's frame types
+/// leaves out <c>workdir</c>, maps and integrations, and hands another program's finished masters on apart), the kinds are the scan's frame types
 /// (<see cref="FrameTypeEx.FromFITSValue"/> read them, and <see cref="FolderFrameKind"/> where a file states none), the calibration sets are
 /// <see cref="CalibrationResolver.GroupCalibration"/>'s, and a light has a dark when <see cref="CalibrationResolver.BestDark"/>
 /// finds one. There is no second classifier: what this says a frame is, is what the stack will take it for, except where
@@ -238,7 +240,8 @@ public static class CaptureDetection
         var scan = await StackingPipeline.ScanFramesAsync(root, outputDir: null, includeIntegrations: false, includeSuspectedCloud: false, reassigned: default, cancellationToken, options.Progress);
         var kinds = FrameReassignment.LookupOf(options.Reassigned);
         var files = new List<(FrameInfo Frame, DetectedFile File)>();
-        foreach (var frame in scan.Frames.OrderBy(static frame => frame.Path, StringComparer.OrdinalIgnoreCase))
+        foreach (var (frame, isMaster) in scan.Frames.Select(static frame => (Frame: frame, IsMaster: false)).Concat(scan.Masters.Select(static master => (Frame: master, IsMaster: true)))
+            .OrderBy(static each => each.Frame.Path, StringComparer.OrdinalIgnoreCase))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var place = FrameReassignment.PlaceOf(root, frame.Path) ?? Path.GetFileName(frame.Path);
@@ -259,7 +262,7 @@ public static class CaptureDetection
                 meta.ExposureDuration.TotalSeconds,
                 meta.Filter.IdentityKey.Length > 0 ? meta.Filter.RawName ?? meta.Filter.DisplayName : string.Empty,
                 meta.CCDTemperature, meta.Gain, meta.Instrument ?? string.Empty,
-                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned, Guiding: meta.Guiding,
+                ObjectName: meta.ObjectName.Trim(), Night: NightOf(meta), KindUnknown: unknown && !reassigned, Guiding: meta.Guiding, IsFinishedMaster: isMaster,
                 Colour: meta.SensorType switch { SensorType.Monochrome => false, SensorType.Unknown => null, _ => true },
                 Cfa: meta.SensorType == SensorType.RGGB ? (meta.BayerOffsetX & 1, meta.BayerOffsetY & 1) switch { (0, 0) => "RGGB", (1, 0) => "GRBG", (0, 1) => "GBRG", _ => "BGGR" } : string.Empty)));
         }
@@ -411,11 +414,6 @@ public static class CaptureDetection
             notes.Add($"left out {scan.RejectionMapsSkipped} map sidecar(s) (rejection, coverage, bad pixel, saturation, standard error)");
         }
 
-        if (scan.MastersSkipped > 0)
-        {
-            notes.Add($"left out {scan.MastersSkipped} master calibration frame(s): a stack builds its own from the raw frames");
-        }
-
         if (scan.SuspectedCloudSkipped > 0)
         {
             notes.Add($"left out {scan.SuspectedCloudSkipped} frame(s) named MAYBE_CLOUD_");
@@ -432,25 +430,26 @@ public static class CaptureDetection
     private static void AddCalibration(List<DetectedGroup> groups, List<(FrameInfo Frame, DetectedFile File)> files, FrameType kind, DetectedGroupKind groupKind, string title, HashSet<string>? matchedDarks = null)
     {
         // The calibration sets the stack's own scan finds are by sensor configuration (CalibrationEpochs.SetGroupKey):
-        // exposure, filter (for flats), frame shape and gain.
+        // exposure, filter (for flats), frame shape and gain. Finished masters of one configuration stand in a group of their own.
         foreach (var set in files.Where(each => each.File.Kind == kind)
-            .GroupBy(static each => $"{CalibrationEpochs.SetGroupKey(each.Frame)}|{each.Frame.Meta.Instrument}")
+            .GroupBy(static each => $"{CalibrationEpochs.SetGroupKey(each.Frame)}|{each.Frame.Meta.Instrument}|{(each.File.IsFinishedMaster ? "finished" : "")}")
             .OrderBy(static set => set.Key, StringComparer.Ordinal))
         {
             var meta = set.First().Frame.Meta;
             var members = set.Select(static each => each.File).ToList();
             var temperatures = members.Select(static file => file.SensorTemperatureC).Where(float.IsFinite).Order().ToList();
+            var finished = members[0].IsFinishedMaster;
             var detail = kind switch
             {
                 // A flat run is its folder (CLAUDE.md, Deep-Sky Stacking): how many the set was shot in.
-                FrameType.Flat => Join(FilterOf(meta), RunsOf(members)),
+                FrameType.Flat => Join(FilterOf(meta), finished ? string.Empty : RunsOf(members)),
                 FrameType.Bias => Join(GainOf(meta.Gain)),
                 FrameType.Dark => Join(Seconds(meta.ExposureDuration.TotalSeconds),
                     temperatures.Count > 0 ? CaptureWords.Temperature(temperatures[temperatures.Count / 2]) : string.Empty,
                     matchedDarks is not null && members.Any(file => matchedDarks.Contains(file.FullPath)) ? "matched to the lights" : string.Empty),
                 _ => Join(Seconds(meta.ExposureDuration.TotalSeconds), GainOf(meta.Gain)),
             };
-            groups.Add(new DetectedGroup(groupKind, title, detail, [.. set.Select(static each => each.File)]));
+            groups.Add(new DetectedGroup(groupKind, title, finished ? Join(detail, "finished by another program") : detail, [.. set.Select(static each => each.File)]));
         }
     }
 
@@ -503,6 +502,12 @@ public static class CaptureDetection
             return (frame.FrameType, $"no IMAGETYP; folder named {folder}", false);
         }
 
+        if (frame.Meta.IsMaster && frame.FrameType != FrameType.None)
+        {
+            var what = frame.FrameType switch { FrameType.DarkFlat => "dark flat", var kind => NameOf(kind).ToLowerInvariant() };
+            return (frame.FrameType, $"its cards say it is a finished master {what} of another program", false);
+        }
+
         if (frame.FrameType != FrameType.None)
         {
             return (frame.FrameType, $"IMAGETYP = {frame.FrameType.ToFITSValue()}", false);
@@ -510,6 +515,11 @@ public static class CaptureDetection
 
         if (frame.Meta.UnknownFrameType is { } word)
         {
+            if (word.Replace(" ", string.Empty).Equals("BadPixelMap", StringComparison.OrdinalIgnoreCase))
+            {
+                return (FrameType.None, "a bad pixel map of another program: the stack finds the bad pixels itself", false);
+            }
+
             return (FrameType.None, $"IMAGETYP = {word}, which is no kind of frame known here (set it if it is one)", true);
         }
 

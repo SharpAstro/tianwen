@@ -179,7 +179,9 @@ public sealed class CalibrationDigestTests : IDisposable
     }
 
     private static GroupCalibrationChoice ChooseForStack(ImagingSession session, IReadOnlyDictionary<FrameType, List<CalibrationResolver.CalGroup>> groups)
-        => StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]), groups[FrameType.Dark], [], [], static g => g.Key, static g => g.EpochStart, requireGainMatch: true);
+        => StackCalibration.ChooseFor(session.Lights, MasterGroupKey.FromFrame(session.Lights[0]),
+            [.. groups[FrameType.Dark].Select(static g => new MasterSet(g.Key, new CalibrationEpochs.CalibrationSet(g.EpochStart, g.EpochEnd, g.Key.TemperatureC, [.. g.Frames], g.EpochSuffix), "dark.fits"))],
+            [], [], requireGainMatch: true);
 
     [Fact]
     public void ANewSetItWouldChoose_MakesTheSessionStale_AndOneItWouldNot_DoesNot()
