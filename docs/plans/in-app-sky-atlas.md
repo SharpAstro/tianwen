@@ -12,7 +12,7 @@ gives more freedom once in this mode."* See [What shipped](#what-shipped-in-the-
 Right-clicking a plate-solved pixel offers **"Open in sky atlas"** (`ImageContextMenu.cs:144`). It
 builds a `SkyAtlasLink.For(...)` URL, posts `OpenUrlSignal`, and the host hands it to the shell
 (`TianWen.UI.FitsViewer/Program.cs:526`, `TianWen.UI.Gui/Program.cs:225`) -- so clicking it leaves
-the application and opens `sharpastro.github.io/tianwen/` in a browser. Both desktop hosts already
+the application and opens `sharpastro.app/tianwen/` in a browser. Both desktop hosts already
 contain a full sky atlas. The GUI is looking at one in the next tab.
 
 ## Four findings that change what this work is

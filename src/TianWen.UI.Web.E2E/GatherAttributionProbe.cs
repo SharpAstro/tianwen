@@ -331,7 +331,7 @@ public sealed class GatherAttributionProbe(TianWenWebFixture fixture, ITestOutpu
     /// <c>TIANWEN_WEB_BASEURL</c> at the published site to measure what users actually run:
     ///
     /// <code>
-    /// TIANWEN_WEB_BASEURL=https://sharpastro.github.io/tianwen/ TIANWEN_WEB_PROBE=1     ///   dotnet test TianWen.UI.Web.E2E --filter FullyQualifiedName~WideOverlayZoomCost
+    /// TIANWEN_WEB_BASEURL=https://sharpastro.app/tianwen/ TIANWEN_WEB_PROBE=1     ///   dotnet test TianWen.UI.Web.E2E --filter FullyQualifiedName~WideOverlayZoomCost
     /// </code>
     ///
     /// <para><b>Why the deployed site and not a dev server.</b> The published build is mono AOT; a dev

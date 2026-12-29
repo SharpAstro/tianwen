@@ -26,7 +26,7 @@ namespace TianWen.UI.Abstractions
     public static class BugReportLink
     {
         /// <summary>The viewer's user guide (P13), on the org site rather than restated in the panel.</summary>
-        public const string DocumentationUrl = "https://sharpastro.github.io/guide/viewer.html";
+        public const string DocumentationUrl = "https://sharpastro.app/guide/viewer.html";
 
         /// <summary>
         /// The optional tip jar, opened from the "?" panel.

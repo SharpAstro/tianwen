@@ -42,7 +42,7 @@ public class SkyAtlasLinkTests
     public void TheWholeLinkIsThisExactly()
         => SkyAtlasLink.For(OrionRaHours, OrionDecDeg, 2.5,
                 new DateTimeOffset(2026, 1, 18, 23, 26, 51, TimeSpan.Zero))
-            .ShouldBe("https://sharpastro.github.io/tianwen/?view=sky&ra=83.822085&dec=-5.391111&fov=2.5000&t=2026-01-18T23:26:51Z");
+            .ShouldBe("https://sharpastro.app/tianwen/?view=sky&ra=83.822085&dec=-5.391111&fov=2.5000&t=2026-01-18T23:26:51Z");
 
     /// <summary>
     /// A link about an OBJECT names it, so the atlas selects it instead of merely pointing at where it
@@ -84,7 +84,7 @@ public class SkyAtlasLinkTests
     [Fact]
     public void ALinkOpensTheAtlas()
         => SkyAtlasLink.For(OrionRaHours, OrionDecDeg)
-            .ShouldStartWith("https://sharpastro.github.io/tianwen/?view=sky&",
+            .ShouldStartWith("https://sharpastro.app/tianwen/?view=sky&",
                 customMessage: "a pointing means nothing on the planner view");
 
     [Fact]

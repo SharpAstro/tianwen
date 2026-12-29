@@ -11,7 +11,7 @@ fast, real screenshots) and (2) a **live in-browser app** exposing the **Planner
 Blazor-WebAssembly / WebGL2 sibling of `SdlVulkan.Renderer`). Mirrors the shipped
 `sebgod/chess` -> `Chess.Web` pattern.
 
-Deploy target: `https://SharpAstro.github.io/tianwen/`.
+Deploy target: `https://sharpastro.app/tianwen/`.
 
 ## Why this is feasible
 

@@ -19,7 +19,7 @@ A read GitHub answers with a server error (HTTP 5xx) is tried again, 3 attempts 
 that GitHub's API could not be read (not a plan error) and exits 1; the Priority read alone only warns and lists no
 priorities, so the run carries on. A 4xx fails at once.
 
---roadmap writes the PUBLIC face of the same graph, https://sharpastro.github.io/tianwen/roadmap.html: what is next
+--roadmap writes the PUBLIC face of the same graph, https://sharpastro.app/tianwen/roadmap.html: what is next
 (the Priority field: urgent and high, then the newest medium), the plans in progress and planned by area with their progress, the latest
 releases and the shipped plans, and no findings. The pages workflow regenerates it on every deploy.
 """

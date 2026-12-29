@@ -28,7 +28,7 @@ namespace TianWen.UI.Abstractions
         /// Where the web build is published. A project site, so the <c>/tianwen/</c> segment is part of
         /// it -- github.io serves an org root only from the org's own <c>&lt;org&gt;.github.io</c> repo.
         /// </summary>
-        public const string BaseUrl = "https://sharpastro.github.io/tianwen/";
+        public const string BaseUrl = "https://sharpastro.app/tianwen/";
 
         /// <summary>
         /// A capture time at or before the Unix epoch is a MISSING one, not a real observation. Both

@@ -41,7 +41,7 @@ paste. Add `--html <path>` for the full page (plans, milestones, the issues link
 
 `--roadmap <path>` writes the PUBLIC page instead, the same graph with no findings: next up, in progress and planned by
 area, the latest releases, the shipped plans. `pages.yml` regenerates it into the deployed site on every deploy
-(https://sharpastro.github.io/tianwen/roadmap.html), so it is never edited by hand; a plan's H1 is its title there and
+(https://sharpastro.app/tianwen/roadmap.html), so it is never edited by hand; a plan's H1 is its title there and
 its summary row's bold lead its status, so keep both short and true.
 
 On GitHub, without a checkout: `gh workflow run plan-report.yml`, then `gh run list --workflow plan-report.yml`
