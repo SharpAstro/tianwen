@@ -57,7 +57,7 @@ public enum CalibrationState
 /// <param name="Paths">The frames' full paths: what a calibration group's file list is matched against.</param>
 /// <param name="Reasons">Why this one, each a clause of words: <c>−10 °C as the lights</c>, <c>gain 121 as the lights</c>.</param>
 /// <param name="Summary">The row in one line: what it takes, or what is missing.</param>
-/// <param name="Fix">What fixes a missing one, or a chosen one that is not right for the lights (a flat of another filter); empty otherwise.</param>
+/// <param name="Fix">What fixes a missing one, or a chosen one that is not right for the lights (a flat of another telescope); empty otherwise.</param>
 /// <param name="MasterSlug">The chosen master's key as the stack's log names it (<c>dark master: ...</c>); empty where none is chosen.</param>
 public sealed record CalibrationPick(
     CalibrationRole Role,
@@ -198,8 +198,9 @@ public readonly record struct CalibrationInspectResult(CalibrationInspection? In
 /// </summary>
 /// <remarks>
 /// The stack is not the dataset bake (<see cref="CalibrationResolver.Choose"/>): it never scales a dark, so a dark of another exposure inside the
-/// band goes on as it is and there is no bias for scaling; a bias stands in only when no dark fits; and a flat of another filter or another
-/// telescope is ranked last, not refused, so a group with no flat of its own is divided by another's, which the inspection says with what fixes it.
+/// band goes on as it is and there is no bias for scaling; a bias stands in only when no dark fits; and a flat of another telescope is ranked
+/// last, not refused, so a group with no flat of its own is divided by that one, which the inspection says with what fixes it. A flat of another
+/// known filter neither takes.
 /// </remarks>
 public static class CalibrationInspector
 {
@@ -468,9 +469,7 @@ public static class CalibrationInspector
     {
         var filter = flat.Key.SameFilterAs(light)
             ? light.FilterIdentity.Length > 0 ? $"filter {FilterWords(lightFrame)} as the lights" : "no filter stated on the lights"
-            : CalibrationResolver.StatesAnotherFilter(flat.Key, light)
-                ? $"filter {FilterWords(flat.Frames[0])}, not the lights' {FilterWords(lightFrame)}: no flat of their filter fits, so the stack divides by this one"
-                : light.FilterIdentity.Length > 0 ? $"filter not stated on the flat, so it is taken to be the lights' {FilterWords(lightFrame)}" : $"filter {FilterWords(flat.Frames[0])}; the lights state none";
+            : light.FilterIdentity.Length > 0 ? $"filter not stated on the flat, so it is taken to be the lights' {FilterWords(lightFrame)}" : $"filter {FilterWords(flat.Frames[0])}; the lights state none";
         var through = CalibrationResolver.CalTrain.OpticalTrain(lightFrame);
         var telescope = !flat.Train.TrainCompatibleWith(through)
             ? $"through {OpticsWords(flat.Frames[0])}, not the lights' {OpticsWords(lightFrame)}: no flat of their telescope fits, so the stack divides by this one"
@@ -486,11 +485,9 @@ public static class CalibrationInspector
     private static string FlatFix(MasterSet flat, MasterGroupKey light, FrameInfo lightFrame)
     {
         var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
-        return CalibrationResolver.StatesAnotherFilter(flat.Key, light)
-            ? $"Shoot flats{filter} on this optical train and add them to the capture: another filter's dust and vignetting are not the lights'."
-            : !flat.Train.TrainCompatibleWith(CalibrationResolver.CalTrain.OpticalTrain(lightFrame))
-                ? $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'."
-                : string.Empty;
+        return !flat.Train.TrainCompatibleWith(CalibrationResolver.CalTrain.OpticalTrain(lightFrame))
+            ? $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'."
+            : string.Empty;
     }
 
     // The telescope as the file names it, with its focal length where it states one.
@@ -541,11 +538,18 @@ public static class CalibrationInspector
     private static (string What, string Fix) FlatMissing(Library library, MasterGroupKey light, FrameInfo lightFrame)
     {
         var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
-        // A flat is refused only for another frame size or another camera: any other difference is priced, not refused.
+        var shoot = $"Shoot flats{filter} on this optical train and add them to the capture, ideally the night of the lights.";
+        // A flat is refused for another known filter, another frame size or another camera: any other difference is priced, not refused.
+        if (StackCalibration.FlatsOfOtherFilters(library.Flats, light) is { Count: > 0 } others)
+        {
+            return ($"no flat{filter}: the flats here are for {string.Join(", ", others.Select(static flat => FilterWords(flat.Frames[0])))}, and another filter's dust and shading are not the lights'",
+                shoot + " If that is the same filter under another name, write one name into the files of both (FILTER).");
+        }
+
         var present = library.Flats.Count > 0
             ? "none of the " + library.Flats.Count + " flat set(s) is of the lights' camera and frame size (" + string.Join("; ", library.Flats.Take(3).Select(set => NameAgainst(set.Key, light))) + (library.Flats.Count > 3 ? "; …" : string.Empty) + ")"
             : library.FlatFrames > 0 ? "the flats make no set of two frames or more" : "no flats were shot";
-        return ($"no flat{filter}: {present}", $"Shoot flats{filter} on this optical train and add them to the capture, ideally the night of the lights.");
+        return ($"no flat{filter}: {present}", shoot);
     }
 
     /// <summary>

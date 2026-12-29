@@ -663,7 +663,7 @@ sessions' own broadband flats, one of them 0.89 days away. **And the filter has 
 the same reason the optics do**: the same filter costs nothing; a filter stated on only one side
 ranks behind it (`FlatFilterPenalty`); two stated filters that differ are no candidate at all
 (`StatesAnotherFilter`, the owner's call of 2026-10-01: a broadband set flat-fielded the Uranus-C
-dual-band Lagoon). With the middle case scored as a full mismatch, a session whose filter comes from
+dual-band Lagoon; `tianwen stack` keeps to it too since 2026-12-29). With the middle case scored as a full mismatch, a session whose filter comes from
 a sidecar saw its own card-less flat from that morning as exactly as wrong as the narrowband set 575
 days away, and the proof tier picked the narrowband one.
 

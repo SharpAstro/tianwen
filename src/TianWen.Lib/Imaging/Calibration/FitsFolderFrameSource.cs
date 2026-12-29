@@ -26,9 +26,9 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// <para><b>Sidecar declarations are applied here, at the source, and that layering is
 /// load-bearing.</b> A <see cref="FrameMetaSidecar"/> supplies a filter for frames whose capture
 /// software never wrote one (a hand-fitted filter: see its remarks). Applying it in one consumer
-/// instead would be actively harmful rather than merely incomplete, because
-/// <c>CalibrationResolver.BestFlat</c> scores a filter mismatch at +1000: give the lights a filter
-/// while their flats keep none and every flat in the archive becomes a mismatch, which is a worse
+/// instead would be actively harmful rather than merely incomplete, because a flat is ranked by its
+/// filter first (<c>CalibrationResolver.FlatRank</c>): give the lights a filter while their flats keep
+/// none, and their own flats go behind any other that names it, however old, which is a worse
 /// outcome than leaving both blank. Lights and their calibration frames have to learn it together,
 /// so it belongs on the path they share.</para>
 /// </remarks>

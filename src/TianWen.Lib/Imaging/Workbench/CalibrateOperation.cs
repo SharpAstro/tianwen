@@ -104,10 +104,11 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
     /// (<see cref="FolderFrameKind"/>), two cameras' frames never share a master or a group (<see cref="MasterGroupKey.Camera"/>), and a flat is
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>). Version 3 (2026-12-29, #590, #682): a flat's
     /// own offset is chosen by the heat each candidate would leave in it, two telescopes' flats never share a master, and another program's
-    /// finished master that something here takes is among them (<see cref="Calibration.FinishedMaster"/>).</remarks>
+    /// finished master that something here takes is among them (<see cref="Calibration.FinishedMaster"/>). Version 4 (2026-12-29): one of another known filter is
+    /// taken by nothing, as in <see cref="StackOperation"/>'s version 12.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 3,
+        Version: 4,
         Title: "Calibrate",
         Verb: "stack",
         OperationOutputKind.Finding,

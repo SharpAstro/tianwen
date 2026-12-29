@@ -150,7 +150,6 @@ namespace TianWen.Lib.Tests
                 Set(Frame(FrameType.Flat, 1, 10, filter: Ha, telescope: "", focalLength: -1, when: Now.AddDays(1))),
                 Set(Frame(FrameType.Flat, 1, 0, filter: Ha, focalLength: 700, when: Now.AddHours(8))),
                 Set(Frame(FrameType.Flat, 1, 0, when: Now.AddHours(8))),
-                Set(Frame(FrameType.Flat, 1, -5, filter: Oiii, when: Now.AddHours(8))),
             ];
             for (var i = 0; i < order.Length; i++)
             {
@@ -165,6 +164,28 @@ namespace TianWen.Lib.Tests
             var lights = Lights(Now);
 
             StackCalibration.BestFlat([Set(flat with { Meta = flat.Meta with { Instrument = "Another" } }), Set(flat with { Width = 4 })], lights, MasterGroupKey.FromFrame(lights[0])).ShouldBe(-1);
+        }
+
+        [Theory]
+        [InlineData("Ha", "OIII", false)]
+        // Worked out from the colours of the night and written into its files: as known as a name the capture software wrote.
+        [InlineData("Unidentified-HaOIII", "Baader Semi-APO", false)]
+        // One filter in two spellings, and a filter that only one side names: nothing says that they differ.
+        [InlineData("IDAS LPS D3", "IDAS LPS-D3", true)]
+        [InlineData("Ha", "", true)]
+        [InlineData("", "Ha", true)]
+        public void Flat_OfAnotherKnownFilterIsTakenByNoLights_EvenWhenItIsTheOnlyOne(string lightFilter, string flatFilter, bool taken)
+        {
+            // As the bake has it since 2026-10-01. Ranked last, it was still taken where there was no other, and left more behind (1.6 %) than no flat (1.1 %).
+            static Filter? Of(string name) => name.Length > 0 ? Filter.FromName(name) : null;
+            var lights = Lights(Now, filter: Of(lightFilter));
+            var raw = Set(Frame(FrameType.Flat, 1, -5, filter: Of(flatFilter), when: Now.AddHours(8)));
+            var finished = Set(Frame(FrameType.Flat, 1, -5, filter: Of(flatFilter), when: Now.AddHours(8), isMaster: true, path: "MF-IG.fits"));
+
+            foreach (var flat in new[] { raw, finished })
+            {
+                StackCalibration.BestFlat([flat], lights, MasterGroupKey.FromFrame(lights[0])).ShouldBe(taken ? 0 : -1, flat.FileName);
+            }
         }
 
         [Fact]
@@ -197,11 +218,12 @@ namespace TianWen.Lib.Tests
         [Fact]
         public void Flat_OfThoseTheDatasetBakeDoesNotRefuseTheStackTakesTheSameOne()
         {
-            // The one order, asked by both over many shelves of flats. What the bake refuses (another filter, other optics, optics nobody states on a flat
-            // of another month) the stack takes where a person put nothing better beside the lights, so those are off the shelf here.
+            // The one order, asked by both over many shelves of flats. What the bake alone refuses (other optics, optics nobody states on a flat of another
+            // month) the stack takes where a person put nothing better beside the lights, so those are off the shelf here. A flat of another filter is
+            // on it: neither takes one.
             var random = new Random(590);
             Filter?[] filters = [Ha, Oiii, null];
-            var agreed = 0;
+            var (agreed, onlyOfAnotherFilter) = (0, 0);
             for (var shelf = 0; shelf < 300; shelf++)
             {
                 List<FrameInfo> flats = [];
@@ -216,21 +238,25 @@ namespace TianWen.Lib.Tests
                 var lights = Lights(Now, 1, filter: filters[random.Next(3)]);
                 var lightKey = MasterGroupKey.FromFrame(lights[0]);
                 var groups = CalibrationResolver.GroupCalibration(flats)[FrameType.Flat];
-                if (CalibrationResolver.BestFlat(groups, lights[0]) is not { } bake)
-                {
-                    continue;
-                }
-
-                var kept = groups.Where(group => CalibrationResolver.IsFlatCandidate(group, lightKey, CalibrationResolver.CalTrain.OpticalTrain(lights[0]), Now, out _))
+                var kept = groups.Where(group => CalibrationResolver.StatesAnotherFilter(group.Key, lightKey)
+                        || CalibrationResolver.IsFlatCandidate(group, lightKey, CalibrationResolver.CalTrain.OpticalTrain(lights[0]), Now, out _))
                     .Select(static group => group.Frames[0].Path).ToHashSet(StringComparer.Ordinal);
                 var sets = StackCalibration.PlanMasters(flats).Where(set => kept.Contains(set.Frames[0].Path)).ToList();
                 sets.Count.ShouldBe(kept.Count, "both combine the same frames");
-                var stack = sets[StackCalibration.BestFlat(sets, lights, lightKey)];
-                stack.Frames.Select(static frame => frame.Path).ShouldBe(bake.Frames.Select(static frame => frame.Path), $"shelf {shelf}");
+                var best = StackCalibration.BestFlat(sets, lights, lightKey);
+                if (CalibrationResolver.BestFlat(groups, lights[0]) is not { } bake)
+                {
+                    best.ShouldBe(-1, $"shelf {shelf} holds {sets.Count} flat set(s) of another filter alone");
+                    onlyOfAnotherFilter += sets.Count > 0 ? 1 : 0;
+                    continue;
+                }
+
+                sets[best].Frames.Select(static frame => frame.Path).ShouldBe(bake.Frames.Select(static frame => frame.Path), $"shelf {shelf}");
                 agreed++;
             }
 
             agreed.ShouldBeGreaterThan(200, "the bake had a flat to take on most shelves");
+            onlyOfAnotherFilter.ShouldBeGreaterThan(5, "and on some there was none but of another filter");
         }
 
         [Theory]

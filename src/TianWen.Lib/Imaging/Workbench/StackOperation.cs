@@ -176,9 +176,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
     /// (2026-12-28, #455): a light loses as much of its dark's unevenness as it has (<see cref="Calibration.DarkWarmth"/>), where it lost all of it. Version 11
     /// (2026-12-29, #590, #682): the flat is chosen by its filter, its telescope and its days from the lights, never by its temperature, and a flat's own offset by the heat
     /// each candidate would leave in it (<see cref="Dataset.CalibrationResolver.FlatRank"/>), so other masters may go onto the same lights; and another program's finished
-    /// masters are candidates (<see cref="Calibration.FinishedMaster"/>), where they were left out.</remarks>
+    /// masters are candidates (<see cref="Calibration.FinishedMaster"/>), where they were left out. Version 12 (2026-12-29): lights with flats of another known filter
+    /// alone are divided by none, where they were divided by those (<see cref="Dataset.CalibrationResolver.StatesAnotherFilter"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 11, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 12, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

@@ -712,17 +712,18 @@ public sealed partial class StackingPipeline(
                 StackCalibration.DaysFrom(taken, lightList) is not { } days ? "on a date the cards do not state"
                     : days.Farthest - days.Nearest < 1 ? $"{days.Nearest:0.0} days from the lights" : $"{days.Nearest:0.0} to {days.Farthest:0.0} days from the lights, which are of several nights",
                 taken.IsFinished ? $", another program's finished master ({Path.GetFileName(taken.Frames[0].Path)})" : "");
-            // The least bad there is, and by the measure no better than none (CalibrationResolver.FlatRank): a person should know.
-            if (CalibrationResolver.StatesAnotherFilter(taken.Key, calKey))
-            {
-                logger.LogWarning("  no flat of the lights' filter ({Lights}) is here: they are divided by one of {Flat}, whose dust and shading are not theirs",
-                    calKey.FilterIdentity, taken.Key.FilterIdentity);
-            }
-            else if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
+            // The least bad there is, and by the measure little better than none (CalibrationResolver.FlatRank): a person should know.
+            if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
             {
                 logger.LogWarning("  no flat of the lights' telescope ({Lights}) is here: they are divided by one of {Flat}, whose dust and shading are not theirs",
                     through.Describe(), taken.Train.Describe());
             }
+        }
+        else if (!preCalibrated.HasFlag(CalibrationApplied.Flat) && StackCalibration.FlatsOfOtherFilters(_plannedFlats, calKey) is { Count: > 0 } others)
+        {
+            logger.LogWarning("  no flat for the lights' filter ({Lights}), so they are divided by none: the flats here are for {Flats}, and another filter's dust and shading are not theirs. "
+                + "If that is the same filter under another name, write one name into both (tianwen dataset tag-filter)",
+                calKey.FilterIdentity, string.Join(", ", others.Select(static flat => flat.Key.FilterIdentity)));
         }
         if (dark is null && !pedestalAlreadyOut)
         {
@@ -3201,6 +3202,9 @@ public sealed partial class StackingPipeline(
     // Another program's finished masters as they were read, by their file, until they are filed with the others (BuildMastersAsync).
     private readonly Dictionary<string, Image> _finishedMasters = new(StringComparer.Ordinal);
 
+    // Every flat set of the capture, the finished ones that nothing takes among them: what a group without a flat is told of.
+    private IReadOnlyList<MasterSet> _plannedFlats = [];
+
     /// <summary>
     /// The sets this run makes a master of: every set of raw frames, and of another program's finished masters those something here takes
     /// (<see cref="StackCalibration.OnlyTaken"/>), each read now. A scan reads headers alone, so one that is cut off in its pixels, or whose
@@ -3210,7 +3214,9 @@ public sealed partial class StackingPipeline(
     {
         while (true)
         {
-            var sets = StackCalibration.OnlyTaken(StackCalibration.PlanSets(byType, finished), byType.GetValueOrDefault(FrameType.Light), options);
+            var planned = StackCalibration.PlanSets(byType, finished);
+            _plannedFlats = planned.Flats;
+            var sets = StackCalibration.OnlyTaken(planned, byType.GetValueOrDefault(FrameType.Light), options);
             var unread = new HashSet<string>(StringComparer.Ordinal);
             foreach (var set in sets.All.Where(set => set.IsFinished && !_finishedMasters.ContainsKey(set.Frames[0].Path)))
             {
