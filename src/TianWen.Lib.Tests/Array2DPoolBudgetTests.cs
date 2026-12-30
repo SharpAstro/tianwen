@@ -95,6 +95,72 @@ public class Array2DPoolBudgetTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A calibration master holds all of its frames at once, and the next master asks for as many again. For that long the pool keeps them, thirty planes of which the budget alone would keep eight: the
+    /// second set and every one after it allocates nothing. Then the limits hold again.
+    /// </summary>
+    [Fact]
+    public void WhatIsHeldIsThereForTheNextSet()
+    {
+        var pool = new Array2DPoolCore<float>(Budget, MaxPerBucket);
+        const int frames = 30;
+        using (pool.Hold(frames, Height, Width))
+        {
+            for (var master = 0; master < 4; master++)
+            {
+                var set = new List<float[,]>();
+                for (var i = 0; i < frames; i++)
+                {
+                    set.Add(pool.Rent(Height, Width));
+                }
+                set.ForEach(pool.Return);
+                pool.MissCount.ShouldBe(frames, $"after master {master + 1}");
+                pool.TotalPooled.ShouldBe(frames);
+            }
+        }
+
+        pool.TotalPooled.ShouldBe(MaxPerBucket);
+        pool.RetainedBytes.ShouldBe((long)MaxPerBucket * Height * Width * sizeof(float));
+        pool.Return(new float[Height, Width]);
+        pool.TotalPooled.ShouldBe(MaxPerBucket, "nothing is held any more");
+    }
+
+    [Fact]
+    public void WhereTwoHoldTheEndOfOneLeavesTheOthers()
+    {
+        var pool = new Array2DPoolCore<float>(Budget, MaxPerBucket);
+        var one = pool.Hold(20, Height, Width);
+        using var other = pool.Hold(10, Height, Width);
+        for (var i = 0; i < 50; i++)
+        {
+            pool.Return(new float[Height, Width]);
+        }
+        pool.TotalPooled.ShouldBe(MaxPerBucket + 30);
+
+        one.Dispose();
+        one.Dispose();
+
+        pool.TotalPooled.ShouldBe(MaxPerBucket + 10);
+    }
+
+    /// <summary>Arrays of other shapes than the held one give way at the end too, until the budget holds.</summary>
+    [Fact]
+    public void TheEndOfAHoldBringsTheBudgetBack()
+    {
+        var pool = new Array2DPoolCore<float>(Budget, MaxPerBucket);
+        using (pool.Hold(10, 300, 256))
+        {
+            FillWithIdleShapes(pool);
+            for (var i = 0; i < 10; i++)
+            {
+                pool.Return(new float[300, 256]);
+            }
+            pool.RetainedBytes.ShouldBeGreaterThan(Budget);
+        }
+
+        pool.RetainedBytes.ShouldBeLessThanOrEqualTo(Budget);
+    }
+
+    /// <summary>
     /// One workload's shapes, returned oldest first until the budget is full, then left idle; all distinct,
     /// so no bucket cap intervenes. 18 of them, 49,152 to 66,560 bytes, leave 7,168 of the 1 MiB free.
     /// </summary>
