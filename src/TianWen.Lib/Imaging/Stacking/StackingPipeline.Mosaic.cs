@@ -413,9 +413,17 @@ public sealed partial class StackingPipeline
     /// What a mosaic is combined in: its panels, those of several nights or camera settings in parts (<see cref="PartsOf"/>) as long as there is memory for that many stacks. Refuses one that does not
     /// even fit with its panels undivided.
     /// </summary>
-    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels)
+    /// <param name="plan">The mosaic.</param>
+    /// <param name="panels">Its panels, each undivided.</param>
+    /// <param name="least">From how many lights on a night and camera setting are a part of their own.</param>
+    /// <param name="channels">How many colours a part's stack has.</param>
+    /// <param name="inOnePlace">
+    /// Given where the stack has chosen by itself to drizzle the mosaic: the greatest share of a part's lights that show the sky in one place. A panel one of whose parts cannot be drizzled by itself
+    /// (<see cref="DrizzleStrategy.MostInOnePlace"/>) stays one stack, for that part would refuse the whole mosaic.
+    /// </param>
+    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels, Func<MosaicPart, float>? inOnePlace)
     {
-        MosaicPart[] divided = [.. panels.SelectMany(panel => PartsOf(plan, panel, least))];
+        MosaicPart[] divided = [.. panels.SelectMany(Divided)];
         if (divided.Length > panels.Length)
         {
             if (Fits(divided, out _, out _))
@@ -434,6 +442,18 @@ public sealed partial class StackingPipeline
                 + "Stack fewer panels at once, or stack it on a computer with more memory.");
         }
         return panels;
+
+        MosaicPart[] Divided(MosaicPart panel)
+        {
+            var parts = PartsOf(plan, panel, least);
+            if (parts.Length == 1 || inOnePlace is null || parts.FirstOrDefault(part => inOnePlace(part) > DrizzleStrategy.MostInOnePlace) is not { } unmoved)
+            {
+                return parts;
+            }
+            logger.LogInformation("  [mosaic] the lights of {Part} were not moved enough from one to the next to be drizzled by themselves,so their panel is one stack, in which the stars of its nights and camera settings differ a little",
+                unmoved.Name);
+            return [panel];
+        }
 
         // The parts' own stacks lie in memory until they are joined, and so does the canvas with its maps: a master, its counts and its errors in three colours, and two maps of one plane.
         bool Fits(MosaicPart[] parts, out long needed, out long free)

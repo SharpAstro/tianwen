@@ -90,7 +90,8 @@ names them night by night, and the workbench's Calibrate step lists them so. An 
 
 **A night of its own is a part of its own.** A stack scales each light by its own sky, which is as bright as the Moon, the exposure and the gain make it. In one stack of a dark night and a moonlit one a star comes out between
 what the two say, and where the second one was framed a little differently the picture changes its brightness along a line. So the lights of a panel are divided by night and camera setting where there are enough of them,
-as many as a drizzle needs (`--drizzle-min-frames`) or 30 for a demosaiced stack, whose clip finds a trail in one of so many. The parts are joined like panels: brought to one brightness by their stars, each counting by how sure it is,
+as many as a drizzle needs (`--drizzle-min-frames`) or 30 for a demosaiced stack, whose clip finds a trail in one of so many. Where the stack chose the drizzle itself and one such night was not moved
+enough from light to light to be drizzled alone (`DrizzleStrategy.MostInOnePlace`), its panel stays one stack. The parts are joined like panels: brought to one brightness by their stars, each counting by how sure it is,
 and fading out towards its own edge. On a drawn sky whose second night has the Moon, three times the starlight and six times the sky, the stars that this night alone shows come out 0.59 times as bright as the others in
 one stack, and 1.005 times as a part (`MosaicStackTests`). Smaller sets stay together, or go with the largest one. Where there is not the memory for that many stacks a panel is one stack, and the log says so.
 

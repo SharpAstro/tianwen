@@ -154,7 +154,7 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
         var words = each[0][..same].TrimEnd(Between);
         foreach (var counter in (ReadOnlySpan<string>)["panel", "pane", "tile", "part", "frame", "mosaic"])
         {
-            if (words.EndsWith(counter, StringComparison.OrdinalIgnoreCase) && words.Length > counter.Length && !char.IsLetterOrDigit(words[^(counter.Length + 1)]))
+            if (words.EndsWith(counter, StringComparison.OrdinalIgnoreCase) && (words.Length == counter.Length || !char.IsLetterOrDigit(words[^(counter.Length + 1)])))
             {
                 words = words[..^counter.Length].TrimEnd(Between);
             }
