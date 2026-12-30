@@ -347,18 +347,22 @@ flowchart TD
     Fix --> Crop[Pre-compute autocrop<br/>largest rectangle inside the footprint intersection]
     Crop --> Solve[Plate-solve<br/>prefer autocrop input, NaN-ring-free]
     Solve --> FL[Backfill focal length<br/>from solved pixel scale]
-    FL --> WriteFull[Write master_slug.fits<br/>WCS embedded]
-    WriteFull --> Enh{--enhance?}
+    FL --> Files[Write master_slug.fits and master_slug_autocrop.fits<br/>WCS embedded, their maps beside them, all side by side]
+    Files --> Enh{--enhance?}
 
-    Enh -->|yes| EnhPath[EnhanceAndWriteAsync<br/>see section 3]
-    Enh -->|no| CropFits[Write master_slug_autocrop.fits]
+    Enh -->|yes, once the files are written| EnhPath[EnhanceAndWriteAsync<br/>see section 3]
+    Enh -->|no, while they are written| RawPng[RenderPreviewAsync<br/>RAW master -> _autocrop.png]
 
-    EnhPath --> CropFits
-    CropFits --> Prev{--enhance?}
-    Prev -->|no| RawPng[RenderPreviewAsync<br/>RAW master -> _autocrop.png]
-    Prev -->|yes| Done([return MasterWriteResult<br/>Result, SolvedWcs, Spcc])
-    RawPng --> Done
+    EnhPath --> Stamp[The files are awaited, then take the white balance's cards]
+    RawPng --> Stamp
+    Stamp --> Done([return MasterWriteResult<br/>Result, SolvedWcs, Spcc])
 ```
+
+**The files are written side by side, and beside the preview** (2026-12-30). A master and its autocrop come with up to five maps each, every one a file of its own that is
+compressed by one thread, and writing them one after another took longer than the plate solve, the colour calibration and the preview together. They are the same to the byte
+(`Write_EveryMapIsTheFileThatWritingItAloneGives`). The preview only reads the picture in memory, so it need not wait for them; the white balance's cards do, for they go into the
+finished files. **The master is the run's result, so a preview that fails still leaves it whole on the disk** (`AMasterIsWrittenWholeThoughItsPreviewFails`). An enhance waits for
+the files: it takes the memory for itself, and hours on some computers.
 
 **A master's labels are true, and it is written in [0, 1].** Every strategy normalises each frame so a
 channel's sky median lands on `NormalizationTarget` (0.5), and nothing divides back afterwards, so a
