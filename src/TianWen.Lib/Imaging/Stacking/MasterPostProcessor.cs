@@ -241,10 +241,45 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             logger.LogInformation("  [plateSolve] skipped (no catalog DB supplied)");
         }
 
+        // The autocrop FITS is the same master cropped to the area every frame reaches (autocropRect),
+        // WCS CRPIX shifted by the crop offset so plate-solve coords
+        // still map to the same sky position.
+        WCS? croppedWcs = solvedWcs is { } cw && croppedResult is not null
+            ? cw with { CRPix1 = cw.CRPix1 - autocropRect.X, CRPix2 = cw.CRPix2 - autocropRect.Y }
+            : null;
+
         // 2) Write the master FITS with WCS baked into the headers, and beside it the defect mask
-        //    this integration applied, which nothing kept before.
-        IntegrationFitsWriter.Write(masterPath, result, solvedWcs, strategy, alignment: alignment, badPixelMask: badPixelMask, logger: logger);
+        //    this integration applied, which nothing kept before. The autocrop FITS and its maps are written at the same time.
+        var cropFitsPath = WithSuffix(masterPath, "_autocrop");
+        Exception? cropFailure = null;
+        ParallelFor.Run(croppedResult is null ? 1 : 2, i =>
+        {
+            if (i == 0)
+            {
+                IntegrationFitsWriter.Write(masterPath, result, solvedWcs, strategy, alignment: alignment, badPixelMask: badPixelMask, logger: logger);
+            }
+            else if (croppedResult is { } cropped)
+            {
+                try
+                {
+                    IntegrationFitsWriter.Write(cropFitsPath, cropped, croppedWcs, strategy, alignment: alignment?.ForCrop(autocropRect.X, autocropRect.Y), logger: logger);
+                }
+                catch (Exception ex)
+                {
+                    // The master itself is what the run is for, and it stands without its crop.
+                    cropFailure = ex;
+                }
+            }
+        });
         logger.LogInformation("  wrote {Path}{Wcs}", masterPath, solvedWcs is null ? "" : " (WCS embedded)");
+        if (cropFailure is not null)
+        {
+            logger.LogWarning("  [autocrop] failed: {Type}: {Msg}", cropFailure.GetType().Name, cropFailure.Message);
+        }
+        else if (croppedResult is not null)
+        {
+            logger.LogInformation("  wrote {Path} (crop {W}x{H})", cropFitsPath, autocropRect.Width, autocropRect.Height);
+        }
 
         // The preview PNG, the Ultra HDR JPEG, and the --split-plates TIFFs are display-side
         // outputs that all need ONE SPCC + bg-neut solve (MasterPreviewRenderer). Build it once
@@ -262,9 +297,6 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         {
             logger.LogInformation("  [SPCC] saturation map found beside the master; stars touching a saturated pixel are dropped");
         }
-        WCS? croppedWcs = solvedWcs is { } cw && croppedResult is not null
-            ? cw with { CRPix1 = cw.CRPix1 - autocropRect.X, CRPix2 = cw.CRPix2 - autocropRect.Y }
-            : null;
         PreviewRender? render = null;
 
         // 2.5) AI enhancement: the canonical program (BlurX-first, split or whole-frame) on the master ->
@@ -288,24 +320,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             logger.LogWarning("  [enhance] requested but SharpenPipeline not registered; skipping");
         }
 
-        // 3) Autocrop FITS: same master cropped to the area every frame reaches (autocropRect),
-        //    WCS CRPIX shifted by the crop offset so plate-solve coords
-        //    still map to the same sky position.
-        if (croppedResult is not null)
-        {
-            try
-            {
-                var cropFitsPath = WithSuffix(masterPath, "_autocrop");
-                IntegrationFitsWriter.Write(cropFitsPath, croppedResult, croppedWcs, strategy, alignment: alignment?.ForCrop(autocropRect.X, autocropRect.Y), logger: logger);
-                logger.LogInformation("  wrote {Path} (crop {W}x{H})", cropFitsPath, autocropRect.Width, autocropRect.Height);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning("  [autocrop] failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
-            }
-        }
-
-        // 3.5) Raw-master preview PNG -- only when NOT enhancing (the enhance path renders
+        // 3) Raw-master preview PNG -- only when NOT enhancing (the enhance path renders
         //      its own preview from the enhanced master's SPCC solve above). The raw master
         //      is its own stats source here (no gradient correction available pre-enhance).
         if (!enhance && (renderPreviewPng || emitUltraHdr) && renderer is not null)
@@ -319,7 +334,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         //
         // It has to be an append rather than a card in IntegrationFitsWriter, because the white
         // balance does not EXIST when the raw FITS is written: it is solved at step 2.5, or inside
-        // the renderer at 3.5, by which point the file is already on disk. The alternative would be
+        // the renderer at 3, by which point the file is already on disk. The alternative would be
         // reordering the whole write around the solve, for a header edit that costs milliseconds.
         //
         // Provenance travels WITH the numbers. An inherited triple keeps the donor's source,
