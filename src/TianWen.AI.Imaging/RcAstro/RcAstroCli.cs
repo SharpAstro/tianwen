@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib;
 
 namespace TianWen.AI.Imaging.RcAstro
 {
@@ -278,6 +279,12 @@ namespace TianWen.AI.Imaging.RcAstro
                 psi.ArgumentList.Add(arg);
             }
 
+            // It takes some five times the picture for itself, and this program holds what it no longer uses until something asks for it.
+            if (ManagedHeap.GiveBackForAnother())
+            {
+                _logger?.LogDebug("RC-Astro {Product}: gave back the memory no longer used; {InUse:F1} GB are in use here", productKey, GC.GetTotalMemory(forceFullCollection: false) / 1e9);
+            }
+
             using var proc = Process.Start(psi)
                 ?? throw new RcAstroCliException($"Failed to start RC-Astro CLI process for product '{productKey}'.");
 
@@ -377,11 +384,23 @@ namespace TianWen.AI.Imaging.RcAstro
             {
                 var detail = errorMessage
                     ?? (string.Join(Environment.NewLine, stderr).Trim() is { Length: > 0 } text ? text : "no diagnostic output");
-                throw new RcAstroCliException($"RC-Astro '{productKey}' failed (exit {proc.ExitCode}): {detail}");
+                throw new RcAstroCliException(FailureOf(productKey, proc.ExitCode, detail));
             }
 
             return new RcAstroRunResult(device, provider, lastProgress);
         }
+
+        /// <summary>
+        /// A failure in words. Where the computer had too little memory the program passes on what one of its libraries said about an allocation, which tells nobody what to do, so that is said before it.
+        /// </summary>
+        internal static string FailureOf(string productKey, int exitCode, string detail)
+        {
+            var isShortOfMemory = Array.Exists(ShortOfMemory, words => detail.Contains(words, StringComparison.OrdinalIgnoreCase));
+            return $"RC-Astro '{productKey}' failed (exit {exitCode}): " + (isShortOfMemory ? $"this computer had too little memory left for it. Close other programs and run it again. It says: {detail}" : detail);
+        }
+
+        // OpenCV's words, the C++ library's (by way of ONNX Runtime) and Windows'.
+        private static readonly string[] ShortOfMemory = ["insufficient memory", "bad allocation", "not enough memory", "out of memory"];
 
         /// <summary>What one <c>rc-astro &lt;product&gt; --license</c> said: whether it grants the product, its
         /// exit code (null when it never ran or never exited), and its last line of output, the words to show

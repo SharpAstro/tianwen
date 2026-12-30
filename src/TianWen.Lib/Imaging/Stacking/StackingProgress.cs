@@ -63,6 +63,9 @@ public sealed record GroupResult(
     /// (<see cref="StackingOptions.NominalProbe"/>). Empty where there is no strategy.</summary>
     public string StrategyFrom { get; init; } = string.Empty;
 
+    /// <summary>Why the enhance that the run asked for (<see cref="StackingOptions.Enhance"/>) wrote nothing: the master is whole then, and not enhanced. Null where it wrote its files, or none was asked for.</summary>
+    public string? EnhanceFailure { get; init; }
+
     /// <summary>A grading run's answer (<see cref="StackingOptions.MeasureOnly"/>, #2649): every light of the group, what it measured and
     /// the verdict. Empty for a run that stacks.</summary>
     public ImmutableArray<MeasuredLight> Measured { get; init; } = [];

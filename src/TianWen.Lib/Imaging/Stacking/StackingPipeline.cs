@@ -1788,7 +1788,8 @@ public sealed partial class StackingPipeline(
             AlignmentProvenance layerAlignment,
             CancellationToken token)
             => await CombineLayerAsync(matched, layerTransforms, bent: null, layerMask, layerModel, useStarless, token) is { } combined
-                ? await WriteLayerAsync(combined, layerSuffix, layerAlignment, solution: null) : null;
+                // A comet's picture is composed from its layers in the units they were combined in. Any other master goes on in the scale it is written in, so that it lies in memory once and not twice.
+                ? await WriteLayerAsync(cometRate is null ? combined with { Result = MasterPostProcessor.OnUnitScale(combined.Result, logger) } : combined, layerSuffix, layerAlignment, solution: null) : null;
 
         // The first half: the lights of a layer combined, with nothing written yet. A mosaic does it for each of its panels, whose lights lie bent on its canvas, in a window of that canvas.
         async Task<CombinedLayer?> CombineLayerAsync(
@@ -2254,7 +2255,17 @@ public sealed partial class StackingPipeline(
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateMosaicAsync(MosaicPlan plan, CancellationToken token)
         {
+            if (await JoinedAsync(plan, token) is not var (picture, strategy))
+            {
+                return null;
+            }
             var canvas = new PixelRect(0, 0, plan.Width, plan.Height);
+            return await WriteLayerAsync(new CombinedLayer(picture, strategy, Matrix3x2.Identity, canvas, canvas, BlankedPixels: 0, []), layerSuffix: "", AlignmentProvenance.Mosaic, plan.Canvas);
+        }
+
+        // The panels combined and joined. A method of its own, for their stacks are gigabytes that go with it: what comes after, an enhance above all, needs that memory.
+        async Task<(IntegrationResult Picture, IntegrationStrategyKind Strategy)?> JoinedAsync(MosaicPlan plan, CancellationToken token)
+        {
             var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
             var isDrizzled = DrizzleAllPanels(plan, panels);
             // A drizzle that was asked for is not refused for lights that lie in one place, and one that the stack chose is.
@@ -2284,8 +2295,7 @@ public sealed partial class StackingPipeline(
             {
                 picture = picture with { Master = picture.Master.WithObjectName(name) };
             }
-            return await WriteLayerAsync(new CombinedLayer(picture, stacks[middle].Layer.Strategy, Matrix3x2.Identity, canvas, canvas, BlankedPixels: 0, []),
-                layerSuffix: "", AlignmentProvenance.Mosaic, plan.Canvas);
+            return (MasterPostProcessor.OnUnitScale(picture, logger), stacks[middle].Layer.Strategy);
         }
 
         // The finished image of a comet run: the star layer plus the body, added back once. Written
@@ -2667,6 +2677,7 @@ public sealed partial class StackingPipeline(
             StarLayerFitsPath = starLayerPath,
             StrategyFrom = primary.Strategy == options.ForcedStrategy ? "stated"
                 : options.NominalProbe ? "chosen for the nominal computer" : "chosen for this computer",
+            EnhanceFailure = postResult.EnhanceFailure,
         };
     }
 

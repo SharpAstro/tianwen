@@ -322,7 +322,7 @@ public class MosaicStackTests(ITestOutputHelper output)
     }
 
     /// <summary>The real sky about a place in Vela, as a camera of <see cref="Side"/> by <see cref="Side"/> pixels draws it through a lens of 60 mm that puts the corners 0.4 % farther out.</summary>
-    private sealed class DrawnSky
+    internal sealed class DrawnSky
     {
         public const int Side = 800;
 

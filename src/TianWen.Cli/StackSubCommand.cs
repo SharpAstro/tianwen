@@ -1,7 +1,10 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.CommandLine;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -978,6 +981,7 @@ internal sealed class StackSubCommand(
 
             var groupCount = 0;
             var integratedCount = 0;
+            var notEnhanced = new List<GroupResult>();
             try
             {
                 await foreach (var result in pipeline.RunAsync(ct))
@@ -990,6 +994,10 @@ internal sealed class StackSubCommand(
                         continue;
                     }
                     integratedCount++;
+                    if (result.EnhanceFailure is not null)
+                    {
+                        notEnhanced.Add(result);
+                    }
                     if (result.CompositeFitsPath is { } compositePath)
                     {
                         // The finished picture of a comet run is neither of the two layers, so name it.
@@ -1103,8 +1111,20 @@ internal sealed class StackSubCommand(
             }
 
             consoleHost.WriteScrollable($"[stack] done: {integratedCount} integrated / {groupCount} groups");
-            return 0;
+            // Last of all, for it is what the run was asked for and did not do: said only as it happened, it went by an hour before the end.
+            foreach (var line in notEnhanced.SelectMany(static group => NotEnhanced(group)))
+            {
+                consoleHost.WriteError($"[stack] {line}");
+            }
+            return notEnhanced.Count == 0 ? 0 : 1;
         });
         return stackCommand;
     }
+
+    /// <summary>What a run says at its end of a group that it stacked and could not enhance: why, and what can be done.</summary>
+    internal static ImmutableArray<string> NotEnhanced(GroupResult group) =>
+    [
+        $"{group.GroupSlug}: NOT ENHANCED: {group.EnhanceFailure}",
+        $"{group.GroupSlug}: the stack itself is whole. To enhance it by itself: tianwen image sharpen \"{group.MasterFitsPath}\"",
+    ];
 }
