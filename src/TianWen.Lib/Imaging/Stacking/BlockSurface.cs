@@ -33,9 +33,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float At(int channel, Vector2 at)
     {
-        var among = DrizzleMath.amongBlocks(at, _blocksPerPixel, _blocks);
-        var before = DrizzleMath.blockBefore(among, _blocks);
-        var past = among - before;
+        var (before, past) = Among(at);
         // One column, or one row, has none after it: the same block is read twice, and how far past it counts nothing.
         var first = ((int)before.Y * grid.Columns) + (int)before.X;
         var (right, below) = (grid.Columns == 1 ? 0 : 1, grid.Rows == 1 ? 0 : grid.Columns);
@@ -43,23 +41,34 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return DrizzleMath.between(channelValues[first], channelValues[first + right], channelValues[first + below], channelValues[first + below + right], past.X, past.Y);
     }
 
+    // The block before a place, column and row, and how far past its middle the place lies. Neither axis asks the other, so a row and a column can be told by themselves.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private (Vector2 Before, Vector2 Past) Among(Vector2 at)
+    {
+        var among = DrizzleMath.amongBlocks(at, _blocksPerPixel, _blocks);
+        var before = DrizzleMath.blockBefore(among, _blocks);
+        return (before, among - before);
+    }
+
     // What is the same in every row of the picture: how far each pixel lies from the one column's middle to the next one's, and the stretches of pixels that have those two in common.
     private sealed record Columns(float[] Along, ImmutableArray<(int From, int To, int First, int Second)> Stretches)
     {
-        public static Columns Of(BlockGrid grid)
+        public static Columns Of(BlockSurface surface, BlockGrid grid)
         {
             var along = new float[grid.PictureWidth];
             var stretches = ImmutableArray.CreateBuilder<(int From, int To, int First, int Second)>(grid.Columns);
             for (var x = 0; x < along.Length; x++)
             {
-                (var first, var second, along[x]) = grid.AcrossAt(x + 0.5f);
+                var (before, past) = surface.Among(new Vector2(x, 0f));
+                var first = (int)before.X;
+                along[x] = past.X;
                 if (stretches.Count > 0 && stretches[^1].First == first)
                 {
                     stretches[^1] = stretches[^1] with { To = x + 1 };
                 }
                 else
                 {
-                    stretches.Add((x, x + 1, first, second));
+                    stretches.Add((x, x + 1, first, grid.Columns == 1 ? first : first + 1));
                 }
             }
             return new(along, stretches.ToImmutable());
@@ -72,8 +81,10 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// <summary>The values along a row of the picture, its whole width: <see cref="At"/>'s to the bit, many of them side by side.</summary>
     public void FillRow(int channel, int y, Span<float> destination)
     {
-        var columns = _columns ??= Columns.Of(grid);
-        var (row, nextRow, down) = grid.DownAt(y + 0.5f);
+        var columns = _columns ??= Columns.Of(this, grid);
+        var (before, past) = Among(new Vector2(0f, y));
+        var (row, down) = ((int)before.Y, past.Y);
+        var nextRow = grid.Rows == 1 ? row : row + 1;
         var above = values[channel].AsSpan(row * grid.Columns, grid.Columns);
         var below = values[channel].AsSpan(nextRow * grid.Columns, grid.Columns);
         foreach (var (from, to, first, second) in columns.Stretches)
