@@ -160,6 +160,12 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**Enhancing a large picture takes far less memory.** `tianwen stack --enhance` gave up on a mosaic of 77 megapixels on a computer with 64 GB: RC-Astro was refused the memory that
+it asked for, while TianWen held up to 31 GB, most of it pictures that it no longer needed. A picture is let go now once the last step that reads it is done, and its memory is given
+back before RC-Astro starts. Where it is still too little the message says that in plain words. And **a run whose enhancing failed now fails**: its last lines say why and name the
+command that enhances the finished stack by itself, and it ends with exit code 1. Before, only the log said so. The stack itself is written first and is whole either way. A folder
+that holds fewer than four photos of one object is told so too, where the run used to end in "0 integrated / 0 groups".
+
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
 another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are

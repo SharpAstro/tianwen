@@ -106,7 +106,7 @@ public sealed record InspectedLight(
     InspectedOutcome Outcome)
 {
     /// <summary>Why a light of a group too small to stack is left out, in the words Calibrate's inspection says it of the group.</summary>
-    public static readonly string GroupTooSmallWords = $"a group needs {StackCalibration.MinSubGroupFrames} or more lights";
+    public static readonly string GroupTooSmallWords = StackCalibration.GroupTooSmallWords;
 
     /// <summary>Why a light of a group the stack's group filter leaves out is left out.</summary>
     public const string GroupFilteredOutWords = "the group is left out by the stack's group filter";

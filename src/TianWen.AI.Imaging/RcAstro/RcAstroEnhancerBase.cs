@@ -121,7 +121,8 @@ namespace TianWen.AI.Imaging.RcAstro
                 logger?.LogInformation("RC-Astro {Product} completed on {Device} in {Ms}ms ({W}x{H}x{C})",
                     ProductKey, result.Device ?? "?", sw.ElapsedMilliseconds, width, height, channels);
 
-                var agreement = RcAstroRowAgreement.Read(mapped, enhanced);
+                // Against the plate it was made from, not the mapped one, which steps up and down at the same places: a second picture would lie in memory for as long as the program runs.
+                var agreement = RcAstroRowAgreement.Read(input, enhanced);
                 if (agreement.IsUpsideDown)
                 {
                     enhanced.Release();

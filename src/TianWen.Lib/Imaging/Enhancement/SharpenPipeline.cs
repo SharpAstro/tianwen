@@ -495,6 +495,17 @@ public sealed class SharpenPipeline(
         {
             foreach (var step in request.Steps)
             {
+                await RunAsync(step);
+                stepIndex++;
+                // What waits for a step runs on inside of the step's own end, on the same stack, and everything there still counts as used. So the next step is begun from outside, or the memory that it gives back
+                // before a program starts would leave this one's pictures behind.
+                await Task.Yield();
+            }
+
+            // A method of its own, so that what a step holds goes with it. A local that lives across an await stays until its method ends, whatever was released: the deblurred and the gradient-corrected plate, read
+            // by the first steps, lay in memory beside those of the last ones (EnhanceMemoryTests).
+            async Task RunAsync(SharpenStep step)
+            {
                 phaseSw.Restart();
                 // Per-step progress identity (pipeline-owned). The boundary tick (StepPercent 0)
                 // fires for every step so the consumer sees even the fast CPU-only steps; the
@@ -589,6 +600,12 @@ public sealed class SharpenPipeline(
                             }
                             gradientCorrected = HoldRing(neutralised, gradientInput);
                             timings.Add(($"background-neutralise({offsets[0]:E2},{offsets[1]:E2},{offsets[2]:E2})", phaseSw.ElapsedMilliseconds, default));
+                        }
+                        // Every step from here on reads the corrected plate in its place.
+                        if (deblurred is not null && !ReferenceEquals(gradientCorrected, deblurred))
+                        {
+                            deblurred.Release();
+                            deblurred = null;
                         }
                         break;
                     }
@@ -1029,8 +1046,6 @@ public sealed class SharpenPipeline(
                         throw new NotSupportedException(
                             $"SharpenPipeline: unhandled step type {step.GetType().Name}.");
                 }
-
-                stepIndex++;
             }
         }
         catch

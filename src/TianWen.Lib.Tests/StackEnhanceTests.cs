@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Concurrent;
+using System.CommandLine;
+using System.Linq;
 using TianWen.Lib.Geometry;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -10,6 +13,9 @@ using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Stacking;
 using Microsoft.Extensions.Logging;
+using NSubstitute;
+using TianWen.Cli;
+using TianWen.Lib.Astrometry.Catalogs;
 using Xunit;
 using TianWen.Lib.Devices;
 
@@ -24,7 +30,7 @@ namespace TianWen.Lib.Tests;
 /// must remain untouched.
 /// </summary>
 [Collection("Stacking")]
-public class StackEnhanceTests : IDisposable
+public class StackEnhanceTests(ITestOutputHelper output) : IDisposable
 {
     private readonly TempFolders _folders = new TempFolders();
 
@@ -72,8 +78,18 @@ public class StackEnhanceTests : IDisposable
         }
     }
 
+    /// <summary>Fails as RC-Astro does where the computer has no memory left for it.</summary>
+    private sealed class BreakingEnhancer : IDenoiseEnhancer, IGradientCorrector
+    {
+        public const string Says = "RC-Astro 'nxt' ended with exit code 1: bad allocation";
+
+        public string Name => "breaks";
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromException<Image>(new InvalidOperationException(Says));
+    }
+
     /// <summary>Keeps every entry logged: a flag that writes nothing has only the log to say why.</summary>
-    private sealed class RecordingLogger : ILogger
+    private sealed class RecordingLogger : ILogger<StackingPipeline>
     {
         public ConcurrentQueue<(LogLevel Level, string Message)> Entries { get; } = new ConcurrentQueue<(LogLevel Level, string Message)>();
 
@@ -269,5 +285,151 @@ public class StackEnhanceTests : IDisposable
             "a --split-plates run with no star remover must say why it wrote no plates");
         logger.Entries.ShouldNotContain(e => e.Message.Contains("[enhance] failed"),
             "the whole-frame program must run, not fail over the missing split");
+    }
+
+    /// <summary>An enhance that comes to nothing leaves the master whole and says why; one whose files are there has not failed, though a picture drawn from them may have.</summary>
+    [Theory]
+    [InlineData("fails", BreakingEnhancer.Says)]
+    [InlineData("nothing to enhance with", "this program has nothing to enhance with")]
+    [InlineData("works", null)]
+    [InlineData("works, and its preview cannot be written", null)]
+    public async Task WhyThereIsNoEnhancedMasterIsSaid(string how, string? why)
+    {
+        var folder = _folders.Create("StackEnhanceTests_").FullName;
+        var masterPath = Path.Combine(folder, "master_test.fits");
+        var master = SyntheticRgb(64, 64, 0.05f);
+        IDenoiseEnhancer denoiser = how == "fails" ? new BreakingEnhancer() : new CopyEnhancer("denoise");
+        var pipeline = how == "nothing to enhance with" ? null : new SharpenPipeline(denoiser: denoiser, gradientCorrector: new CopyEnhancer("gradient"));
+        if (how.EndsWith("cannot be written", StringComparison.Ordinal))
+        {
+            Directory.CreateDirectory(Path.ChangeExtension(masterPath, ".png"));
+        }
+        var logger = new RecordingLogger();
+
+        var result = await new MasterPostProcessor(logger, catalogDb: null, sharpenPipeline: pipeline).WriteMasterAsync(
+            MakeResult(master), masterPath, searchHint: null, imageDim: null, refMeta: master.ImageMeta,
+            autocropRect: new PixelRect(0, 0, 64, 64), strategy: IntegrationStrategyKind.InRamAllFrames,
+            enhance: true, enhanceBlend: 1.0f, splitPlates: false, enhanceOptions: EnhanceOptions.Default,
+            outputs: how.StartsWith("works", StringComparison.Ordinal) ? MasterRenderOutputs.PreviewPng : MasterRenderOutputs.None, ct: TestContext.Current.CancellationToken);
+
+        result.EnhanceFailure.ShouldBe(why);
+        File.Exists(masterPath).ShouldBeTrue();
+        File.Exists(Path.Combine(folder, "master_test_sharpened.fits")).ShouldBe(why is null);
+        logger.Entries.Any(static entry => entry.Message.Contains("[enhance] failed")).ShouldBe(how is "fails" or "works, and its preview cannot be written");
+    }
+
+    /// <summary>
+    /// <c>tianwen stack --enhance</c> that could not enhance says so in its last lines, with what to do, and its exit code says it too. It ended in "done" and in success, and why there was no enhanced picture stood in the
+    /// log alone.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARunThatCouldNotEnhanceSaysSoLastAndFails(bool breaks)
+    {
+        using var workspace = new TempStackingWorkspace();
+        RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, count: 4);
+        var said = new ConcurrentQueue<string>();
+        var host = Substitute.For<IConsoleHost>();
+        host.When(static h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Enqueue(call.Arg<string>()));
+        host.When(static h => h.WriteError(Arg.Any<string>())).Do(call => said.Enqueue("error: " + call.Arg<string>()));
+        var logger = new RecordingLogger();
+        IDenoiseEnhancer denoiser = breaks ? new BreakingEnhancer() : new CopyEnhancer("denoise");
+        var verb = new StackSubCommand(host, logger, Substitute.For<ICelestialObjectDB>(), new SharpenPipeline(denoiser: denoiser, gradientCorrector: new CopyEnhancer("gradient")),
+            Substitute.For<IExternal>()).Build();
+
+        var exit = await verb.Parse([workspace.RootDir, "--output", workspace.OutputDir, "--no-plate-solve", "--output-format", "none", "--no-clear-night-references", "--enhance"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        foreach (var (_, message) in logger.Entries)
+        {
+            output.WriteLine(message);
+        }
+        exit.ShouldBe(breaks ? 1 : 0, string.Join(Environment.NewLine, said));
+        var last = said.SkipWhile(static line => !line.StartsWith("[stack] done", StringComparison.Ordinal)).Skip(1).ToArray();
+        if (!breaks)
+        {
+            last.ShouldBeEmpty();
+            return;
+        }
+        last.Length.ShouldBe(2);
+        var master = Directory.GetFiles(workspace.OutputDir, "master_*.fits").Where(static path => !path.Contains("_autocrop")).ShouldHaveSingleItem();
+        last[0].ShouldBe($"error: [stack] NOT ENHANCED: {Path.GetFileName(master)}: {BreakingEnhancer.Says}");
+        last[1].ShouldEndWith($"tianwen image sharpen \"{master}\"");
+    }
+
+    /// <summary>A run that is refused at a later group still names the pictures of the earlier ones that it could not enhance: here the colour lights, which the stated strategy cannot stack.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ARunThatIsRefusedLaterStillNamesWhatItCouldNotEnhance()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await MosaicStackTests.DrawnSky.OfAsync(SensorType.Monochrome, ct);
+        // The files are read in the order of their paths, so the group that can be stacked comes first.
+        var mono = Directory.CreateDirectory(Path.Combine(workspace.LightsDir, "a_mono")).FullName;
+        sky.Take(mono, "Vela", (0, 0), count: 4);
+        RgbBayerSyntheticFixture.WriteSyntheticLights(Directory.CreateDirectory(Path.Combine(workspace.LightsDir, "b_colour")).FullName, count: 4);
+        var said = new ConcurrentQueue<string>();
+        var host = Substitute.For<IConsoleHost>();
+        host.When(static h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Enqueue(call.Arg<string>()));
+        host.When(static h => h.WriteError(Arg.Any<string>())).Do(call => said.Enqueue("error: " + call.Arg<string>()));
+        var verb = new StackSubCommand(host, new RecordingLogger(), Substitute.For<ICelestialObjectDB>(), new SharpenPipeline(denoiser: new BreakingEnhancer()), Substitute.For<IExternal>()).Build();
+
+        var exit = await verb.Parse([workspace.RootDir, "--output", workspace.OutputDir, "--strategy", "TilePipelined", "--stack-debayer", "VNG", "--no-plate-solve", "--output-format", "none", "--no-clear-night-references", "--enhance"])
+            .InvokeAsync(cancellationToken: ct);
+
+        var all = string.Join(Environment.NewLine, said);
+        output.WriteLine(all);
+        exit.ShouldBe(1, all);
+        var last = said.SkipWhile(static line => !line.StartsWith("error: [stack] --strategy TilePipelined cannot stack", StringComparison.Ordinal)).Skip(1).ToArray();
+        last.Length.ShouldBe(2, all);
+        last[0].ShouldStartWith("error: [stack] NOT ENHANCED: master_");
+        last[0].ShouldEndWith(BreakingEnhancer.Says);
+    }
+
+    /// <summary>A comet's run writes three pictures and enhances each: the one on the comet, the one on the stars and the finished one made of both. Every one that is missing is named, the finished one above all.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task EachOfACometsPicturesThatCouldNotBeEnhancedIsNamed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await MosaicStackTests.DrawnSky.OfAsync(SensorType.Monochrome, ct);
+        var options = new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, Enhance: true, RenderOutputs: MasterRenderOutputs.None)
+        {
+            CometTrack = sky.TakeWithAComet(workspace.LightsDir, count: 6),
+            SolveMaster = false,
+        };
+        var logger = new RecordingLogger();
+
+        GroupResult? group = null;
+        await foreach (var result in new StackingPipeline(options, logger, sky.Catalogue, sharpenPipeline: new SharpenPipeline(denoiser: new BreakingEnhancer()), starRemover: new LevelSky()).RunAsync(ct))
+        {
+            group = result;
+        }
+
+        foreach (var (_, message) in logger.Entries)
+        {
+            output.WriteLine(message);
+        }
+        var stacked = group.ShouldNotBeNull();
+        string[] pictures = [stacked.MasterFitsPath.ShouldNotBeNull(), stacked.StarLayerFitsPath.ShouldNotBeNull(), stacked.CompositeFitsPath.ShouldNotBeNull()];
+        stacked.NotEnhanced.ShouldBe(pictures.Select(static path => new NotEnhancedMaster(path, BreakingEnhancer.Says)));
+    }
+
+    /// <summary>Takes everything off a picture but its sky: on one that is stacked on a comet, where every star is a streak, the comet too.</summary>
+    private sealed class LevelSky : IStarRemover
+    {
+        public string Name => "Test/LevelSky";
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
+        {
+            var planes = new float[input.ChannelCount][,];
+            for (var c = 0; c < planes.Length; c++)
+            {
+                planes[c] = new float[input.Height, input.Width];
+                MemoryMarshal.CreateSpan(ref planes[c][0, 0], planes[c].Length).Fill(StackingPipeline.SkyMedian(input, c));
+            }
+            return Task.FromResult(new Image(planes, input.BitDepth, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta));
+        }
     }
 }

@@ -463,12 +463,8 @@ public sealed partial class StackingPipeline
             free = MemoryBudget.Current.FreeBytes;
             if (needed > free)
             {
-                // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next, and the frames kept for reuse go in the one after it.
-                for (var twice = 0; twice < 2; twice++)
-                {
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-                    GC.WaitForPendingFinalizers();
-                }
+                // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next.
+                ManagedHeap.GiveBack();
                 free = MemoryBudget.Current.FreeBytes;
             }
             return needed <= free;
