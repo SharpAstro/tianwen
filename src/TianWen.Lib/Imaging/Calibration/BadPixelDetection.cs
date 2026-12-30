@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
 
@@ -316,12 +317,19 @@ public static class BadPixelDetection
                 Span<float> scratch = stackalloc float[FlatNeighbourhoodSize];
                 for (var y = from; y < to; y++)
                 {
-                    for (var x = 0; x < w; x++)
+                    for (var x = 0; x < w;)
                     {
-                        if (FlatRatio(data, y, x, step, scratch) is var ratio && MathF.Abs(ratio - 1f) > maxDeviation)
+                        // All but a few photosites of a flat stand near their neighbours, and that is told of many at once.
+                        var (ask, next) = MayBeOff(data, y, x, step, maxDeviation);
+                        for (; ask != 0; ask &= ask - 1)
                         {
-                            mask[y, x] = true;
+                            var at = x + BitOperations.TrailingZeroCount(ask);
+                            if (FlatRatio(data, y, at, step, scratch) is var ratio && MathF.Abs(ratio - 1f) > maxDeviation)
+                            {
+                                mask[y, at] = true;
+                            }
                         }
+                        x += next;
                     }
                 }
             });
@@ -332,6 +340,44 @@ public static class BadPixelDetection
             flagged, maxDeviation,
             flagged > 1000 ? " (that many is something on the sensor while the flats were taken: condensation or dust)" : "");
         return masks;
+    }
+
+    /// <summary>
+    /// Which of the next photosites have to be asked whether they lie more than <paramref name="maxDeviation"/> off the median of their neighbours (<see cref="FlatRatio"/>), a bit
+    /// for each, and how many were looked at: eight, or one beside an edge, where neighbours are mirrored.
+    /// </summary>
+    /// <remarks>Where more than half of the neighbours lie so near to a photosite that it would not be off any of them, it is not off the middle one either, so nobody has to find
+    /// that one. "So near" is a hundred thousandth less than the deviation allows, far more than the rounding of the division it stands for.</remarks>
+    internal static (uint Ask, int Next) MayBeOff(float[,] data, int y, int x, int step, float maxDeviation)
+    {
+        const int half = (FlatNeighbourhoodSize - 1) / 2;
+        const int across = (2 * FlatNeighbourhoodRadius) + 1;
+        var (reach, count) = (FlatNeighbourhoodRadius * step, Vector256<float>.Count);
+        if (!Vector128.IsHardwareAccelerated || y < reach || x < reach || y + reach >= data.GetLength(0) || x + count + reach > data.GetLength(1))
+        {
+            return (1u, 1);
+        }
+        var its = Vector256.LoadUnsafe(ref data[y, x]);
+        var least = its * (1.00001f / (1f + maxDeviation));
+        var most = its * (0.99999f / (1f - Math.Min(maxDeviation, 0.9f)));
+        var (near, enough) = (Vector256<int>.Zero, Vector256.Create(half));
+        for (var row = 0; row < across; row++)
+        {
+            ref var first = ref data[y + ((row - FlatNeighbourhoodRadius) * step), x - reach];
+            for (var column = 0; column < across; column++)
+            {
+                if (row != FlatNeighbourhoodRadius || column != FlatNeighbourhoodRadius)
+                {
+                    var beside = Vector256.LoadUnsafe(ref first, (nuint)(column * step));
+                    near -= (Vector256.GreaterThanOrEqual(beside, least) & Vector256.LessThanOrEqual(beside, most)).AsInt32();
+                }
+            }
+            if (row >= FlatNeighbourhoodRadius && Vector256.GreaterThanAll(near, enough))
+            {
+                return (0u, count);
+            }
+        }
+        return (Vector256.LessThanOrEqual(near, enough).ExtractMostSignificantBits(), count);
     }
 
     /// <summary>The lattice a flat's photosite is judged on: 2 on a one-channel mosaic, whose four colours are four

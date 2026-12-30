@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
 
@@ -79,9 +80,7 @@ public partial class Image
                 {
                     continue;
                 }
-                var tile = samples.AsSpan(0, n);
-                tile.Sort();
-                medians[t] = tile[n / 2];
+                medians[t] = StatisticsHelper.NthSmallest(samples.AsSpan(0, n), n / 2);
                 // Tile centres on [-0.5, 0.5] keep the normal equations well conditioned whatever the frame's size.
                 us[t] = (tx + 0.5) / tilesX - 0.5;
                 vs[t] = (ty + 0.5) / tilesY - 0.5;
