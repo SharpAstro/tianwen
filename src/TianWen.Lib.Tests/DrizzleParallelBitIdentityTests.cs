@@ -95,7 +95,7 @@ public class DrizzleParallelBitIdentityTests
         return new Image([plane], BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f, imageMeta: meta);
     }
 
-    private static BitMatrix Mask()
+    internal static BitMatrix Mask()
     {
         var mask = new BitMatrix(H, W);
         foreach (var (y, x) in new[] { (5, 5), (5, 64), (5, 127), (63, 0), (64, 202), (120, 100), (156, 150) })
@@ -180,6 +180,9 @@ public class DrizzleParallelBitIdentityTests
         }
 
         public (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom) => everyColumn ? (x0, x1) : map.Columns(ySrc, x0, x1, top, bottom);
+
+        // One by one, for that is how they are counted.
+        public Matrix3x2? Transform => null;
     }
 
     // A colour that the lens draws larger (#2916) lands up to 4 px from where the transform puts it here, so a strip's photosites lie further out.
@@ -500,7 +503,7 @@ public class DrizzleParallelBitIdentityTests
             BadPixelMask: [Mask()]);
     }
 
-    private static float[][,] Planes(int h, int w) => [new float[h, w], new float[h, w], new float[h, w]];
+    internal static float[][,] Planes(int h, int w) => [new float[h, w], new float[h, w], new float[h, w]];
 
     /// <summary>The slope rule as the scalar code wrote it before the SIMD rewrite.</summary>
     private static void ReferenceSlope(DrizzleMoments moments)
@@ -550,7 +553,7 @@ public class DrizzleParallelBitIdentityTests
         }
     }
 
-    private static void ShouldBeBitIdentical(float[][,] actual, float[][,] expected, string what)
+    internal static void ShouldBeBitIdentical(float[][,] actual, float[][,] expected, string what)
     {
         actual.Length.ShouldBe(expected.Length);
         for (var c = 0; c < actual.Length; c++)
@@ -559,7 +562,7 @@ public class DrizzleParallelBitIdentityTests
         }
     }
 
-    private static void ShouldBeBitIdentical(float[,] actual, float[,] expected, string what)
+    internal static void ShouldBeBitIdentical(float[,] actual, float[,] expected, string what)
     {
         actual.GetLength(0).ShouldBe(expected.GetLength(0));
         actual.GetLength(1).ShouldBe(expected.GetLength(1));

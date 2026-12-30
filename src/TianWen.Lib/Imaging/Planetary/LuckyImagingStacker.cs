@@ -563,6 +563,8 @@ public sealed class LuckyImagingStacker
         // Every photosite has a way of its own.
         public (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom) => (x0, x1);
 
+        public Matrix3x2? Transform => null;
+
         // Each raw sample of a de-rotated frame multiplied by the relight at the stack pixel it lands on.
         public void RelightInPlace(float[,] mosaic)
         {
