@@ -69,6 +69,12 @@ public sealed partial class StackingPipeline(
     IGraphicsCards? graphicsCards = null)
 {
     /// <summary>
+    /// For a test: each stack as it is combined (a layer's, a mosaic panel's, the picture that the panels are joined into), before it is brought to the scale that it is written in. By its enhance none of
+    /// these may still be held.
+    /// </summary>
+    internal Action<IntegrationResult>? StackCombined { get; init; }
+
+    /// <summary>
     /// The graphics card that adds a drizzle up (<see cref="StackingOptions.Device"/>); null leaves it to the processor. One that was asked for and is not there ends the stack, for somebody
     /// wanted to know.
     /// </summary>
@@ -1797,9 +1803,15 @@ public sealed partial class StackingPipeline(
             string layerSuffix,
             AlignmentProvenance layerAlignment,
             CancellationToken token)
+            => await CombineToWriteAsync(layerTransforms, layerMask, layerModel, useStarless, token) is { } combined
+                ? await WriteLayerAsync(combined, layerSuffix, layerAlignment, solution: null) : null;
+
+        // A comet's picture is composed from its layers in the units they were combined in. Any other master goes on in the scale it is written in, so that it lies in memory once and not twice: a method
+        // of its own, so that the stack as it was combined ends with it.
+        async Task<CombinedLayer?> CombineToWriteAsync(IReadOnlyList<Matrix3x2> layerTransforms, CometMask? layerMask, CometModel? layerModel, bool useStarless, CancellationToken token)
             => await CombineLayerAsync(matched, layerTransforms, bent: null, layerMask, layerModel, useStarless, token) is { } combined
-                // A comet's picture is composed from its layers in the units they were combined in. Any other master goes on in the scale it is written in, so that it lies in memory once and not twice.
-                ? await WriteLayerAsync(cometRate is null ? combined with { Result = MasterPostProcessor.OnUnitScale(combined.Result, logger) } : combined, layerSuffix, layerAlignment, solution: null) : null;
+                ? cometRate is null ? combined with { Result = MasterPostProcessor.OnUnitScale(combined.Result, logger) } : combined
+                : null;
 
         // The first half: the lights of a layer combined, with nothing written yet. A mosaic does it for each of its panels, whose lights lie bent on its canvas, in a window of that canvas.
         async Task<CombinedLayer?> CombineLayerAsync(
@@ -2145,6 +2157,7 @@ public sealed partial class StackingPipeline(
                     (double)intResult.DrizzleRejectedDeposits / intResult.DrizzleTotalDeposits);
             }
             hostTracker.Log(logger, $"integrate/{slug}");
+            StackCombined?.Invoke(intResult);
             return new CombinedLayer(intResult, selection.Chosen.Kind, canvasShift, new PixelRect(outOriginX, outOriginY, outWidth, outHeight), reachedRect,
                 bodyPixels.Sum(static px => (long)px), [.. bodyAmplitudes.OfType<float[]>()]);
         }
@@ -2309,6 +2322,7 @@ public sealed partial class StackingPipeline(
             {
                 picture = picture with { Master = picture.Master.WithObjectName(name) };
             }
+            StackCombined?.Invoke(picture);
             return (MasterPostProcessor.OnUnitScale(picture, logger), stacks[middle].Layer.Strategy);
         }
 

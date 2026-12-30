@@ -981,6 +981,7 @@ internal sealed class StackSubCommand(
             var groupCount = 0;
             var integratedCount = 0;
             var notEnhanced = new List<NotEnhancedMaster>();
+            var isRefused = false;
             try
             {
                 await foreach (var result in pipeline.RunAsync(ct))
@@ -1103,16 +1104,19 @@ internal sealed class StackSubCommand(
             catch (IntegrationRefusedException ex)
             {
                 consoleHost.WriteError($"[stack] {ex.Message}");
-                return 1;
+                isRefused = true;
             }
 
-            consoleHost.WriteScrollable($"[stack] done: {integratedCount} integrated / {groupCount} groups");
+            if (!isRefused)
+            {
+                consoleHost.WriteScrollable($"[stack] done: {integratedCount} integrated / {groupCount} groups");
+            }
             // Last of all, for it is what the run was asked for and did not do: said only as it happens, it goes by long before the end.
             foreach (var line in notEnhanced.SelectMany(NotEnhanced))
             {
                 consoleHost.WriteError($"[stack] {line}");
             }
-            return notEnhanced.Count == 0 ? 0 : 1;
+            return isRefused || notEnhanced.Count > 0 ? 1 : 0;
         });
         return stackCommand;
     }

@@ -28,12 +28,13 @@ public class EnhanceMemoryTests(ITestOutputHelper output)
     /// Serves every role with a copy of what it is handed, and answers as a program does that was started and waited for: whoever waits runs on inside of the answer. At each call it counts which of the pictures that it was
     /// handed before are still held by somebody, <paramref name="source"/> aside, which is the caller's.
     /// </summary>
-    private sealed class Counting(Image source) : IStarRemover, IDenoiseEnhancer, IGradientCorrector, IImageDeblurrer
+    private sealed class Counting(Image source) : IStarRemover, IDenoiseEnhancer, IGradientCorrector, IImageDeblurrer, IDisposable
     {
         [ThreadStatic]
         private static bool _isAnswering;
 
         private readonly List<WeakReference> _handed = [];
+        private readonly AutoResetEvent _answerLeft = new(false);
 
         public List<int> StillHeld { get; } = [];
 
@@ -42,23 +43,24 @@ public class EnhanceMemoryTests(ITestOutputHelper output)
 
         public string Name => "Test/Counting";
 
+        public void Dispose() => _answerLeft.Dispose();
+
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         {
             CalledFromInside |= _isAnswering;
-            // The thread that gave the last answer may still be on its way out, so where something is held it is counted again.
-            var held = Held();
-            for (var again = 0; held > 0 && !_isAnswering && again < 50; again++)
+            // The thread that gave the last answer may still be on its way out, with what it was answering for on its stack: it says when it has left.
+            if (StillHeld.Count > 0 && !_isAnswering)
             {
-                Thread.Sleep(10);
-                held = Held();
+                _answerLeft.WaitOne(TimeSpan.FromSeconds(10)).ShouldBeTrue("the last answer is still being given");
             }
-            StillHeld.Add(held);
+            StillHeld.Add(Held());
             var (copy, answer) = (Copy(input), new TaskCompletionSource<Image>());
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 _isAnswering = true;
                 answer.SetResult(copy);
                 _isAnswering = false;
+                _answerLeft.Set();
             });
             return answer.Task;
         }
@@ -95,7 +97,7 @@ public class EnhanceMemoryTests(ITestOutputHelper output)
     public async Task AStepLetsGoOfThePicturesThatItRead()
     {
         var source = Sky(96, 80);
-        var enhancer = new Counting(source);
+        using var enhancer = new Counting(source);
         var pipeline = new SharpenPipeline(starRemover: enhancer, denoiser: enhancer, gradientCorrector: enhancer, deblurrer: enhancer);
         var program = pipeline.CanonicalProgram(source, EnhanceOptions.Default);
 
@@ -108,62 +110,70 @@ public class EnhanceMemoryTests(ITestOutputHelper output)
         enhancer.StillHeld.ShouldAllBe(static held => held == 0);
     }
 
-    /// <summary>Asks at its first call how much is in use, and ends the enhance there.</summary>
-    private sealed class Weighing : IDenoiseEnhancer
+    /// <summary>Is handed the stacks as they are combined, counts at its call which of them are still held by somebody, and ends the enhance there.</summary>
+    private sealed class LookingForStacks : IDenoiseEnhancer
     {
         public const string Says = "that is all this test wants to know";
 
-        public long InUse { get; private set; }
+        private readonly List<WeakReference> _planes = [];
 
-        public string Name => "Test/Weighing";
+        public int Stacks { get; private set; }
+
+        public int? StillHeld { get; private set; }
+
+        public string Name => "Test/LookingForStacks";
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public void Take(IntegrationResult stack)
+        {
+            Stacks++;
+            _planes.Add(new WeakReference(stack.Master.GetChannelArray(0)));
+            if (stack.StandardError is { } error)
+            {
+                _planes.Add(new WeakReference(error.GetChannelArray(0)));
+            }
+        }
 
         public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
         {
-            InUse = GC.GetTotalMemory(forceFullCollection: true);
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            StillHeld = _planes.Count(static plane => plane.IsAlive);
             return Task.FromException<Image>(new InvalidOperationException(Says));
         }
     }
 
     /// <summary>
-    /// The stacks of a mosaic's panels are together larger than the mosaic, and once they are joined nobody needs them: 8.6 GB of a mosaic of 22 nights lay beside its enhance. The enhance finds the picture and its maps
-    /// in use. That it failed is in the stack's result.
+    /// The stacks of a mosaic's panels are together larger than the mosaic, and once they are joined nobody needs them: 8.6 GB of a mosaic of 22 nights lay beside its enhance. A stack as it was combined, the joined
+    /// picture's or an ordinary one's, is not needed either once it is on the scale that it is written in. That the enhance failed is in the stack's result.
     /// </summary>
-    [Fact(Timeout = 120_000)]
-    public async Task AMosaicsPanelsAreLetGoBeforeItIsEnhanced()
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheStacksAreLetGoBeforeTheirPictureIsEnhanced(bool mosaic)
     {
         var ct = TestContext.Current.CancellationToken;
         using var workspace = new TempStackingWorkspace();
         var sky = await MosaicStackTests.DrawnSky.OfAsync(SensorType.Monochrome, ct);
-        (double X, double Y)[] at = [(0, 0), (0.6, 0.02), (0.03, 0.6), (0.62, 0.61)];
+        (double X, double Y)[] at = mosaic ? [(0, 0), (0.6, 0.02), (0.03, 0.6), (0.62, 0.61)] : [(0, 0)];
         foreach (var each in at)
         {
-            sky.Take(workspace.LightsDir, "Vela", each, count: 2);
+            // A group of fewer than four lights is not stacked at all.
+            sky.Take(workspace.LightsDir, "Vela", each, count: mosaic ? 2 : 4);
         }
-        var weighing = new Weighing();
-        // From when the first panel is combined: until then the star catalogue comes into memory part by part.
-        var before = 0L;
-        var progress = new SynchronousProgress<StackingProgress>(at =>
-        {
-            if (at.Phase == StackingPhase.Integrating && Interlocked.Read(ref before) == 0)
-            {
-                Interlocked.CompareExchange(ref before, GC.GetTotalMemory(forceFullCollection: true), 0);
-            }
-        });
+        var looking = new LookingForStacks();
 
         GroupResult? result = null;
-        var options = new StackingOptions(workspace.RootDir, workspace.OutputDir, RenderOutputs: MasterRenderOutputs.None) { Mosaic = true, Enhance = true, ForcedStrategy = IntegrationStrategyKind.InRamAllFrames };
-        await foreach (var each in new StackingPipeline(options, new XunitLogger(output), sky.Catalogue, progress, new SharpenPipeline(denoiser: weighing)).RunAsync(ct))
+        var options = new StackingOptions(workspace.RootDir, workspace.OutputDir, RenderOutputs: MasterRenderOutputs.None) { Mosaic = mosaic, Enhance = true, ForcedStrategy = IntegrationStrategyKind.InRamAllFrames };
+        var pipeline = new StackingPipeline(options, new XunitLogger(output), sky.Catalogue, sharpenPipeline: new SharpenPipeline(denoiser: looking)) { StackCombined = looking.Take };
+        await foreach (var each in pipeline.RunAsync(ct))
         {
             result = each;
         }
 
-        result.ShouldNotBeNull().NotEnhanced.ShouldHaveSingleItem().Why.ShouldBe(Weighing.Says);
-        var picture = result.Result.ShouldNotBeNull().Master;
-        // A master, its counts and its errors, and two maps.
-        const int Planes = 5;
-        var (mosaic, panels) = ((long)picture.Width * picture.Height * Planes * sizeof(float), at.Length * (long)MosaicStackTests.DrawnSky.Side * MosaicStackTests.DrawnSky.Side * Planes * sizeof(float));
-        output.WriteLine($"{weighing.InUse - before:N0} bytes more in use than before the stack; the mosaic with its maps has {mosaic:N0}, its panels' stacks had {panels:N0}");
-        (weighing.InUse - before).ShouldBeLessThan(mosaic + (panels / 2));
+        result.ShouldNotBeNull().NotEnhanced.ShouldHaveSingleItem().Why.ShouldBe(LookingForStacks.Says);
+        // The panels and what they are joined into, or the one stack.
+        looking.Stacks.ShouldBe(mosaic ? at.Length + 1 : 1);
+        looking.StillHeld.ShouldBe(0);
     }
 
     /// <summary>.NET keeps the room of what it collected for the program's next pictures, and an ordinary forced collection changes nothing of that.</summary>
@@ -233,6 +243,7 @@ public class EnhanceMemoryTests(ITestOutputHelper output)
     [Theory]
     [InlineData("a-in.fits: OpenCV(4.12.0) alloc.cpp:73: error: (-4:Insufficient memory) Failed to allocate 1857257232 bytes in function 'cv::OutOfMemoryError'", true)]
     [InlineData("a-in.fits: ml-onnx.cpp:1760 - ONNX inference failed: Non-zero status code returned while running Mul node. Status Message: bad allocation", true)]
+    [InlineData("a-in.fits: ONNX inference failed: std::bad_alloc", true)]
     [InlineData("a-in.fits: cannot open the file", false)]
     public void TooLittleMemoryForTheProgramIsSaidInPlainWords(string itSays, bool isShortOfMemory)
     {

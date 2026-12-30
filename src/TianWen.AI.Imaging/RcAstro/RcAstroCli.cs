@@ -399,8 +399,8 @@ namespace TianWen.AI.Imaging.RcAstro
             return $"RC-Astro '{productKey}' failed (exit {exitCode}): " + (isShortOfMemory ? $"this computer had too little memory left for it. Close other programs and run it again. It says: {detail}" : detail);
         }
 
-        // OpenCV's words, the C++ library's (by way of ONNX Runtime) and Windows'.
-        private static readonly string[] ShortOfMemory = ["insufficient memory", "bad allocation", "not enough memory", "out of memory"];
+        // OpenCV's words, the C++ library's (by way of ONNX Runtime; "std::bad_alloc" on macOS and Linux) and Windows'.
+        private static readonly string[] ShortOfMemory = ["insufficient memory", "bad allocation", "bad_alloc", "not enough memory", "out of memory"];
 
         /// <summary>What one <c>rc-astro &lt;product&gt; --license</c> said: whether it grants the product, its
         /// exit code (null when it never ran or never exited), and its last line of output, the words to show

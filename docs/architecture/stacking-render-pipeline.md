@@ -544,7 +544,7 @@ that they were combined on, 1.9.
   released. And what waits for a step runs on inside of that step's end, on the same stack, where all that the step read still counts as used. Hence the local function and the `Task.Yield` after it
   (`AStepLetsGoOfThePicturesThatItRead`).
 - **The panels go before the mosaic is written** (`JoinedAsync`), **and a layer is brought to the scale it is written in before it is handed on** (`MasterPostProcessor.OnUnitScale`), or it lies in memory twice
-  (`AMosaicsPanelsAreLetGoBeforeItIsEnhanced`).
+  (`TheStacksAreLetGoBeforeTheirPictureIsEnhanced`, a mosaic's and an ordinary one's).
 
 Counted with stand-ins for the programs, in pictures of the size of the one that is enhanced:
 

@@ -358,6 +358,35 @@ public class StackEnhanceTests(ITestOutputHelper output) : IDisposable
         last[1].ShouldEndWith($"tianwen image sharpen \"{master}\"");
     }
 
+    /// <summary>A run that is refused at a later group still names the pictures of the earlier ones that it could not enhance: here the colour lights, which the stated strategy cannot stack.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ARunThatIsRefusedLaterStillNamesWhatItCouldNotEnhance()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await MosaicStackTests.DrawnSky.OfAsync(SensorType.Monochrome, ct);
+        // The files are read in the order of their paths, so the group that can be stacked comes first.
+        var mono = Directory.CreateDirectory(Path.Combine(workspace.LightsDir, "a_mono")).FullName;
+        sky.Take(mono, "Vela", (0, 0), count: 4);
+        RgbBayerSyntheticFixture.WriteSyntheticLights(Directory.CreateDirectory(Path.Combine(workspace.LightsDir, "b_colour")).FullName, count: 4);
+        var said = new ConcurrentQueue<string>();
+        var host = Substitute.For<IConsoleHost>();
+        host.When(static h => h.WriteScrollable(Arg.Any<string>(), Arg.Any<bool>())).Do(call => said.Enqueue(call.Arg<string>()));
+        host.When(static h => h.WriteError(Arg.Any<string>())).Do(call => said.Enqueue("error: " + call.Arg<string>()));
+        var verb = new StackSubCommand(host, new RecordingLogger(), Substitute.For<ICelestialObjectDB>(), new SharpenPipeline(denoiser: new BreakingEnhancer()), Substitute.For<IExternal>()).Build();
+
+        var exit = await verb.Parse([workspace.RootDir, "--output", workspace.OutputDir, "--strategy", "TilePipelined", "--stack-debayer", "VNG", "--no-plate-solve", "--output-format", "none", "--no-clear-night-references", "--enhance"])
+            .InvokeAsync(cancellationToken: ct);
+
+        var all = string.Join(Environment.NewLine, said);
+        output.WriteLine(all);
+        exit.ShouldBe(1, all);
+        var last = said.SkipWhile(static line => !line.StartsWith("error: [stack] --strategy TilePipelined cannot stack", StringComparison.Ordinal)).Skip(1).ToArray();
+        last.Length.ShouldBe(2, all);
+        last[0].ShouldStartWith("error: [stack] NOT ENHANCED: master_");
+        last[0].ShouldEndWith(BreakingEnhancer.Says);
+    }
+
     /// <summary>A comet's run writes three pictures and enhances each: the one on the comet, the one on the stars and the finished one made of both. Every one that is missing is named, the finished one above all.</summary>
     [Fact(Timeout = 120_000)]
     public async Task EachOfACometsPicturesThatCouldNotBeEnhancedIsNamed()
