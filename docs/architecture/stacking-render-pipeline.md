@@ -991,6 +991,12 @@ formed as they are with one frame at a time, to the bit. What it rests on:
   frame used to be written down normalised and then less its sky, two more ways through all of its photosites, in both passes. The medians and the sky
   are kept from the first pass, so the second one only loads its frames.
 
+**Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
+every time. `RobustPlane` looks for a median where the last one lay (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside
+it, and only these are sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
+order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
+that loop).
+
 The tile strategy still writes a levelled plane, for it reads a cached frame once for every strip, and the two are held together to the byte. Pinned by
 `FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime` (the last frame of each four is ready first, and it alone has a steep patch) and
 `AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore`.
