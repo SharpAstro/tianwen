@@ -327,7 +327,7 @@ public static class SessionRegistrar
     /// </summary>
     /// <param name="Stage">Which stage dropped it: <see cref="DropStageGate"/> suffixed with the
     /// failing criterion (the reason is a FLAGS enum, so a frame can fail several at once),
-    /// <see cref="DropStageTooFewStars"/>, <see cref="DropStageNoQuadFit"/> or <see cref="DropStageTooLittleInCommon"/>.</param>
+    /// <see cref="DropStageTooFewStars"/>, <see cref="DropStageNoQuadFit"/>, <see cref="DropStageTooLittleInCommon"/> or <see cref="DropStageStarsTwice"/>.</param>
     public sealed record DroppedSub(FrameInfo Source, string Stage, FrameMetrics Metrics);
 
     /// <summary>The session-relative quality gate, which is where most drops happen: 523 of the 607
@@ -342,6 +342,9 @@ public static class SessionRegistrar
 
     /// <summary>Placed, with less than <see cref="FrameRegistration.LeastInCommon"/> of its picture on the reference.</summary>
     public const string DropStageTooLittleInCommon = "too-little-in-common";
+
+    /// <summary>Its stars shown twice, since the telescope moved while it was exposed (<see cref="FrameRegistration.TwiceBy"/>).</summary>
+    public const string DropStageStarsTwice = "stars-twice";
 
     public sealed record RegisteredSession(
         ImagingSession Session,
@@ -670,6 +673,7 @@ public static class SessionRegistrar
                     {
                         RegisterLoop.SkipCause.TooFewStars => DropStageTooFewStars,
                         RegisterLoop.SkipCause.TooLittleInCommon => DropStageTooLittleInCommon,
+                        RegisterLoop.SkipCause.StarsTwice => DropStageStarsTwice,
                         _ => DropStageNoQuadFit,
                     },
                     f.Metrics));
@@ -730,9 +734,8 @@ public static class SessionRegistrar
         var spread = registerLoop.MeasureCensus();
         var census = RegistrationCensus.Describe(spread);
         logger?.LogInformation(
-            "  [{Session}] registered {Matched}/{Survivors} (skipped {Skipped}: {TooFew} too-few-stars, {NoFit} no-quad-fit, {FarOff} too-little-in-common); refine dropped {Unmoved} unmoved pairs; census {Census}",
-            session.Id, matched.Count, survivors.Length, registerLoop.SkippedTooFewStars + registerLoop.SkippedNoQuadFit + registerLoop.SkippedTooLittleInCommon,
-            registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon, unmovedDropped, census);
+            "  [{Session}] registered {Matched}/{Survivors} (skipped {Skipped}: {For}); refine dropped {Unmoved} unmoved pairs; census {Census}",
+            session.Id, matched.Count, survivors.Length, registerLoop.Skipped, registerLoop.SkippedFor, unmovedDropped, census);
         if (matched.Count < 2)
         {
             // WARNING level, which is what a bake log actually shows, so it has to be
@@ -758,17 +761,17 @@ public static class SessionRegistrar
             // to print separately is gone rather than duplicated: two renderings of the same numbers
             // is how one of them ends up stale.
             logger?.LogWarning(
-                "  [{Session}] fewer than 2 registered subs -- skipped. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {TooFew} too-few-stars + {NoFit} no-quad-fit + {FarOff} too-little-in-common. census {Census}",
+                "  [{Session}] fewer than 2 registered subs -- skipped. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {For}. census {Census}",
                 session.Id, Path.GetFileName(reference.Frame.Path),
                 registerLoop.ReferenceStarCount, registerLoop.ReferenceQuadCount,
-                registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon, census);
+                registerLoop.SkippedFor, census);
             await DatasetSkipStore.RecordAsync(skipStorePath, new DatasetSkipStore.SkippedSession(
                 SessionId: session.Id,
                 Reason: "fewer-than-2-registered",
                 Survivors: survivors.Length,
                 Registered: matched.Count,
                 SkippedTooFewStars: registerLoop.SkippedTooFewStars,
-                SkippedNoQuadFit: registerLoop.SkippedNoQuadFit + registerLoop.SkippedTooLittleInCommon,
+                SkippedNoQuadFit: registerLoop.Skipped - registerLoop.SkippedTooFewStars,
                 ReferenceFile: Path.GetFileName(reference.Frame.Path),
                 ReferenceStars: registerLoop.ReferenceStarCount,
                 ReferenceQuads: registerLoop.ReferenceQuadCount,
@@ -919,7 +922,7 @@ public static class SessionRegistrar
                         Survivors: survivors.Length,
                         Registered: matched.Count,
                         SkippedTooFewStars: registerLoop.SkippedTooFewStars,
-                        SkippedNoQuadFit: registerLoop.SkippedNoQuadFit + registerLoop.SkippedTooLittleInCommon,
+                        SkippedNoQuadFit: registerLoop.Skipped - registerLoop.SkippedTooFewStars,
                         ReferenceFile: Path.GetFileName(reference.Frame.Path),
                         ReferenceStars: registerLoop.ReferenceStarCount,
                         ReferenceQuads: registerLoop.ReferenceQuadCount,
@@ -1170,7 +1173,7 @@ public static class SessionRegistrar
 
         return new RegisteredSession(
             session, master, subsList, canvasW, canvasH, statsRect,
-            reference.Frame, survivors.Length, matched.Count, registerLoop.SkippedTooFewStars + registerLoop.SkippedNoQuadFit + registerLoop.SkippedTooLittleInCommon,
+            reference.Frame, survivors.Length, matched.Count, registerLoop.Skipped,
             useDrizzle ? IntegrationStrategyKind.BayerDrizzle : IntegrationStrategyKind.Float16Staged,
             halfA, halfB)
         {

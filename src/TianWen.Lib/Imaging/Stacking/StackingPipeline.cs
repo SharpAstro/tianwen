@@ -1417,6 +1417,7 @@ public sealed partial class StackingPipeline(
                     RegisterLoop.SkipCause.TooFewStars => FrameFate.SkippedTooFewStars,
                     RegisterLoop.SkipCause.NoQuadFit => FrameFate.SkippedNoQuadFit,
                     RegisterLoop.SkipCause.TooLittleInCommon => FrameFate.SkippedTooLittleInCommon,
+                    RegisterLoop.SkipCause.StarsTwice => FrameFate.SkippedStarsTwice,
                     _ => FrameFate.Matched,
                 }, attempt.Transform));
                 switch (attempt.Skip)
@@ -1425,7 +1426,7 @@ public sealed partial class StackingPipeline(
                         logger.LogInformation("  [{Name}] stars={Stars} -> SKIP (too few stars)",
                             name, candidate.Stars.Count);
                         break;
-                    case RegisterLoop.SkipCause.NoQuadFit when attempt.TwiceBy is { } apart:
+                    case RegisterLoop.SkipCause.StarsTwice when attempt.TwiceBy is { } apart:
                         logger.LogInformation("  [{Name}] stars={Stars} -> SKIP (it shows its stars twice, {Off:F0} px apart: the telescope moved while it was exposed)",
                             name, candidate.Stars.Count, apart.Length());
                         break;
@@ -1513,8 +1514,8 @@ public sealed partial class StackingPipeline(
         else
         {
             logger.LogInformation(
-                "  registered {Matched}/{Attempted} frames (skipped {Skipped}: {TooFew} too-few-stars, {NoFit} no-quad-fit, {FarOff} too-little-in-common) in {ElapsedMs} ms; census {Census}",
-                matched.Count, lightList.Count, skipCount, registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon,
+                "  registered {Matched}/{Attempted} frames (skipped {Skipped}: {For}) in {ElapsedMs} ms; census {Census}",
+                matched.Count, lightList.Count, skipCount, registerLoop.SkippedFor,
                 (long)Stopwatch.GetElapsedTime(registerStart).TotalMilliseconds, registrationCensus);
         }
         // Items = every frame attempted (a failed match still cost its quad-form + tolerance
@@ -1570,9 +1571,9 @@ public sealed partial class StackingPipeline(
             else
             {
                 logger.LogWarning(
-                    "  [skip] fewer than 2 matched frames; integration would be meaningless. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {TooFew} too-few-stars + {NoFit} no-quad-fit + {FarOff} too-little-in-common. census {Census}",
+                    "  [skip] fewer than 2 matched frames; integration would be meaningless. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {For}. census {Census}",
                     Path.GetFileName(reference.Path), registerLoop.ReferenceStarCount, registerLoop.ReferenceQuadCount,
-                    registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon, registrationCensus);
+                    registerLoop.SkippedFor, registrationCensus);
             }
             try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
             return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,

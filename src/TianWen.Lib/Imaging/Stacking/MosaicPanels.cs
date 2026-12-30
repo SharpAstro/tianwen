@@ -122,6 +122,8 @@ internal static class MosaicPanels
         try
         {
             var last = -1;
+            // Where not one light shows its stars once, the optics draw them twice (RegisterLoop.RegisterAsync has the same rule).
+            var onceIsUsual = lights.Any(static light => FrameRegistration.TwiceBy(light.Stars) is null);
             for (var i = 0; i < lights.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -129,6 +131,11 @@ internal static class MosaicPanels
                 if (stars.Count < FrameRegistration.MinStarsForMatch)
                 {
                     tooFew.Add(i);
+                    continue;
+                }
+                if (onceIsUsual && FrameRegistration.TwiceBy(stars) is not null)
+                {
+                    twice.Add(i);
                     continue;
                 }
                 var metrics = FrameRegistration.MetricsFrom(stars);
@@ -145,12 +152,6 @@ internal static class MosaicPanels
                         found[panel].Lights.Add(new Placed(i, on.Place, on.InCommon));
                         mine = panel;
                     }
-                }
-                if (mine < 0 && FrameRegistration.TwiceBy(stars) is not null)
-                {
-                    // It would be a panel of its own, for none is like it.
-                    twice.Add(i);
-                    continue;
                 }
                 if (mine < 0)
                 {

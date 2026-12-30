@@ -27,6 +27,8 @@ namespace TianWen.Lib.Imaging.Stacking
         SkippedHandReject,
         // Placed, but it shares less than a third of its picture with the reference (RegisterLoop.SkipCause.TooLittleInCommon).
         SkippedTooLittleInCommon,
+        // It shows its stars twice, since the telescope moved while it was exposed (RegisterLoop.SkipCause.StarsTwice).
+        SkippedStarsTwice,
         // The only light that its panel of a mosaic has left, and a stack needs two.
         SkippedAloneInItsPanel,
     }

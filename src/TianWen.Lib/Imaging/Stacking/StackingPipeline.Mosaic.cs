@@ -110,6 +110,10 @@ public sealed partial class StackingPipeline
         {
             laid[light] = new MosaicLight(-1, null, FrameFate.SkippedTooFewStars);
         }
+        foreach (var light in layout.StarsTwice)
+        {
+            laid[light] = new MosaicLight(-1, null, FrameFate.SkippedStarsTwice);
+        }
         (WCS? Solution, int Width, int Height) canvas;
         var best = panels.Select(panel => new SortedStarList(lights[panel.First].Stars)).ToArray();
         try

@@ -155,6 +155,13 @@ another month went before the night's own, shot with the cooler off. It goes by 
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are
 never divided by a flat of another known filter (#3041); they go without one, and the log says so.
 
+**A photo is put in its place by all of its stars** (#1543). The stacker finds out how a photo lies on the others by the shapes that its 100 brightest stars
+make. Two photos that share only a third of the picture have few of those stars in common, so such a photo was often left out. It is tried again with 300 and
+then 1,000 stars now, and stacked where it shares a third of its picture or more; of one that lies farther off the log says where. A place that only a handful
+of stars spoke for is held against all the others: of 8,358 made-up pairs 60 were put 12 to 210 pixels off, and none is any more. A photo that shows every
+star twice, because the telescope moved while it was exposed, is left out as before, but the log says why, and it is never the one that the others are laid
+on. `tianwen image align` and the workbench's Align step place a finished master by all of its stars too.
+
 **No coloured dots from hot pixels in a stack of few photos** (#453). The stacker knows a camera's defective pixels, from the dark and from the photos
 themselves, and until now used that only for Bayer drizzle. A stack of under 60 photos relied on outliers being thrown out, which cannot work when the sky
 hardly moves from photo to photo: a hot pixel then lies on the same stars every time, and stays as a red, green or blue dot. Each photo now has its known

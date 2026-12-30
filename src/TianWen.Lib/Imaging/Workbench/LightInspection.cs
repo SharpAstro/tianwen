@@ -176,6 +176,7 @@ public sealed record InspectedLight(
         FrameFate.SkippedTooFewStars => "too few stars",
         FrameFate.SkippedNoQuadFit => "no fit to the reference",
         FrameFate.SkippedTooLittleInCommon => "too little sky in common with the reference",
+        FrameFate.SkippedStarsTwice => "every star twice, the telescope moved",
         FrameFate.SkippedAloneInItsPanel => "the only light of its panel",
         FrameFate.SkippedCloud => "cloud or twilight",
         null => "no stars found",
