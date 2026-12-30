@@ -180,8 +180,9 @@ public sealed record Calibrator(
 
     /// <summary>
     /// As <see cref="Apply(Image, out float)"/>. <paramref name="warmth"/> is the part of the dark's warmth that this light has, by the warmest photosites that say so; NaN where nothing was asked.
+    /// With <paramref name="keeps"/>, for a taker that holds the result and never releases it, a light that a master changes comes out in planes of its own, whosever its own are.
     /// </summary>
-    internal Image Apply(Image light, out float greensApart, out float warmth)
+    internal Image Apply(Image light, out float greensApart, out float warmth, bool keeps = false)
     {
         warmth = float.NaN;
         // Ownership arrives with the argument, so every step below can release what it consumed
@@ -191,7 +192,7 @@ public sealed record Calibrator(
         // possible upstream.
         var result = light;
         // A light of the pool's planes is nobody's but this call's now, so its successors are the pool's too and what can be done in place is done in the light's own.
-        var pooled = light.IsPooled;
+        var pooled = !keeps && light.IsPooled;
 
         if (Bias is { } bias)
         {
@@ -238,6 +239,11 @@ public sealed record Calibrator(
             else
             {
                 result.DivideInPlace(flat, epsilon: FlatEpsilon);
+                // With no bias or dark this is still the light, in the depth it was read in; a quotient is not of that depth.
+                if (ReferenceEquals(result, light))
+                {
+                    result = result.HandOver(BitDepth.Float32, result.MinValue);
+                }
             }
         }
 
