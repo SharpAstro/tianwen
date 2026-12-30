@@ -705,7 +705,7 @@ public static class CalibrationResolver
     /// </remarks>
     /// <param name="Filter">0 for the lights' own filter, 500 for one stated on one side only (<see cref="FlatFilterPenalty"/>).</param>
     /// <param name="Optics">0 where the cards prove the lights' optics, 1 where they do not say, 2 where they name others.</param>
-    /// <param name="Days">Days between the flat and the lights, <see cref="TimeUnknownPenalty"/>'s years where either is undated, and <see cref="OtherFocalRatioDays"/> more for one shot at another f-number.</param>
+    /// <param name="Days">Days between the flat and the lights, <see cref="TimeUnknownPenalty"/>'s years where either is undated, and <see cref="OtherFocalRatioDays"/> more for one shot at another f-number, by the share of the lights it differs from.</param>
     /// <param name="TieBreak">Gain and temperature.</param>
     internal readonly record struct FlatRank(double Filter, int Optics, double Days, double TieBreak) : IComparable<FlatRank>
     {
@@ -715,8 +715,8 @@ public static class CalibrationResolver
     /// <summary>The <see cref="FlatRank"/> of a flat for lights whose filter it does not contradict (<see cref="StatesAnotherFilter"/>).</summary>
     /// <param name="days">Days between the two; null where either is undated.</param>
     /// <param name="finished">The flat is another program's finished master (<see cref="FinishedMasterDays"/>).</param>
-    /// <param name="otherFocalRatio">The flat was shot at another f-number than the lights, by what both state (<see cref="FocalRatio.Differ"/>).</param>
-    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished, bool otherFocalRatio)
+    /// <param name="atAnotherFocalRatio">The share of the lights, 0 to 1, taken at another f-number than the flat, by what both state (<see cref="FocalRatio.Differ"/>).</param>
+    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished, double atAnotherFocalRatio)
     {
         if (finished)
         {
@@ -726,7 +726,7 @@ public static class CalibrationResolver
         return new FlatRank(
             FlatFilterPenalty(flat, light, days),
             !flatTrain.TrainCompatibleWith(lightTrain) ? 2 : flatTrain.ProvesOpticsOf(lightTrain) ? 0 : 1,
-            (days ?? TimeUnknownPenalty * 365.25) + (otherFocalRatio ? OtherFocalRatioDays : 0),
+            (days ?? TimeUnknownPenalty * 365.25) + atAnotherFocalRatio * OtherFocalRatioDays,
             GainPenalty(flat, light) + TempPenalty(flat, light));
     }
 
@@ -1002,7 +1002,7 @@ public static class CalibrationResolver
             // Then proven before date-admitted, then, within each kind, the days between the flat
             // and the lights (an undated flat sits as far out as TimeUnknownPenalty's years), and
             // only then gain and temperature, as a tie-break (FlatRank, which the stack ranks by too).
-            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain, g.IsMaster, FocalRatio.Differ(FocalRatio.Of(g.Frames[0]), lightRatio));
+            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain, g.IsMaster, FocalRatio.Differ(FocalRatio.Of(g.Frames[0]), lightRatio) ? 1 : 0);
             var order = best is null ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && SlugBefore(g, best)))
             {

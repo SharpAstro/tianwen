@@ -27,8 +27,10 @@ public class FocalRatioTests
     [InlineData("D:/Vela/f2,8/a.fits", 2.8)]
     [InlineData("D:/Vela/night_f-6.3_red/a.fits", 6.3)]
     [InlineData("D:/WO ZS61 f5.9/a.fits", 5.9)]
-    [InlineData("D:/Newton 200 f4/a.fits", 4.0)]
-    [InlineData("D:/SCT F10/a.fits", 10.0)]
+    [InlineData("D:/Newton 200 f4.0/a.fits", 4.0)]
+    [InlineData("D:/SCT F10.0/a.fits", 10.0)]
+    [InlineData("D:/Jupiter/AS_F4/a.fits", null)] // AutoStakkert's frame count
+    [InlineData("D:/SCT F10/a.fits", null)] // a whole number counts something
     [InlineData("D:/Vela/LIGHT/a f3.2.fits", null)] // a file's own name is the program's
     [InlineData("D:/M 31 f1/f2/a.fits", null)] // fields are counted so
     [InlineData("D:/Samyang 135mm f2.0/a.fits", null)] // the lens, not how it was set
@@ -105,8 +107,76 @@ public class FocalRatioTests
         same.Fix.ShouldBeEmpty();
 
         var other = CalibrationInspector.Inspect([.. lights, .. Run(NewYear, 1, "f3.2")]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
-        other.Reasons.ShouldContain("at f/3.2, the lights at f/2.8: none at theirs is near enough in time");
+        other.Reasons.ShouldContain("at f/3.2, the lights at f/2.8");
         other.Fix.ShouldStartWith("Shoot flats at f/2.8 and add them to the capture");
+    }
+
+    /// <summary>A group of two f-numbers takes the flat of most of its lights, in whatever order they come, and the page says it holds two.</summary>
+    [Fact]
+    public void AGroupOfTwoFNumbersTakesTheFlatOfMostOfItsLights()
+    {
+        var flats = Run(NewYear, 1.31, "one/f3.2").Concat(Run(NewYear.AddDays(19), 1, "two/f2.8")).ToArray();
+        // All on the f/3.2 flats' night, so the days favour those, and only the share of the lights gives f/2.8.
+        List<FrameInfo> lights = [.. Lights(NewYear, "one/f3.2", 2), .. Lights(NewYear, "two/f2.8", 20)];
+        var sets = StackCalibration.PlanMasters(flats);
+
+        foreach (var order in (List<FrameInfo>[])[lights, [.. Enumerable.Reverse(lights)]])
+        {
+            var taken = sets[StackCalibration.BestFlat(sets, order, MasterGroupKey.FromFrame(order[0]))];
+            FocalRatio.Of(taken.Frames[0]).ShouldBe(2.8);
+        }
+
+        var pick = CalibrationInspector.Inspect([.. lights, .. flats]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+        pick.Reasons.ShouldContain("at f/2.8; the lights are at f/2.8 and f/3.2, and one flat serves them all");
+        pick.Fix.ShouldBeEmpty("the capture has flats at both");
+    }
+
+    /// <summary>A flat at the lights' own f-number can lose by its cards: the page then says only that the f-numbers differ, and asks for no flats the capture has.</summary>
+    [Fact]
+    public void NoFlatIsAskedForThatTheCaptureHas()
+    {
+        var unproven = Run(NewYear, 1, "f2.8").Select(static flat => flat with { Meta = flat.Meta with { Telescope = "", FocalLength = -1 } });
+        var lights = Lights(NewYear, "f2.8");
+
+        var pick = CalibrationInspector.Inspect([.. lights, .. unproven, .. Run(NewYear, 1.31, "f3.2")]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+
+        pick.Reasons.ShouldContain("at f/3.2, the lights at f/2.8");
+        pick.Fix.ShouldBeEmpty();
+    }
+
+    /// <summary>New flats are asked for where they would be taken: a year-old flat at the lights' own f-number loses to a fresh one at another, and a fresh one would win.</summary>
+    [Fact]
+    public void AFlatIsAskedForWhereANewOneWouldBeTaken()
+    {
+        var flats = Run(NewYear, 1.31, "f3.2").Concat(Run(NewYear.AddDays(-365), 1, "f2.8"));
+
+        var pick = CalibrationInspector.Inspect([.. Lights(NewYear, "f2.8"), .. flats]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+
+        pick.Reasons.ShouldContain("at f/3.2, the lights at f/2.8");
+        pick.Fix.ShouldStartWith("Shoot flats at f/2.8 and add them to the capture");
+    }
+
+    /// <summary>A set of the year before without TELESCOP and FOCALLEN says nothing of what new flats carry: it does not stand in for them.</summary>
+    [Fact]
+    public void AnOldFlatWithoutCardsDoesNotStandForANewOne()
+    {
+        var old = Run(NewYear.AddDays(-365), 1, "f2.8").Select(static flat => flat with { Meta = flat.Meta with { Telescope = "", FocalLength = -1 } });
+
+        var pick = CalibrationInspector.Inspect([.. Lights(NewYear, "f2.8"), .. Run(NewYear, 1.31, "f3.2"), .. old]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+
+        pick.Reasons.ShouldContain("at f/3.2, the lights at f/2.8");
+        pick.Fix.ShouldStartWith("Shoot flats at f/2.8 and add them to the capture");
+    }
+
+    /// <summary>Nor where they would not: the flat of most lights stays, whatever is shot for the others.</summary>
+    [Fact]
+    public void NoFlatIsAskedForThatWouldNotBeTaken()
+    {
+        List<FrameInfo> lights = [.. Lights(NewYear, "one/f3.2", 20), .. Lights(NewYear, "two/f2.8", 2)];
+
+        var pick = CalibrationInspector.Inspect([.. lights, .. Run(NewYear, 1.31, "f3.2")]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+
+        pick.Fix.ShouldBeEmpty();
     }
 
     // The folder of the flat that the lights take, from the stack and from the bake.
@@ -119,7 +189,7 @@ public class FocalRatioTests
         return System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(stack.Path)) ?? "";
     }
 
-    private static List<FrameInfo> Lights(DateTimeOffset start, string folder) => [.. Enumerable.Range(0, 4).Select(i => Frame(FrameType.Light, 60, start.AddMinutes(i), $"{folder}/light {i}.fits"))];
+    private static List<FrameInfo> Lights(DateTimeOffset start, string folder, int count = 4) => [.. Enumerable.Range(0, count).Select(i => Frame(FrameType.Light, 60, start.AddMinutes(i), $"{folder}/light {i}.fits"))];
 
     private static IEnumerable<FrameInfo> Run(DateTimeOffset start, double seconds, string folder)
         => Enumerable.Range(0, 2).Select(i => Frame(FrameType.Flat, seconds, start.AddMinutes(i), $"{folder}/{i}.fits"));
