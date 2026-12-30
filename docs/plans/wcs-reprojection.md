@@ -78,8 +78,9 @@ them, and both come to the same sums to the bit.
 
 ### Panel by panel
 
-Each panel is a stack of its own, in its own window of the canvas (`StackingPipeline.Mosaic.cs`): judged by itself, combined by whatever suits its number of lights, and with its own maps. A panel with 80
-lights is drizzled beside one with 12 that cannot be. All windows lie on the canvas's own pixels, so nothing is resampled when the panels are put together. What the whole session says stays the whole session's:
+Each panel is a stack of its own, in its own window of the canvas (`StackingPipeline.Mosaic.cs`): judged by itself, combined by itself, and with its own maps. **All of its panels are
+drizzled or none is**: it is one picture, and what comes after (a deblur, a star remover) reads one grain and one shape of star off the whole of it. So where one panel has too few lights for a drizzle all are
+demosaiced, and the log says which one it was; a drizzle that was asked for is refused then, as an ordinary stack's is. All windows lie on the canvas's own pixels, so nothing is resampled when the panels are put together. What the whole session says stays the whole session's:
 the calibration masters, the photosites that are bad, the dew on the sensor, how much larger the lens draws a colour.
 
 **A panel lies on its best light** and not on the one that came first, which a night often begins badly with (`MosaicPanels.Layout.OnTheirBest`).

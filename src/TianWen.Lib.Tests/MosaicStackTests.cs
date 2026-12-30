@@ -110,6 +110,35 @@ public class MosaicStackTests(ITestOutputHelper output)
         fates.ShouldBe(new Dictionary<FrameFate, int> { [FrameFate.Matched] = 6, [FrameFate.SkippedAloneInItsPanel] = 1, [FrameFate.SkippedNoQuadFit] = 2 }, ignoreOrder: true);
     }
 
+    /// <summary>
+    /// One panel has too few photos for a drizzle and the other has enough. One of them drizzled beside the other demosaiced would be a picture of two grains, so none is; and where the drizzle was
+    /// asked for, that is refused before anything is combined, with the panel and what lowers the minimum.
+    /// </summary>
+    [Fact]
+    public async Task AMosaicIsDrizzledWholeOrNotAtAll()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await DrawnSky.OfAsync(SensorType.RGGB, ct);
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 5);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.66, 0), count: 3);
+        static StackingOptions FourAtLeast(StackingOptions options) => options with { DrizzleOptions = new DrizzleOptions(MinFrameCount: 4), QualityRejectSigma = 0f };
+
+        var stated = await StackAsync(workspace, sky.Catalogue, static options => FourAtLeast(options) with { ForcedStrategy = IntegrationStrategyKind.BayerDrizzle });
+
+        stated.MasterFitsPath.ShouldBeNull();
+        stated.SkipReason.ShouldContain("in every panel of a mosaic, and panel 2 (Vela panel 2) has 3: --drizzle-min-frames");
+
+        var log = new RecordingLogger(new XunitLogger(output));
+        var chosen = await StackAsync(workspace, sky.Catalogue, FourAtLeast, log);
+
+        chosen.FramesMatched.ShouldBe(8);
+        DrizzleStrategy.Is(chosen.Strategy.ShouldNotBeNull()).ShouldBeFalse();
+        log.Messages.ShouldContain(static line => line.Contains("1 of 2 panels could be drizzled, and panel 2 (Vela panel 2) is not") && line.Contains("so none is"));
+        log.Messages.Count(static line => line.Contains("[strategy] picked")).ShouldBe(2);
+        log.Messages.ShouldNotContain(static line => line.Contains("[strategy] picked BayerDrizzle"));
+    }
+
     /// <summary>Without a star catalogue the panels are laid side by side by their stars alone, and the log says what that costs.</summary>
     [Fact]
     public async Task WithoutACatalogueThePanelsAreLaidFlat()

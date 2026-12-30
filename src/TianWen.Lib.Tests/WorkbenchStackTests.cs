@@ -100,7 +100,7 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
             return 0;
         });
 
-        // Every setting away from its default, but the one a stated drizzle leaves no room for.
+        // Every setting away from its default, but the one a stated drizzle leaves no room for and the one that a split at the meridian does not.
         var everySetting = new StackSettings
         {
             GroupFilter = "M42",
@@ -132,11 +132,13 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
         };
         // A stated strategy that is no drizzle, and the choice of a drizzle switched off.
         var noDrizzle = new StackSettings { Strategy = IntegrationStrategyKind.InRamAllFrames, BayerDrizzle = false, QualityRejectSigma = 2.5f };
+        var mosaic = new StackSettings { Mosaic = true, GroupFilter = "M42" };
         var lines = new (string Name, StackSettings Settings)[]
         {
             ("the defaults", new StackSettings()),
             ("every setting", everySetting),
             ("no drizzle", noDrizzle),
+            ("a mosaic", mosaic),
             ("no choice of a drizzle", new StackSettings { BayerDrizzle = false }),
         };
 
@@ -168,7 +170,7 @@ public sealed class WorkbenchStackTests(ITestOutputHelper output) : IDisposable
 
         // A setting added later is replayed above away from its default, or this says which one is not.
         var defaults = JsonNode.Parse(operation.DefaultSettings).ShouldNotBeNull().AsObject();
-        var stated = new[] { everySetting, noDrizzle }
+        var stated = new[] { everySetting, noDrizzle, mosaic }
             .Select(static settings => JsonSerializer.SerializeToNode(settings, OperationSettingsJsonContext.Default.StackSettings).ShouldNotBeNull().AsObject())
             .ToArray();
         defaults.Count.ShouldBe(operation.Description.Settings.Length, "every setting is described, and nothing else is");

@@ -1106,6 +1106,7 @@ by panel and what comes out is in [wcs-reprojection.md](../plans/wcs-reprojectio
 - **`RunAsync` plans before it registers** (`PlanMosaicAsync`): the lights' places come from their stars and one plate solution, and there is no register loop.
 - **A light's place is `LightPatches`, not one matrix.** `MatchedLight.Transform` says about where all of it lies, for what only wants to know that (which photosites move, how far a footprint reaches).
 - **A layer is combined and written in two halves** (`CombineLayerAsync`, `WriteLayerAsync`), so a mosaic combines each panel by itself in its window of the canvas, joins them (`MosaicJoin`) and writes once.
+- **All panels are drizzled or none** (`DrizzleAllPanels`, `BentLights.Drizzled`), so that the picture has one grain and one shape of star.
 - **The judges look at a light beside its own panel** (`JudgeAsync`, `FrameQualityFilter.Filter(panels:)`, `GradedByPanel`).
 - **Its master is not cropped**, by the stack or by the viewer: `ALIGNMNT` says `Mosaic` and `STACKSEC` names all of it.
 

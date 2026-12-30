@@ -23,7 +23,8 @@ public sealed partial class StackingPipeline
     /// <summary>The lights of a layer that lie bent on a canvas of the sky.</summary>
     /// <param name="Window">The part of that canvas that the layer is combined in.</param>
     /// <param name="Places">Where each light lies in it.</param>
-    private sealed record BentLights(PixelRect Window, ImmutableArray<LightPatches> Places);
+    /// <param name="Drizzled">Whether the layer is drizzled, as all the others of its mosaic are then.</param>
+    private sealed record BentLights(PixelRect Window, ImmutableArray<LightPatches> Places, bool Drizzled);
 
     /// <summary>A layer that is combined and not written yet.</summary>
     /// <param name="Result">The master with its maps.</param>

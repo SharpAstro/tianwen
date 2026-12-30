@@ -1745,12 +1745,16 @@ public sealed partial class StackingPipeline(
                     SkipReason: $"{kindName} requires SensorType.RGGB (got {referenceRaw.ImageMeta.SensorType})",
                     Stages: timings.Snapshot());
             }
-            // Of a mosaic each panel is counted by itself, once it is combined.
-            if (mosaic is null && matched.Count < drizzleOpts.MinFrameCount)
+            // Counted AFTER the star-quality and the cloud filter, because a drizzle's coverage is made of the frames that
+            // are integrated. The reason says when it was a filter that took the group under the minimum (#1992, #2419).
+            // Of a mosaic each panel is counted by itself.
+            var tooFew = mosaic is null
+                ? matched.Count < drizzleOpts.MinFrameCount ? DrizzleStrategy.ForcedSkipReason(kindName, drizzleOpts.MinFrameCount, matched.Count, leftOutForQuality, leftOutForCloud) : null
+                : matched.GroupBy(static light => light.Panel).MinBy(static panel => panel.Count()) is { } fewest && fewest.Count() < drizzleOpts.MinFrameCount
+                    ? $"{kindName} requires >= {drizzleOpts.MinFrameCount} matched frames in every panel of a mosaic, and panel {fewest.Key + 1} ({mosaic.Panels[fewest.Key].Name}) has {fewest.Count()}: "
+                        + "--drizzle-min-frames lowers the minimum" : null;
+            if (tooFew is { } drizzleReason)
             {
-                // Counted AFTER the star-quality and the cloud filter, because a drizzle's coverage is made of the frames that
-                // are integrated. The reason says when it was a filter that took the group under the minimum (#1992, #2419).
-                var drizzleReason = DrizzleStrategy.ForcedSkipReason(kindName, drizzleOpts.MinFrameCount, matched.Count, leftOutForQuality, leftOutForCloud);
                 logger.LogWarning("  [skip] {Reason}; drizzle coverage would be too sparse", drizzleReason);
                 try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
                 return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,
@@ -2038,7 +2042,7 @@ public sealed partial class StackingPipeline(
             if (cannot is { Count: > 0 } excluded)
             {
                 pool = (pool ?? IntegrationStrategySelector.DefaultStrategies())
-                    .Where(s => !excluded.ContainsKey(s.Kind))
+                    .Where(s => !excluded.ContainsKey(s.Kind) && (bent is null || DrizzleStrategy.Is(s.Kind) == bent.Drizzled))
                     .ToArray();
                 if (preferredStrategy is { } forced && excluded.TryGetValue(forced, out var why))
                 {
@@ -2047,11 +2051,6 @@ public sealed partial class StackingPipeline(
                         bent is null ? "[comet]" : "[mosaic]", preferredStrategy, why);
                     preferredStrategy = null;
                 }
-            }
-            if (bent is not null && preferredStrategy is { } drizzle && DrizzleStrategy.Is(drizzle) && (options.DrizzleOptions ?? new DrizzleOptions()).MinFrameCount is var least && lights.Count < least)
-            {
-                logger.LogWarning("  [mosaic] --strategy {Kind} needs {Least} lights, and this panel has {Count}; letting the selector pick for it", drizzle, least, lights.Count);
-                preferredStrategy = null;
             }
             // A workbench step (NominalProbe) chooses against a fixed nominal host, so one key holds one master on every
             // computer; this computer's own probe then only has to fit the one chosen, and refuses in words where it cannot.
@@ -2284,7 +2283,41 @@ public sealed partial class StackingPipeline(
             return (masterPath, postResult, blanked, intResult, canvasShift, reachedRect, strategyKind);
         }
 
-        // A mosaic: each panel combined in its own window of the canvas, by whatever suits its lights, and all of them joined into one picture.
+        // Whether a mosaic is drizzled: all of its panels or none. It is one picture, and what comes after reads one grain and one shape of star off the whole of it.
+        bool DrizzleAllPanels(MosaicPlan plan, IReadOnlyList<(int Number, List<MatchedLight> Lights, LightPatches[] Places, PixelRect Window)> parts)
+        {
+            if (options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated))
+            {
+                return options.StatesADrizzle;
+            }
+            var pool = (StrategyPool(options, drizzleMinFrames) ?? IntegrationStrategySelector.DefaultStrategies()).Where(static s => !MosaicExclusions.ContainsKey(s.Kind)).ToArray();
+            var (drizzled, whyNot) = (0, "");
+            foreach (var (number, lights, places, window) in parts)
+            {
+                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height,
+                    BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height));
+                if (!IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var pick, out _, pool: pool))
+                {
+                    return false;
+                }
+                if (DrizzleStrategy.Is(pick.Chosen.Kind))
+                {
+                    drizzled++;
+                }
+                else if (whyNot.Length == 0)
+                {
+                    var rationale = pick.Considered.FirstOrDefault(static each => DrizzleStrategy.Is(each.Strategy.Kind)) is { Fit: { CanRun: false } fit } ? fit.Rationale : $"{pick.Chosen.Kind} suits it better";
+                    whyNot = $"panel {number + 1} ({plan.Panels[number].Name}) is not: {rationale}";
+                }
+            }
+            if (drizzled > 0 && drizzled < parts.Count)
+            {
+                logger.LogInformation("  [mosaic] {Count} of {Panels} panels could be drizzled, and {WhyNot}. A mosaic is one picture, so none is", drizzled, parts.Count, whyNot);
+            }
+            return drizzled == parts.Count;
+        }
+
+        // A mosaic: each panel combined in its own window of the canvas, and all of them joined into one picture.
         async Task<(string MasterPath, MasterWriteResult Post, long MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateMosaicAsync(MosaicPlan plan, CancellationToken token)
@@ -2295,12 +2328,13 @@ public sealed partial class StackingPipeline(
                 .Select(part => (part.Number, part.Lights, part.Places, Window: PixelRect.Intersect(canvas, part.Places.Select(static place => place.Reach).Aggregate(PixelRect.Union)))).ToArray();
             RefuseMosaicThatDoesNotFit(plan, parts.Select(static part => part.Window), calKey.SensorType == SensorType.Monochrome ? 1 : 3);
 
+            var isDrizzled = DrizzleAllPanels(plan, parts);
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
             foreach (var (number, lights, places, window) in parts)
             {
                 logger.LogInformation("  [mosaic] panel {Panel} ({Name}): {Count} lights, {Width}x{Height} at ({X}, {Y})",
                     number + 1, plan.Panels[number].Name, lights.Count, window.Width, window.Height, window.X, window.Y);
-                var bent = new BentLights(window, [.. places.Select(place => place.From(window.X, window.Y))]);
+                var bent = new BentLights(window, [.. places.Select(place => place.From(window.X, window.Y))], isDrizzled);
                 if (await CombineLayerAsync(lights, [.. bent.Places.Select(static place => place.Whole)], bent, layerMask: null, layerModel: null, useStarless: false, token) is not { } layer)
                 {
                     return null;
