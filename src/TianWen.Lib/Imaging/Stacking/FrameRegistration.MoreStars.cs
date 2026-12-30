@@ -60,29 +60,10 @@ public static partial class FrameRegistration
     /// <param name="width">The width of both.</param>
     /// <param name="height">Their height.</param>
     internal static Matrix3x2? Confirm(SortedStarList light, SortedStarList reference, Matrix3x2 match, int width, int height)
-    {
-        var (place, met, _) = FitUntilNoMoreMeet(light, reference, match);
-        return MathF.Abs(ScaleOf(place) - 1f) <= ScaleOffAtMost && EnoughMeet(light, reference, place, met, new(width, height), new(width, height)) ? place : null;
-    }
+        => Confirm(light, reference, match, new Vector2(width, height), new Vector2(width, height))?.Place;
 
-    /// <summary>
-    /// The same for two finished pictures, which need not be of one size or one scale (<see cref="MasterAlignment"/>): where <paramref name="match"/> leads once it is fitted to all of their stars,
-    /// and how far apart those that meet are left. Null where the stars do not bear it out.
-    /// </summary>
-    internal static (Matrix3x2 Place, float RmsPx)? ConfirmPicture(SortedStarList picture, SortedStarList reference, Matrix3x2 match)
-    {
-        var (place, met, rmsPx) = FitUntilNoMoreMeet(picture, reference, match);
-        if (!Matrix3x2.Invert(place, out var back))
-        {
-            return null;
-        }
-        // No scale is known that the match could be held against, and one that draws the whole picture together has every star of it meet the one it is drawn to. So they are counted the other way
-        // round too.
-        var metBack = RegistrationRefiner.CountMet(reference, picture, back, MetWithinPx / ScaleOf(place));
-        return EnoughMeet(picture, reference, place, Math.Min(met, metBack), ReachOf(picture), ReachOf(reference)) ? (place, rmsPx) : null;
-    }
-
-    private static (Matrix3x2 Place, int Met, float RmsPx) FitUntilNoMoreMeet(SortedStarList light, SortedStarList reference, Matrix3x2 match)
+    /// <summary>The same for two pictures that need not be of one size, and how far apart the stars that meet are left. Of one scale they are: no match is found between others.</summary>
+    internal static (Matrix3x2 Place, float RmsPx)? Confirm(SortedStarList light, SortedStarList reference, Matrix3x2 match, Vector2 lightSize, Vector2 referenceSize)
     {
         var fit = RegistrationRefiner.RefineRigid(light, reference, match);
         var (place, rmsPx) = (fit.Refined, fit.RmsResidualPx);
@@ -97,7 +78,7 @@ public static partial class FrameRegistration
             }
             (place, met, rmsPx) = (closer.Refined, more, closer.RmsResidualPx);
         }
-        return (place, met, rmsPx);
+        return MathF.Abs(ScaleOf(place) - 1f) <= ScaleOffAtMost && EnoughMeet(light, reference, place, met, lightSize, referenceSize) ? (place, rmsPx) : null;
     }
 
     // Of the frame that has fewer stars where the two overlap: one of them may have been taken through haze.
@@ -118,17 +99,6 @@ public static partial class FrameRegistration
             }
         }
         return on;
-    }
-
-    // How far a picture's stars reach, for one whose size is not at hand.
-    private static Vector2 ReachOf(SortedStarList stars)
-    {
-        var reach = Vector2.Zero;
-        foreach (var star in stars)
-        {
-            reach = Vector2.Max(reach, new Vector2(star.XCentroid, star.YCentroid));
-        }
-        return reach + Vector2.One;
     }
 
     private static float ScaleOf(Matrix3x2 place) => MathF.Sqrt(MathF.Abs(place.GetDeterminant()));

@@ -145,13 +145,12 @@ one of the two, a tenth of the stars false) so many were placed, by the first tr
   much it shares and where it lies. The first try's lights are taken however little they share, as ever.
 - **A match that draws the whole frame together is no place** (`FrameRegistration.KeepsItsSize`): once in those
   pairs the affine put every star of a frame onto one star of the reference.
-- **Two finished masters are held against each other's stars in the same way** (`FrameRegistration.ConfirmPicture`, called by
-  `MasterAlignment.MatchAsync`: `image align`, the workbench's Align, a dataset's pairs of nights). They were left where the
-  shapes put them. Of 9,000 made-up pairs with 60 to 500 stars that placed 7,012, 215 of them more than a pixel off at their
-  worst corner, 55 more than five, one 3,178. Fitted to all of their stars 6,989 are placed, 22 of them more than a pixel off
-  and none more than 1.4, and with 500 stars the middle one lies 0.08 to 0.12 px off instead of 0.13 to 0.18. Here no scale is
-  known to hold a match against, for a master can come from another telescope. So the stars are counted from both sides, or a
-  match that draws one master together on a star of the other would have every star of it met.
+- **Two finished masters are held against each other's stars in the same way** (`MasterAlignment.MatchAsync`: `image align`,
+  the workbench's Align, a dataset's pairs of nights). They were left where the shapes put them. Of 9,000 made-up pairs with 60
+  to 500 stars that placed 7,012, 215 of them more than a pixel off at their worst corner, 55 more than five, one 3,178. Fitted
+  to all of their stars 6,989 are placed, 22 of them more than a pixel off and none more than 1.4, and with 500 stars the middle
+  one lies 0.08 to 0.12 px off instead of 0.13 to 0.18. A master of another scale finds no match at all, as ever: the matcher
+  compares the longest side of a shape in pixels.
 
 Pinned by `RegisterLoopLittleInCommonTests`, which has pairs that the first try alone misplaced, and for masters by
 `MasterAlignmentTests.AMasterLiesWhereAllOfItsStarsSay`.
