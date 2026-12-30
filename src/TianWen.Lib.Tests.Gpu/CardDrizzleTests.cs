@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TianWen.Compute;
 using TianWen.Lib.Imaging;
@@ -83,6 +85,66 @@ public sealed class CardDrizzleTests(ITestOutputHelper output)
             ShouldBeTheSame(a.Coverage.ShouldNotBeNull(), b.Coverage.ShouldNotBeNull(), $"coverage {t}");
             ShouldBeTheSame(a.StandardError.ShouldNotBeNull(), b.StandardError.ShouldNotBeNull(), $"standard error {t}");
         }
+    }
+
+    /// <summary>A wait that timed out is a result above zero, which <c>CheckResult</c> lets pass: the sums would be taken for done while the card is at work on them.</summary>
+    [Theory]
+    [InlineData(VkResult.Timeout)]
+    [InlineData(VkResult.ErrorDeviceLost)]
+    public void AWaitThatDoesNotSucceed_IsTheCardGivingUp(VkResult waited)
+    {
+        Should.Throw<VkException>(() => Card.Answered(waited, "a card")).Message.ShouldContain("a card");
+        Should.NotThrow(() => Card.Answered(VkResult.Success, "a card"));
+    }
+
+    /// <summary><c>auto</c> goes on to the next card where one will not do, and the log says why it was not the first.</summary>
+    [Fact]
+    public void ACardThatIsPassedOver_IsSaidInTheLog()
+    {
+        ImmutableArray<CardInfo> cards =
+        [
+            new(0, "Fast 9000", VkPhysicalDeviceType.DiscreteGpu, 8L << 30, false, null, false, default),
+            new(1, "Small 630", VkPhysicalDeviceType.IntegratedGpu, 1 << 30, false, null, false, default),
+        ];
+        var log = new Lines();
+
+        var chosen = GraphicsCards.Choose(cards, ComputeDevice.Auto, static card => card.Number == 0 ? "3 numbers of its check are not the processor's" : null, log, out var whyNot);
+
+        chosen.ShouldNotBeNull().Number.ShouldBe(1);
+        whyNot.ShouldBeNull();
+        log.Said.ShouldHaveSingleItem().ShouldContain("gpu0, Fast 9000: 3 numbers of its check are not the processor's");
+    }
+
+    /// <summary>An adder lets go of its card itself where it cannot be made, so whoever opened the card does not do so a second time.</summary>
+    [Fact]
+    public void ACardWhoseAdderCannotBeMade_IsLetGoOfOnce()
+    {
+        var cards = Cards();
+        var info = cards.Cards.FirstOrDefault(static card => card.WhyNot is null) ?? Skipped<CardInfo>("no card here can compute");
+        Card? handed = null;
+        IGraphicsCard card = new GraphicsCard(cards, info, (opened, _, _, _, _) =>
+        {
+            handed = opened;
+            opened.Dispose();
+            throw new VkException(VkResult.ErrorOutOfDeviceMemory, "no room after all");
+        });
+
+        card.TryDrizzle(150, 112, 0.5f, [null], out var whyNot).ShouldBeNull();
+
+        whyNot.ShouldNotBeNull().ShouldContain("no room after all");
+        handed.ShouldNotBeNull().Disposals.ShouldBe(1);
+    }
+
+    private sealed class Lines : ILogger
+    {
+        public List<string> Said { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Said.Add(formatter(state, exception));
     }
 
     private static VulkanCards Cards() => Found.Value.Cards ?? Skipped<VulkanCards>(Found.Value.WhyNone ?? "no Vulkan here");
