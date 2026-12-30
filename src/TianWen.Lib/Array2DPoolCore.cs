@@ -32,6 +32,8 @@ internal sealed class Array2DPoolCore<T>(long maxRetainedBytes, int maxPerBucket
     private long _retainedBytes;
     private long _budgetEvictions;
     private long _sequence;
+    private long _heldBytes;
+    private int _heldArrays;
 
     /// <summary>Number of active pool buckets (distinct array sizes).</summary>
     public int BucketCount => _buckets.Count;
@@ -101,7 +103,7 @@ internal sealed class Array2DPoolCore<T>(long maxRetainedBytes, int maxPerBucket
         // An array larger than the whole budget can never fit: refuse it, and evict nothing for it,
         // since everything evicted would be dropped for no gain.
         var bytes = BytesOf(array);
-        if (bytes > maxRetainedBytes)
+        if (bytes > MostBytes)
         {
             Interlocked.Increment(ref _budgetEvictions);
             return;
@@ -109,7 +111,7 @@ internal sealed class Array2DPoolCore<T>(long maxRetainedBytes, int maxPerBucket
 
         var key = Key(array.GetLength(0), array.GetLength(1));
         var queue = _buckets.GetOrAdd(key, static _ => new ConcurrentQueue<PoolEntry>());
-        if (queue.Count >= maxPerBucket)
+        if (queue.Count >= MostPerBucket)
         {
             return; // let GC collect it; pool is full for this size
         }
@@ -121,7 +123,7 @@ internal sealed class Array2DPoolCore<T>(long maxRetainedBytes, int maxPerBucket
         // filled used to stay filled and turn the next workload's shape away on every frame (found
         // on #759's CI). Oldest first keeps the shape in use, since each of its rents takes an entry
         // out and each return enqueues a newer one.
-        while (Volatile.Read(ref _retainedBytes) + bytes > maxRetainedBytes)
+        while (Volatile.Read(ref _retainedBytes) + bytes > MostBytes)
         {
             if (!TryEvictOldest(except: queue))
             {
@@ -135,12 +137,57 @@ internal sealed class Array2DPoolCore<T>(long maxRetainedBytes, int maxPerBucket
         Interlocked.Add(ref _retainedBytes, bytes);
     }
 
+    private long MostBytes => maxRetainedBytes + Volatile.Read(ref _heldBytes);
+
+    private int MostPerBucket => maxPerBucket + Volatile.Read(ref _heldArrays);
+
+    /// <summary>
+    /// Until the answer is disposed, this keeps <paramref name="arrays"/> more arrays of <paramref name="height"/> by <paramref name="width"/> than it otherwise would: for work that has as many
+    /// in its hands at a time, gives them all back and asks for as many again. It raises nothing that such work does not need in memory at once anyway. At the end what is over the
+    /// limits is dropped, the arrays returned longest ago first.
+    /// </summary>
+    public IDisposable Hold(int arrays, int height, int width) => new Held(this, arrays, (long)arrays * height * width * Unsafe.SizeOf<T>());
+
+    private sealed class Held : IDisposable
+    {
+        private readonly int _arrays;
+        private readonly long _bytes;
+        private Array2DPoolCore<T>? _pool;
+
+        public Held(Array2DPoolCore<T> pool, int arrays, long bytes)
+        {
+            (_pool, _arrays, _bytes) = (pool, arrays, bytes);
+            Interlocked.Add(ref pool._heldBytes, bytes);
+            Interlocked.Add(ref pool._heldArrays, arrays);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _pool, null) is not { } pool)
+            {
+                return;
+            }
+            Interlocked.Add(ref pool._heldBytes, -_bytes);
+            Interlocked.Add(ref pool._heldArrays, -_arrays);
+            foreach (var queue in pool._buckets.Values)
+            {
+                while (queue.Count > pool.MostPerBucket && queue.TryDequeue(out var dropped))
+                {
+                    Interlocked.Add(ref pool._retainedBytes, -BytesOf(dropped.Array));
+                }
+            }
+            while (Volatile.Read(ref pool._retainedBytes) > pool.MostBytes && pool.TryEvictOldest(except: null))
+            {
+            }
+        }
+    }
+
     /// <summary>
     /// Evicts the entry returned longest ago from any bucket but <paramref name="except"/>, and says
     /// whether there was one. Losing the chosen entry to a concurrent rent still counts as progress,
     /// since that rent lowered the retained total itself.
     /// </summary>
-    private bool TryEvictOldest(ConcurrentQueue<PoolEntry> except)
+    private bool TryEvictOldest(ConcurrentQueue<PoolEntry>? except)
     {
         ConcurrentQueue<PoolEntry>? victim = null;
         var oldest = long.MaxValue;

@@ -252,7 +252,7 @@ finalization on the normal release path so only genuine leaks ever reach the que
 | P0 | **DONE 2026-08-23.** | -- |
 | P1 | **DONE 2026-08-23.** The measurement refuted always-copy and the answer turned out to be neither candidate. | -- |
 | P2 | **DONE 2026-08-23**, reshaped as planned: explicit tracking, no finalizer. | -- |
-| P3 | **PARTIAL 2026-08-23** (#853). Gap 4 closed, master building pooled, audit done. The rest needs a `FrameCache` ownership model. | A `FrameCache` redesign (its weak tier cannot hold pooled frames), plus releases at the `LoadFullAsync` consumers. |
+| P3 | **PARTIAL 2026-08-23** (#853). Gap 4 closed, master building pooled, audit done; a stack's lights since 2026-12-30. The rest needs a `FrameCache` ownership model. | A `FrameCache` redesign (its weak tier cannot hold pooled frames), plus releases at the `LoadFullAsync` consumers. |
 | P4 | **DONE 2026-08-23.** | -- |
 
 **So: yes to starting, no to starting at P1.** P0 and P2 are independent and low-risk, and between them
@@ -476,7 +476,8 @@ those sites would buy nothing -- the array would never come back and every rent 
 into `FrameCache` for the whole run and is never released; and `FrameCache` has a **weak tier**, so a
 frame past the strong cap is held only by a `WeakReference` and a later `TryGet` can resolve it. A
 pooled frame that was released and re-lent would still resolve there, and the strategy would read
-somebody else's pixels. Pooling that path needs the cache to own its frames -- release on eviction
+somebody else's pixels. So that frame is given planes of its own (`Calibrator.Apply`'s `keeps`), though
+the raw it was read into is the pool's and goes back. Pooling that path needs the cache to own its frames -- release on eviction
 AND clear the weak entry so a miss re-decodes -- which is a redesign of `FrameCache`, not a flag.
 
 ### The `pooled:` parameter stays, and the plan's reasoning for deleting it does not survive
@@ -502,6 +503,21 @@ spells out at the point of use.
 calibrated frames -- safe to do first, since release is a no-op until the read is pooled; (2) give
 `FrameCache` an ownership model and drop or fix the weak tier; (3) pool `RawLightDecoder`
 unconditionally, at which point its `willConsumeRaw` prediction goes too.
+
+**(1) is done for a stack's lights (2026-12-30).** The measure pass, the drizzle and the dataset bake's drizzle load a light
+pooled and release what the calibration made of it: the measure pass once the light is measured, a drizzle once
+its adder is done with the frame (`IDrizzleAdder.Add`: the planes are the caller's again when it returns). What
+had to be there first:
+
+- **The calibration makes pooled planes of pooled ones.** `Calibrator.Apply` asks `Image.IsPooled` of the light it
+  was handed. Such a light is its alone, so the steps after the first write into it, and its header changes
+  through `Image.HandOver`, which takes the debt for the planes along. A second `Image` over the same planes and
+  a release of the first would give memory back that is still read.
+- **A frame that a warp may hand on as it came is not pooled** (`PrepareFrameAsync`): nobody there says when it is
+  done with.
+- **What borrows a frame gives it back as it was** (`BadPixelDetection.Hide`).
+
+`PooledFramesTests` holds the values against those of a self-owned light, and counts what the pool lent and got back.
 
 ## What P4 shipped (2026-08-23)
 

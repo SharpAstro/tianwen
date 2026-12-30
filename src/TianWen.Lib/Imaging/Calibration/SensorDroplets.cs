@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Stat;
@@ -106,9 +108,9 @@ internal static class SensorDroplets
         using var quads = ScratchMemory.Rent<float>(columns * rows);
         using var means = ScratchMemory.Rent<float>(columns * rows);
         var levels = LevelsOf(light);
-        for (var i = 0; i < columns * rows; i++)
+        for (var row = 0; row < rows; row++)
         {
-            quads.AsSpan()[i] = QuadAt(light, levels, i % columns, i / columns);
+            QuadsOf(light, levels, row, quads.AsSpan().Slice(row * columns, columns));
         }
         MeansOf(quads.AsSpan(), means.AsSpan(), columns, rows);
         if (DarkestSky(quads.AsSpan(), columns, rows) is not (> 0f and var darkest))
@@ -169,7 +171,10 @@ internal static class SensorDroplets
     }
 
     /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
-    public static Image Without(Image light, ImmutableArray<SensorPlace> places)
+    /// <param name="light">The light.</param>
+    /// <param name="places">What lay on the sensor.</param>
+    /// <param name="inPlace">Whether the light's plane loses the data itself, for one that nobody else reads: then the same instance either way.</param>
+    public static Image Without(Image light, ImmutableArray<SensorPlace> places, bool inPlace = false)
     {
         if (light.ChannelCount != 1 || places.IsDefaultOrEmpty)
         {
@@ -181,7 +186,7 @@ internal static class SensorDroplets
         {
             return light;
         }
-        var plane = light.GetChannelArray(0).Copy();
+        var plane = inPlace ? light.GetChannelArray(0) : light.GetChannelArray(0).Copy();
         foreach (var place in shown)
         {
             for (var y = Math.Max(0, (int)Math.Ceiling(place.Y - place.Radius)); y <= Math.Min(light.Height - 1, (int)Math.Floor(place.Y + place.Radius)); y++)
@@ -195,7 +200,7 @@ internal static class SensorDroplets
                 }
             }
         }
-        return new Image([plane], light.BitDepth, light.MaxValue, light.MinValue, light.Pedestal, light.ImageMeta);
+        return inPlace ? light : new Image([plane], light.BitDepth, light.MaxValue, light.MinValue, light.Pedestal, light.ImageMeta);
     }
 
     /// <summary>The registered lights of a run and what each has that is dark.</summary>
@@ -394,27 +399,29 @@ internal static class SensorDroplets
     {
         const int every = 8;
         var plane = light.GetChannelArray(0);
+        using var scratch = ScratchMemory.Rent<float>(((light.Width / every) + 1) * ((light.Height / every) + 1));
+        var some = scratch.AsSpan();
         var levels = new float[Quad * Quad];
         for (var k = 0; k < levels.Length; k++)
         {
-            var some = new List<float>((((light.Width / every) + 1) * ((light.Height / every) + 1)));
+            var count = 0;
             for (var y = k / Quad; y < light.Height; y += every)
             {
                 for (var x = k % Quad; x < light.Width; x += every)
                 {
                     if (float.IsFinite(plane[y, x]))
                     {
-                        some.Add(plane[y, x]);
+                        some[count++] = plane[y, x];
                     }
                 }
             }
-            levels[k] = some.Count > 0 ? StatisticsHelper.MedianFast(some.ToArray()) : 0f;
+            levels[k] = count > 0 ? StatisticsHelper.MedianFast(some[..count]) : 0f;
         }
         return levels;
     }
 
     // The mean of a quad's photosites, each over its level; the level itself where none has data.
-    private static float QuadAt(Image light, ReadOnlySpan<float> levels, int column, int row)
+    internal static float QuadAt(Image light, ReadOnlySpan<float> levels, int column, int row)
     {
         var plane = light.GetChannelArray(0);
         var (sum, n) = (0f, 0);
@@ -429,15 +436,64 @@ internal static class SensorDroplets
         return n > 0 ? sum / n : 1f;
     }
 
+    /// <summary>A row of quads, <see cref="QuadAt"/>'s to the bit: four of them side by side wherever all of their photosites have a value.</summary>
+    internal static void QuadsOf(Image light, ReadOnlySpan<float> levels, int row, Span<float> quads)
+    {
+        var column = 0;
+        if (Vector128.IsHardwareAccelerated && levels[0] > 0f && levels[1] > 0f && levels[2] > 0f && levels[3] > 0f)
+        {
+            var plane = light.GetChannelArray(0);
+            var upper = MemoryMarshal.CreateReadOnlySpan(ref plane[Quad * row, 0], light.Width);
+            var lower = MemoryMarshal.CreateReadOnlySpan(ref plane[(Quad * row) + 1, 0], light.Width);
+            for (; column + Vector128<float>.Count <= quads.Length; column += Vector128<float>.Count)
+            {
+                var (first, second) = Apart(upper[(Quad * column)..]);
+                var (third, fourth) = Apart(lower[(Quad * column)..]);
+                var sum = (first / levels[0]) + (second / levels[1]) + (third / levels[2]) + (fourth / levels[3]);
+                if (Vector128.EqualsAll(sum - sum, Vector128<float>.Zero))
+                {
+                    (sum / 4f).CopyTo(quads[column..]);
+                    continue;
+                }
+                for (var i = column; i < column + Vector128<float>.Count; i++)
+                {
+                    quads[i] = QuadAt(light, levels, i, row);
+                }
+            }
+        }
+        for (; column < quads.Length; column++)
+        {
+            quads[column] = QuadAt(light, levels, column, row);
+        }
+
+        // Of eight photosites in a row, those in even columns and those in odd ones.
+        static (Vector128<float> Even, Vector128<float> Odd) Apart(ReadOnlySpan<float> eight)
+        {
+            var (some, others) = (Vector128.Create(eight), Vector128.Create(eight[Vector128<float>.Count..]));
+            return (EverySecond.Even(some, others), EverySecond.Odd(some, others));
+        }
+    }
+
     private static double MiddleOfQuad(double at) => (Quad * at) + (0.5 * (Quad - 1));
 
     // Each quad and the eight round it.
-    private static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)
+    internal static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)
     {
         for (var y = 0; y < rows; y++)
         {
             for (var x = 0; x < columns; x++)
             {
+                if (Vector.IsHardwareAccelerated && y > 0 && y < rows - 1 && x > 0)
+                {
+                    // Away from the edges all nine are there, and are added in the same order.
+                    for (var at = (y * columns) + x; x + Vector<float>.Count < columns; x += Vector<float>.Count, at += Vector<float>.Count)
+                    {
+                        var nine = Three(quads[(at - columns - 1)..]);
+                        nine = nine + new Vector<float>(quads[(at - 1)..]) + new Vector<float>(quads[at..]) + new Vector<float>(quads[(at + 1)..]);
+                        nine = nine + new Vector<float>(quads[(at + columns - 1)..]) + new Vector<float>(quads[(at + columns)..]) + new Vector<float>(quads[(at + columns + 1)..]);
+                        (nine / 9f).CopyTo(means[at..]);
+                    }
+                }
                 var (sum, n) = (0f, 0);
                 for (var row = Math.Max(0, y - 1); row <= Math.Min(rows - 1, y + 1); row++)
                 {
@@ -449,6 +505,8 @@ internal static class SensorDroplets
                 means[(y * columns) + x] = sum / n;
             }
         }
+
+        static Vector<float> Three(ReadOnlySpan<float> from) => new Vector<float>(from) + new Vector<float>(from[1..]) + new Vector<float>(from[2..]);
     }
 
     // What a hundredth of the light lies under, once it is calm: a droplet is far too small to be that, and a single dark photosite far too narrow.
@@ -457,51 +515,66 @@ internal static class SensorDroplets
         using var calm = ScratchMemory.Rent<float>(columns * rows);
         using var scratch = ScratchMemory.Rent<float>(columns * rows);
         quads.CopyTo(calm.AsSpan());
-        BackgroundExtraction.RobustBackgroundFit.BoxBlur3(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
-        var some = new List<float>(((columns / Every) + 1) * ((rows / Every) + 1));
+        BoxBlur.Thrice(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
+        // The blur is done with its working memory, which holds them all.
+        var some = scratch.AsSpan();
+        var count = 0;
         for (var y = Every; y < rows - Every; y += Every)
         {
             for (var x = Every; x < columns - Every; x += Every)
             {
-                some.Add(calm.AsSpan()[(y * columns) + x]);
+                some[count++] = calm.AsSpan()[(y * columns) + x];
             }
         }
-        return some.Count > 0 ? StatisticsHelper.PercentileFast(some.ToArray(), DarkestPart) : 0f;
+        return count > 0 ? StatisticsHelper.PercentileFast(some[..count], DarkestPart) : 0f;
     }
 
     // What a tenth of each block of the light lies under. A star's light is over it, and what is narrower than a third of a block leaves it as it is.
     private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows)
     {
+        const int step = 2;
         var grid = BlockGrid.For(columns, rows, RoundQuads);
-        var some = new List<float>[grid.Blocks];
-        for (var i = 0; i < some.Length; i++)
+        int[] columnOf = [.. Enumerable.Range(0, columns).Select(x => grid.BlockOf(x, 0))];
+        int[] rowOf = [.. Enumerable.Range(0, rows).Select(y => grid.BlockOf(0, y))];
+        // As many as any block has, one block after the other.
+        var most = MostOf(columnOf) * MostOf(rowOf);
+        using var some = ScratchMemory.Rent<float>(grid.Blocks * most);
+        var values = some.AsSpan();
+        var counts = new int[grid.Blocks];
+        for (var y = 0; y < rows; y += step)
         {
-            some[i] = new List<float>(RoundQuads * RoundQuads);
-        }
-        for (var y = 0; y < rows; y += 2)
-        {
-            for (var x = 0; x < columns; x += 2)
+            for (var x = 0; x < columns; x += step)
             {
-                some[grid.BlockOf(x, y)].Add(means[(y * columns) + x]);
+                var block = rowOf[y] + columnOf[x];
+                values[(block * most) + counts[block]++] = means[(y * columns) + x];
             }
         }
-        return new BlockSurface([[.. some.Select(static b => StatisticsHelper.PercentileFast(b.ToArray(), DarkestTenth))]], grid);
+        var darkest = new float[grid.Blocks];
+        for (var i = 0; i < darkest.Length; i++)
+        {
+            darkest[i] = StatisticsHelper.PercentileFast(values.Slice(i * most, counts[i]), DarkestTenth);
+        }
+        return new BlockSurface([darkest], grid);
+
+        static int MostOf(int[] blocks) => blocks.Where(static (_, at) => at % step == 0).CountBy(static block => block).Max(static each => each.Value);
     }
 
     // The noise of the means, by how far one lies from the middle of two others that share no quad with it: a slope of the sky is none.
     private static float NoiseOf(ReadOnlySpan<float> means, int columns, int rows, int every)
     {
         const int apart = 3;
-        var steps = new List<float>(((columns / every) + 1) * ((rows / every) + 1));
+        using var scratch = ScratchMemory.Rent<float>(((columns / every) + 1) * ((rows / every) + 1));
+        var steps = scratch.AsSpan();
+        var count = 0;
         for (var y = 1; y < rows - 1; y += every)
         {
             for (var x = apart + 1; x + apart < columns - 1; x += every)
             {
                 var at = (y * columns) + x;
-                steps.Add(MathF.Abs(means[at + apart] - (2f * means[at]) + means[at - apart]));
+                steps[count++] = MathF.Abs(means[at + apart] - (2f * means[at]) + means[at - apart]);
             }
         }
-        return steps.Count > 0 ? 1.4826f * StatisticsHelper.MedianFast(steps.ToArray()) / MathF.Sqrt(6f) : float.PositiveInfinity;
+        return count > 0 ? 1.4826f * StatisticsHelper.MedianFast(steps[..count]) / MathF.Sqrt(6f) : float.PositiveInfinity;
     }
 
     // What hangs together under a level, in the means or in the quads themselves. What reaches the light's edge is a strip that saw no sky or a shadow of the optics, and what is very wide is no droplet.
@@ -510,9 +583,10 @@ internal static class SensorDroplets
     {
         Span<(float Part, float OfTheSky)> dark = stackalloc (float Part, float OfTheSky)[DarkestQuads];
         var (seen, open, found) = (new BitMatrix(rows, columns), new Stack<int>(), ImmutableArray.CreateBuilder<DarkPatch>());
-        for (var start = 0; start < columns * rows; start++)
+        using var levels = ArrayPoolHelper.Rent<float>(columns);
+        for (var (next, start) = (0, 0); (start = NextUnder(asked, next)) >= 0; next = start + 1)
         {
-            if (seen[start / columns, start % columns] || !(asked[start] < under * LevelAt(start % columns, start / columns)))
+            if (seen[start / columns, start % columns])
             {
                 continue;
             }
@@ -562,6 +636,36 @@ internal static class SensorDroplets
 
         // The level that is there without a patch.
         float LevelAt(int x, int y) => Math.Max(darkest, round.At(0, x, y));
+
+        // The first place from this one on that lies under it; -1 where none does. A row's levels are worked out as the search comes to it, for hardly any place does.
+        int NextUnder(ReadOnlySpan<float> asked, int from)
+        {
+            for (var at = from; at < asked.Length;)
+            {
+                var (x, y) = (at % columns, at / columns);
+                if (x == 0)
+                {
+                    round.FillRow(0, y, levels.AsSpan());
+                }
+                var row = asked.Slice(y * columns, columns);
+                for (; Vector.IsHardwareAccelerated && x + Vector<float>.Count <= columns; x += Vector<float>.Count)
+                {
+                    if (Vector.LessThanAny(new Vector<float>(row[x..]), under * Vector.Max(new Vector<float>(darkest), new Vector<float>(levels.AsSpan(x)))))
+                    {
+                        break;
+                    }
+                }
+                for (; x < columns; x++)
+                {
+                    if (row[x] < under * LevelAt(x, y))
+                    {
+                        return (y * columns) + x;
+                    }
+                }
+                at = (y + 1) * columns;
+            }
+            return -1;
+        }
     }
 
     private static double Middle(IEnumerable<double> of) => StatisticsHelper.MedianFast([.. of.Select(static v => (float)v)]);

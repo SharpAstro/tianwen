@@ -114,6 +114,60 @@ public class GreenBalanceTests(ITestOutputHelper output)
         (greens / was).ShouldBe(1d, 1e-6, "green keeps its level as a whole");
     }
 
+    /// <summary>
+    /// A calibration works on in the picture that its first step has made. What comes out is what each step gives in a picture of its own, and the light and the masters stay as they came.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WorkingOnInOnePictureGivesWhatAPictureForEachStepDoes(bool withDark)
+    {
+        var (light, flat) = (Light(Seen), Light(Others, seed: 3, noise: 10f).Multiply(1f / Sky));
+        var dark = withDark ? Light(0f, seed: 2).Multiply(0.05f) : null;
+        flat.GetChannelArray(0)[40, 41] = 0f;
+        // Something that takes most of the light away lies on the sensor here.
+        var place = new SensorPlace(200, 120, 14);
+        for (var y = 110; y <= 130; y++)
+        {
+            for (var x = 190; x <= 210; x++)
+            {
+                light.GetChannelArray(0)[y, x] *= 0.3f;
+            }
+        }
+        var (lightWas, flatWas, darkWas) = (light.GetChannelArray(0).Copy(), flat.GetChannelArray(0).Copy(), dark?.GetChannelArray(0).Copy());
+        var calibrator = new Calibrator(Dark: dark, Flat: flat, Pedestal: 50f) { Covered = [place] };
+        var stepByStep = GreenBalance.Level((dark is null ? light : light.Subtract(dark, addedPedestal: 50f)).Divide(flat, calibrator.FlatEpsilon), out var expectedApart);
+        stepByStep = SensorDroplets.Without(stepByStep, [place]);
+
+        var calibrated = calibrator.Apply(light, out var apart);
+
+        apart.ShouldBe(expectedApart);
+        apart.ShouldBeGreaterThan(0f, "the greens are levelled, or this proves nothing of that step");
+        float.IsNaN(calibrated[0, 120, 200]).ShouldBeTrue("the photosites under the place lose their data, or this proves nothing of that step");
+        float.IsNaN(calibrated[0, 40, 41]).ShouldBeTrue("where the flat has no light there is no value");
+        Different(calibrated.GetChannelArray(0), stepByStep.GetChannelArray(0)).ShouldBe(0);
+        (calibrated.MaxValue, calibrated.MinValue, calibrated.Pedestal, calibrated.IsUnitReferred).ShouldBe((stepByStep.MaxValue, stepByStep.MinValue, stepByStep.Pedestal, stepByStep.IsUnitReferred));
+        Different(light.GetChannelArray(0), lightWas).ShouldBe(0, "who gave the light may still read it");
+        Different(flat.GetChannelArray(0), flatWas).ShouldBe(0);
+        if (dark is not null && darkWas is not null)
+        {
+            Different(dark.GetChannelArray(0), darkWas).ShouldBe(0);
+        }
+
+        static int Different(float[,] one, float[,] other)
+        {
+            var count = 0;
+            for (var y = 0; y < one.GetLength(0); y++)
+            {
+                for (var x = 0; x < one.GetLength(1); x++)
+                {
+                    count += one[y, x].Equals(other[y, x]) ? 0 : 1;
+                }
+            }
+            return count;
+        }
+    }
+
     [Fact]
     public async Task ADemosaicedGreenHasNoRowPattern()
     {

@@ -63,8 +63,9 @@ internal static class RegistrationRefiner
     private static Pairing Pair(SortedStarList lightStars, SortedStarList referenceStars, Matrix3x2 bulkAffine, float matchToleranceRefPx)
     {
         // Snapshot reference positions into arrays so the inner nearest-neighbour scan pays no
-        // enumerator overhead per light star. Brute-force O(N*M): 100x100 is 10k comparisons and
-        // 1500x1500 about 2M, negligible against the per-frame load and debayer upstream.
+        // enumerator overhead per light star. A SortedStarList is in the order of X, so each scan
+        // looks at the few stars that are near in X (NearestWithin) and not at every one: on a dense
+        // field of 5,000 stars that was 25 million comparisons a frame.
         var refCount = referenceStars.Count;
         var refX = new float[refCount];
         var refY = new float[refCount];
@@ -76,7 +77,6 @@ internal static class RegistrationRefiner
             i++;
         }
 
-        var tolSq = matchToleranceRefPx * matchToleranceRefPx;
         var unmovedSq = UnmovedTolerancePx * UnmovedTolerancePx;
         var movedSq = 4f * unmovedSq;
         var predX = new float[lightStars.Count];
@@ -89,20 +89,7 @@ internal static class RegistrationRefiner
         {
             var raw = new Vector2(ls.XCentroid, ls.YCentroid);
             var predicted = Vector2.Transform(raw, bulkAffine);
-            var bestSq = float.MaxValue;
-            var bestJ = -1;
-            for (var j = 0; j < refCount; j++)
-            {
-                var dx = refX[j] - predicted.X;
-                var dy = refY[j] - predicted.Y;
-                var sq = (dx * dx) + (dy * dy);
-                if (sq < bestSq && sq <= tolSq)
-                {
-                    bestSq = sq;
-                    bestJ = j;
-                }
-            }
-
+            var bestJ = NearestWithin(refX, refY, predicted, matchToleranceRefPx);
             if (bestJ < 0)
             {
                 continue;
@@ -125,6 +112,47 @@ internal static class RegistrationRefiner
         }
 
         return new Pairing(predX, predY, matchedRefX, matchedRefY, matched, unmoved);
+    }
+
+    /// <summary>
+    /// The place in <paramref name="x"/> and <paramref name="y"/> that is nearest to <paramref name="point"/>, the first of them where several are, and -1 where none lies
+    /// <paramref name="within"/> it.
+    /// </summary>
+    /// <param name="x">Ascending, one that is not a number first, as a <see cref="SortedStarList"/> has them.</param>
+    /// <param name="y">The other coordinate of each.</param>
+    /// <param name="point">Where to look.</param>
+    /// <param name="within">The largest distance that counts.</param>
+    internal static int NearestWithin(ReadOnlySpan<float> x, ReadOnlySpan<float> y, Vector2 point, float within)
+    {
+        // A pixel more to either side than counts, so that no rounding of a bound leaves out one that would.
+        var (from, to) = (point.X - within - 1f, point.X + within + 1f);
+        var (first, end) = (0, x.Length);
+        while (first < end)
+        {
+            var middle = (first + end) / 2;
+            if (x[middle] >= from)
+            {
+                end = middle;
+            }
+            else
+            {
+                first = middle + 1;
+            }
+        }
+
+        var (withinSq, bestSq, best) = (within * within, float.MaxValue, -1);
+        for (var j = first; j < x.Length && x[j] <= to; j++)
+        {
+            var dx = x[j] - point.X;
+            var dy = y[j] - point.Y;
+            var sq = (dx * dx) + (dy * dy);
+            if (sq < bestSq && sq <= withinSq)
+            {
+                bestSq = sq;
+                best = j;
+            }
+        }
+        return best;
     }
 
     /// <summary>

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -409,6 +411,32 @@ public partial class Image
         public long Accepted;
     }
 
+    /// <summary>
+    /// The next pixel of a row, from this one on, that stands more than <paramref name="least"/> over <paramref name="sky"/> or has no value; the row's length where none does. It may
+    /// name one that does neither, never pass over one that does: nearly all of a frame is sky, and that is told of many pixels at once.
+    /// </summary>
+    internal static int NextOverTheSky(ReadOnlySpan<float> row, ReadOnlySpan<float> sky, ReadOnlySpan<float> least, int from)
+    {
+        if (!Vector.IsHardwareAccelerated)
+        {
+            return from;
+        }
+        for (; from + Vector<float>.Count <= row.Length; from += Vector<float>.Count)
+        {
+            var under = Vector.LessThanOrEqual(new Vector<float>(row[from..]) - new Vector<float>(sky[from..]), new Vector<float>(least[from..]));
+            if (!Vector.EqualsAll(under, Vector<int>.AllBitsSet))
+            {
+                var first = 0;
+                while (under[first] != 0)
+                {
+                    first++;
+                }
+                return from + first;
+            }
+        }
+        return from;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal async Task<StarList> DetectStarsAsync(int channel, float snrMin, int maxStars, int minStars, int maxRetries, float maxFirstPassNoiseSigma, ILogger? logger, SpikeGuard spikeGuard, CancellationToken cancellationToken, bool skyTrigger = true)
     {
@@ -533,14 +561,28 @@ public partial class Image
                         // not reclaimed until the method returns, so one per candidate would grow the
                         // stack by the whole chunk.
                         Span<ImagedStar> components = stackalloc ImagedStar[MaxDeblendComponents];
-                        using var skyRow = ArrayPoolHelper.Rent<float>(skyMap is not null ? width : 0);
-                        using var rmsRow = ArrayPoolHelper.Rent<float>(skyMap is not null ? width : 0);
+                        // What the pixels of a row have to stand over, and by how much: the sky's own there, or the frame's everywhere.
+                        using var skyRow = ArrayPoolHelper.Rent<float>(width);
+                        using var leastRow = ArrayPoolHelper.Rent<float>(width);
+                        if (skyMap is null)
+                        {
+                            skyRow.AsSpan().Fill(background);
+                            leastRow.AsSpan().Fill(detection_level);
+                        }
                         var chunk = 2 * halfChunk + phase;
                         var chunkEnd = Math.Min(height, (chunk + 1) * ChunkSize);
                         for (var fitsY = chunk * ChunkSize; fitsY < chunkEnd; fitsY++)
                         {
-                            skyMap?.FillRow(fitsY, skyRow, rmsRow);
-                            for (var fitsX = 0; fitsX < width; fitsX++)
+                            if (skyMap is not null)
+                            {
+                                skyMap.FillRow(fitsY, skyRow, leastRow);
+                                foreach (ref var its in leastRow.AsSpan())
+                                {
+                                    its = passSigmaLevel * MathF.Max(its, rmsFloor);
+                                }
+                            }
+                            var row = MemoryMarshal.CreateReadOnlySpan(ref channelData[fitsY, 0], width);
+                            for (var fitsX = 0; (fitsX = NextOverTheSky(row, skyRow, leastRow, fitsX)) < width; fitsX++)
                             {
                                 // new star. For analyse used sigma is 5, so not too low.
                                 var value = channelData[fitsY, fitsX];
@@ -548,9 +590,7 @@ public partial class Image
                                 {
                                     img_star_area[fitsY, fitsX] = true; /* ignore NaN values */
                                 }
-                                else if (skyMap is not null
-                                    ? value - skyRow[fitsX] > passSigmaLevel * MathF.Max(rmsRow[fitsX], rmsFloor)
-                                    : value - background > detection_level)
+                                else if (value - skyRow[fitsX] > leastRow[fitsX])
                                 {
                                     localHits++;
                                     if (!img_star_area[fitsY, fitsX])

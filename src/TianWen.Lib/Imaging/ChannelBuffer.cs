@@ -46,6 +46,9 @@ internal sealed class ChannelBuffer(
     /// <summary>Image width (columns).</summary>
     public int Width => data.GetLength(1);
 
+    /// <summary>Whether <paramref name="way"/> is where the plane goes at the last release.</summary>
+    public bool GoesBackBy(Action<float[,]> way) => ReferenceEquals(onRelease, way);
+
     /// <summary>Whether all references have been released.</summary>
     public bool IsReleased => _released;
 

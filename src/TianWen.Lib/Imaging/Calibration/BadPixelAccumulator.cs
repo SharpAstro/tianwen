@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
@@ -155,9 +156,12 @@ namespace TianWen.Lib.Imaging.Calibration
         /// structure on a night that moves little. Of what that Magellanic Cloud's map held on the brightest 500th of the frame 1 % was known to the dark, against 91 % on the dark half of
         /// it: 41 of a thousand photosites there with one bar for all, 13 with the light's, 0.9 with both, and on the dark half 0.48 and 0.44.</para>
         /// </remarks>
-        private const int GrainBlock = 32;
+        internal const int GrainBlock = 32;
 
         private const float GrainCounts = 1.3f;
+
+        // A block whose middle residual lies off by no more than this has a grain of no more than 0.99 times GrainCounts.
+        private const float QuietOff = 0.99f * GrainCounts / (GaussianFactor * WeakOutlierSigma);
 
         /// <summary>Stride (in subplane units) of the sample the per-subplane MAD is estimated
         /// from, mirroring <see cref="BadPixelDetection"/>'s strided estimation.</summary>
@@ -282,44 +286,18 @@ namespace TianWen.Lib.Imaging.Calibration
             // `step` px has no full neighbourhood and never votes (and so is never flagged).
             Parallel.For(step, h - step, y =>
             {
-                var z = residuals.AsSpan();
-                var rowBase = y * w;
                 var rowSub = (y % step) * step;
-                Span<float> n = stackalloc float[8];
-                for (var x = step; x < w - step; x++)
+                if (NeighbourResiduals.OfRow(Row(y - step), Row(y), Row(y + step), step, grains[rowSub], grains[rowSub + step - 1], residuals.AsSpan().Slice(y * w, w)))
                 {
-                    var v = data[y, x];
-                    n[0] = data[y - step, x - step];
-                    n[1] = data[y - step, x];
-                    n[2] = data[y - step, x + step];
-                    n[3] = data[y, x - step];
-                    n[4] = data[y, x + step];
-                    n[5] = data[y + step, x - step];
-                    n[6] = data[y + step, x];
-                    n[7] = data[y + step, x + step];
-                    for (var i = 1; i < 8; i++)
+                    // A non-finite pixel is unusable by definition and counts as an outlier.
+                    var row = Row(y);
+                    for (var x = step; x < w - step; x++)
                     {
-                        var key = n[i];
-                        var j = i - 1;
-                        while (j >= 0 && n[j] > key)
+                        if (!float.IsFinite(row[x]))
                         {
-                            n[j + 1] = n[j];
-                            j--;
+                            strong[y, x] = true;
+                            weak[y, x] = true;
                         }
-                        n[j + 1] = key;
-                    }
-                    var median = 0.5f * (n[3] + n[4]);
-                    // A non-finite pixel is unusable by definition and counts as an outlier; a
-                    // non-finite NEIGHBOUR makes the median NaN and every comparison false, so
-                    // pixels bordering a NaN region simply never accumulate.
-                    if (!float.IsFinite(v))
-                    {
-                        strong[y, x] = true;
-                        weak[y, x] = true;
-                    }
-                    else
-                    {
-                        z[rowBase + x] = (v - median) / grains[rowSub + x % step].BarAt(median);
                     }
                 }
             });
@@ -329,36 +307,13 @@ namespace TianWen.Lib.Imaging.Calibration
             var across = (w + GrainBlock - 1) / GrainBlock;
             Parallel.For(step, h - step, y =>
             {
-                ReadOnlySpan<float> z = residuals.AsSpan();
-                var rowBase = y * w;
-                var rowSub = (y % step) * step;
-                var rowBlock = y / GrainBlock * across;
-                Span<float> n = stackalloc float[8];
-                for (var x = step; x < w - step; x++)
-                {
-                    var off = MathF.Abs(z[rowBase + x]);
-                    var bar = raised[rowBlock + (x / GrainBlock)];
-                    if (!(off > bar))
-                    {
-                        continue;
-                    }
-                    var beside = Beside(z, rowBase + x, w, n);
-                    if (beside.Off > MathF.Max(bar, LitShare * off))
-                    {
-                        continue;
-                    }
-                    var lattice = rowSub + (x % step);
-                    if (off * grains[lattice].Bar > deltas[lattice] * bar)
-                    {
-                        strong[y, x] = true;
-                    }
-                    if (beside.Middle <= BlobShare * bar)
-                    {
-                        weak[y, x] = true;
-                    }
-                }
+                var (even, odd) = ((y % step) * step, ((y % step) * step) + step - 1);
+                NeighbourResiduals.VotesOfRow(residuals.AsSpan(), w, y, step, raised.AsSpan(y / GrainBlock * across, across),
+                    (grains[even].Bar, deltas[even]), (grains[odd].Bar, deltas[odd]), strong.RowWords(y), weak.RowWords(y));
             });
             return new BadPixelVotes(w, h, (strong, weak));
+
+            ReadOnlySpan<float> Row(int y) => MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], w);
         }
 
         // By block of the frame, how many times the frame's own the grain is, of the block and of those round it the greatest; 1 where it is about the frame's. The
@@ -373,19 +328,20 @@ namespace TianWen.Lib.Imaging.Calibration
                 Span<float> some = stackalloc float[GrainBlock * GrainBlock];
                 for (var bx = 0; bx < across; bx++)
                 {
-                    var count = 0;
+                    // Nearly every block is as quiet as the frame, and a count says so: where more than half of its residuals lie under a bar just below the one that
+                    // counts, their middle one does too, and how far below makes no difference.
+                    var (count, quiet) = (0, 0);
                     for (var y = by * GrainBlock; y < Math.Min(h, (by + 1) * GrainBlock); y++)
                     {
-                        for (var x = bx * GrainBlock; x < Math.Min(w, (bx + 1) * GrainBlock); x++)
+                        foreach (var v in z.Slice((y * w) + (bx * GrainBlock), Math.Min(w - (bx * GrainBlock), GrainBlock)))
                         {
-                            var v = z[(y * w) + x];
-                            if (float.IsFinite(v))
-                            {
-                                some[count++] = MathF.Abs(v);
-                            }
+                            var off = MathF.Abs(v);
+                            some[count] = off;
+                            count += off < float.PositiveInfinity ? 1 : 0;
+                            quiet += off <= QuietOff ? 1 : 0;
                         }
                     }
-                    own[(by * across) + bx] = count == 0 ? 1f : StatisticsHelper.MedianFast(some[..count]) * GaussianFactor * WeakOutlierSigma;
+                    own[(by * across) + bx] = count == 0 || quiet > count / 2 ? 0f : StatisticsHelper.MedianFast(some[..count]) * GaussianFactor * WeakOutlierSigma;
                 }
             });
             var raised = new float[own.Length];
@@ -433,7 +389,7 @@ namespace TianWen.Lib.Imaging.Calibration
         /// neighbours that lie far off both ways, so their middle one says nothing, and passed the weak vote's guard too. The two maps of that night and of Orion's in two clumps (2022-12-03) held 8,424 and
         /// 4,506 photosites, 4,942 and 768 of them known to the night's own dark; with bars that grow with the grain and this guard they hold 4,290 and 762, and the dark knows 4,236 and 744 of them.</para>
         /// </remarks>
-        private static (float Middle, float Off) Beside(ReadOnlySpan<float> z, int index, int w, Span<float> n)
+        internal static (float Middle, float Off) Beside(ReadOnlySpan<float> z, int index, int w, Span<float> n)
         {
             n[0] = z[index - w - 1];
             n[1] = z[index - w];
@@ -687,18 +643,17 @@ namespace TianWen.Lib.Imaging.Calibration
             {
                 return 0f;
             }
-            Array.Sort(sample, 0, n);
-            var median = sample[n / 2];
+            var median = StatisticsHelper.NthSmallest(sample.AsSpan(0, n), n / 2);
             for (var i = 0; i < n; i++)
             {
                 sample[i] = MathF.Abs(sample[i] - median);
             }
-            Array.Sort(sample, 0, n);
-            var mad = sample[n / 2];
+            var mad = StatisticsHelper.NthSmallest(sample.AsSpan(0, n), n / 2);
             if (mad > 0f)
             {
                 return mad;
             }
+            Array.Sort(sample, 0, n);
             // Quantized data can collapse the MAD to exactly 0 (see BadPixelDetection's identical
             // fallback); anchor to the median of the non-zero deviation tail instead.
             var firstNonZero = 0;
@@ -811,15 +766,6 @@ namespace TianWen.Lib.Imaging.Calibration
             }
             var above = Array.FindAll(sample, static v => v > 0f);
             return above.Length == 0 ? 0f : StatisticsHelper.NthSmallest(above, above.Length / 2);
-        }
-
-        /// <summary>A subplane's weak bar on dark sky, and how it grows with the light round a photosite (<see cref="SubplaneStridedGrain"/>).</summary>
-        /// <param name="Bar">The frame's own weak bar.</param>
-        /// <param name="DarkLevel">The light it is read at, the middle one of the frame's darker half.</param>
-        /// <param name="PerLevel">By how much of its square on dark sky the bar's square grows per unit of light above that.</param>
-        private readonly record struct SubplaneGrain(float Bar, float DarkLevel, float PerLevel)
-        {
-            public float BarAt(float light) => light > DarkLevel ? Bar * MathF.Sqrt(1f + (PerLevel * (light - DarkLevel))) : Bar;
         }
     }
 

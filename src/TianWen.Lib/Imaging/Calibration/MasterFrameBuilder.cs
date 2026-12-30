@@ -4,12 +4,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Calibration;
 
@@ -317,7 +319,8 @@ public static class MasterFrameBuilder
         // Normalize each input to mean=1 in place. Inputs are throwaway; 
         // they only exist to feed this combine, and we'd otherwise pay a 2x
         // memory tax to keep originals + scaled copies in flight.
-        foreach (var image in images)
+        // Each by itself, so all at once.
+        Parallel.ForEach(images, image =>
         {
             // Same reason the subtraction is in place: Image.Subtract would allocate a second
             // full-frame copy per flat, and the input is about to be normalised in place anyway.
@@ -326,7 +329,7 @@ public static class MasterFrameBuilder
                 SubtractInPlace(image, pedestal);
             }
             NormalizeFlatInPlace(image);
-        }
+        });
         var master = CombineMedian(images, FrameType.Flat, strip);
         // While the frames are still in hand: what was on the sensor during the run but is not the light path
         // (condensation as it cooled) is repaired from its neighbours, judged by whether it changed across the frames or
@@ -401,8 +404,10 @@ public static class MasterFrameBuilder
     /// combine, <see cref="BuildFlatMaster"/> normalises them IN PLACE precisely because they are
     /// throwaway, and the combine allocates its own output. Nothing can be holding them afterwards.</para>
     /// <para>This is also where pooling pays most: a master is built from tens of same-shape frames
-    /// in one pass, so every rent after the first is a hit and the whole set is recycled between
-    /// masters instead of being handed to the large-object heap once each.</para>
+    /// in one pass, so the whole set is recycled between masters instead of being handed to the
+    /// large-object heap once each. The pool keeps about seven frames of 9 megapixels by itself, so whoever
+    /// builds several masters asks it to keep a set (<see cref="Array2DPool{T}.Hold"/>): without that, four
+    /// masters of thirty frames left 3 GB behind for the collector.</para>
     /// <para><b>The release is in a finally.</b> A shape mismatch throws out of the middle of the
     /// combine, and a stack run that fails on one master goes on to build the others -- leaking a
     /// pooled frame there would be a real leak rather than a tidy-up the GC eventually performs.</para>
@@ -411,25 +416,33 @@ public static class MasterFrameBuilder
         IReadOnlyList<FrameInfo> frames, Func<IReadOnlyList<Image>, Action<int, int>?, Image> combine, CancellationToken ct,
         IProgress<int>? progress = null, IProgress<(int Done, int Total)>? combined = null)
     {
-        var images = new Image[frames.Count];
-        var loaded = 0;
+        // Several are read at once, each into its own place here, so that one which was read while another failed is released too: when the loop ends, nothing is under way any more.
+        var held = new Image?[frames.Count];
         try
         {
-            for (var i = 0; i < frames.Count; i++)
+            var atOnce = StackingPipeline.LightsAtOnce(frames[0].Width, frames[0].Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+            var images = new List<Image>(frames.Count);
+            await foreach (var image in SideBySide.SelectAsync([.. Enumerable.Range(0, frames.Count)], atOnce, ReadAsync, ct))
             {
-                images[i] = await frames[i].LoadFullAsync(pooled: true, ct);
-                loaded++;
-                progress?.Report(loaded);
+                images.Add(image);
+                progress?.Report(images.Count);
             }
 
             return combine(images, combined is null ? null : (done, total) => combined.Report((done, total)));
         }
         finally
         {
-            for (var i = 0; i < loaded; i++)
+            foreach (var image in held)
             {
-                images[i].Release();
+                image?.Release();
             }
+        }
+
+        async Task<Image> ReadAsync(int i, CancellationToken stop)
+        {
+            var image = await frames[i].LoadFullAsync(pooled: true, stop);
+            held[i] = image;
+            return image;
         }
     }
 
@@ -453,8 +466,8 @@ public static class MasterFrameBuilder
     }
 
     /// <summary>
-    /// Per-pixel median across the stack. Parallelized over output rows;
-    /// each worker thread rents one scratch buffer of length N (frame count)
+    /// Per-pixel median across the stack, eight pixels at a time (<see cref="MedianNetwork"/>). Parallelized over output rows;
+    /// each worker thread rents one scratch buffer of eight times length N (frame count)
     /// from <see cref="ArrayPool{T}"/> and reuses it across that row's pixels.
     /// The rows go a strip of <see cref="Integrator.StripRows"/> of a channel at a time, and
     /// <paramref name="strip"/> (done, of total) is told after each, on this thread and in order;
@@ -478,6 +491,7 @@ public static class MasterFrameBuilder
             }
         }
 
+        var network = new MedianNetwork(n);
         var stripRows = Integrator.StripRows;
         var stripsPerChannel = (height + stripRows - 1) / stripRows;
         var strips = channelCount * stripsPerChannel;
@@ -488,25 +502,52 @@ public static class MasterFrameBuilder
             var channelInputs = inputChannels[c];
             var outChannel = output[c];
 
-            System.Threading.Tasks.Parallel.For(firstRow, Math.Min(height, firstRow + stripRows), () => ArrayPool<float>.Shared.Rent(n),
+            System.Threading.Tasks.Parallel.For(firstRow, Math.Min(height, firstRow + stripRows), () => ArrayPool<float>.Shared.Rent(n * Vector256<float>.Count),
                 (row, _, buffer) =>
                 {
-                    for (var col = 0; col < width; col++)
+                    var values = MemoryMarshal.Cast<float, Vector256<float>>(buffer.AsSpan(0, n * Vector256<float>.Count));
+                    var col = 0;
+                    for (; col <= width - Vector256<float>.Count; col += Vector256<float>.Count)
                     {
+                        var isNumber = Vector256<float>.AllBitsSet;
                         for (var f = 0; f < n; f++)
                         {
-                            buffer[f] = channelInputs[f][row, col];
+                            var eight = Vector256.LoadUnsafe(ref channelInputs[f][row, col]);
+                            isNumber &= Vector256.Equals(eight, eight);
+                            values[f] = eight;
                         }
-                        var span = buffer.AsSpan(0, n);
-                        span.Sort();
-                        outChannel[row, col] = n % 2 == 1
-                            ? span[n / 2]
-                            : 0.5f * (span[n / 2 - 1] + span[n / 2]);
+                        if (Vector256.EqualsAll(isNumber.AsInt32(), Vector256<int>.AllBitsSet))
+                        {
+                            network.Of(values).StoreUnsafe(ref outChannel[row, col]);
+                            continue;
+                        }
+                        // A pixel without a value in some frame goes by the order that sorting puts it in.
+                        for (var i = col; i < col + Vector256<float>.Count; i++)
+                        {
+                            outChannel[row, i] = Sorted(row, i, buffer);
+                        }
+                    }
+                    for (; col < width; col++)
+                    {
+                        outChannel[row, col] = Sorted(row, col, buffer);
                     }
                     return buffer;
                 },
                 buffer => ArrayPool<float>.Shared.Return(buffer));
             strip?.Invoke(s + 1, strips);
+
+            float Sorted(int row, int col, float[] buffer)
+            {
+                for (var f = 0; f < n; f++)
+                {
+                    buffer[f] = channelInputs[f][row, col];
+                }
+                var span = buffer.AsSpan(0, n);
+                span.Sort();
+                return n % 2 == 1
+                    ? span[n / 2]
+                    : 0.5f * (span[n / 2 - 1] + span[n / 2]);
+            }
         }
 
         // Take metadata from the first input; the master inherits sensor /

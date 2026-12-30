@@ -447,37 +447,9 @@ public sealed partial class StackingPipeline(
         // Another program's finished masters are sets too, of the one file they are.
         sw.Restart();
         var sets = await PlanSetsAsync(byType, scan.Masters, ct);
-        var (biases, darks, darkFlats, flats) = sets;
         _calibrationFrames = sets.All.Sum(static planned => planned.Frames.Count);
         _calibrationFramesBefore = 0;
-        var biasMasters = await BuildMastersAsync(biases, static (set, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
-        var darkMasters = await BuildMastersAsync(darks, static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
-        // A dark-flat master is built exactly like a dark (median, pedestal retained); its job is
-        // to be the flat's pedestal below. It deliberately keeps its bias in, so subtracting it
-        // whole removes offset + the thermal signal the flat accumulated in one step (the DSS
-        // model reaches the same flat algebraically via bias-subtracted stages).
-        var darkFlatMasters = await BuildMastersAsync(darkFlats, static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
-
-        // Flats are built AFTER bias + dark-flats so each can have its own pedestal removed before
-        // it is normalised (a raw flat is offset + signal, and normalising that divides the offset
-        // in, so the master under-corrects by offset/(offset+signal): about 2% on a real ASI533
-        // frame). Which pedestal is StackCalibration.PlanFlats's; the flat's file states its frames
-        // beside the flat's own (MasterSet.IsBuiltIn), so a bias or a dark flat added to the capture
-        // since makes the flat again. Until 2026-12-22 the file stated only the flat's own frames and
-        // its name the KINDS of pedestal there were, so a flat of the same kinds stayed in service.
-        // Darks at a flat-like exposure are dark-flats whatever their label (N.I.N.A. writes
-        // flat-matched sets as IMAGETYP=DARK), so they are among the pedestals behind the same
-        // hard ratio gate the resolver uses; a real light-dark never passes it.
-        var pedestalMasters = biasMasters.Concat(darkFlatMasters).Concat(darkMasters).ToList();
-        var flatMasters = await BuildMastersAsync(
-            flats,
-            async (set, loaded, combined, token) =>
-            {
-                logger.LogInformation("  flat pedestal: {Pedestal}", set.Pedestal?.Key.Slug() ?? "NONE");
-                var pedestal = set.Pedestal is null ? null : pedestalMasters.First(each => ReferenceEquals(each.Set, set.Pedestal)).Master;
-                return await MasterFrameBuilder.BuildFlatMasterAsync(set.Frames, pedestal, logger, token, loaded, combined);
-            },
-            mastersDir, ct);
+        var (biasMasters, darkMasters, darkFlatMasters, flatMasters) = await BuildAllMastersAsync(sets, mastersDir, ct);
         logger.LogInformation("[masters] {Bias} bias, {Dark} dark, {DarkFlat} dark-flat, {Flat} flat ready in {ElapsedMs} ms",
             biasMasters.Count, darkMasters.Count, darkFlatMasters.Count, flatMasters.Count, sw.ElapsedMilliseconds);
         hostTracker.Log(logger, "masters");
@@ -2110,12 +2082,13 @@ public sealed partial class StackingPipeline(
             // What of each frame went for the body, in the frame's own place: a drizzle prepares several at once, and each frame once a pass.
             var bodyPixels = new int[matched.Count];
             var bodyAmplitudes = new float[]?[matched.Count];
-            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, CancellationToken token)
+            // Pooled for a taker that releases the frame once it has read it; the warp below may hand on the very frame it was given.
+            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, bool pooled, CancellationToken token)
             {
                 var lightInfo = useStarless && matched[fi].Starless is { } sl ? sl : matched[fi].Light;
                 var transformOrig = layerTransforms[fi];
                 token.ThrowIfCancellationRequested();
-                var lightRaw = await lightInfo.LoadFullAsync(token);
+                var lightRaw = await lightInfo.LoadFullAsync(pooled, token);
                 // integrationCalibrator, NOT calibrator: under --remove-stars these frames are the
                 // starless plates, already calibrated before star removal. Calibrating again would
                 // subtract bias and dark twice and divide by the flat twice, silently.
@@ -2179,7 +2152,7 @@ public sealed partial class StackingPipeline(
             {
                 for (var fi = 0; fi < matched.Count; fi++)
                 {
-                    var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                    var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: false, token);
                     // The shared debayer + warp step (FrameRegistration.WarpToCanvasAsync) -- the same
                     // three lines the dataset registrar runs, so the two paths cannot drift here.
                     var (warped, _) = await FrameRegistration.WarpToCanvasAsync(
@@ -2193,10 +2166,10 @@ public sealed partial class StackingPipeline(
             // composed source->canvas affine. NO debayer, NO warp -- DrizzleStrategy
             // forward-projects each Bayer sample onto the output grid itself.
             // Only handed over when the BayerDrizzle strategy is chosen; the strategy
-            // asks for several at once and ignores WarpedFrames.
+            // asks for several at once, releases each once it is added up, and ignores WarpedFrames.
             async Task<RawBayerFrame> RawBayerFrameAsync(int fi, CancellationToken token)
             {
-                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: true, token);
                 return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(matched[fi].Light.Path));
             }
 
@@ -3317,6 +3290,46 @@ public sealed partial class StackingPipeline(
 
             finished = [.. finished.Where(master => !unread.Contains(master.Path))];
         }
+    }
+
+    /// <summary>Builds the masters of every set of the plan, or takes them where they lie.</summary>
+    private async Task<(List<(MasterSet Set, Image Master)> Biases, List<(MasterSet Set, Image Master)> Darks, List<(MasterSet Set, Image Master)> DarkFlats, List<(MasterSet Set, Image Master)> Flats)>
+        BuildAllMastersAsync(StackCalibration.Sets sets, string mastersDir, CancellationToken ct)
+    {
+        var (biases, darks, darkFlats, flats) = sets;
+        // A master has all of its frames in memory at once, and the next one asks for as many again.
+        using var inHand = sets.All.Where(static set => !set.IsFinished).MaxBy(static set => (long)set.Frames.Count * set.Key.Width * set.Key.Height) is { } most
+            ? Array2DPool<float>.Hold(most.Frames.Count * most.Key.ChannelCount, most.Key.Height, most.Key.Width)
+            : null;
+        var biasMasters = await BuildMastersAsync(biases, static (set, loaded, combined, token) => MasterFrameBuilder.BuildBiasMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
+        var darkMasters = await BuildMastersAsync(darks, static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
+        // A dark-flat master is built exactly like a dark (median, pedestal retained); its job is
+        // to be the flat's pedestal below. It deliberately keeps its bias in, so subtracting it
+        // whole removes offset + the thermal signal the flat accumulated in one step (the DSS
+        // model reaches the same flat algebraically via bias-subtracted stages).
+        var darkFlatMasters = await BuildMastersAsync(darkFlats, static (set, loaded, combined, token) => MasterFrameBuilder.BuildDarkMasterAsync(set.Frames, token, loaded, combined), mastersDir, ct);
+
+        // Flats are built AFTER bias + dark-flats so each can have its own pedestal removed before
+        // it is normalised (a raw flat is offset + signal, and normalising that divides the offset
+        // in, so the master under-corrects by offset/(offset+signal): about 2% on a real ASI533
+        // frame). Which pedestal is StackCalibration.PlanFlats's; the flat's file states its frames
+        // beside the flat's own (MasterSet.IsBuiltIn), so a bias or a dark flat added to the capture
+        // since makes the flat again. Until 2026-12-22 the file stated only the flat's own frames and
+        // its name the KINDS of pedestal there were, so a flat of the same kinds stayed in service.
+        // Darks at a flat-like exposure are dark-flats whatever their label (N.I.N.A. writes
+        // flat-matched sets as IMAGETYP=DARK), so they are among the pedestals behind the same
+        // hard ratio gate the resolver uses; a real light-dark never passes it.
+        var pedestalMasters = biasMasters.Concat(darkFlatMasters).Concat(darkMasters).ToList();
+        var flatMasters = await BuildMastersAsync(
+            flats,
+            async (set, loaded, combined, token) =>
+            {
+                logger.LogInformation("  flat pedestal: {Pedestal}", set.Pedestal?.Key.Slug() ?? "NONE");
+                var pedestal = set.Pedestal is null ? null : pedestalMasters.First(each => ReferenceEquals(each.Set, set.Pedestal)).Master;
+                return await MasterFrameBuilder.BuildFlatMasterAsync(set.Frames, pedestal, logger, token, loaded, combined);
+            },
+            mastersDir, ct);
+        return (biasMasters, darkMasters, darkFlatMasters, flatMasters);
     }
 
     /// <summary>

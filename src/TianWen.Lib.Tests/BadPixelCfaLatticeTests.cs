@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
@@ -263,6 +264,59 @@ namespace TianWen.Lib.Tests
             BadPixelDetection.CountMaskedPixels(
                     BadPixelDetection.BuildMaskFromDark(dark, 8f, maxMaskedFraction: 0f))
                 .ShouldBeGreaterThan(total / 100);
+        }
+
+        /// <summary>
+        /// How far each pixel stands over the middle one of its eight neighbours of the same colour, eight pixels at a time: the same to the bit as by sorting each one's, beside an edge, where a
+        /// neighbour is mirrored, and beside pixels without a value, which are not counted.
+        /// </summary>
+        [Theory]
+        [InlineData(1, 40, 61)]
+        [InlineData(2, 40, 61)]
+        [InlineData(2, 7, 200)]
+        [InlineData(2, 90, 16)]
+        [InlineData(1, 1, 30)]
+        [InlineData(3, 30, 60)]
+        public void EachPixelIsHeldAgainstTheMiddleOfItsNeighbours(int step, int height, int width)
+        {
+            var random = new Random(step + height);
+            var data = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    data[y, x] = random.Next(120) switch { 0 => float.NaN, 1 => float.PositiveInfinity, 2 => 9000f, _ => 500f + (0.5f * random.Next(20)) };
+                }
+            }
+            for (var k = 0; k < step * step; k++)
+            {
+                var (top, left) = (Math.Min(k / step, height - 1), k % step);
+                var (rows, columns) = ((height - top + step - 1) / step, (width - left + step - 1) / step);
+
+                var excess = BadPixelDetection.ExcessOverNeighbours(data, top, left, step, rows, columns);
+
+                for (var y = 0; y < rows; y++)
+                {
+                    for (var x = 0; x < columns; x++)
+                    {
+                        var beside = new List<float>();
+                        for (var i = 0; i < 9; i++)
+                        {
+                            var (ny, nx) = (Mirrored(y + (i / 3) - 1, rows), Mirrored(x + (i % 3) - 1, columns));
+                            if (i != 4 && (ny != y || nx != x) && data[top + (ny * step), left + (nx * step)] is var its && float.IsFinite(its))
+                            {
+                                beside.Add(its);
+                            }
+                        }
+                        beside.Sort();
+                        var own = data[top + (y * step), left + (x * step)];
+                        var expected = beside.Count == 0 || !float.IsFinite(own) ? float.NaN : own - (0.5f * (beside[(beside.Count - 1) / 2] + beside[beside.Count / 2]));
+                        excess[y, x].ShouldBe(expected, $"({x}, {y}) of the pixels from ({left}, {top}) on");
+                    }
+                }
+            }
+
+            static int Mirrored(int i, int count) => i < 0 ? Math.Min(-i, count - 1) : i >= count ? Math.Max((2 * (count - 1)) - i, 0) : i;
         }
     }
 }

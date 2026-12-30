@@ -135,6 +135,12 @@ public static class Array2DPool<T>
     }
 
     /// <summary>
+    /// Until the answer is disposed, the pool keeps <paramref name="arrays"/> more arrays of <paramref name="height"/> by <paramref name="width"/> than its limits allow
+    /// (<see cref="Array2DPoolCore{T}.Hold"/>): the calibration masters of a stack each hold tens of frames at once, one master after another. A trim under memory pressure drops them all the same.
+    /// </summary>
+    internal static IDisposable Hold(int arrays, int height, int width) => Shared.Hold(arrays, height, width);
+
+    /// <summary>
     /// Drops every pooled array, as a high-pressure <see cref="Trim"/> does. For a test that measures a
     /// path's OWN allocations: the trim never runs below 70 % memory load, so on a roomy machine (a CI
     /// runner) the byte budget can be full of arrays earlier work returned, which refuses the warm-up's

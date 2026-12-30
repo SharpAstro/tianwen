@@ -348,8 +348,10 @@ public static class Tycho2ColorCalibration
                 whiteRef.Name, whiteRef.SedName);
         }
 
+        // Thousands of stars come to about a hundred spectra, each worked out once.
+        var ofSed = new Dictionary<FilterCurve, (double R, double G, double B)?>();
         var photometry = ExtractPhotometry(image, matches, apertureRadius, saturationFraction,
-            bv => ComputeExpectedRgbFromSed(bv, tsysR, tsysG, tsysB, white), logger, saturationMap);
+            bv => ComputeExpectedRgbFromSed(bv, tsysR, tsysG, tsysB, white, ofSed), logger, saturationMap);
         if (photometry.Count < minStars)
         {
             logger?.LogDebug("SPCC: {Photometry} usable apertures of {Matches} matches < {MinStars} required; funnel {Funnel}",
@@ -374,11 +376,12 @@ public static class Tycho2ColorCalibration
     /// the caller. A non-positive R or B leaves the ratios untouched, so an unresolved reference
     /// degrades to raw instrumental ratios instead of dividing by zero.
     /// </param>
+    /// <param name="ofSed">The band ratios of the spectra asked for so far, through these same three throughputs.</param>
     private static (double R, double G, double B) ComputeExpectedRgbFromSed(
         double bv, FilterCurve tsysR, FilterCurve tsysG, FilterCurve tsysB,
-        (double R, double G, double B) whiteReferenceRatios)
+        (double R, double G, double B) whiteReferenceRatios, Dictionary<FilterCurve, (double R, double G, double B)?> ofSed)
     {
-        var (r, _, b) = ComputeRawBandRatios(bv, tsysR, tsysG, tsysB);
+        var (r, _, b) = ComputeRawBandRatios(bv, tsysR, tsysG, tsysB, ofSed);
 
         if (whiteReferenceRatios.R > 0) r /= whiteReferenceRatios.R;
         if (whiteReferenceRatios.B > 0) b /= whiteReferenceRatios.B;
@@ -401,12 +404,18 @@ public static class Tycho2ColorCalibration
     /// </para>
     /// </summary>
     private static (double R, double G, double B) ComputeRawBandRatios(
-        double bv, FilterCurve tsysR, FilterCurve tsysG, FilterCurve tsysB)
+        double bv, FilterCurve tsysR, FilterCurve tsysG, FilterCurve tsysB, Dictionary<FilterCurve, (double R, double G, double B)?> ofSed)
     {
-        if (FilterCurveDatabase.TryGetSedByBv(bv, out var sed)
-            && IntegrateBandRatios(sed, tsysR, tsysG, tsysB) is { } ratios)
+        if (FilterCurveDatabase.TryGetSedByBv(bv, out var sed))
         {
-            return ratios;
+            if (!ofSed.TryGetValue(sed, out var known))
+            {
+                ofSed.Add(sed, known = IntegrateBandRatios(sed, tsysR, tsysG, tsysB));
+            }
+            if (known is { } ratios)
+            {
+                return ratios;
+            }
         }
 
         var (bbR, bbG, bbB) = SyntheticStarFieldRenderer.BMinusVToRGB(bv);

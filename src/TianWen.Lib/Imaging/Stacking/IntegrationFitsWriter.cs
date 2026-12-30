@@ -169,25 +169,31 @@ public static class IntegrationFitsWriter
             extras["SWMODIFY"] = (modifiedBy, "Software that modified this image");
         }
 
-        result.Master.WriteToFitsFile(masterPath, wcs, extras);
-
+        // The master and each of its maps is a file of its own. Compressing a map is what takes the time, and one thread does it, so they are written side by side.
+        List<Action> files =
+        [
+            () => result.Master.WriteToFitsFile(masterPath, wcs, extras),
+            () => WriteBadPixelMap(masterPath, badPixelMask, result.Master.ImageMeta, result.FrameCount),
+        ];
         if (result.TotalRejections > 0 && result.RejectionMap is { } rejection)
         {
-            WriteRejectionMap(masterPath, rejection, result.FrameCount, result.MeanRejectionRate, strategy);
+            files.Add(() => WriteRejectionMap(masterPath, rejection, result.FrameCount, result.MeanRejectionRate, strategy));
         }
         if (result.Coverage is { } coverage)
         {
-            WriteCoverageMap(masterPath, coverage, result.FrameCount, strategy);
+            files.Add(() => WriteCoverageMap(masterPath, coverage, result.FrameCount, strategy));
         }
         if (result.StandardError is { } standardError)
         {
-            WriteStandardErrorMap(masterPath, standardError, result.FrameCount, strategy);
+            files.Add(() => WriteStandardErrorMap(masterPath, standardError, result.FrameCount, strategy));
         }
         if (result.Saturation is { } saturation)
         {
-            WriteSaturationMap(masterPath, saturation, result.FrameCount, strategy);
+            files.Add(() => WriteSaturationMap(masterPath, saturation, result.FrameCount, strategy));
         }
-        else
+        ParallelFor.Run(files.Count, i => files[i]());
+
+        if (result.Saturation is null)
         {
             // Nothing was clipped this run: a sidecar of an earlier run would describe a different stack. Best effort,
             // after the master is written: a file a viewer holds open stays, and the run itself never reads it back
@@ -207,7 +213,6 @@ public static class IntegrationFitsWriter
                 }
             }
         }
-        WriteBadPixelMap(masterPath, badPixelMask, result.Master.ImageMeta, result.FrameCount);
     }
 
     /// <summary>

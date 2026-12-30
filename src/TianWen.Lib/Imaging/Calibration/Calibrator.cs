@@ -180,8 +180,9 @@ public sealed record Calibrator(
 
     /// <summary>
     /// As <see cref="Apply(Image, out float)"/>. <paramref name="warmth"/> is the part of the dark's warmth that this light has, by the warmest photosites that say so; NaN where nothing was asked.
+    /// With <paramref name="keeps"/>, for a taker that holds the result and never releases it, a light that a master changes comes out in planes of its own, whosever its own are.
     /// </summary>
-    internal Image Apply(Image light, out float greensApart, out float warmth)
+    internal Image Apply(Image light, out float greensApart, out float warmth, bool keeps = false)
     {
         warmth = float.NaN;
         // Ownership arrives with the argument, so every step below can release what it consumed
@@ -190,12 +191,14 @@ public sealed record Calibrator(
         // for a pooled or camera-owned input it is the handback that makes unconditional pooling
         // possible upstream.
         var result = light;
+        // A light of the pool's planes is nobody's but this call's now, so its successors are the pool's too and what can be done in place is done in the light's own.
+        var pooled = !keeps && light.IsPooled;
 
         if (Bias is { } bias)
         {
             // Bias subtraction with no pedestal: bias is small (~camera
             // electronic offset), shouldn't drive pixels negative.
-            var next = result.Subtract(bias);
+            var next = result.Subtract(bias, addedPedestal: 0f, pooled);
             result.Release();
             result = next;
         }
@@ -213,7 +216,7 @@ public sealed record Calibrator(
             // Pedestal applied here, on the deeper subtract. Subtract clamps
             // to >= 0 after adding the pedestal so the dark-pedestal trick
             // takes effect at the right time.
-            var next = result.Subtract(dark, addedPedestal: Pedestal);
+            var next = result.Subtract(dark, addedPedestal: Pedestal, pooled);
             var scale = ScalesDark ? DarkScale : 1f;
             if (Warmth?.ReadOn(result, scale) is { } has)
             {
@@ -224,15 +227,28 @@ public sealed record Calibrator(
             result = next;
         }
 
+        // A picture that a step above has made is nobody else's, so what follows works in it. Only a light that is not the pool's is left as it came: who gave it may still read it.
         if (Flat is { } flat)
         {
-            var next = result.Divide(flat, epsilon: FlatEpsilon);
-            result.Release();
-            result = next;
+            if (!pooled && ReferenceEquals(result, light))
+            {
+                var next = result.Divide(flat, epsilon: FlatEpsilon);
+                result.Release();
+                result = next;
+            }
+            else
+            {
+                result.DivideInPlace(flat, epsilon: FlatEpsilon);
+                // With no bias or dark this is still the light, in the depth it was read in; a quotient is not of that depth.
+                if (ReferenceEquals(result, light))
+                {
+                    result = result.HandOver(BitDepth.Float32, result.MinValue);
+                }
+            }
         }
 
-        var level = GreenBalance.Level(result, out greensApart);
-        var without = SensorDroplets.Without(level, Covered);
+        var level = GreenBalance.Level(result, out greensApart, inPlace: pooled || !ReferenceEquals(result, light));
+        var without = SensorDroplets.Without(level, Covered, inPlace: pooled || !ReferenceEquals(level, light));
         if (!ReferenceEquals(without, level))
         {
             level.Release();

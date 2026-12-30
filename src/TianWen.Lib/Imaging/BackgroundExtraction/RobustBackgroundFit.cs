@@ -292,7 +292,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                 var smoothRadius = (int)Math.Round(radius * options.SurfaceSmoothness);
                 if (smoothRadius > 0)
                 {
-                    BoxBlur3(surface, width, height, smoothRadius, scratch);
+                    BoxBlur.Thrice(surface, width, height, smoothRadius, scratch);
                 }
             }
 
@@ -366,7 +366,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
             {
                 temp[i] = valid[i] ? residual[i] : fill;
             }
-            BoxBlur3(temp, width, height, 1, scratch);
+            BoxBlur.Thrice(temp, width, height, 1, scratch);
             var m = 0;
             for (var i = 0; i < n; i++)
             {
@@ -583,7 +583,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
             }
             for (var p = 0; p < passes; p++)
             {
-                BoxBlur3(surface, width, height, radius, scratch);
+                BoxBlur.Thrice(surface, width, height, radius, scratch);
                 for (var i = 0; i < n; i++)
                 {
                     if (kept[i])
@@ -592,7 +592,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                     }
                 }
             }
-            BoxBlur3(surface, width, height, radius, scratch);
+            BoxBlur.Thrice(surface, width, height, radius, scratch);
         }
 
         /// <summary>
@@ -610,98 +610,11 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                 seed[i] = eligible[i] && residual[i] - median > threshold ? 1f : 0f;
             }
             var growRadius = Math.Max(1, (int)Math.Round(radius * (0.5f + amount)));
-            BoxBlur3(seed, width, height, growRadius, scratch);
+            BoxBlur.Thrice(seed, width, height, growRadius, scratch);
             var cut = (1f - amount) * 0.5f;
             for (var i = 0; i < n; i++)
             {
                 structure[i] = seed[i] > cut;
-            }
-        }
-
-        /// <summary>Three passes of a separable box blur of the given radius, in place; approximately Gaussian.</summary>
-        internal static void BoxBlur3(Span<float> data, int width, int height, int radius, Span<float> scratch)
-        {
-            for (var pass = 0; pass < 3; pass++)
-            {
-                BoxBlurRows(data, scratch, width, height, radius);
-                BoxBlurColumns(scratch, data, width, height, radius);
-            }
-        }
-
-        /// <summary>Horizontal box blur, each window normalised by the pixels it covers (no padding).</summary>
-        private static void BoxBlurRows(ReadOnlySpan<float> src, Span<float> dst, int width, int height, int radius)
-        {
-            for (var y = 0; y < height; y++)
-            {
-                var row = y * width;
-                var window = Math.Min(radius, width - 1);
-                var sum = 0.0;
-                for (var x = 0; x <= window; x++)
-                {
-                    sum += src[row + x];
-                }
-                var count = window + 1;
-                for (var x = 0; x < width; x++)
-                {
-                    dst[row + x] = (float)(sum / count);
-                    var addX = x + radius + 1;
-                    var removeX = x - radius;
-                    if (addX < width)
-                    {
-                        sum += src[row + addX];
-                        count++;
-                    }
-                    if (removeX >= 0)
-                    {
-                        sum -= src[row + removeX];
-                        count--;
-                    }
-                }
-            }
-        }
-
-        /// <summary>Vertical box blur, same normalisation, walking a running window down each column.</summary>
-        private static void BoxBlurColumns(ReadOnlySpan<float> src, Span<float> dst, int width, int height, int radius)
-        {
-            var window = Math.Min(radius, height - 1);
-            var sums = new double[width];
-            var count = window + 1;
-            for (var y = 0; y <= window; y++)
-            {
-                var row = y * width;
-                for (var x = 0; x < width; x++)
-                {
-                    sums[x] += src[row + x];
-                }
-            }
-            for (var y = 0; y < height; y++)
-            {
-                var row = y * width;
-                var inv = 1.0 / count;
-                for (var x = 0; x < width; x++)
-                {
-                    dst[row + x] = (float)(sums[x] * inv);
-                }
-                var addY = y + radius + 1;
-                var removeY = y - radius;
-                if (addY < height)
-                {
-                    var addRow = addY * width;
-                    for (var x = 0; x < width; x++)
-                    {
-                        sums[x] += src[addRow + x];
-                    }
-                    count++;
-                }
-                if (removeY >= 0)
-                {
-                    var removeRow = removeY * width;
-                    for (var x = 0; x < width; x++)
-                    {
-                        sums[x] -= src[removeRow + x];
-                    }
-                    count--;
-                }
             }
         }
     }

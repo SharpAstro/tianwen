@@ -5,8 +5,6 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.Arm;
-using System.Runtime.Intrinsics.X86;
 using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Stat;
@@ -420,7 +418,7 @@ internal sealed class LocalSky
             var hasAll = true;
             for (var i = 0; i < count; i += Vector256<float>.Count)
             {
-                var value = EverySecond(photosites[(2 * i)..]);
+                var value = EightOf(photosites[(2 * i)..]);
                 hasAll &= Vector256.EqualsAll(value - value, Vector256<float>.Zero);
                 var number = Vector256.Create((float)i) + UpToSeven;
                 var x = Vector256.Create(from.X) + (number * step.X);
@@ -456,21 +454,17 @@ internal sealed class LocalSky
         }
 
         // The first of these, the third, and so on to the fifteenth; what the picture has no more of is 0.
-        private static Vector256<float> EverySecond(ReadOnlySpan<float> photosites)
+        private static Vector256<float> EightOf(ReadOnlySpan<float> photosites)
         {
             if (photosites.Length < 2 * Vector256<float>.Count)
             {
                 Span<float> last = stackalloc float[2 * Vector256<float>.Count];
                 last.Clear();
                 photosites.CopyTo(last);
-                return EverySecond(last);
+                return EightOf(last);
             }
             var (one, other) = (Vector256.Create(photosites), Vector256.Create(photosites[Vector256<float>.Count..]));
-            return AdvSimd.Arm64.IsSupported
-                    ? Vector256.Create(AdvSimd.Arm64.UnzipEven(one.GetLower(), one.GetUpper()), AdvSimd.Arm64.UnzipEven(other.GetLower(), other.GetUpper()))
-                : Sse.IsSupported
-                    ? Vector256.Create(Sse.Shuffle(one.GetLower(), one.GetUpper(), 0b10_00_10_00), Sse.Shuffle(other.GetLower(), other.GetUpper(), 0b10_00_10_00))
-                    : Vector256.Create(one[0], one[2], one[4], one[6], other[0], other[2], other[4], other[6]);
+            return Vector256.Create(EverySecond.Even(one.GetLower(), one.GetUpper()), EverySecond.Even(other.GetLower(), other.GetUpper()));
         }
 
         /// <summary>A place's sky, how far its photosites spread about it, and their middle; NaN where they come to fewer than <paramref name="enough"/>

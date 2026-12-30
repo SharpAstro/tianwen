@@ -91,10 +91,38 @@ public readonly record struct FilterCurve(
             else hi = mid - 1;
         }
 
+        return Between(wl.AsSpan(), tp.AsSpan(), lo, wavelengthAngstrom);
+    }
+
+    // The throughput at a wavelength of which the point before it is known.
+    private static double Between(ReadOnlySpan<double> wl, ReadOnlySpan<double> tp, int lo, double wavelengthAngstrom)
+    {
         if (lo >= wl.Length - 1) return tp[^1];
 
         var t = (wavelengthAngstrom - wl[lo]) / (wl[lo + 1] - wl[lo]);
         return tp[lo] + t * (tp[lo + 1] - tp[lo]);
+    }
+
+    /// <summary>
+    /// A curve read at one wavelength after another: each search begins where the last one ended, which for the next Angstrom is the same point or
+    /// the one after it. The answers are <see cref="Interpolate"/>'s.
+    /// </summary>
+    private ref struct Walk(FilterCurve curve)
+    {
+        private readonly ReadOnlySpan<double> _wl = curve.Wavelengths.AsSpan();
+        private readonly ReadOnlySpan<double> _tp = curve.Throughputs.AsSpan();
+        private int _lo;
+
+        public double At(double wavelengthAngstrom)
+        {
+            if (_wl.Length == 0 || wavelengthAngstrom < _wl[0] || wavelengthAngstrom > _wl[^1])
+                return 0;
+
+            // The last point at or before it, as the search in Interpolate finds.
+            while (_lo + 1 < _wl.Length && _wl[_lo + 1] <= wavelengthAngstrom) _lo++;
+            while (_lo > 0 && _wl[_lo] > wavelengthAngstrom) _lo--;
+            return Between(_wl, _tp, _lo, wavelengthAngstrom);
+        }
     }
 
     /// <summary>
@@ -155,16 +183,19 @@ public readonly record struct FilterCurve(
 
         var flux = 0.0;
         var nSteps = (int)(wlMax - wlMin);
+        // A step begins where the one before it ended, so its first product is there already; where rounding put the two a hair apart, it is read.
+        var sedWalk = new Walk(sed);
+        var tsysWalk = new Walk(tsys);
+        var (reached, there) = (double.NaN, 0.0);
         for (var i = 0; i < nSteps; i++)
         {
             var wl1 = wlMin + i;
             var wl2 = wl1 + 1;
             // Trapezoidal: average of endpoints × step width (1 Å)
-            var sed1 = sed.Interpolate(wl1);
-            var sed2 = sed.Interpolate(wl2);
-            var tsys1 = tsys.Interpolate(wl1);
-            var tsys2 = tsys.Interpolate(wl2);
-            flux += (sed1 * tsys1 + sed2 * tsys2) * 0.5;
+            var here = wl1 == reached ? there : sedWalk.At(wl1) * tsysWalk.At(wl1);
+            there = sedWalk.At(wl2) * tsysWalk.At(wl2);
+            reached = wl2;
+            flux += (here + there) * 0.5;
         }
         return flux;
     }

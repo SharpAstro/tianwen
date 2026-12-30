@@ -347,18 +347,22 @@ flowchart TD
     Fix --> Crop[Pre-compute autocrop<br/>largest rectangle inside the footprint intersection]
     Crop --> Solve[Plate-solve<br/>prefer autocrop input, NaN-ring-free]
     Solve --> FL[Backfill focal length<br/>from solved pixel scale]
-    FL --> WriteFull[Write master_slug.fits<br/>WCS embedded]
-    WriteFull --> Enh{--enhance?}
+    FL --> Files[Write master_slug.fits and master_slug_autocrop.fits<br/>WCS embedded, their maps beside them, all side by side]
+    Files --> Enh{--enhance?}
 
-    Enh -->|yes| EnhPath[EnhanceAndWriteAsync<br/>see section 3]
-    Enh -->|no| CropFits[Write master_slug_autocrop.fits]
+    Enh -->|yes, once the files are written| EnhPath[EnhanceAndWriteAsync<br/>see section 3]
+    Enh -->|no, while they are written| RawPng[RenderPreviewAsync<br/>RAW master -> _autocrop.png]
 
-    EnhPath --> CropFits
-    CropFits --> Prev{--enhance?}
-    Prev -->|no| RawPng[RenderPreviewAsync<br/>RAW master -> _autocrop.png]
-    Prev -->|yes| Done([return MasterWriteResult<br/>Result, SolvedWcs, Spcc])
-    RawPng --> Done
+    EnhPath --> Stamp[The files are awaited, then take the white balance's cards]
+    RawPng --> Stamp
+    Stamp --> Done([return MasterWriteResult<br/>Result, SolvedWcs, Spcc])
 ```
+
+**The files are written side by side, and beside the preview** (2026-12-30). A master and its autocrop come with up to five maps each, every one a file of its own that is
+compressed by one thread, and writing them one after another took longer than the plate solve, the colour calibration and the preview together. They are the same to the byte
+(`Write_EveryMapIsTheFileThatWritingItAloneGives`). The preview only reads the picture in memory, so it need not wait for them; the white balance's cards do, for they go into the
+finished files. **The master is the run's result, so a preview that fails still leaves it whole on the disk** (`AMasterIsWrittenWholeThoughItsPreviewFails`). An enhance waits for
+the files: it takes the memory for itself, and hours on some computers.
 
 **A master's labels are true, and it is written in [0, 1].** Every strategy normalises each frame so a
 channel's sky median lands on `NormalizationTarget` (0.5), and nothing divides back afterwards, so a
@@ -791,9 +795,9 @@ halves for it: what one light votes (`BadPixelAccumulator.VotesOf`, the work) an
 of a strategy is taken the same way. **What is added to the pass goes into `MeasureLightAsync` where it is about one light, and into the loop where it is about
 the run, never into both.**
 
-How many at once (`LightsAtOnce`): one for every four threads of the computer, no more than fit into half of its free memory, since each one under way holds
+How many at once (`LightsAtOnce`): one for each thread of the computer, no more than fit into half of its free memory, since each one under way holds
 its picture several times over, and never more than four. The log says the number. Measured by grading 80 lights of 9 megapixels on 16 threads, with nothing
-else running:
+else running, before the steps below were made faster:
 
 | At once | 1 | 2 | 3 | 4 | 6 | 8 |
 |---|---|---|---|---|---|---|
@@ -801,7 +805,44 @@ else running:
 | Threads busy | 3.7 and 4.0 | 5.7 | 6.9 | 7.5 | 8.4 | 7.8 |
 | Most memory in use, GB | 4.5 and 4.4 | 4.8 | 4.4 | 4.5 | 4.8 | 5.0 |
 
-The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart.
+The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart. That holds with the faster steps:
+17.5 and 16.2 seconds for four, 17.4, 16.8 and 17.6 for 6, 8 and 12 of them, and with 12 the processor does nearly half as much again. A program that has only four threads
+is the faster for several at once too: 37, 32, 23 and 21 seconds for 1, 2, 3 and 4 of them, again to the same grades.
+
+**Each of a light's steps goes through every pixel, so what one pixel costs decides** (2026-12-30). On 9 megapixels, one core of a laptop (Snapdragon X):
+
+| Step | Before | Now |
+|---|---|---|
+| Its votes on bad pixels (`BadPixelAccumulator.VotesOf`) | 333 ms | 49 ms |
+| The sky map under its stars, measured and drawn (`BackgroundMap`) | 124 ms | 17 ms |
+| How much of its dark it has in it (`DarkWarmth`) | 23 ms | 6 ms |
+| The fine fit on the reference, 2,000 stars each (`RegistrationRefiner`) | 2.5 ms | 0.14 ms |
+| Once a stack: the odd photosites of a flat (`BadPixelDetection.MayBeOff`) | 783 ms | 31 ms |
+| Once a stack: a dark's photosites against their neighbours (`BadPixelDetection.ExcessOverNeighbours`) | 671 ms | 20 ms |
+| Once a stack: thirty calibration frames combined (`MasterFrameBuilder.CombineMedian`) | 3,668 ms | 229 ms |
+
+Every value is the one the plain loop gives, to the bit, and the tests hold those loops. Four things do most of it:
+
+- **The middle one of a few values is found by a fixed row of comparisons** (`NeighbourResiduals`, `MedianNetwork`): which two are compared does not depend on the values, so eight photosites go
+  through it at once and the processor has nothing to guess. Where a value is missing (NaN) the photosite goes by sorting.
+- **A median over many values is looked for where the last one lay** (`StatisticsHelper.MedianNear`): the block beside it, or the round before.
+- **A colour's photosites are every second one of a row** (`EverySecond`): two registers are read and one kept, instead of one photosite after another.
+- **What holds for a whole row or column is worked out once** (`BlockSurface.FillRow`, `BackgroundMap`), and a star is looked for only among those near it in x (`RegistrationRefiner.NearestWithin`).
+
+**A stack's pictures live in memory that goes round** (2026-12-30; `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.md`). 9 megapixels are 36 MB as numbers, and arrays that large are
+given back only with a full collection. So a light is calibrated in the one picture that its first step made, the steps after it write into that one (`Calibrator.Apply`), and its plane goes back
+to `Array2DPool` for the light after it. The calibration frames of one master share a set of planes with those of the next (`StackingPipeline.BuildAllMastersAsync`, `Array2DPool.Hold`); each set
+of 30 used to stay behind, over 1 GB, until something else made the collector look. Recorded over a complete drizzle of 80 such lights, by a program that had four threads:
+
+| | Before | The lights' planes go round | The masters' too |
+|---|---|---|---|
+| Large arrays made | 26.5 GB | 8.1 GB | 5.8 GB |
+| Collections | 218 | 84 | 83 |
+| The program stood still for them | 914 ms | 307 ms | 375 ms |
+| The longest of these stops | 46 ms | 22 ms | 28 ms |
+| Largest managed heap | 5.8 GB | 5.2 GB | 3.7 GB |
+
+All three made the same master, to the bit. The stacker as it was before the combining was made faster (#3046) made 41.8 GB of large arrays on that run, and its heap grew to 8.1 GB.
 
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and

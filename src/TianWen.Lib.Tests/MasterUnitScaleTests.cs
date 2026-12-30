@@ -87,7 +87,7 @@ public class MasterUnitScaleTests : IDisposable
         return IntegratedMaster.Labelled(new Image(planes, BitDepth.Float32, 1.0f, 0f, 0f, meta), normalised: true);
     }
 
-    private static async Task<(Image Full, Image Crop, Image Input)> WriteAsync(Image master, string dir)
+    private static async Task<(Image Full, Image Crop, Image Input)> WriteAsync(Image master, string dir, MasterRenderOutputs outputs = MasterRenderOutputs.None)
     {
         var (_, w, h) = master.Shape;
         var rejection = new Image([new float[h, w]], BitDepth.Float32, 1.0f, 0f, 0f, master.ImageMeta);
@@ -99,7 +99,7 @@ public class MasterUnitScaleTests : IDisposable
             result, masterPath, searchHint: null, imageDim: null, refMeta: master.ImageMeta,
             autocropRect: new PixelRect(4, 4, Size - 8, Size - 8), strategy: IntegrationStrategyKind.InRamAllFrames,
             enhance: false, enhanceBlend: 1.0f, splitPlates: false, enhanceOptions: EnhanceOptions.Default,
-            outputs: MasterRenderOutputs.None, ct: TestContext.Current.CancellationToken);
+            outputs: outputs, ct: TestContext.Current.CancellationToken);
 
         Image.TryReadFitsFile(masterPath, out var full, out _).ShouldBeTrue("the master FITS reads back");
         Image.TryReadFitsFile(Path.Combine(dir, "master_test_autocrop.fits"), out var crop, out _)
@@ -134,6 +134,28 @@ public class MasterUnitScaleTests : IDisposable
         }
 
         return peak;
+    }
+
+    /// <summary>The files are written while the preview is made. A preview that fails (a folder stands where its file should go) costs the run its preview, never a master.</summary>
+    [Fact]
+    public async Task AMasterIsWrittenWholeThoughItsPreviewFails()
+    {
+        var (whole, broken) = (_folders.Create("whole-").FullName, _folders.Create("broken-").FullName);
+        var (full, crop, input) = await WriteAsync(SyntheticMaster(StarR, StarG, StarB), whole);
+        Directory.CreateDirectory(Path.Combine(broken, "master_test_autocrop.png"));
+
+        await Should.ThrowAsync<UnauthorizedAccessException>(() => WriteAsync(input, broken, MasterRenderOutputs.PreviewPng));
+
+        foreach (var (name, expected) in new[] { ("master_test.fits", full), ("master_test_autocrop.fits", crop) })
+        {
+            Image.TryReadFitsFile(Path.Combine(broken, name), out var written, out _).ShouldBeTrue(name);
+            var its = written.ShouldNotBeNull();
+            its.Shape.ShouldBe(expected.Shape);
+            for (var c = 0; c < its.ChannelCount; c++)
+            {
+                its.GetChannelSpan(c).SequenceEqual(expected.GetChannelSpan(c)).ShouldBeTrue($"{name}, channel {c}");
+            }
+        }
     }
 
     [Fact]

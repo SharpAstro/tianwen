@@ -116,6 +116,48 @@ public class IntegrationFitsWriterTests : IDisposable
             .ShouldNotBeNull();
     }
 
+    /// <summary>A master and its maps are written side by side. Each file is to the byte the one that writing it by itself gives, and none is missing.</summary>
+    [Fact]
+    public void Write_EveryMapIsTheFileThatWritingItAloneGives()
+    {
+        var frames = new List<Image> { MonoFrame(0.50f), MonoFrame(0.51f), MonoFrame(0.49f), MonoFrame(0.50f), MonoFrame(0.498f), MonoFrame(99.0f) };
+        var result = Integrator.Integrate(frames, new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: false)) with
+        {
+            Coverage = MonoFrame(3f), StandardError = MonoFrame(0.01f), Saturation = MonoFrame(1f),
+        };
+        var mask = new BitMatrix(3, 5);
+        mask[1, 2] = true;
+        const IntegrationStrategyKind strategy = IntegrationStrategyKind.BayerDrizzle;
+        var together = Path.Combine(CreateTempDir("together"), "master.fits");
+        var alone = Path.Combine(CreateTempDir("alone"), "master.fits");
+
+        IntegrationFitsWriter.Write(together, result, strategy: strategy, badPixelMask: [mask]);
+
+        IntegrationFitsWriter.WriteRejectionMap(alone, result.RejectionMap.ShouldNotBeNull(), result.FrameCount, result.MeanRejectionRate, strategy);
+        IntegrationFitsWriter.WriteCoverageMap(alone, result.Coverage.ShouldNotBeNull(), result.FrameCount, strategy);
+        IntegrationFitsWriter.WriteStandardErrorMap(alone, result.StandardError.ShouldNotBeNull(), result.FrameCount, strategy);
+        IntegrationFitsWriter.WriteSaturationMap(alone, result.Saturation.ShouldNotBeNull(), result.FrameCount, strategy);
+        IntegrationFitsWriter.WriteBadPixelMap(alone, [mask], result.Master.ImageMeta, result.FrameCount);
+        foreach (var path in (Func<string, string>[])[IntegrationFitsWriter.RejectionPathFor, IntegrationFitsWriter.CoveragePathFor, IntegrationFitsWriter.StandardErrorPathFor,
+            IntegrationFitsWriter.SaturationPathFor, IntegrationFitsWriter.BadPixelPathFor])
+        {
+            var its = IntegrationFitsWriter.ExistingSidecarPath(path(together)).ShouldNotBeNull();
+            var byItself = IntegrationFitsWriter.ExistingSidecarPath(path(alone)).ShouldNotBeNull();
+            File.ReadAllBytes(its).AsSpan().SequenceEqual(File.ReadAllBytes(byItself)).ShouldBeTrue(Path.GetFileName(its));
+        }
+        File.Exists(together).ShouldBeTrue();
+        Directory.GetFiles(Path.GetDirectoryName(together).ShouldNotBeNull()).Length.ShouldBe(6, "the master and five maps, and nothing else");
+    }
+
+    /// <summary>What goes wrong with one file is told as it was with one file after another: by its own exception.</summary>
+    [Fact]
+    public void Write_AFolderThatIsNotThereIsToldByItsOwnException()
+    {
+        var result = Integrator.Integrate(new List<Image> { MonoFrame(0.1f), MonoFrame(0.2f) }, new IntegrationOptions(ApplyNormalization: false));
+
+        Should.Throw<DirectoryNotFoundException>(() => IntegrationFitsWriter.Write(Path.Combine(CreateTempDir(), "not-there", "master.fits"), result));
+    }
+
     [Fact]
     public void Write_StackHeadersStampedOnMaster()
     {

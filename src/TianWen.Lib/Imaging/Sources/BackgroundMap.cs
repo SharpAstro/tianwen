@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Immutable;
+using System.Numerics;
+using System.Runtime.Intrinsics;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Sources;
@@ -73,6 +76,12 @@ public sealed class BackgroundMap
     private readonly float[] _background;
     private readonly float[] _rms;
 
+    // What of a row is the same for every row: how far each pixel lies between the two columns of cell centres beside it, and the stretches of pixels that have those two in common.
+    private readonly float[] _between;
+    private readonly ImmutableArray<Stretch> _stretches;
+
+    private readonly record struct Stretch(int From, int To, int Left, int Right);
+
     private BackgroundMap(int width, int height, int blockSize, int cellsX, int cellsY, float[] background, float[] rms)
     {
         Width = width;
@@ -82,6 +91,21 @@ public sealed class BackgroundMap
         CellsY = cellsY;
         _background = background;
         _rms = rms;
+        _between = new float[width];
+        var stretches = ImmutableArray.CreateBuilder<Stretch>(cellsX);
+        for (var x = 0; x < width; x++)
+        {
+            (var left, var right, _between[x]) = Along(x, cellsX);
+            if (stretches.Count > 0 && stretches[^1].Left == left)
+            {
+                stretches[^1] = stretches[^1] with { To = x + 1 };
+            }
+            else
+            {
+                stretches.Add(new Stretch(x, x + 1, left, right));
+            }
+        }
+        _stretches = stretches.ToImmutable();
     }
 
     public int Width { get; }
@@ -175,13 +199,17 @@ public sealed class BackgroundMap
                 ParallelFor.RunBands(cellsY, (cyStart, cyEnd) =>
                 {
                     var pixels = new ReadOnlySpan<float>((void*)origin, length);
-                    using var cellBuffer = ArrayPoolHelper.Rent<float>(block * block);
+                    using var buffer = ArrayPoolHelper.Rent<float>(3 * block * block);
+                    var cellBuffer = buffer.AsSpan(0, block * block);
+                    var scratch = buffer.AsSpan(block * block);
+                    // What the cell before came to: where the next one's numbers are looked for first.
+                    var near = (Median: float.NaN, Mad: float.NaN);
                     for (var cy = cyStart; cy < cyEnd; cy++)
                     {
                         for (var cx = 0; cx < cellsX; cx++)
                         {
                             var idx = cy * cellsX + cx;
-                            valid[idx] = MeasureCell(pixels, width, height, exclude, options, block, cx, cy, cellBuffer, out background[idx], out rms[idx]);
+                            valid[idx] = MeasureCell(pixels, width, height, exclude, options, block, cx, cy, cellBuffer, scratch, ref near, out background[idx], out rms[idx]);
                         }
                     }
                 });
@@ -208,7 +236,7 @@ public sealed class BackgroundMap
     /// </summary>
     private static bool MeasureCell(
         ReadOnlySpan<float> plane, int width, int height, BitMatrix? exclude, BackgroundMapOptions options, int block,
-        int cx, int cy, Span<float> cellBuffer, out float median, out float sigma)
+        int cx, int cy, Span<float> cellBuffer, Span<float> scratch, ref (float Median, float Mad) near, out float median, out float sigma)
     {
         var x0 = cx * block;
         var y0 = cy * block;
@@ -218,7 +246,24 @@ public sealed class BackgroundMap
         for (var y = y0; y < y1; y++)
         {
             var row = plane.Slice(y * width + x0, x1 - x0);
-            for (var i = 0; i < row.Length; i++)
+            var i = 0;
+            if (exclude is null && Vector128.IsHardwareAccelerated)
+            {
+                // Hardly a pixel is left out, so they are taken over eight at a time, up to the first eight with one that is.
+                var least = Vector256.Create(options.ExcludeExactZero ? 0f : -1f);
+                for (; i + Vector256<float>.Count <= row.Length; i += Vector256<float>.Count)
+                {
+                    var eight = Vector256.Create(row[i..]);
+                    var size = Vector256.Abs(eight);
+                    if ((Vector256.GreaterThan(size, least) & Vector256.LessThan(size, Vector256.Create(float.PositiveInfinity))).ExtractMostSignificantBits() != byte.MaxValue)
+                    {
+                        break;
+                    }
+                    eight.CopyTo(cellBuffer[n..]);
+                    n += Vector256<float>.Count;
+                }
+            }
+            for (; i < row.Length; i++)
             {
                 if (exclude is { } mask && mask[y, x0 + i])
                 {
@@ -241,7 +286,7 @@ public sealed class BackgroundMap
             return false;
         }
 
-        (median, sigma, var kept) = ClippedMedianAndSigma(cellBuffer[..n], options.ClipSigma, options.ClipIterations);
+        (median, sigma, var kept) = ClippedMedianAndSigma(cellBuffer[..n], options.ClipSigma, options.ClipIterations, scratch, ref near);
         if (kept < minimum)
         {
             median = 0f;
@@ -256,47 +301,77 @@ public sealed class BackgroundMap
     /// Iterated sigma clip about the median: the clipped median, <c>1.4826 x MAD</c> of the clipped set,
     /// and how many samples survived. Permutes <paramref name="values"/>.
     /// </summary>
-    internal static (float Median, float Sigma, int Kept) ClippedMedianAndSigma(Span<float> values, float clipSigma, int iterations)
+    /// <remarks>
+    /// Every light of a stack has 2,200 such cells of 4,096 pixels, each clipped three to five times. A median and a deviation are looked for where the last ones lay
+    /// (<see cref="StatisticsHelper.MedianAndMadNear"/>), which says how soon they are found and never what they are, for a sixth of the time (2026-12-30).
+    /// </remarks>
+    /// <param name="values">The samples, all finite.</param>
+    /// <param name="clipSigma">The clip's bound, in sigmas.</param>
+    /// <param name="iterations">The most rounds of it.</param>
+    /// <param name="scratch">At least twice as long as <paramref name="values"/>.</param>
+    /// <param name="near">About what the clipped median and the deviation come to, NaN where nobody knows; what they came to, for the next cell.</param>
+    internal static (float Median, float Sigma, int Kept) ClippedMedianAndSigma(
+        Span<float> values, float clipSigma, int iterations, Span<float> scratch, ref (float Median, float Mad) near)
     {
         var n = values.Length;
-        var (median, mad) = MedianAndMadPreserving(values, n);
+        var (median, mad) = StatisticsHelper.MedianAndMadNear(values, near.Median, near.Mad, FromCellToCell, scratch);
         var sigma = StatisticsHelper.MAD_TO_SD * mad;
         for (var it = 0; it < iterations && sigma > 0f; it++)
         {
             var lo = median - clipSigma * sigma;
             var hi = median + clipSigma * sigma;
-            var m = 0;
-            for (var i = 0; i < n; i++)
-            {
-                var v = values[i];
-                if (v >= lo && v <= hi)
-                {
-                    values[m++] = v;
-                }
-            }
-
+            var m = KeepWithin(values[..n], lo, hi);
             if (m == n || m < 3)
             {
                 break;
             }
 
             n = m;
-            (median, mad) = MedianAndMadPreserving(values, n);
+            (median, mad) = StatisticsHelper.MedianAndMadNear(values[..n], median, mad, FromRoundToRound, scratch);
             sigma = StatisticsHelper.MAD_TO_SD * mad;
         }
 
+        near = (median, mad);
         return (median, sigma, n);
     }
 
-    /// <summary>
-    /// <see cref="StatisticsHelper.MedianAndMad(Span{float})"/> leaves the buffer holding deviations; the
-    /// clip loop needs the values back, so the median and MAD are taken on a scratch copy.
-    /// </summary>
-    private static (float Median, float Mad) MedianAndMadPreserving(Span<float> values, int n)
+    // How far off the last numbers the next ones are looked for, in robust sigmas: the medians of two cells of 4,096 pixels of one sky differ by some 0.03, those of two rounds of a clip by less.
+    private const float FromCellToCell = 0.12f;
+    private const float FromRoundToRound = 0.05f;
+
+    /// <summary>Moves the values within the bounds to the front, in their order, and says how many they are.</summary>
+    private static int KeepWithin(Span<float> values, float lo, float hi)
     {
-        using var scratch = ArrayPoolHelper.Rent<float>(n);
-        values[..n].CopyTo(scratch.AsSpan());
-        return StatisticsHelper.MedianAndMad(scratch.AsSpan(0, n));
+        var (kept, i) = (0, 0);
+        if (Vector128.IsHardwareAccelerated)
+        {
+            // Nearly all of them stay, so eight are written at a time where all eight do.
+            var (least, most) = (Vector256.Create(lo), Vector256.Create(hi));
+            for (; i + Vector256<float>.Count <= values.Length; i += Vector256<float>.Count)
+            {
+                var eight = Vector256.Create<float>(values[i..]);
+                var stays = (Vector256.GreaterThanOrEqual(eight, least) & Vector256.LessThanOrEqual(eight, most)).ExtractMostSignificantBits();
+                if (stays == byte.MaxValue)
+                {
+                    eight.CopyTo(values[kept..]);
+                    kept += Vector256<float>.Count;
+                    continue;
+                }
+                for (; stays != 0; stays &= stays - 1)
+                {
+                    values[kept++] = eight[BitOperations.TrailingZeroCount(stays)];
+                }
+            }
+        }
+        for (; i < values.Length; i++)
+        {
+            var v = values[i];
+            if (v >= lo && v <= hi)
+            {
+                values[kept++] = v;
+            }
+        }
+        return kept;
     }
 
     /// <summary>Cells without an estimate take the mean of their valid 8-neighbours, repeated until every cell has one.</summary>
@@ -413,17 +488,18 @@ public sealed class BackgroundMap
         return StatisticsHelper.MedianFast(copy);
     }
 
+    // Cell centres sit at (cell + 0.5) * block; between them bilinear, beyond the outermost centres clamped.
+    private (int Before, int After, float Between) Along(int at, int cells)
+    {
+        var f = (at + 0.5f) / BlockSize - 0.5f;
+        var before = Math.Clamp((int)MathF.Floor(f), 0, cells - 1);
+        return (before, Math.Min(before + 1, cells - 1), Math.Clamp(f - before, 0f, 1f));
+    }
+
     private float Sample(float[] mesh, int x, int y)
     {
-        // Cell centres sit at (cx + 0.5) * block; between them bilinear, beyond the outermost centres clamped.
-        var fx = (x + 0.5f) / BlockSize - 0.5f;
-        var fy = (y + 0.5f) / BlockSize - 0.5f;
-        var cx0 = Math.Clamp((int)MathF.Floor(fx), 0, CellsX - 1);
-        var cy0 = Math.Clamp((int)MathF.Floor(fy), 0, CellsY - 1);
-        var cx1 = Math.Min(cx0 + 1, CellsX - 1);
-        var cy1 = Math.Min(cy0 + 1, CellsY - 1);
-        var tx = Math.Clamp(fx - cx0, 0f, 1f);
-        var ty = Math.Clamp(fy - cy0, 0f, 1f);
+        var (cx0, cx1, tx) = Along(x, CellsX);
+        var (cy0, cy1, ty) = Along(y, CellsY);
         var top = mesh[cy0 * CellsX + cx0] * (1f - tx) + mesh[cy0 * CellsX + cx1] * tx;
         var bottom = mesh[cy1 * CellsX + cx0] * (1f - tx) + mesh[cy1 * CellsX + cx1] * tx;
         return top * (1f - ty) + bottom * ty;
@@ -439,10 +515,41 @@ public sealed class BackgroundMap
         {
             throw new ArgumentException($"row buffers hold {background.Length} and {rms.Length} samples for a {Width} px row");
         }
-        for (var x = 0; x < Width; x++)
+        FillRow(_background, y, background);
+        FillRow(_rms, y, rms);
+    }
+
+    /// <summary>
+    /// One mesh along one row, the pixels of a stretch side by side: <see cref="Sample"/>'s arithmetic, and its values to the bit. The star search asks for every row of every light, and pixel by pixel, each
+    /// finding its four cells again, that took a tenth of the time a stack's lights are measured in (2026-12-30).
+    /// </summary>
+    private void FillRow(float[] mesh, int y, Span<float> destination)
+    {
+        var (cy0, cy1, ty) = Along(y, CellsY);
+        var above = mesh.AsSpan(cy0 * CellsX, CellsX);
+        var below = mesh.AsSpan(cy1 * CellsX, CellsX);
+        foreach (var (from, to, left, right) in _stretches)
         {
-            background[x] = Sample(_background, x, y);
-            rms[x] = Sample(_rms, x, y);
+            var (a, b, c, d) = (above[left], above[right], below[left], below[right]);
+            var x = from;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; x + Vector<float>.Count <= to; x += Vector<float>.Count)
+                {
+                    var tx = new Vector<float>(_between, x);
+                    var rest = Vector<float>.One - tx;
+                    var top = (a * rest) + (b * tx);
+                    var bottom = (c * rest) + (d * tx);
+                    ((top * (1f - ty)) + (bottom * ty)).CopyTo(destination[x..]);
+                }
+            }
+            for (; x < to; x++)
+            {
+                var tx = _between[x];
+                var top = a * (1f - tx) + b * tx;
+                var bottom = c * (1f - tx) + d * tx;
+                destination[x] = top * (1f - ty) + bottom * ty;
+            }
         }
     }
 
@@ -455,11 +562,7 @@ public sealed class BackgroundMap
 
         for (var y = 0; y < Height; y++)
         {
-            var row = destination.Slice(y * Width, Width);
-            for (var x = 0; x < Width; x++)
-            {
-                row[x] = Sample(mesh, x, y);
-            }
+            FillRow(mesh, y, destination.Slice(y * Width, Width));
         }
     }
 }

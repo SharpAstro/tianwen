@@ -394,6 +394,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             // The whole frame over the whole canvas. The kernel handles the chunked hot-pixel-mask fast path internally so the streaming drizzle and the tile-pipelined variant share one deposit
             // implementation -- a previous version inlined the loop here and diverged subtly from the half-pixel convention in the warp path, producing dumbbell stars in combined-pier-flip output.
             adder.Add(Added(frame, frameIndex), shares);
+            frame.RawCfa.Release();
 
             frameIndex++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frameIndex, n, swStrat.Elapsed));
@@ -434,6 +435,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 {
                     adder.Add(Added(frame, frameIndex), shares);
                 }
+                frame.RawCfa.Release();
 
                 frameIndex++;
                 job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, frameIndex, n, swStrat.Elapsed));

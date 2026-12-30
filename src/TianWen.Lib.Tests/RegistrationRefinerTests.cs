@@ -355,4 +355,35 @@ public class RegistrationRefinerTests
             (float)(stdDev * r * Math.Cos(theta)),
             (float)(stdDev * r * Math.Sin(theta)));
     }
+
+    /// <summary>The nearest star is looked for among the few that are near in X. It is the one that a look at every star finds, the first where two are as near, and none where that finds none.</summary>
+    [Fact]
+    public void TheNearestStarIsTheOneThatALookAtAllFinds()
+    {
+        var random = new Random(12);
+        foreach (var count in new[] { 0, 1, 2, 40, 3000 })
+        {
+            // Whole and half pixels only, so that many stand alike and as near as another; some have no place at all, and those come first.
+            float[] x = [.. Enumerable.Range(0, count).Select(i => random.Next(50) == 0 ? float.NaN : 0.5f * random.Next(600)).Order()];
+            float[] y = [.. Enumerable.Range(0, count).Select(_ => 0.5f * random.Next(600))];
+            for (var trial = 0; trial < 2000; trial++)
+            {
+                var point = new Vector2((0.25f * random.Next(1300)) - 12f, (0.25f * random.Next(1300)) - 12f);
+                var within = trial % 3 == 0 ? 1.5f : 5f;
+                var (bestSq, best) = (float.MaxValue, -1);
+                for (var j = 0; j < count; j++)
+                {
+                    var (dx, dy) = (x[j] - point.X, y[j] - point.Y);
+                    var sq = (dx * dx) + (dy * dy);
+                    if (sq < bestSq && sq <= within * within)
+                    {
+                        (bestSq, best) = (sq, j);
+                    }
+                }
+
+                RegistrationRefiner.NearestWithin(x, y, point, within).ShouldBe(best, $"{count} stars, at {point} within {within}");
+            }
+            RegistrationRefiner.NearestWithin(x, y, new Vector2(float.NaN, 100f), 5f).ShouldBe(-1);
+        }
+    }
 }

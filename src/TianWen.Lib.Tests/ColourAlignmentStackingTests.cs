@@ -554,15 +554,15 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one after another on a small computer, never more than four, and no more
-    /// than fit where the memory is short or the pictures are large.
+    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one for each thread, never more than four, and no more than fit where the
+    /// memory is short or the pictures are large.
     /// </summary>
     [Theory]
     [InlineData(3008, 3008, 16, 32.0, 4)]
     [InlineData(3008, 3008, 64, 32.0, 4)]
-    [InlineData(3008, 3008, 8, 32.0, 2)]
-    [InlineData(3008, 3008, 4, 32.0, 1)]
-    [InlineData(3008, 3008, 2, 32.0, 1)]
+    [InlineData(3008, 3008, 4, 32.0, 4)]
+    [InlineData(3008, 3008, 2, 32.0, 2)]
+    [InlineData(3008, 3008, 1, 32.0, 1)]
     [InlineData(3008, 3008, 16, 2.0, 3)]
     [InlineData(3008, 3008, 16, 1.0, 1)]
     [InlineData(3008, 3008, 16, 0.0, 1)]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
 
@@ -316,12 +317,19 @@ public static class BadPixelDetection
                 Span<float> scratch = stackalloc float[FlatNeighbourhoodSize];
                 for (var y = from; y < to; y++)
                 {
-                    for (var x = 0; x < w; x++)
+                    for (var x = 0; x < w;)
                     {
-                        if (FlatRatio(data, y, x, step, scratch) is var ratio && MathF.Abs(ratio - 1f) > maxDeviation)
+                        // All but a few photosites of a flat stand near their neighbours, and that is told of many at once.
+                        var (ask, next) = MayBeOff(data, y, x, step, maxDeviation);
+                        for (; ask != 0; ask &= ask - 1)
                         {
-                            mask[y, x] = true;
+                            var at = x + BitOperations.TrailingZeroCount(ask);
+                            if (FlatRatio(data, y, at, step, scratch) is var ratio && MathF.Abs(ratio - 1f) > maxDeviation)
+                            {
+                                mask[y, at] = true;
+                            }
                         }
+                        x += next;
                     }
                 }
             });
@@ -332,6 +340,44 @@ public static class BadPixelDetection
             flagged, maxDeviation,
             flagged > 1000 ? " (that many is something on the sensor while the flats were taken: condensation or dust)" : "");
         return masks;
+    }
+
+    /// <summary>
+    /// Which of the next photosites have to be asked whether they lie more than <paramref name="maxDeviation"/> off the median of their neighbours (<see cref="FlatRatio"/>), a bit
+    /// for each, and how many were looked at: eight, or one beside an edge, where neighbours are mirrored.
+    /// </summary>
+    /// <remarks>Where more than half of the neighbours lie so near to a photosite that it would not be off any of them, it is not off the middle one either, so nobody has to find
+    /// that one. "So near" is a hundred thousandth less than the deviation allows, far more than the rounding of the division it stands for.</remarks>
+    internal static (uint Ask, int Next) MayBeOff(float[,] data, int y, int x, int step, float maxDeviation)
+    {
+        const int half = (FlatNeighbourhoodSize - 1) / 2;
+        const int across = (2 * FlatNeighbourhoodRadius) + 1;
+        var (reach, count) = (FlatNeighbourhoodRadius * step, Vector256<float>.Count);
+        if (!Vector128.IsHardwareAccelerated || y < reach || x < reach || y + reach >= data.GetLength(0) || x + count + reach > data.GetLength(1))
+        {
+            return (1u, 1);
+        }
+        var its = Vector256.LoadUnsafe(ref data[y, x]);
+        var least = its * (1.00001f / (1f + maxDeviation));
+        var most = its * (0.99999f / (1f - Math.Min(maxDeviation, 0.9f)));
+        var (near, enough) = (Vector256<int>.Zero, Vector256.Create(half));
+        for (var row = 0; row < across; row++)
+        {
+            ref var first = ref data[y + ((row - FlatNeighbourhoodRadius) * step), x - reach];
+            for (var column = 0; column < across; column++)
+            {
+                if (row != FlatNeighbourhoodRadius || column != FlatNeighbourhoodRadius)
+                {
+                    var beside = Vector256.LoadUnsafe(ref first, (nuint)(column * step));
+                    near -= (Vector256.GreaterThanOrEqual(beside, least) & Vector256.LessThanOrEqual(beside, most)).AsInt32();
+                }
+            }
+            if (row >= FlatNeighbourhoodRadius && Vector256.GreaterThanAll(near, enough))
+            {
+                return (0u, count);
+            }
+        }
+        return (Vector256.LessThanOrEqual(near, enough).ExtractMostSignificantBits(), count);
     }
 
     /// <summary>The lattice a flat's photosite is judged on: 2 on a one-channel mosaic, whose four colours are four
@@ -469,55 +515,118 @@ public static class BadPixelDetection
         {
             return image;
         }
-        var step = channels == 1 && image.ImageMeta.SensorType is SensorType.RGGB ? 2 : 1;
+        var step = StepOf(image);
         var planes = new float[channels][,];
-        Span<float> n = stackalloc float[24];
         for (var c = 0; c < channels; c++)
         {
             var src = image.GetChannelArray(c);
-            var plane = src.Copy();
-            var m = mask[c];
-            var noise = keepStars ? new BlockNoise(src, m) : null;
-            for (var y = 0; y < height; y++)
+            planes[c] = src.Copy();
+            Replace(src, planes[c], mask[c], step, keepStars ? new BlockNoise(src, mask[c]) : null);
+        }
+        return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    /// <summary>
+    /// <see cref="WithMaskedFromNeighbours"/> without a copy, for one who has <paramref name="image"/> alone and needs its defects again afterwards: they read as their neighbours until the
+    /// answer is disposed, which puts every value back.
+    /// </summary>
+    /// <param name="image">A calibrated frame, a mosaic or not. Nobody reads it, but through <see cref="HiddenDefects.Image"/>, until then.</param>
+    /// <param name="mask">The photosites known to be defective, a map per channel; null for none.</param>
+    internal static HiddenDefects Hide(Image image, BitMatrix[]? mask)
+        => mask is null || mask.Length != image.ChannelCount || !mask.Any(static m => m.Any()) ? new HiddenDefects(image) : new HiddenDefects(image, mask);
+
+    /// <summary>A frame whose known defects read as their neighbours for as long as this lives (<see cref="Hide"/>).</summary>
+    internal sealed class HiddenDefects : IDisposable
+    {
+        private readonly (float[,] Plane, BitMatrix Mask, float[] Own)[] _hidden;
+
+        internal HiddenDefects(Image image) => (Image, _hidden) = (image, []);
+
+        internal HiddenDefects(Image image, BitMatrix[] mask)
+        {
+            _hidden = new (float[,], BitMatrix, float[])[mask.Length];
+            for (var c = 0; c < mask.Length; c++)
             {
-                for (var x = m.NextSetBit(y, 0); x >= 0; x = m.NextSetBit(y, x + 1))
+                var plane = image.GetChannelArray(c);
+                var own = new List<float>();
+                for (var y = 0; y < image.Height; y++)
                 {
-                    if (noise is not null && OnAStar(src, m, noise, y, x) is { } star)
+                    for (var x = mask[c].NextSetBit(y, 0); x >= 0; x = mask[c].NextSetBit(y, x + 1))
                     {
-                        plane[y, x] = star;
-                        continue;
+                        own.Add(plane[y, x]);
                     }
-                    var count = 0;
-                    for (var ring = 1; ring <= 2 && count < 3; ring++)
+                }
+                _hidden[c] = (plane, mask[c], [.. own]);
+                Replace(plane, plane, mask[c], StepOf(image), noise: null);
+            }
+            // The same planes in a picture of its own: what one remembers of its samples (its stars, the levels of its colours) is not the other's.
+            Image = new Image([.. _hidden.Select(static each => each.Plane)], image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+        }
+
+        /// <summary>The frame without its defects; the very one that was given where the mask holds nothing.</summary>
+        public Image Image { get; }
+
+        public void Dispose()
+        {
+            foreach (var (plane, mask, own) in _hidden)
+            {
+                var next = 0;
+                for (var y = 0; y < plane.GetLength(0); y++)
+                {
+                    for (var x = mask.NextSetBit(y, 0); x >= 0; x = mask.NextSetBit(y, x + 1))
                     {
-                        count = 0;
-                        for (var dy = -ring; dy <= ring; dy++)
-                        {
-                            var ny = y + dy * step;
-                            if (ny < 0 || ny >= height)
-                            {
-                                continue;
-                            }
-                            for (var dx = -ring; dx <= ring; dx++)
-                            {
-                                var nx = x + dx * step;
-                                if ((dy == 0 && dx == 0) || nx < 0 || nx >= width || m[ny, nx] || !float.IsFinite(src[ny, nx]))
-                                {
-                                    continue;
-                                }
-                                n[count++] = src[ny, nx];
-                            }
-                        }
-                    }
-                    if (count > 0)
-                    {
-                        plane[y, x] = Middle(n[..count]);
+                        plane[y, x] = own[next++];
                     }
                 }
             }
-            planes[c] = plane;
         }
-        return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    // How far off the next photosite of the same colour is.
+    private static int StepOf(Image image) => image.ChannelCount == 1 && image.ImageMeta.SensorType is SensorType.RGGB ? 2 : 1;
+
+    // Every masked sample of `from` as its neighbours have it, written into `to`, which may be the same plane: a masked one is asked for nothing but itself.
+    private static void Replace(float[,] from, float[,] to, BitMatrix mask, int step, BlockNoise? noise)
+    {
+        var (height, width) = (from.GetLength(0), from.GetLength(1));
+        Span<float> n = stackalloc float[24];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = mask.NextSetBit(y, 0); x >= 0; x = mask.NextSetBit(y, x + 1))
+            {
+                if (noise is not null && OnAStar(from, mask, noise, y, x) is { } star)
+                {
+                    to[y, x] = star;
+                    continue;
+                }
+                var count = 0;
+                for (var ring = 1; ring <= 2 && count < 3; ring++)
+                {
+                    count = 0;
+                    for (var dy = -ring; dy <= ring; dy++)
+                    {
+                        var ny = y + dy * step;
+                        if (ny < 0 || ny >= height)
+                        {
+                            continue;
+                        }
+                        for (var dx = -ring; dx <= ring; dx++)
+                        {
+                            var nx = x + dx * step;
+                            if ((dy == 0 && dx == 0) || nx < 0 || nx >= width || mask[ny, nx] || !float.IsFinite(from[ny, nx]))
+                            {
+                                continue;
+                            }
+                            n[count++] = from[ny, nx];
+                        }
+                    }
+                }
+                if (count > 0)
+                {
+                    to[y, x] = Middle(n[..count]);
+                }
+            }
+        }
     }
 
     // The photosites beside a masked one stand out from their surroundings by more than so many noises, in the middle, where a star lies on it: twice what
@@ -938,42 +1047,85 @@ public static class BadPixelDetection
     internal static float[,] ExcessOverNeighbours(float[,] data, int yStart, int xStart, int step, int latH, int latW)
     {
         var excess = new float[latH, latW];
-        Span<float> n = stackalloc float[8];
-        for (var ly = 0; ly < latH; ly++)
+        // Away from the edges all eight are there, and eight pixels are done at once wherever they and their neighbours have a value.
+        var network = new MedianNetwork(8);
+        ParallelFor.RunBands(latH, (from, to) =>
         {
-            for (var lx = 0; lx < latW; lx++)
+            Span<float> n = stackalloc float[8];
+            for (var ly = from; ly < to; ly++)
             {
-                var v = data[yStart + ly * step, xStart + lx * step];
-                var count = 0;
-                for (var dy = -1; dy <= 1; dy++)
+                for (var lx = 0; lx < latW;)
                 {
-                    var ny = Mirror(ly + dy, latH);
-                    for (var dx = -1; dx <= 1; dx++)
+                    if (step <= 2 && ly > 0 && lx > 0 && ly < latH - 1 && lx + Vector256<float>.Count < latW && ExcessOfEight(ly, lx))
                     {
-                        var nx = Mirror(lx + dx, latW);
-                        if ((dy == 0 && dx == 0) || (ny == ly && nx == lx))
-                        {
-                            continue;
-                        }
-                        var u = data[yStart + ny * step, xStart + nx * step];
-                        if (float.IsFinite(u))
-                        {
-                            n[count++] = u;
-                        }
+                        lx += Vector256<float>.Count;
+                        continue;
+                    }
+                    excess[ly, lx] = ExcessOf(ly, lx, n);
+                    lx++;
+                }
+            }
+        });
+        return excess;
+
+        bool ExcessOfEight(int ly, int lx)
+        {
+            Span<Vector256<float>> beside = stackalloc Vector256<float>[8];
+            var its = Eight(ly, lx);
+            var finite = Vector256.Equals(its - its, Vector256<float>.Zero);
+            for (var i = 0; i < beside.Length; i++)
+            {
+                // Those about a pixel, row by row, itself left out.
+                var at = i < 4 ? i : i + 1;
+                var one = Eight(ly + (at / 3) - 1, lx + (at % 3) - 1);
+                finite &= Vector256.Equals(one - one, Vector256<float>.Zero);
+                beside[i] = one;
+            }
+            if (!Vector256.EqualsAll(finite.AsInt32(), Vector256<int>.AllBitsSet))
+            {
+                return false;
+            }
+            (its - network.Of(beside)).StoreUnsafe(ref excess[ly, lx]);
+            return true;
+        }
+
+        // Eight pixels of the lattice in a row.
+        Vector256<float> Eight(int ly, int lx)
+        {
+            ref var first = ref data[yStart + (ly * step), xStart + (lx * step)];
+            return step == 1 ? Vector256.LoadUnsafe(ref first) : EverySecond.Eight(ref first);
+        }
+
+        float ExcessOf(int ly, int lx, Span<float> n)
+        {
+            var v = data[yStart + ly * step, xStart + lx * step];
+            var count = 0;
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var ny = Mirror(ly + dy, latH);
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    var nx = Mirror(lx + dx, latW);
+                    if ((dy == 0 && dx == 0) || (ny == ly && nx == lx))
+                    {
+                        continue;
+                    }
+                    var u = data[yStart + ny * step, xStart + nx * step];
+                    if (float.IsFinite(u))
+                    {
+                        n[count++] = u;
                     }
                 }
-                if (!float.IsFinite(v) || count == 0)
-                {
-                    excess[ly, lx] = float.NaN;
-                    continue;
-                }
-                var some = n[..count];
-                some.Sort();
-                var median = (count & 1) == 1 ? some[count / 2] : 0.5f * (some[(count / 2) - 1] + some[count / 2]);
-                excess[ly, lx] = v - median;
             }
+            if (!float.IsFinite(v) || count == 0)
+            {
+                return float.NaN;
+            }
+            var some = n[..count];
+            some.Sort();
+            var median = (count & 1) == 1 ? some[count / 2] : 0.5f * (some[(count / 2) - 1] + some[count / 2]);
+            return v - median;
         }
-        return excess;
 
         // About the edge sample, never repeating it; a lattice one pixel wide has nothing to mirror to.
         static int Mirror(int i, int length)

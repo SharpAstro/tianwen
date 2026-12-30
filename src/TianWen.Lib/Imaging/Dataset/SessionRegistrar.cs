@@ -1294,7 +1294,8 @@ public static class SessionRegistrar
         async Task<RawBayerFrame> RawBayerFrameAsync(int i, CancellationToken token)
         {
             var sub = subsList[i];
-            var raw = await sub.Source.LoadFullAsync(token);
+            // The strategy releases it once it is added up (IntegrationJob.RawBayerFrameAt).
+            var raw = await sub.Source.LoadFullAsync(pooled: true, token);
             return new RawBayerFrame((calibrator ?? Calibrator.NoMasters).Apply(raw), sub.TransformToCanvas);
         }
     }

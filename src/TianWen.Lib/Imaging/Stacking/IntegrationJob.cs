@@ -111,7 +111,8 @@ public sealed record IntegrationJob(
     // affine; the strategy applies the transform itself (forward, no inversion) when
     // projecting drops onto the output grid. By number and not as a stream, because
     // SEVERAL ARE ASKED FOR AT ONCE, and each once a pass: a load looks at no other
-    // frame and writes nothing that another one reads. Other strategies leave this null
+    // frame and writes nothing that another one reads. The strategy OWNS what it is given
+    // and releases it once it is added up (frame-ownership conventions on Image). Other strategies leave this null
     // and consume WarpedFrames instead. Kept separate (rather than overloading
     // WarpedFrames) so the contracts stay distinct and a misuse would
     // surface as a NullReferenceException rather than as a silent

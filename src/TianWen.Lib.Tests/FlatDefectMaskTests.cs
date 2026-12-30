@@ -56,6 +56,51 @@ public class FlatDefectMaskTests
     public void ACleanFlatMasksNothing()
         => BadPixelDetection.CountMaskedPixels(BadPixelDetection.BuildMaskFromFlat(Flat(withDroplets: false))).ShouldBe(0);
 
+    /// <summary>Most photosites are told by counting which of their neighbours stand near them, eight at a time. The mask is the one that every photosite's own ratio to the
+    /// median of its neighbours gives: beside the edges, beside photosites without a value, and where the ratio is all but the deviation itself.</summary>
+    [Theory]
+    [InlineData(true, 0.10f)]
+    [InlineData(false, 0.10f)]
+    [InlineData(true, 0.02f)]
+    [InlineData(false, 1.5f)]
+    public void TheMaskIsWhatEachPhotositesOwnRatioSays(bool mosaic, float deviation)
+    {
+        const int width = 211, height = 90;
+        var random = new Random(21);
+        var plane = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                plane[y, x] = random.Next(30) switch
+                {
+                    0 => float.NaN,
+                    1 => random.Next(3) switch { 0 => 0f, 1 => -0.1f, _ => float.PositiveInfinity },
+                    2 => random.NextSingle() * 3f,
+                    // Beside each other exactly the deviation apart, or a step of a float's last digit more or less.
+                    3 => 0.5f * (1f + (random.Next(2) == 0 ? deviation : -deviation)) * (1f + ((random.Next(5) - 2) * 6e-8f)),
+                    _ => y < height / 2 ? 0.5f : (0.5f + (0.2f * (x % 2))) * (1f + (0.02f * (random.NextSingle() - 0.5f))),
+                };
+            }
+        }
+        var flat = new Image([plane], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = mosaic ? SensorType.RGGB : SensorType.Monochrome });
+
+        var mask = BadPixelDetection.BuildMaskFromFlat(flat, deviation).ShouldHaveSingleItem();
+
+        var scratch = new float[BadPixelDetection.FlatNeighbourhoodSize];
+        var masked = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var ratio = BadPixelDetection.FlatRatio(plane, y, x, mosaic ? 2 : 1, scratch);
+                mask[y, x].ShouldBe(MathF.Abs(ratio - 1f) > deviation, $"({x}, {y}), {ratio} of its neighbours' median");
+                masked += mask[y, x] ? 1 : 0;
+            }
+        }
+        masked.ShouldBeGreaterThan(100);
+    }
+
     /// <summary>A light divided by the droplet flat carries a bright ring at each droplet. Read as is, detection
     /// returns rings as stars (the case that registered subs at the identity); with the flat's mask it returns the real
     /// stars and no ring.</summary>

@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
 
@@ -247,16 +249,41 @@ internal sealed class DarkWarmth
         {
             for (var y = from; y < until; y++)
             {
-                for (var x = 0; x < width; x++)
-                {
-                    if (_over[y, x] is var over && float.IsFinite(over))
-                    {
-                        // As the subtraction itself has it: nothing under zero.
-                        to[y, x] = Math.Max(0f, own[y, x] - off[y, x] + ((1f - has.At(over)) * scale * over) + pedestal);
-                    }
-                }
+                CorrectRow(MemoryMarshal.CreateSpan(ref to[y, 0], width), MemoryMarshal.CreateReadOnlySpan(ref own[y, 0], width), MemoryMarshal.CreateReadOnlySpan(ref off[y, 0], width),
+                    MemoryMarshal.CreateReadOnlySpan(ref _over[y, 0], width), pedestal, has, scale);
             }
         });
+    }
+
+    /// <summary><see cref="Correct"/> for a row, eight photosites at a time: only the warm ones among them ask <see cref="Reading.At"/>, the others all have one of two parts.</summary>
+    internal static void CorrectRow(Span<float> to, ReadOnlySpan<float> own, ReadOnlySpan<float> off, ReadOnlySpan<float> over, float pedestal, in Reading has, float scale)
+    {
+        var x = 0;
+        if (Vector128.IsHardwareAccelerated)
+        {
+            var one = Vector256<float>.One;
+            var (warm, quiet, below) = (Vector256.Create(has.Middles[0]), Vector256.Create(has.Parts[0]), Vector256.Create(-StandsOut * has.Spread));
+            for (; x + Vector256<float>.Count <= to.Length; x += Vector256<float>.Count)
+            {
+                var its = Vector256.Create(over[x..]);
+                var part = Vector256.ConditionalSelect(Vector256.LessThan(its, below), one, quiet);
+                for (var ask = Vector256.GreaterThan(its, warm).ExtractMostSignificantBits(); ask != 0; ask &= ask - 1)
+                {
+                    var i = BitOperations.TrailingZeroCount(ask);
+                    part = part.WithElement(i, has.At(its[i]));
+                }
+                var corrected = Vector256.Max(Vector256<float>.Zero, Vector256.Create(own[x..]) - Vector256.Create(off[x..]) + ((one - part) * scale * its) + Vector256.Create(pedestal));
+                Vector256.ConditionalSelect(Vector256.Equals(its - its, Vector256<float>.Zero), corrected, Vector256.Create<float>(to[x..])).CopyTo(to[x..]);
+            }
+        }
+        for (; x < to.Length; x++)
+        {
+            if (over[x] is var its && float.IsFinite(its))
+            {
+                // As the subtraction itself has it: nothing under zero.
+                to[x] = Math.Max(0f, own[x] - off[x] + ((1f - has.At(its)) * scale * its) + pedestal);
+            }
+        }
     }
 
     // Where a photosite cannot hold more: the container's end for a frame in counts. A frame in parts of one says so by its own peak, as a dark's defects are full by it.
