@@ -499,6 +499,6 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
     /// were merged once the body grew a buffer-ownership rule.</summary>
     private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator,
         IntermediateFrameWriter? intermediates = null)
-        => RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedDrizzleStrategy), intermediates);
+        => RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedDrizzleStrategy), intermediates, keeps: true);
 
 }

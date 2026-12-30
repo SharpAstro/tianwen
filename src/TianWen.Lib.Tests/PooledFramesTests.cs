@@ -49,6 +49,43 @@ public sealed class PooledFramesTests
         Should.Throw<ObjectDisposedException>(() => calibrated.GetChannelArray(0));
     }
 
+    /// <summary>A quotient is not of the depth the light was read in, also where nothing after the flat says so: a mono light has no greens to bring to one level.</summary>
+    [Fact]
+    public void APooledLightUnderAFlatAloneIsFloat()
+    {
+        var calibrator = CalibratorOf("flat") with { Covered = [] };
+        var mono = Meta with { SensorType = SensorType.Monochrome };
+        var plane = Light();
+        var expected = calibrator.Apply(new Image([Copy(plane)], BitDepth.Int16, 65535f, 12f, 0f, mono));
+
+        var calibrated = calibrator.Apply(Pooled(plane, mono));
+
+        ShouldBeTheSame(calibrated.GetChannelArray(0), expected.GetChannelArray(0), "mono");
+        (calibrated.BitDepth, calibrated.MaxValue, calibrated.MinValue).ShouldBe((BitDepth.Float32, expected.MaxValue, expected.MinValue));
+        calibrated.IsPooled.ShouldBeTrue("its owner gives its plane back");
+        calibrated.Release();
+    }
+
+    /// <summary>A tile strategy keeps each frame for the whole run and never releases it, so it gets no plane of the pool.</summary>
+    [Theory]
+    [MemberData(nameof(Masters))]
+    public void WhatATakerKeepsIsNotThePools(string which)
+    {
+        if (which is "none")
+        {
+            // With no master the photo is not read into the pool at all.
+            return;
+        }
+        var calibrator = CalibratorOf(which);
+        var plane = Light();
+        var expected = calibrator.Apply(Mosaic(Copy(plane)));
+
+        var calibrated = calibrator.Apply(Pooled(plane), out _, out _, keeps: true);
+
+        calibrated.IsPooled.ShouldBeFalse();
+        ShouldBeTheSame(calibrated.GetChannelArray(0), expected.GetChannelArray(0), which);
+    }
+
     /// <summary>A light with planes of its own is left as it came, whatever is done to it: who gave it may still read it.</summary>
     [Theory]
     [MemberData(nameof(Masters))]
@@ -166,7 +203,7 @@ public sealed class PooledFramesTests
     private static Image Mosaic(float[,] plane) => new([plane], BitDepth.Int16, 65535f, 12f, 0f, Meta);
 
     /// <summary>The same in a plane of the pool, which has more of them to give, all full of not-a-number.</summary>
-    private static Image Pooled(float[,] plane)
+    private static Image Pooled(float[,] plane, ImageMeta? meta = null)
     {
         for (var i = 0; i < 4; i++)
         {
@@ -176,7 +213,7 @@ public sealed class PooledFramesTests
         }
         var rented = Array2DPool<float>.Rent(Height, Width);
         Array.Copy(plane, rented, plane.Length);
-        var light = Image.OfRented([rented], BitDepth.Int16, 65535f, 12f, 0f, Meta);
+        var light = Image.OfRented([rented], BitDepth.Int16, 65535f, 12f, 0f, meta ?? Meta);
         light.IsPooled.ShouldBeTrue();
         return light;
     }

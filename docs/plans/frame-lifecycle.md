@@ -476,7 +476,8 @@ those sites would buy nothing -- the array would never come back and every rent 
 into `FrameCache` for the whole run and is never released; and `FrameCache` has a **weak tier**, so a
 frame past the strong cap is held only by a `WeakReference` and a later `TryGet` can resolve it. A
 pooled frame that was released and re-lent would still resolve there, and the strategy would read
-somebody else's pixels. Pooling that path needs the cache to own its frames -- release on eviction
+somebody else's pixels. So that frame is given planes of its own (`Calibrator.Apply`'s `keeps`), though
+the raw it was read into is the pool's and goes back. Pooling that path needs the cache to own its frames -- release on eviction
 AND clear the weak entry so a miss re-decodes -- which is a redesign of `FrameCache`, not a flag.
 
 ### The `pooled:` parameter stays, and the plan's reasoning for deleting it does not survive
