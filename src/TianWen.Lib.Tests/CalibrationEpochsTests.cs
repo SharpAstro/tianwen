@@ -4,6 +4,8 @@ using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Dataset;
+using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 using TianWen.Lib.Devices;
 
@@ -303,6 +305,45 @@ namespace TianWen.Lib.Tests
 
             sets.Select(s => (s.Key.Exposure.TotalSeconds, s.Set.Frames.Count)).ToArray()
                 .ShouldBe(new[] { (4.46, 3), (4.48, 3), (4.61, 3), (5.63, 3) });
+        }
+
+        [Fact]
+        public void TwoNightsFlatsOfOneExposureAreTwoSets_EachUnderItsOwnName()
+        {
+            // New Year's flats at 4.46 s and three days later the same again: until 2026-12-30 one blend of both nights, whose dust had moved in between.
+            var frames = new[] { 1, 4, 9 }.SelectMany(static day => Enumerable.Range(0, 3).Select(i =>
+                Flat($"Lu/2026-01-{day:00}/FLAT", Day(2026, 1, day) + TimeSpan.FromMinutes(i), 4.46))).ToArray();
+
+            Group(frames).Select(static s => (s.Key.Exposure.TotalSeconds, s.Set.Frames.Count, s.Set.Start, s.Set.EpochSuffix)).ToArray()
+                .ShouldBe([(4.46, 3, Day(2026, 1, 1), ""), (4.46, 3, Day(2026, 1, 4), "_e20260104"), (4.46, 3, Day(2026, 1, 9), "_e20260109")]);
+
+            // The stack's masters and the bake's, each in a file of its own, and the lights of a night take that night's.
+            var planned = StackCalibration.PlanMasters(frames);
+            planned.Select(static set => set.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(3);
+            var bake = CalibrationResolver.GroupCalibration(frames)[FrameType.Flat];
+            bake.Select(static group => group.EpochSuffix).ShouldBe(["", "_e20260104", "_e20260109"]);
+            CalibrationResolver.BestFlat(bake, Flat("Lu/LIGHT", Day(2026, 1, 4).AddHours(-5), 60, type: FrameType.Light)).ShouldNotBeNull().EpochStart.ShouldBe(Day(2026, 1, 4));
+        }
+
+        [Fact]
+        public void OneFolderHoldsARunForEveryPauseOfMoreThanADay()
+        {
+            // An evening's twilight flats and the next morning's are one run, whatever their exposures; those of the week after are not, though they lie in one folder.
+            var evening = Day(2026, 1, 3).AddHours(19);
+            var frames = new[] { (0.0, 4.46), (0.2, 4.61), (10, 4.46), (10.2, 4.3), (24 * 7, 4.46), (24 * 7 + 0.1, 4.46) }
+                .Select(shot => Flat("Lu/FLAT", evening.AddHours(shot.Item1), shot.Item2));
+
+            Group(frames).Select(static s => s.Set.Frames.Count).ToArray().ShouldBe([4, 2]);
+        }
+
+        [Fact]
+        public void ADarkLibraryIsOneSetHoweverManyNightsAndFoldersItTook()
+        {
+            // Darks are the better for every night they were shot in, and nothing on a sensor's window touches them.
+            var frames = new[] { 1, 4, 9 }.SelectMany(static day => Enumerable.Range(0, 3).Select(i =>
+                Flat($"Dark/2026-01-{day:00}", Day(2026, 1, day) + TimeSpan.FromMinutes(i), 60, filter: "", type: FrameType.Dark)));
+
+            Group(frames).ShouldHaveSingleItem().Set.Frames.Count.ShouldBe(9);
         }
 
         [Fact]

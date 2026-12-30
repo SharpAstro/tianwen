@@ -757,10 +757,11 @@ filter at twenty exposures, dusk and dawn of two days, every one at 0.26 to 0.37
 by exposure, Blue and Green resolved no flat, Red a pair and H-alpha four frames (the 44.5 s set, which
 ended minutes nearer the lights than the 44.1 s set of thirteen). Dropping the exposure from the key was
 measured and refused: it changes six of the bake roots' 32 flat families, each a run of separate nights
-within the 30-day epoch that keeps one master per night only because each night's exposure differs,
-while the flat choice prefers the lights' own night. `CalibrationEpochs.JoinFlatRuns` joins only the sets
-of one family that share a FOLDER (one capture run), at the median exposure of their frames, in both
-grouping paths. In the bake roots that touches one folder besides LDN 1622's four: the ASI533 set
+within the 30-day epoch that then kept one master per night only because each night's exposure differs,
+while the flat choice prefers the lights' own night (since 2026-12-30 nights are kept apart by their folder
+and date, whatever their exposures). `CalibrationEpochs.JoinFlatRuns` joins only the sets
+of one family that share a FOLDER (one capture run) and lie no more than a day apart, at the median exposure
+of their frames, in both grouping paths. In the bake roots that touches one folder besides LDN 1622's four: the ASI533 set
 above, whose "probes" measured at its own level (1.000 and 0.933 of its median mean, the fifty 0.996
 to 1.017), so they join and its key and name stay `6.68 s`. `dataset coverage` before and after: the
 four LDN 1622 sessions on 20-frame flats, the one ASI533 session on 52 frames instead of 50, the other
