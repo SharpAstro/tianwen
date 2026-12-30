@@ -73,6 +73,44 @@ public class StackingPipelineSyntheticTest(ITestOutputHelper output)
     /// </summary>
     private static readonly int[] HotPixelFrames = [2, 5];
 
+    /// <summary>
+    /// A group of one or two lights beside a real one is left out with a line in the log, for it is nearly always a frame whose cards drifted. Where it is all there is, the run says what it lacks: it ended in
+    /// "0 integrated / 0 groups" and nothing more.
+    /// </summary>
+    [Theory]
+    [InlineData(3, 0)]
+    [InlineData(4, 1)]
+    public async Task ARunWhoseGroupsAreAllTooSmallSaysSo(int first, int second)
+    {
+        using var workspace = new TempStackingWorkspace();
+        RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, count: first);
+        for (var i = 0; i < second; i++)
+        {
+            // Another object, so a group of its own.
+            var meta = new ImageMeta { ObjectName = "Another", FrameType = FrameType.Light, SensorType = SensorType.Monochrome, ExposureDuration = TimeSpan.FromSeconds(60) };
+            new Image([new float[64, 64]], BitDepth.Int16, 65535f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(workspace.LightsDir, $"another_{i}.fits"));
+        }
+
+        var results = new List<GroupResult>();
+        await foreach (var result in new StackingPipeline(new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir), NullLogger.Instance).RunAsync(TestContext.Current.CancellationToken))
+        {
+            output.WriteLine($"{result.GroupSlug}: {result.SkipReason}");
+            results.Add(result);
+        }
+
+        var only = results.ShouldHaveSingleItem();
+        if (first < StackCalibration.MinSubGroupFrames)
+        {
+            only.SkipReason.ShouldBe("a group needs 4 or more lights, and it has 3");
+            only.FramesAttempted.ShouldBe(3);
+            only.MasterFitsPath.ShouldBeNull();
+        }
+        else
+        {
+            only.SkipReason.ShouldBeEmpty();
+        }
+    }
+
     [Fact]
     public async Task Stack_8Frames_DeterministicDither_RandomNoise_ProducesUsableMaster()
     {

@@ -7,6 +7,7 @@
 [assembly: InternalsVisibleTo("TianWen.Devices.Native")]
 // The graphics cards likewise: who computes on one brings Vulkan along, and TianWen.Lib does not (see TianWen.Compute.csproj).
 [assembly: InternalsVisibleTo("TianWen.Compute")]
+[assembly: InternalsVisibleTo("TianWen.AI.Imaging")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests.Functional")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests.Gpu")]
