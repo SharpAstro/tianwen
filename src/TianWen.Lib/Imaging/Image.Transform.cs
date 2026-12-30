@@ -446,6 +446,14 @@ public partial class Image
         return Lanczos3Value(MemoryMarshal.CreateReadOnlySpan(ref plane[0, 0], plane.Length), width, height, x, y, clampThreshold);
     }
 
+    /// <summary>The whole number at or below <paramref name="place"/>, a place in a picture: what (int)MathF.Floor gives, which is a call to a function in a program made for any x64 processor.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int WholeBelow(float place)
+    {
+        var whole = (int)place;
+        return whole > place ? whole - 1 : whole;
+    }
+
     /// <summary>
     /// <see cref="Lanczos3Value(float[,], float, float, float)"/> over a flat row-major view of the
     /// plane, which a loop sampling every destination pixel takes once per row rather than per sample.
@@ -455,8 +463,8 @@ public partial class Image
     /// </summary>
     internal static float Lanczos3Value(ReadOnlySpan<float> flat, int width, int height, float x, float y, float clampThreshold = 1f)
     {
-        var x0 = (int)MathF.Floor(x);
-        var y0 = (int)MathF.Floor(y);
+        var x0 = WholeBelow(x);
+        var y0 = WholeBelow(y);
         Span<float> wx = stackalloc float[6];
         Span<float> wy = stackalloc float[6];
         Lanczos3Weights(x - x0, wx);

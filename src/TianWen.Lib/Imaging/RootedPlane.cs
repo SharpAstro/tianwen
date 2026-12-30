@@ -85,7 +85,7 @@ internal sealed class RootedPlane
             var at = Vector2.Transform(new Vector2(x + i, y), back);
             if (at.X >= 0 && at.X < width && at.Y >= 0 && at.Y < height)
             {
-                var (x0, y0) = ((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+                var (x0, y0) = (Image.WholeBelow(at.X), Image.WholeBelow(at.Y));
                 if ((at.X != x0 || at.Y != y0) && IsSteep(original, width, height, x0, y0))
                 {
                     row[i] = OnTheRoot(width, height, at.X, at.Y, x0, y0);

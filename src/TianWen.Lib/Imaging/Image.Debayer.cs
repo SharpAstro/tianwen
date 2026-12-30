@@ -82,7 +82,7 @@ public partial class Image
     /// <summary>
     /// Debayers a sub-region of the source into pre-allocated full-canvas
     /// destination channels. Only the pixels inside <paramref name="sourceRect"/>
-    /// (plus the algorithm's halo neighbours) are touched; the rest of the
+    /// are written, each as the whole frame's demosaic has it; the rest of the
     /// destination keeps whatever the caller put there (typically pool garbage,
     /// harmless because downstream consumers sample inside the rect).
     /// </summary>
@@ -90,17 +90,16 @@ public partial class Image
     /// AHD/VNG, 1 for BilinearMono). Caller owns and reuses across calls.</param>
     /// <param name="debayerAlgorithm">Currently <see cref="DebayerAlgorithm.AHD"/>
     /// is the only sub-region-aware impl; other algorithms throw.</param>
-    /// <param name="sourceRect">Pixel rect in source-frame coordinates. Caller
-    /// must add halo for the algorithm (AHD needs radius+homogeneityRadius=4
-    /// pixels; warp consumers typically add 1 more for bilinear sampling) so
-    /// the pixels they care about have valid neighbours inside the rect.</param>
+    /// <param name="sourceRect">Pixel rect in source-frame coordinates. The demosaic
+    /// needs no halo in it, for it reads the source as far as it has to; a caller that
+    /// samples between the pixels adds what its own kernel reads.</param>
     public Task<Image> DebayerRegionIntoAsync(Channel[] destination, DebayerAlgorithm debayerAlgorithm, PixelRect sourceRect, CancellationToken cancellationToken = default)
         => DebayerRegionIntoAsync(destination, debayerAlgorithm, sourceRect, logger: null, cancellationToken);
 
     /// <inheritdoc cref="DebayerRegionIntoAsync(Channel[], DebayerAlgorithm, PixelRect, CancellationToken)"/>
     /// <param name="destination">Pre-allocated full-canvas channels.</param>
     /// <param name="debayerAlgorithm">Only AHD is sub-region aware.</param>
-    /// <param name="sourceRect">Pixel rect in source-frame coordinates, halo included.</param>
+    /// <param name="sourceRect">Pixel rect in source-frame coordinates, as for the overload without a logger.</param>
     /// <param name="logger">As for <see cref="DebayerAsync(DebayerAlgorithm, bool, ILogger, CancellationToken)"/>. The gains
     /// are cached per frame, so a frame's strips say it once, from the first one.</param>
     /// <param name="cancellationToken">Cancels the interpolation.</param>
@@ -733,17 +732,17 @@ public partial class Image
         // South
         float vS = Unsafe.Add(ref src0, idx + 2 * stride);
         float gradS = MathF.Abs(vS - center) + gVert;
-        float valS = MathF.FusedMultiplyAdd(center - vS, 0.5f, gS);
+        float valS = gS + (center - vS) * 0.5f;
 
         // West
         float vW = Unsafe.Add(ref src0, idx - 2);
         float gradW = MathF.Abs(vW - center) + gHoriz;
-        float valW = MathF.FusedMultiplyAdd(center - vW, 0.5f, gW);
+        float valW = gW + (center - vW) * 0.5f;
 
         // East
         float vE = Unsafe.Add(ref src0, idx + 2);
         float gradE = MathF.Abs(vE - center) + gHoriz;
-        float valE = MathF.FusedMultiplyAdd(center - vE, 0.5f, gE);
+        float valE = gE + (center - vE) * 0.5f;
 
         // Find minimum gradient and threshold
         float minGrad = MathF.Min(MathF.Min(gradN, gradS), MathF.Min(gradW, gradE));
@@ -784,7 +783,7 @@ public partial class Image
         float gradR = MathF.Abs(Unsafe.Add(ref src0, idx + 2) - center);
 
         float minGrad = MathF.Min(gradL, gradR);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
@@ -809,7 +808,7 @@ public partial class Image
         float gradB = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride) - center);
 
         float minGrad = MathF.Min(gradT, gradB);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
@@ -848,7 +847,7 @@ public partial class Image
         float gradSE = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride + 2) - center) + MathF.Abs(gS - gE);
 
         float minGrad = MathF.Min(MathF.Min(gradNW, gradNE), MathF.Min(gradSW, gradSE));
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
