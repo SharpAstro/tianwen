@@ -41,23 +41,65 @@ public class WinsorizedSigmaClipRejectorTests
         }
     }
 
+    /// <summary>
+    /// Pulling the outermost values in moves neither the median nor the median deviation while the bound lies two of the latter out or more, and nothing else is asked of them. So this and the plain sigma
+    /// clip keep the same samples, also on the pixel of a dithered star, half of whose frames show its core and half its wing (the first column).
+    /// </summary>
     [Fact]
-    public void LessAggressiveThanPlainSigmaClip_OnDitheredStarColumn()
+    public void FromTwoMedianDeviationsOn_KeepsWhatThePlainSigmaClipKeeps()
     {
-        // Synthetic column that mimics a dithered star pixel: half the
-        // frames hit the PSF core (~0.9), the other half hit the wing
-        // (~0.1), with mild Gaussian-ish noise. Plain sigma clip eats
-        // the bright tail because the kept-set sigma collapses around
-        // 0.1 after iteration 1. Winsorized should keep more frames.
-        var column = new float[20];
-        for (var i = 0; i < 10; i++) column[i] = 0.10f + 0.01f * i;
-        for (var i = 10; i < 20; i++) column[i] = 0.85f + 0.01f * (i - 10);
+        var random = new Random(30);
+        var dithered = new float[20];
+        for (var i = 0; i < 20; i++) dithered[i] = i < 10 ? 0.10f + 0.01f * i : 0.85f + 0.01f * (i - 10);
 
-        var (keptWin, _) = RejectWithMask(column);
-        var plainMask = new float[column.Length];
-        var keptPlain = new SigmaClipRejector(3f, 3f, 5).Reject(column, plainMask);
+        var (columns, rejections) = (0, 0);
+        foreach (var (low, high) in new[] { (WinsorizedSigmaClipRejector.LeastThatIsASigmaClip, WinsorizedSigmaClipRejector.LeastThatIsASigmaClip), (1.5f, 2f), (3f, 3f), (3f, 5f) })
+        {
+            KeepsTheSame(dithered, low, high).ShouldBeTrue();
+            for (var n = 3; n <= 60; n++)
+            {
+                for (var round = 0; round < 40; round++)
+                {
+                    var column = Column(random, n, round);
+                    KeepsTheSame(column, low, high).ShouldBeTrue($"{n} samples at {low} and {high}: {string.Join(" ", column)}");
+                    rejections += n - RejectWithMask(column, low, high).kept;
+                    columns++;
+                }
+            }
+        }
+        rejections.ShouldBeGreaterThan(columns / 2, "there was something to reject");
+    }
 
-        keptWin.ShouldBeGreaterThanOrEqualTo(keptPlain);
+    /// <summary>
+    /// A bound nearer than that can move the median deviation. Here the two middle distances from the median are 0.2 and 10, their half-way 5.1. A low bound at 0.9 sigmas (6.8) pulls the 10 in to it, the
+    /// half-way becomes 3.5, and the high bound, three sigmas out, comes down from 22.7 to 15.6.
+    /// </summary>
+    [Fact]
+    public void ANearerBoundOnOneSideTightensTheOther()
+    {
+        float[] column = [-12f, -10f, -0.2f, -0.1f, 0.1f, 0.2f, 16f, 17f];
+
+        KeepsTheSame(column, 0.9f, 3f, rounds: 1).ShouldBeFalse();
+        KeepsTheSame(column, WinsorizedSigmaClipRejector.LeastThatIsASigmaClip, 3f, rounds: 1).ShouldBeTrue();
+    }
+
+    private static bool KeepsTheSame(float[] column, float low, float high, int rounds = 5)
+    {
+        var plain = new float[column.Length];
+        var (kept, mask) = RejectWithMask(column, low, high, rounds);
+        return new SigmaClipRejector(low, high, rounds).Reject(column, plain) == kept && mask.AsSpan().SequenceEqual(plain);
+    }
+
+    /// <summary>Noise with outliers, some of them samples that are not there, some columns of a few steps only.</summary>
+    private static float[] Column(Random random, int n, int round)
+    {
+        var column = new float[n];
+        for (var i = 0; i < n; i++)
+        {
+            var v = 0.1f + (0.01f * (random.NextSingle() + random.NextSingle() - 1f)) + (random.Next(8) == 0 ? 0.1f * (random.NextSingle() - 0.3f) : 0f);
+            column[i] = random.Next(20) == 0 ? float.NaN : round % 4 == 0 ? MathF.Round(v * 300f) / 300f : v;
+        }
+        return column;
     }
 
     [Fact]

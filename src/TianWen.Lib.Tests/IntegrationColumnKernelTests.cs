@@ -284,6 +284,8 @@ public class IntegrationColumnKernelTests(ITestOutputHelper output)
     private readonly struct HandColumn(float[] samples) : IColumnSamples
     {
         public float Sample(int frame, int row, int col) => samples[frame];
+
+        public ReadOnlySpan<float> Row(int frame, int row) => throw new NotSupportedException("it is one column");
     }
 
     [Theory]

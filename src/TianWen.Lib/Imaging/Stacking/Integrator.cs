@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -265,6 +266,8 @@ public static class Integrator
     private readonly struct FrameArrays(float[][,] frames) : IColumnSamples
     {
         public float Sample(int frame, int row, int col) => frames[frame][row, col];
+
+        public ReadOnlySpan<float> Row(int frame, int row) => MemoryMarshal.CreateReadOnlySpan(ref frames[frame][row, 0], frames[frame].GetLength(1));
     }
 
     private static void ValidateInput(IReadOnlyList<Image> frames)

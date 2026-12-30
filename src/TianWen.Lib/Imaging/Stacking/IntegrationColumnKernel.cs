@@ -13,6 +13,9 @@ namespace TianWen.Lib.Imaging.Stacking;
 internal interface IColumnSamples
 {
     float Sample(int frame, int row, int col);
+
+    /// <summary>All of <paramref name="frame"/>'s samples in <paramref name="row"/>, for many columns at once (<see cref="ColumnLanes"/>).</summary>
+    ReadOnlySpan<float> Row(int frame, int row);
 }
 
 /// <summary>
@@ -23,6 +26,7 @@ internal interface IColumnSamples
 /// (<see cref="IColumnSamples"/>) and in how a strip is read and ticked; both then finish through <see cref="Finish"/>.
 /// The order of every floating-point operation is the one both integrators had, so the planes are bit-identical.
 /// </summary>
+/// <remarks>Where the rejector is one that is known there, many columns go together (<see cref="ColumnLanes"/>), and each comes out as <see cref="Column"/> makes it.</remarks>
 internal static class IntegrationColumnKernel
 {
     /// <summary>Per-thread scratch for the row walk: rented from <see cref="ArrayPool{T}"/> and returned with the thread's tally.</summary>
@@ -47,7 +51,11 @@ internal static class IntegrationColumnKernel
         int Width,
         IPixelRejector? Rejector,
         IPixelCombiner Combiner,
-        FrameDrift? Drift);
+        FrameDrift? Drift)
+    {
+        /// <summary>How the columns go many at a time; null where they go one by one.</summary>
+        public ColumnLanes.Plan? Lanes { get; } = ColumnLanes.Plan.For(Rejector, Combiner, FrameCount);
+    }
 
     /// <summary>
     /// One column: <paramref name="column"/> and <paramref name="keepMask"/> (length at least the frame count) are scratch,
@@ -115,6 +123,11 @@ internal static class IntegrationColumnKernel
         float[]? min, float[]? scale, in Sinks sinks)
         where TSource : struct, IColumnSamples
     {
+        if (settings.Lanes is { } plan)
+        {
+            return StripOf(plan, source, channel, firstRow, endRow, settings.Drift, min, scale, sinks);
+        }
+
         var n = settings.FrameCount;
         var width = settings.Width;
         var drift = settings.Drift;
@@ -172,6 +185,33 @@ internal static class IntegrationColumnKernel
                 {
                     ArrayPool<float>.Shared.Return(state.DriftRow);
                 }
+                Interlocked.Add(ref totalRejections, state.Rejections);
+            });
+        return Interlocked.Read(ref totalRejections);
+    }
+
+    /// <summary><see cref="Strip"/> where many columns go together.</summary>
+    private static long StripOf<TSource>(
+        ColumnLanes.Plan plan, TSource source, int channel, int firstRow, int endRow, FrameDrift? drift,
+        float[]? min, float[]? scale, Sinks sinks)
+        where TSource : struct, IColumnSamples
+    {
+        var driftLength = drift?.RowLength ?? 0;
+        long totalRejections = 0;
+        Parallel.For(firstRow, endRow,
+            localInit: () => (Lanes: new ColumnLanes(plan, drift), DriftRow: ArrayPool<float>.Shared.Rent(driftLength), Rejections: 0L),
+            body: (row, _, state) =>
+            {
+                var driftRow = state.DriftRow.AsSpan(0, driftLength);
+                drift?.Row(channel, row, driftRow);
+                state.Rejections += state.Lanes.Row(source, channel, row, min, scale, driftRow,
+                    sinks.Master.GetRow(channel, row), sinks.Reject.GetRow(0, row), sinks.Coverage.GetRow(0, row), sinks.StandardError.GetRow(channel, row));
+                return state;
+            },
+            localFinally: state =>
+            {
+                state.Lanes.Dispose();
+                ArrayPool<float>.Shared.Return(state.DriftRow);
                 Interlocked.Add(ref totalRejections, state.Rejections);
             });
         return Interlocked.Read(ref totalRejections);

@@ -339,7 +339,8 @@ test (Rosner, 1983), **written from the paper and not ported from another progra
 before it becomes what `BuildRejector` picks anywhere. The comet layer is the case to measure first: there a
 pixel can hold a star in several frames, which is the several-outliers case the test is built for
 ([comet-integration.md](comet-integration.md), "Rejection: the comet layer and the star layer want opposite
-thresholds").
+thresholds"). **The winsorized clip is none** (#3055, 2026-12-31): from 1.35 sigmas on it keeps exactly what the plain
+sigma clip keeps, because its sigma is a median deviation and does not feel where the outermost values are pulled to.
 
 ### I. Tile-pipelined integrator (`TianWen.Lib.Imaging.Stacking`)
 

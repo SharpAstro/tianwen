@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
@@ -49,6 +50,8 @@ internal sealed class FrameDrift
     private readonly float[][] _level;   // [channel][block], what the frames' drifts come to (BlockSurface.LevelOf)
     private readonly BlockGrid _grid;
     private readonly SkyClip? _clip;     // null where no frame stands off anywhere, or nothing is clipped
+    private readonly float[] _along;     // [x], how far a pixel's middle is from its first block column's middle to the second's
+    private readonly int[] _until;       // [block column], the first x whose first column comes after it
 
     private FrameDrift(float[][][] drift, float[][] level, BlockGrid grid, SkyClip? clip)
     {
@@ -56,6 +59,13 @@ internal sealed class FrameDrift
         _level = level;
         _grid = grid;
         _clip = clip;
+        _along = new float[grid.PictureWidth];
+        _until = new int[grid.Columns];
+        for (var x = 0; x < _along.Length; x++)
+        {
+            (var first, _, _along[x]) = grid.AcrossAt(x + 0.5f);
+            _until[first] = x + 1;
+        }
     }
 
     /// <summary>How long a span <see cref="Row"/> fills: every frame's drift at the block columns, then the level's.</summary>
@@ -326,6 +336,46 @@ internal sealed class FrameDrift
         static float At(ReadOnlySpan<float> values, int first, int second, float across)
             => values[first] + (across * (values[second] - values[first]));
     }
+
+    /// <summary>The same for the <paramref name="samples"/> of one <paramref name="frame"/>, from column <paramref name="x"/> of the row on.</summary>
+    internal void TakeOff(Span<float> samples, ReadOnlySpan<float> row, int frame, int x)
+    {
+        var values = row.Slice(frame * _grid.Columns, _grid.Columns);
+        for (int i = 0, end; i < samples.Length; i = end)
+        {
+            var (first, second, _) = _grid.AcrossAt(x + i + 0.5f);
+            end = Math.Min(samples.Length, _until[first] - x);
+            var part = samples[i..end];
+            var along = _along.AsSpan(x + i, part.Length);
+            var (start, step) = (values[first], values[second] - values[first]);
+            var at = 0;
+            for (; at <= part.Length - Vector<float>.Count; at += Vector<float>.Count)
+            {
+                (new Vector<float>(part[at..]) - (new Vector<float>(start) + (new Vector<float>(along[at..]) * step))).CopyTo(part[at..]);
+            }
+            for (; at < part.Length; at++)
+            {
+                part[at] -= start + (along[at] * step);
+            }
+        }
+    }
+
+    /// <summary>The level that <see cref="TakeOff(Span{float}, ReadOnlySpan{float}, int)"/> returns, for the columns from <paramref name="x"/> on.</summary>
+    internal void Levels(ReadOnlySpan<float> row, int x, Span<float> levels)
+    {
+        var values = row.Slice(_drift.Length * _grid.Columns, _grid.Columns);
+        for (var i = 0; i < levels.Length; i++)
+        {
+            var (first, second, along) = _grid.AcrossAt(x + i + 0.5f);
+            levels[i] = values[first] + (along * (values[second] - values[first]));
+        }
+    }
+
+    /// <summary>Whether any frame is left out anywhere.</summary>
+    internal bool LeavesSomeOut => _clip is not null;
+
+    /// <summary>Whether any frame is left out at (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    internal bool LeavesOut(int channel, int x, int y) => _clip?.LeavesOut(channel, x, y) ?? false;
 
     /// <inheritdoc cref="SkyClip.LeaveOut"/>
     internal int LeaveOut(Span<float> column, int channel, int x, int y) => _clip?.LeaveOut(column, channel, x, y) ?? 0;

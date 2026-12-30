@@ -1,5 +1,4 @@
 using System;
-using System.Numerics;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -10,12 +9,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// tail.
 /// </summary>
 /// <remarks>
-/// SIMD inner loop: keepMask doubles as a multiplicative weight, so the
-/// accumulator picks up <c>v * keep</c> per lane (kept entries contribute
-/// <c>v</c>, rejected contribute 0). NaN is treated as rejected; we
-/// recompute the effective count from <c>!isNaN(v) * keep</c> rather than
-/// from the mask alone so a frame with NaN borders (post-warp) doesn't
-/// inflate the divisor.
+/// The keep mask is a weight. NaN is treated as rejected: the effective count is that of the values that are there, so a frame with
+/// NaN borders (post-warp) doesn't inflate the divisor. After a clip that <see cref="ColumnLanes"/> knows, that takes the same mean of many columns at once.
 /// </remarks>
 public sealed class MeanCombiner : IPixelCombiner
 {
@@ -29,35 +24,16 @@ public sealed class MeanCombiner : IPixelCombiner
                 nameof(keepMask));
         }
 
-        var width = Vector<float>.Count;
-        var sumVec = Vector<float>.Zero;
-        var cntVec = Vector<float>.Zero;
-        var i = 0;
-        for (; i <= column.Length - width; i += width)
+        // In double and one after the other: in float the last digits went by how many values the processor adds at once.
+        var (sum, weight) = (0.0, 0.0);
+        for (var i = 0; i < column.Length; i++)
         {
-            var v = new Vector<float>(column[i..]);
-            var k = new Vector<float>(keepMask[i..]);
-            // NaN check: Vector.Equals(v, v) is true for non-NaN, false for NaN.
-            // ConditionalSelect(mask, ifTrue, ifFalse) on the comparison result
-            // zeros out NaN lanes for both the value AND the count contribution.
-            var notNaN = Vector.Equals(v, v); // -1 (true) for non-NaN, 0 for NaN
-            var notNaNF = Vector.ConditionalSelect(notNaN, Vector<float>.One, Vector<float>.Zero);
-            var effective = k * notNaNF;
-            // For NaN lanes we also need to zero v (NaN * 0 = NaN). Use ConditionalSelect again.
-            var safeV = Vector.ConditionalSelect(notNaN, v, Vector<float>.Zero);
-            sumVec += safeV * effective;
-            cntVec += effective;
+            if (!float.IsNaN(column[i]))
+            {
+                sum += (double)column[i] * keepMask[i];
+                weight += keepMask[i];
+            }
         }
-        var sum = Vector.Sum(sumVec);
-        var cnt = Vector.Sum(cntVec);
-        for (; i < column.Length; i++)
-        {
-            var v = column[i];
-            if (float.IsNaN(v)) continue;
-            var k = keepMask[i];
-            sum += v * k;
-            cnt += k;
-        }
-        return cnt > 0f ? sum / cnt : 0f;
+        return weight > 0.0 ? (float)(sum / weight) : 0f;
     }
 }
