@@ -106,6 +106,33 @@ public class SkyLevelTests(ITestOutputHelper output)
         (off.Max() - off.Min()).ShouldBeLessThan(0.01f, "where every photo reaches it is their mean, but for its height");
     }
 
+    /// <summary>
+    /// Under a bright sky the shading stands far over the noise, and the few photos of the one side lie too far off the many of the other to have a part in the level. Where they alone reach, their sky says how it goes on all the
+    /// same, less the bend that it has over the others' where all of them look. A cloud through two of them says nothing beside those.
+    /// </summary>
+    [Fact]
+    public void AFewPhotosWithoutAPartSayHowTheSkyGoesOn()
+    {
+        var random = new Random(31);
+        const int Aside = 14, Many = 12, Few = 4;
+        static float Shading(float x, float y) => 400f * (x + (0.5f * y) + (x * x) + (y * y));
+        var frames = Enumerable.Range(0, Many + Few + 2).Select(i =>
+        {
+            var (side, cloud) = (i < Many ? 1f : -1f, i < Many + Few ? (_, _) => 0f : Cloud(random, 3000f));
+            return Frame(random, 10f * i, (x, y) => (side * Shading(x, y)) + cloud(x, y), fromColumn: i < Many ? 0 : Aside, upToColumn: i < Many ? Columns - Aside : Columns);
+        }).ToArray();
+
+        var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        // Column by column off the sky of the many, which goes on where they end.
+        float[] off = [.. Enumerable.Range(0, Columns).Select(column => Enumerable.Range(0, Rows).Average(row => level[(row * Columns) + column] - Shading((column / (float)Columns) - 0.5f, (row / (float)Rows) - 0.5f)))];
+        var all = off[Aside..^Aside].Average();
+        var (inside, past) = (off[..^Aside].Max(o => Math.Abs(o - all)), off[^Aside..].Max(o => Math.Abs(o - all)));
+        output.WriteLine($"off the sky of the {Many} photos: {inside:F2} counts at the most where they are, {past:F2} where only the {Few} others and two in cloud reach");
+        inside.ShouldBeLessThan(0.2f * Noise);
+        past.ShouldBeLessThan(0.3f * Noise);
+    }
+
     // How much higher the level lies past a column than before it, by a line through the ten columns on either side.
     private static double JumpAt(float[] level, int column)
     {
