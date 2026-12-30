@@ -841,7 +841,7 @@ of 30 used to stay behind, over 1 GB, until something else made the collector lo
 | The longest of these stops | 46 ms | 22 ms | 28 ms |
 | Largest managed heap | 5.8 GB | 5.2 GB | 3.7 GB |
 
-All three made the same master, to the bit.
+All three made the same master, to the bit. The stacker as it was before the combining was made faster (#3046) made 41.8 GB of large arrays on that run, and its heap grew to 8.1 GB.
 
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and
