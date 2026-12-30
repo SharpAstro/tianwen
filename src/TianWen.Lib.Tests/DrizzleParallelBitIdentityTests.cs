@@ -35,7 +35,7 @@ public class DrizzleParallelBitIdentityTests
 
     public static TheoryData<string> Transforms => ["shift", "rotation", "flip", "half", "double"];
 
-    private static Matrix3x2 TransformFor(string name, int frame)
+    internal static Matrix3x2 TransformFor(string name, int frame)
     {
         var dither = Matrix3x2.CreateTranslation(0.37f * frame, 0.23f * frame);
         var centre = new Vector2(W / 2f, H / 2f);
@@ -51,7 +51,7 @@ public class DrizzleParallelBitIdentityTests
     }
 
     /// <summary>A canvas that holds every transformed frame, plus a margin the deposit must clip at.</summary>
-    private static (int CanvasW, int CanvasH) CanvasFor(string name, int frames)
+    internal static (int CanvasW, int CanvasH) CanvasFor(string name, int frames)
     {
         var maxX = 0f;
         var maxY = 0f;
@@ -69,7 +69,7 @@ public class DrizzleParallelBitIdentityTests
         return ((int)maxX - 3, (int)maxY - 3);
     }
 
-    private static Image Frame(int seed, int bayerX = 0, int bayerY = 0)
+    internal static Image Frame(int seed, int bayerX = 0, int bayerY = 0)
     {
         var rng = new Random(seed);
         var plane = new float[H, W];
@@ -424,7 +424,7 @@ public class DrizzleParallelBitIdentityTests
             Job(frames, null, cw, ch), [new DrizzleSubset([0, 2, 9], null)], ct));
     }
 
-    private static IntegrationJob Job(List<RawBayerFrame> frames, IPixelRejector? rejector, int cw, int ch)
+    internal static IntegrationJob Job(List<RawBayerFrame> frames, IPixelRejector? rejector, int cw, int ch)
     {
         static async IAsyncEnumerable<Image> NoWarped([EnumeratorCancellation] CancellationToken token)
         {

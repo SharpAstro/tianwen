@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What TianWen computes on a graphics card, with no window and no picture: the drizzle's two passes (docs/architecture/stacking-render-pipeline.md, "On a graphics card").
+
+    A project of its own for the reason TianWen.Devices.Native is one: whoever references TianWen.Lib does not get a Vulkan binding with it, and a host that wants its stacks added up on a card
+    references this and calls AddGraphicsCards(). It is not SdlVulkan.Renderer's either, which draws in a window and brings SDL along: the command line has no window.
+
+    The classes are internal and see TianWen.Lib's through InternalsVisibleTo. What a card does is the stacker's own arithmetic (DrizzleMath.cs, compiled by both), so in terms of trust this is a
+    part of the library, and only its delivery is separate.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>false</IsPackable>
+    <Platforms>AnyCPU</Platforms>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Vortice.Vulkan" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TianWen.Lib\TianWen.Lib.csproj" />
+    <InternalsVisibleTo Include="TianWen.Lib.Tests.Gpu" />
+  </ItemGroup>
+
+  <!-- The card's programs, made of Shaders/*.comp by tools/BakeShaders (its Program.cs says how it is run) and committed. That they were made of the
+       sources as they stand is CardProgramsAreBakedTests' to say. -->
+  <ItemGroup>
+    <None Remove="Shaders\spirv\*.spv" />
+    <EmbeddedResource Include="Shaders\spirv\*.spv">
+      <LogicalName>TianWen.Compute.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

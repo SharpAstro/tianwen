@@ -9,6 +9,7 @@ using TianWen.AI.Imaging.RcAstro;
 using TianWen.Cli;
 using TianWen.Cli.Plan;
 using TianWen.Cli.View;
+using TianWen.Compute;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.Imaging.Enhancement;
@@ -63,6 +64,8 @@ builder.Services
     // product is licensed, else TianWen's own model where the role has one.
     // AddRcAstroAi() calls AddTianWenAi() internally, so the in-house baseline stands.
     .AddRcAstroAi()
+    // What a drizzled stack is added up on where the computer has one (`stack --device`).
+    .AddGraphicsCards()
     // After the AI registration, so the gradient operation takes that call's corrector (GraXpert where installed).
     .AddWorkbench()
     .AddSingleton<IVirtualTerminal, VirtualTerminal>()
@@ -136,7 +139,8 @@ var rootCommand = new RootCommand
             services.GetRequiredService<TianWen.Lib.Devices.IExternal>(),
             // GetService, not GetRequiredService: --remove-stars is the only thing that needs it, and
             // a host with no AI backend must still be able to run an ordinary stack.
-            services.GetService<TianWen.Lib.Imaging.Enhancement.IStarRemover>()).Build(),
+            services.GetService<TianWen.Lib.Imaging.Enhancement.IStarRemover>(),
+            services.GetService<TianWen.Lib.Imaging.Stacking.IGraphicsCards>()).Build(),
         new CometSubCommand(consoleHost, services.GetRequiredService<ILogger<CometSubCommand>>()).Build(),
         new Command("planetary", "Planetary lucky-imaging tools: stack, sharpen, compose, de-rotate, measure and restore SER captures of Jupiter, Saturn and the Moon (#1276).")
         {

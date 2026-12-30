@@ -403,6 +403,12 @@ public sealed record StackingOptions(
     public long? MemoryBudgetBytes { get; init; }
 
     /// <summary>
+    /// What a drizzle's frames are added up on: the best graphics card where one will do, unless it is stated. <b>The masters are the same bytes on every device</b>, so it is never part of a workbench
+    /// step's key.
+    /// </summary>
+    public ComputeDevice Device { get; init; }
+
+    /// <summary>
     /// How many lights the measure pass works on at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>). Never a
     /// part of a result, so of no step's key either: the tests state it to show that.
     /// </summary>

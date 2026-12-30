@@ -342,6 +342,10 @@ project's existing CPU/GPU-mirror rule (CLAUDE.md), not a new one. Consequences:
   *fragment*-shader/display (render a quad to a window). Batch + live stacking need **offscreen
   compute** (storage buffers, multi-pass dispatch, no swapchain) so the CLI and the live path can
   use it without a window. Building that compute capability in `SdlVulkan.Renderer` is Phase 13.
+  Its base stands since 2026-12-30, in a project of its own, `TianWen.Compute`, so that the CLI carries no window library: the
+  deep-sky drizzle on a card, turned round into a gather, with its arithmetic written once for the processor and the card and
+  the same to the bit on both (`docs/architecture/stacking-render-pipeline.md`, "A drizzle on a graphics card"). What a card
+  rounds like a processor and what it does not, and how a driver is checked before it is used, is written down there.
 - **Three fallback tiers:** hardware GPU (speed) -> **CPU mirror** (guaranteed correctness +
   portability, no Vulkan) ; and the **software Vulkan renderer already used in CI** can run the real
   SPIR-V compute shaders headless to catch shader regressions (CPU-emulated, slow - a *validation*

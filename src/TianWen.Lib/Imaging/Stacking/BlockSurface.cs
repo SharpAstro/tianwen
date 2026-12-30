@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
@@ -10,16 +12,34 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <summary>A value per channel in every block of a <see cref="BlockGrid"/> (<c>[channel][block]</c>, none of them NaN), read anywhere on the picture.</summary>
 internal sealed class BlockSurface(float[][] values, BlockGrid grid)
 {
+    private readonly Vector2 _blocks = new(grid.Columns, grid.Rows);
+    private readonly Vector2 _blocksPerPixel = new(grid.Columns / (float)grid.PictureWidth, grid.Rows / (float)grid.PictureHeight);
+
+    /// <summary>The blocks, across and down.</summary>
+    public Vector2 Blocks => _blocks;
+
+    /// <summary>How many of them a pixel is, across and down.</summary>
+    public Vector2 BlocksPerPixel => _blocksPerPixel;
+
+    /// <summary>The values of <paramref name="channel"/>, block by block and row by row.</summary>
+    public ReadOnlySpan<float> Of(int channel) => values[channel];
+
     /// <summary>The value at (<paramref name="x"/>, <paramref name="y"/>), a pixel's own middle being its index.</summary>
-    public float At(int channel, float x, float y)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float At(int channel, float x, float y) => At(channel, new Vector2(x, y));
+
+    /// <summary>The value at <paramref name="at"/>, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float At(int channel, Vector2 at)
     {
-        var (column, nextColumn, across) = grid.AcrossAt(x + 0.5f);
-        var (row, nextRow, down) = grid.DownAt(y + 0.5f);
+        var among = DrizzleMath.amongBlocks(at, _blocksPerPixel, _blocks);
+        var before = DrizzleMath.blockBefore(among, _blocks);
+        var past = among - before;
+        // One column, or one row, has none after it: the same block is read twice, and how far past it counts nothing.
+        var first = ((int)before.Y * grid.Columns) + (int)before.X;
+        var (right, below) = (grid.Columns == 1 ? 0 : 1, grid.Rows == 1 ? 0 : grid.Columns);
         var channelValues = values[channel];
-        var (above, below) = (row * grid.Columns, nextRow * grid.Columns);
-        var top = channelValues[above + column] + (across * (channelValues[above + nextColumn] - channelValues[above + column]));
-        var bottom = channelValues[below + column] + (across * (channelValues[below + nextColumn] - channelValues[below + column]));
-        return top + (down * (bottom - top));
+        return DrizzleMath.between(channelValues[first], channelValues[first + right], channelValues[first + below], channelValues[first + below + right], past.X, past.Y);
     }
 
     /// <summary>Adds this, times <paramref name="scale"/>, to a picture's planes in place; a pixel that is NaN stays so.</summary>

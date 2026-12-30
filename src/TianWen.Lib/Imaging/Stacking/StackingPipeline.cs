@@ -65,8 +65,32 @@ public sealed partial class StackingPipeline(
     Enhancement.SharpenPipeline? sharpenPipeline = null,
     IProgress<Enhancement.EnhanceProgress>? enhanceProgress = null,
     Enhancement.IStarRemover? starRemover = null,
-    IExternal? external = null)
+    IExternal? external = null,
+    IGraphicsCards? graphicsCards = null)
 {
+    /// <summary>
+    /// The graphics card that adds a drizzle up (<see cref="StackingOptions.Device"/>); null leaves it to the processor. One that was asked for and is not there ends the stack, for somebody
+    /// wanted to know.
+    /// </summary>
+    private IGraphicsCard? CardForADrizzle()
+    {
+        if (options.Device.Kind == ComputeDeviceKind.Processor)
+        {
+            return null;
+        }
+        var whyNot = "nothing here computes on graphics cards";
+        if (graphicsCards is not null && graphicsCards.TryChoose(options.Device, out var card, out whyNot))
+        {
+            return card;
+        }
+        if (options.Device.Kind == ComputeDeviceKind.Card)
+        {
+            throw new InvalidOperationException($"device {options.Device}: {whyNot}");
+        }
+        logger.LogInformation("  [drizzle] added up by the processor: {WhyNot}", whyNot);
+        return null;
+    }
+
     /// <summary>
     /// Picks a pixel rejector for the integration step based on frame
     /// count. Defaults from the manual test against the SoL dataset:
@@ -2331,7 +2355,15 @@ public sealed partial class StackingPipeline(
                 // mask is also PROVENANCE, written beside the master, and gating provenance on which
                 // strategy happened to run is how a fact about the sensor goes missing.
                 BadPixelMask: badPixelMask,
-                Logger: logger);
+                Logger: logger)
+            {
+                Card = isStreamingDrizzle ? CardForADrizzle() : null,
+                CardOnly = options.Device.Kind == ComputeDeviceKind.Card,
+            };
+            if (options.Device.Kind == ComputeDeviceKind.Card && !isStreamingDrizzle)
+            {
+                logger.LogWarning("  [strategy] {Kind} computes on the processor alone, so nothing of this stack is done on {Device}", selection.Chosen.Kind, options.Device);
+            }
 
             // index i in Integrator's frame list is matched[i] here, so a normalized dump can be
             // named after its light rather than numbered.

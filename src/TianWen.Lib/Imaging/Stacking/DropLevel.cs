@@ -32,10 +32,12 @@ internal readonly struct AlreadyLevel : IDropLevel
 /// </remarks>
 internal readonly struct OntoTheLevel(CfaLevel whole, LocalSky? sky) : IDropLevel
 {
+    /// <summary>What puts the whole frame's colours on the stack's level.</summary>
+    public CfaLevel Whole => whole;
+
+    /// <summary>The frame's own sky, taken off place by place; null takes off none.</summary>
+    public LocalSky? Sky => sky;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float Of(float value, int place, Vector2 at)
-    {
-        var level = whole.Of(value, place);
-        return sky is null ? level : level - sky.At(place, at);
-    }
+    public float Of(float value, int place, Vector2 at) => sky is null ? whole.Of(value, place) : whole.Of(value, place, sky.At(place, at));
 }

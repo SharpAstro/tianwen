@@ -8,6 +8,7 @@ using TianWen.Lib.Geometry;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -266,8 +267,45 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             throw new ArgumentException("No drizzle targets to integrate.", nameof(subsets));
         }
 
-        var pixfrac = options.Pixfrac;
-        var halfP = pixfrac * 0.5f;
+        var halfP = options.Pixfrac * 0.5f;
+        DrizzleClip?[] clips = [.. subsets.Select(static subset => DrizzleClip.From(subset.Rejector))];
+        if (job.Card is { } card)
+        {
+            if (card.TryDrizzle(canvasW, canvasH, halfP, clips, out var whyNot) is { } onTheCard)
+            {
+                using (onTheCard)
+                {
+                    try
+                    {
+                        job.Logger?.LogInformation("  [drizzle] added up on {Card}", card.Name);
+                        return await AddUpAsync(job, frameAt, subsets, clips, onTheCard, ct);
+                    }
+                    catch (DrizzleAdderException ex) when (!job.CardOnly)
+                    {
+                        job.Logger?.LogWarning(ex, "  [drizzle] {Card} gave up, so the processor starts over", card.Name);
+                    }
+                }
+            }
+            else if (job.CardOnly)
+            {
+                throw new InvalidOperationException($"{card.Name} cannot add this stack up: {whyNot}");
+            }
+            else
+            {
+                job.Logger?.LogInformation("  [drizzle] added up by the processor: {Card} has {WhyNot}", card.Name, whyNot);
+            }
+        }
+
+        using var processor = new ProcessorDrizzle(canvasW, canvasH, halfP, clips);
+        return await AddUpAsync(job, frameAt, subsets, clips, processor, ct);
+    }
+
+    /// <summary>The two passes over the frames, whoever adds them up.</summary>
+    private static async Task<ImmutableArray<IntegrationResult>> AddUpAsync(
+        IntegrationJob job, Func<int, CancellationToken, Task<RawBayerFrame>> frameAt, IReadOnlyList<DrizzleSubset> subsets, DrizzleClip?[] clips, IDrizzleAdder adder, CancellationToken ct)
+    {
+        var options = job.DrizzleOptions ?? new DrizzleOptions();
+        var (canvasW, canvasH) = (job.CanvasWidth, job.CanvasHeight);
         // Per-frame, per-CFA-COLOUR normalisation -- the same mechanism every other integration
         // strategy applies (Integrator / TilePipelinedStrategy normalise each of a debayered frame's
         // R/G/B planes independently via Normalizer.ComputeStats' per-ChannelCount loop), now here
@@ -303,8 +341,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // wiring a multi-channel mask onto a Bayer drizzle producer
         // either have a bug or are mosaicking. Either way, channel 0 is
         // the right read for our raw CFA input.
-        var badPixelMask = job.BadPixelMask is { Length: > 0 } m ? m[0] : default;
-        var hasBadPixelMask = job.BadPixelMask is { Length: > 0 };
+        BitMatrix? defects = job.BadPixelMask is { Length: > 0 } masks ? masks[0] : null;
 
         // Outlier rejection, from the rejector the pipeline built for each target. Drizzle used to
         // ignore it ("no kappa-sigma rejection by design", on the grounds that coverage weight is the
@@ -317,10 +354,10 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         var targets = new Target[subsets.Count];
         for (var t = 0; t < targets.Length; t++)
         {
-            targets[t] = new Target(t, subsets[t], canvasH, canvasW);
+            targets[t] = new Target(t, subsets[t], clips[t]);
         }
 
-        var anyClip = false;
+        var shares = new List<DrizzleShare>(targets.Length);
         var frameIndex = 0;
         // A tick per frame in each pass, so the strip moves through a drizzle as it does through the staged strategies.
         var swStrat = Stopwatch.StartNew();
@@ -344,35 +381,19 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             {
                 skies.Add(sky);
             }
-            var level = levels[frameIndex] = new OntoTheLevel(read.Whole, sky);
-            foreach (var target in targets)
+            levels[frameIndex] = new OntoTheLevel(read.Whole, sky);
+            shares.Clear();
+            for (var t = 0; t < targets.Length; t++)
             {
-                if (!target.Takes(frameIndex))
+                if (targets[t].Takes(frameIndex))
                 {
-                    continue;
-                }
-
-                target.Observe(frame);
-                if (target.Moments is { } moments)
-                {
-                    anyClip = true;
-                    DrizzleKernel.IterateAndAccumulateMomentsParallel(
-                        frame.RawCfa, level, frame.TransformToCanvas, PatternOf(frame), halfP, moments,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.ColourShifts);
-                }
-                else
-                {
-                    // Full-canvas deposit: iterate the entire source frame, accumulate into the
-                    // full-canvas flux/weight planes. The kernel handles the chunked hot-pixel-mask
-                    // fast path internally so the streaming drizzle and the tile-pipelined variant
-                    // share one deposit implementation -- a previous version inlined the loop here and
-                    // diverged subtly from the half-pixel convention in the warp path, producing
-                    // dumbbell stars in combined-pier-flip output.
-                    DrizzleKernel.IterateAndDepositParallel(
-                        frame.RawCfa, level, frame.TransformToCanvas, PatternOf(frame), halfP, target.Flux, target.Weight,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.ColourShifts);
+                    targets[t].Observe(frame);
+                    shares.Add(new DrizzleShare(t, clips[t] is null ? DrizzleSums.Everything : DrizzleSums.Moments, defects));
                 }
             }
+            // The whole frame over the whole canvas. The kernel handles the chunked hot-pixel-mask fast path internally so the streaming drizzle and the tile-pipelined variant share one deposit
+            // implementation -- a previous version inlined the loop here and diverged subtly from the half-pixel convention in the warp path, producing dumbbell stars in combined-pier-flip output.
+            adder.Add(Added(frame, frameIndex), shares);
 
             frameIndex++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frameIndex, n, swStrat.Elapsed));
@@ -383,11 +404,11 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             target.EndPass(frameIndex);
         }
 
-        if (anyClip)
+        if (Array.Exists(clips, static clip => clip is not null))
         {
+            adder.EndMoments();
             foreach (var target in targets)
             {
-                target.Moments?.ComputeSlope();
                 target.ReadBlocked(skies);
             }
             frameIndex = 0;
@@ -395,44 +416,39 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             await foreach (var frame in SideBySide.SelectAsync(stream, atOnce, frameAt, ct))
             {
                 ct.ThrowIfCancellationRequested();
-                foreach (var target in targets)
+                shares.Clear();
+                for (var t = 0; t < targets.Length; t++)
                 {
-                    if (!target.Takes(frameIndex) || target.Moments is not { } moments || target.Clip is not { } clip)
+                    if (!targets[t].Takes(frameIndex) || clips[t] is null)
                     {
                         continue;
                     }
 
                     // Where something stands before this frame's sky, none of it (SkyClip): its photosites there are masked.
-                    var blocked = target.Blocked is { } sky && sky.Touches(target.At)
-                        ? skies[frameIndex].LeftOut(frame.RawCfa, sky, target.At, hasBadPixelMask ? badPixelMask : null)
-                        : (BitMatrix?)null;
-                    var (rejected, total) = DrizzleKernel.IterateAndDepositClippedParallel(
-                        frame.RawCfa, levels[frameIndex], frame.TransformToCanvas, PatternOf(frame), halfP, moments, clip, target.Flux, target.Weight,
-                        canvasW, canvasH, blocked ?? badPixelMask, hasBadPixelMask || blocked is not null, target.Scatter, frame.ColourShifts);
-                    target.RejectedDeposits += rejected;
-                    target.TotalDeposits += total;
+                    var blocked = targets[t].Blocked is { } sky && sky.Touches(targets[t].At)
+                        ? skies[frameIndex].LeftOut(frame.RawCfa, sky, targets[t].At, defects)
+                        : defects;
+                    shares.Add(new DrizzleShare(t, DrizzleSums.Clipped, blocked));
+                }
+                if (shares.Count > 0)
+                {
+                    adder.Add(Added(frame, frameIndex), shares);
                 }
 
                 frameIndex++;
                 job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, frameIndex, n, swStrat.Elapsed));
             }
-
-            foreach (var target in targets)
-            {
-                if (target.Blocked is not null)
-                {
-                    target.Moments?.FillEmpty(target.Flux, target.Weight);
-                }
-            }
         }
 
         job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Finalizing, 0, 1, swStrat.Elapsed));
         var results = ImmutableArray.CreateBuilder<IntegrationResult>(targets.Length);
-        foreach (var target in targets)
+        for (var t = 0; t < targets.Length; t++)
         {
-            results.Add(target.Finalise(applyNormalization, canvasW, canvasH, skies));
+            results.Add(targets[t].Finalise(adder.End(t), applyNormalization, canvasW, canvasH, skies));
         }
         return results.MoveToImmutable();
+
+        DrizzleFrame Added(RawBayerFrame frame, int index) => new(frame.RawCfa, levels[index], frame.TransformToCanvas, PatternOf(frame), frame.ColourShifts);
 
         // One frame loaded, and what the first pass reads off it: how its colours come onto the stack's level, and its own sky
         // place by place. It looks at no other frame, so several are read at once.
@@ -492,7 +508,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
     /// <summary>One integration of a fused run: its accumulators, statistics, clip, and first-frame
     /// metadata, exactly the state <see cref="RunAsync"/> keeps for its one integration.</summary>
-    private sealed class Target(int index, DrizzleSubset subset, int canvasH, int canvasW)
+    private sealed class Target(int index, DrizzleSubset subset, DrizzleClip? clip)
     {
         private readonly ImmutableArray<int> _frames = subset.Frames;
         private int _cursor;
@@ -504,24 +520,6 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         private float _sourcePedestal;
         private int _frameCount;
 
-        // Paired-plane accumulator: per-channel flux sum + per-channel
-        // coverage-weight sum. The final master cell value is flux/weight;
-        // cells with weight=0 land as NaN to mark uncovered regions.
-        // 3 channels (R, G, B) baked in -- drizzle on a non-RGGB sensor
-        // isn't meaningful and is gated out upstream.
-        public float[][,] Flux { get; } = [new float[canvasH, canvasW], new float[canvasH, canvasW], new float[canvasH, canvasW]];
-
-        public float[][,] Weight { get; } = [new float[canvasH, canvasW], new float[canvasH, canvasW], new float[canvasH, canvasW]];
-
-        public DrizzleClip? Clip { get; } = DrizzleClip.From(subset.Rejector);
-
-        public DrizzleMoments? Moments { get; } = DrizzleClip.From(subset.Rejector) is null ? null : new DrizzleMoments(3, canvasH, canvasW);
-
-        /// <summary>What the clipped deposit adds for the master's standard error; only a rejecting drizzle has the
-        /// statistics pass it is centred on, so an unclipped one (under five frames, which drizzle never runs at)
-        /// reports none.</summary>
-        public DrizzleScatter? Scatter { get; } = DrizzleClip.From(subset.Rejector) is null ? null : new DrizzleScatter(3, canvasH, canvasW);
-
         /// <summary>Where this target's own frames are left out because something stands before their sky, or null for nowhere.</summary>
         public SkyClip? Blocked { get; private set; }
 
@@ -530,14 +528,10 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
         /// <summary>Reads <see cref="Blocked"/> off every streamed frame's local sky, at the clip's own thresholds.</summary>
         public void ReadBlocked(IReadOnlyList<LocalSky> skies)
-            => Blocked = Clip is { } clip && skies.Count > 0 ? LocalSky.ClipOf(skies, Own(skies.Count), clip.LowSigma, clip.HighSigma) : null;
+            => Blocked = clip is { } test && skies.Count > 0 ? LocalSky.ClipOf(skies, Own(skies.Count), test.LowSigma, test.HighSigma) : null;
 
         /// <summary>The streamed frames that are this target's, of <paramref name="streamed"/>.</summary>
         private IReadOnlyList<int> Own(int streamed) => _frames.IsDefault ? [.. Enumerable.Range(0, streamed)] : _frames;
-
-        public long RejectedDeposits { get; set; }
-
-        public long TotalDeposits { get; set; }
 
         /// <summary>Whether frame <paramref name="frameIndex"/> of the stream belongs to this target.
         /// Called once per frame, in stream order.</summary>
@@ -590,10 +584,18 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             _taken = 0;
         }
 
-        /// <summary>The target's master; <paramref name="skies"/> are the streamed frames' local skies (empty where they were
+        /// <summary>The target's master, made of <paramref name="planes"/> in place; <paramref name="skies"/> are the streamed frames' local skies (empty where they were
         /// not levelled); what this target's own frames' come to is given back to it.</summary>
-        public IntegrationResult Finalise(bool applyNormalization, int canvasW, int canvasH, IReadOnlyList<LocalSky> skies)
+        public IntegrationResult Finalise(DrizzlePlanes planes, bool applyNormalization, int canvasW, int canvasH, IReadOnlyList<LocalSky> skies)
         {
+            // Per-channel flux sum + per-channel coverage-weight sum. The final master cell value is flux/weight;
+            // cells with weight=0 land as NaN to mark uncovered regions. 3 channels (R, G, B) baked in -- drizzle
+            // on a non-RGGB sensor isn't meaningful and is gated out upstream.
+            var (flux, weight) = (planes.Flux, planes.Weight);
+            if (Blocked is not null)
+            {
+                planes.Moments?.FillEmpty(flux, weight);
+            }
             if (_frameCount == 0 || _refMeta is not { } refMeta)
             {
                 throw new InvalidOperationException($"DrizzleStrategy received zero frames for target {index}.");
@@ -611,17 +613,19 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 : _sourceMaxValue > 0f ? 1f / _sourceMaxValue : 1f;
             var totalCells = (long)canvasH * canvasW * 3;
             // Before the divide, which turns the kept flux into the master in place: the error needs the kept sums.
-            var standardError = Scatter is { } scatter
-                ? StandardErrorPlane.FromPlanes(scatter.StandardError(Weight, invMax), refMeta)
+            // Only a rejecting drizzle has the statistics pass that its scatter is centred on, so an unclipped one (under
+            // five frames, which drizzle never runs at) reports none.
+            var standardError = planes.Scatter is { } scatter
+                ? StandardErrorPlane.FromPlanes(scatter.StandardError(weight, invMax), refMeta)
                 : null;
-            var coveredCells = DrizzleKernel.FinaliseDivide(Flux, Weight, invMax, canvasH, canvasW);
+            var coveredCells = DrizzleKernel.FinaliseDivide(flux, weight, invMax, canvasH, canvasW);
             if (skies.Count > 0)
             {
-                LocalSky.LevelOf(skies, Own(skies.Count)).AddTo(Flux, invMax);
+                LocalSky.LevelOf(skies, Own(skies.Count)).AddTo(flux, invMax);
             }
 
             var master = IntegratedMaster.Labelled(new Image(
-                data: Flux,
+                data: flux,
                 bitDepth: BitDepth.Float32,
                 maxValue: 1.0f,
                 minValue: 0f,
@@ -634,7 +638,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             // weight by the number of frames here -- the raw weight sum is
             // more informative for QA (a cell with weight=10.0 saw 10 unit-
             // drops; weight<1.0 is suspiciously under-covered).
-            var coverageMap = CoveragePlane.FromDrizzleWeights(Weight, refMeta);
+            var coverageMap = CoveragePlane.FromDrizzleWeights(weight, refMeta);
 
             // Drizzle's outlier rejection is per SAMPLE, not per output cell (see DrizzleClip), so it
             // has no per-cell rejection fraction to put here and reports its count separately
@@ -659,8 +663,8 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 MeanRejectionRate: (double)uncovered / totalCells)
             {
                 Coverage = coverageMap,
-                DrizzleRejectedDeposits = RejectedDeposits,
-                DrizzleTotalDeposits = TotalDeposits,
+                DrizzleRejectedDeposits = planes.LeftOut,
+                DrizzleTotalDeposits = planes.Judged,
                 StandardError = standardError,
             };
         }

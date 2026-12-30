@@ -993,11 +993,19 @@ formed as they are with one frame at a time, to the bit. What it rests on:
   are kept from the first pass, so the second one only loads its frames.
 
 **Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
-every time. `RobustPlane` looks for a median where the last one lay (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside
-it, and the middle one of these is found by moving a limit, two or three times, until as many lie under it as should. Nothing there makes a processor guess at a value, which was most of the
-time as long as the picked ones were sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
-order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
-that loop).
+every time.
+
+- **They are made eight photosites at a time, in single precision** (`RobustPlane`, `PlaneSamples`). Each step fits what the plane before it leaves of the values, so what one step rounds off the next
+  one finds: on a drawn frame of 9 megapixels the skies lie two hundred-thousandths of their own noise from those in double precision on average, and under a hundredth in the worst of 9112.
+- **Each sum is eight partial sums**, a photosite going to the one of its number modulo eight, added up in one order whatever a processor's vectors hold. So a sky is the same on every computer
+  (`RobustPlaneTests` holds the fit as a plain loop, to the bit).
+- **Which photosites a block has is worked out for a whole row at once** (`LocalSky.BlockSamples`): every second one of a frame's row is of one place in the pattern, and those lie evenly on a
+  straight line on the canvas, so the block has them from a first to a last one. Until then every photosite was placed and asked by itself.
+- **A median is looked for where the last one lay** (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside it, and the middle one of these
+  is found by moving a limit, two or three times, until as many lie under it as should. Nothing there makes a processor guess at a value, which was most of the time as long as the picked ones
+  were sorted by. Where the median proves to lie elsewhere, all of the values are; what is remembered says how soon a fit is done and never what it comes to.
+
+One core of a laptop (Snapdragon X, 9 megapixels) reads a frame's sky in 170 ms, where the plain loops took 860. That is why the sky is not read on the graphics card.
 
 **A mosaic's three medians are counted, not sorted** (`MosaicMedians`): a float's bits are a whole number in the order of the floats, so one way through the photosites counts them by its first
 18 bits, which says where each colour's middle lies to a five hundredth of its value, and a second way counts the few that lie there by the rest. One thread does it in a quarter of the time that
@@ -1006,6 +1014,36 @@ three took to sort one colour each, and the medians are `MedianFast`'s to the bi
 The tile strategy still writes a levelled plane, for it reads a cached frame once for every strip, and the two are held together to the byte. Pinned by
 `FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime` (the last frame of each four is ready first, and it alone has a steep patch) and
 `AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore`.
+
+### A drizzle on a graphics card (2026-12-30)
+
+`DrizzleStrategy` hands every frame to an `IDrizzleAdder`: the processor (`ProcessorDrizzle`, `DrizzleKernel` on all cores) or a graphics card in its place (`CardDrizzle`, in the project
+`TianWen.Compute`). **Whoever adds up, the sums are the same to the bit**, so the device is no setting of a step and in no step's key, and a card that gives up in the middle leaves the stack to
+the processor, which starts over. `StackingOptions.Device` says which (`tianwen stack --device`, in RC-Astro's words: `auto`, `cpu`, `gpu`, `gpu1`, or a part of a card's name); `auto` is the best
+card that will do, and a card that was asked for by name is never replaced without a word.
+
+**The arithmetic is written once** (`DrizzleMath.cs`): compiled by C# as it stands, and by the shader compiler once `tools/BakeShaders` has taken away the class around it. It keeps to what a card
+rounds exactly as a processor does (adding, subtracting, multiplying, floor, ceil, comparing) and so has no division, no root and nothing in double. What the card has of its own is the way
+round: the processor takes photosite after photosite and adds each to the cells that its drop reaches, and on the card every cell looks for the photosites that reach it
+(`Shaders/drizzle.glsl`), row by row as the frame has them, which is the order in which the processor's loop comes by the cell too.
+
+Four things it rests on, each learnt the hard way:
+
+- **Every product that something is added to is written `product(a, b)`.** A card works out a * b + c with one rounding instead of two where its driver sees both. Vulkan has a mark that forbids it
+  (`NoContraction`, GLSL's `precise`), and the driver of a GTX 1070 ignores it: 78 % of the first pass's sums had another last digit, marked or not. So a product passes through an integer
+  operation with a number that is 0, which the driver cannot know, before anything is added to it. That costs no time that could be measured. In C# `product(a, b)` is `a * b`, which .NET never merges.
+- **A driver is not taken at its word.** `CardCheck` adds six small frames up on both, once per process and card, and compares every number of every sum. A card with one that differs is not used. The log names it and says why, also where `auto` takes another card. A card that does not finish a piece of work within 60 s has given up, as one that was reset has (`Card.Answered`: a timed-out wait is a result above zero, which `CheckResult` lets pass).
+- **What needs a division is the processor's.** A cell's mean and its slope are quotients, and are worked out between the passes, from the sums, and sent back.
+- **Programs find their memory by address** (`bufferDeviceAddress`, Vulkan 1.2). A bound buffer may be 134 MB on the Adreno of a Surface laptop, and one plane of sums of 9 megapixels has 111; past
+  the limit the trial's sums were garbage and nothing said so.
+
+A card needs 120 bytes for each cell of the canvas and target, and two frames: 1.2 GB for 9 megapixels, 3.3 GB for 26. One with less free leaves the stack to the processor.
+
+**What changed when the arithmetic did.** The outlier test was in double, with a division and a root (`DrizzleClip.Keeps`), and a photosite's place came from `Vector2.Transform`, which merges. On
+24 real frames of 9 megapixels, 1,090,750 contributions of 868 million are left out where 1,090,753 were. 141 of 27.7 million values moved by more than a tenth of their noise. 38 of them are cells of one
+or two contributions at the canvas's edge, which have no noise to speak of and moved by 2 in ten million. In each of the other 103 one contribution lay within a thousandth of the line between
+kept and left out, most within a ten-thousandth, and fell to its other side; they lie singly over the picture, and none moved by more than its own noise. Held against sums in double, the old test and the new are
+wrong equally often (`DrizzleMathTests`).
 
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
 (`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master

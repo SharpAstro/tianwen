@@ -7,6 +7,7 @@ using SdlVulkan.Renderer;
 using SharpAstro.AppShell;
 using TianWen.AI.Imaging;
 using TianWen.AI.Imaging.RcAstro;
+using TianWen.Compute;
 using TianWen.Lib;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
@@ -31,6 +32,8 @@ services
     .AddFitsViewer()
     .AddExternal()
     .AddAstrometry()
+    // What a drizzled stack is added up on where the computer has one.
+    .AddGraphicsCards()
     // The enhancers the workbench's enhance steps run on, then the operations (AddWorkbench says why it comes after).
     .AddRcAstroAi()
     .AddWorkbench()

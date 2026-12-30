@@ -1,0 +1,35 @@
+#version 460
+//! include drizzle.glsl
+
+// The second pass: a contribution that stays, judged against the others in its cell, goes into the picture and into its standard error.
+vec3 sums;
+vec2 guide;
+float kept[5];
+uint leftOut = 0u, judged = 0u;
+void start(int colour, int cell) {
+    int at = 9 * cell + 3 * colour;
+    sums = vec3(s.sums.v[at], s.sums.v[at + 1], s.sums.v[at + 2]);
+    at = 6 * cell + 2 * colour;
+    guide = vec2(s.guide.v[at], s.guide.v[at + 1]);
+    at = 15 * cell + 5 * colour;
+    for (int i = 0; i < 5; i++) kept[i] = s.kept.v[at + i];
+}
+void add(float value, float area) {
+    judged++;
+    if (!keeps(value, area, sums.x, sums.y, sums.z, guide.x, s.lowSigma, s.highSigma, s.minOthers, s.slopeScale)) { leftOut++; return; }
+    float off = value - guide.y;
+    float weighted = product(area, off);
+    kept[0] += product(value, area);
+    kept[1] += area;
+    kept[2] += product(area, area);
+    kept[3] += weighted;
+    kept[4] += product(weighted, off);
+}
+void finish(int colour, int cell) {
+    int at = 15 * cell + 5 * colour;
+    for (int i = 0; i < 5; i++) s.kept.v[at + i] = kept[i];
+}
+void done() {
+    if (leftOut != 0u) atomicAdd(s.counts.leftOut, leftOut);
+    if (judged != 0u) atomicAdd(s.counts.judged, judged);
+}
