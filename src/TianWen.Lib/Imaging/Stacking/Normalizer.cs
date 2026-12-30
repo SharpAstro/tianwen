@@ -355,8 +355,8 @@ public static class Normalizer
     /// normalised one, which is <see cref="TilePipelinedDrizzleStrategy"/> caching every calibrated
     /// frame for the whole run: the copy there was a whole plane per frame (about 36 MB at 3008
     /// squared), garbage the moment the normalised frame replaced the calibrated one.
-    /// <see cref="DrizzleStrategy"/> keeps <see cref="ApplyCfa"/>, because its frames arrive from a
-    /// producer whose record states no hand-over.</para>
+    /// <see cref="DrizzleStrategy"/> writes neither: it reads each frame once a pass, and puts every
+    /// photosite on the level as it deposits it (<see cref="OntoTheLevel"/>).</para>
     /// <para>In place is safe because the colours are disjoint photosites and each write reads only
     /// the photosite it replaces, after the statistics were taken.</para>
     /// <para>The channel's buffer is deliberately NOT carried onto the result, as in

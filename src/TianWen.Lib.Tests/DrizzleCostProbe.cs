@@ -14,10 +14,10 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Where a rejecting drizzle's time goes, per frame, on real lights: the load, the calibration, the
-/// per-colour sky offset, the sky place by place (read in the first pass, taken off in both), and each of
-/// the three deposit kernels (plain, moments, clipped). The dataset bake streams every pass from the raw
-/// lights on the archive disk, so a pass is load + calibrate + offset + sky + kernel, and the question is
-/// which of those a faster rejection has to attack.
+/// medians of its colours, its sky read place by place, and each of the three deposit kernels (plain,
+/// moments, clipped), which put a photosite on the stack's level and take its sky off as they go. Both
+/// passes load every light from its disk, so the first is load + calibrate + medians + sky + moments and the
+/// second load + calibrate + clipped, and the question is which of those a faster rejection has to attack.
 /// </summary>
 /// <remarks>
 /// <para>Set <c>TIANWEN_DRIZZLE_COST_PROBE</c> to a folder of RGGB lights (the first
@@ -55,7 +55,6 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         var canvasH = h + (2 * Margin);
         const float HalfP = 0.5f;
         var clip = new DrizzleClip(3f, 5f);
-        var sourceRect = new PixelRect(0, 0, w, h);
 
         Matrix3x2 TransformFor(int i)
             => Matrix3x2.CreateRotation(0.0035f, new Vector2(w / 2f, h / 2f))
@@ -64,18 +63,11 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         var load = new Stopwatch();
         var calibrate = new Stopwatch();
         var median = new Stopwatch();
-        var offset = new Stopwatch();
         var readSky = new Stopwatch();
-        var takeOff = new Stopwatch();
-        var plain = new Stopwatch();
-        var momentsWatch = new Stopwatch();
-        var clipped = new Stopwatch();
         Normalizer.CfaNormalizationStats? reference = null;
 
-        var flux = NewPlanes(canvasH, canvasW);
-        var weight = NewPlanes(canvasH, canvasW);
-        var moments = new DrizzleMoments(3, canvasH, canvasW);
         var prepared = new Image[frames.Count];
+        var levels = new OntoTheLevel[frames.Count];
         var steep = new LocalSky.SteepBlocks();
 
         for (var i = 0; i < frames.Count; i++)
@@ -92,47 +84,15 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
             var stats = Normalizer.ComputeCfaStats(calibrated);
             median.Stop();
             reference ??= stats;
-            offset.Start();
-            var shifted = Normalizer.OffsetCfaToReference(calibrated, stats, reference);
-            offset.Stop();
+            var whole = CfaLevel.OnReference(stats, reference, pattern);
 
             readSky.Start();
-            var sky = LocalSky.Measure(shifted, pattern, TransformFor(i), default, canvasW, canvasH, steep);
+            var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, TransformFor(i), default, canvasW, canvasH), steep);
             readSky.Stop();
-            takeOff.Start();
-            shifted = sky.TakeOffInPlace(shifted);
-            takeOff.Stop();
-            prepared[i] = shifted;
-
-            plain.Start();
-            DrizzleKernel.IterateAndDeposit(shifted, TransformFor(i), pattern, HalfP, flux, weight,
-                0, canvasW, 0, canvasH, sourceRect, default, false);
-            plain.Stop();
-
-            momentsWatch.Start();
-            DrizzleKernel.IterateAndAccumulateMoments(shifted, TransformFor(i), pattern, HalfP, moments,
-                0, canvasW, 0, canvasH, sourceRect, default, false);
-            momentsWatch.Stop();
+            levels[i] = new OntoTheLevel(whole, sky);
+            prepared[i] = calibrated;
         }
 
-        var slope = Stopwatch.StartNew();
-        moments.ComputeSlope();
-        slope.Stop();
-
-        var clippedFlux = NewPlanes(canvasH, canvasW);
-        var clippedWeight = NewPlanes(canvasH, canvasW);
-        long rejected = 0, total = 0;
-        for (var i = 0; i < frames.Count; i++)
-        {
-            clipped.Start();
-            var (r, t) = DrizzleKernel.IterateAndDepositClipped(prepared[i], TransformFor(i), pattern, HalfP, moments, clip,
-                clippedFlux, clippedWeight, 0, canvasW, 0, canvasH, sourceRect, default, false);
-            clipped.Stop();
-            rejected += r;
-            total += t;
-        }
-
-        // The parallel kernels on the same prepared frames, into fresh accumulators.
         var pPlain = new Stopwatch();
         var pMoments = new Stopwatch();
         var pClipped = new Stopwatch();
@@ -142,11 +102,11 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         for (var i = 0; i < frames.Count; i++)
         {
             pPlain.Start();
-            DrizzleKernel.IterateAndDepositParallel(prepared[i], TransformFor(i), pattern, HalfP, pFlux, pWeight,
+            DrizzleKernel.IterateAndDepositParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pFlux, pWeight,
                 canvasW, canvasH, default, false);
             pPlain.Stop();
             pMoments.Start();
-            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], TransformFor(i), pattern, HalfP, pMomentsPlanes,
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pMomentsPlanes,
                 canvasW, canvasH, default, false);
             pMoments.Stop();
         }
@@ -155,12 +115,16 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         pSlope.Stop();
         var pcFlux = NewPlanes(canvasH, canvasW);
         var pcWeight = NewPlanes(canvasH, canvasW);
+        var scatter = new DrizzleScatter(3, canvasH, canvasW);
+        long rejected = 0, total = 0;
         for (var i = 0; i < frames.Count; i++)
         {
             pClipped.Start();
-            DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], TransformFor(i), pattern, HalfP, pMomentsPlanes, clip,
-                pcFlux, pcWeight, canvasW, canvasH, default, false);
+            var (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pMomentsPlanes, clip,
+                pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
             pClipped.Stop();
+            rejected += r;
+            total += t;
         }
         output.WriteLine($"parallel, {Environment.ProcessorCount} cores, ms/frame: plain {pPlain.Elapsed.TotalMilliseconds / frames.Count:F0}, " +
                          $"moments {pMoments.Elapsed.TotalMilliseconds / frames.Count:F0}, clipped {pClipped.Elapsed.TotalMilliseconds / frames.Count:F0}; " +
@@ -176,26 +140,12 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         output.WriteLine($"warm reload (file cache): {warmLoad.Elapsed.TotalMilliseconds / (frames.Count - 1):F0} ms/frame");
 
         double PerFrame(Stopwatch s) => s.Elapsed.TotalMilliseconds / frames.Count;
-        var loadMs = PerFrame(load);
-        var calMs = PerFrame(calibrate);
-        var medMs = PerFrame(median);
-        var offMs = PerFrame(offset);
-        var readMs = PerFrame(readSky);
-        var takeMs = PerFrame(takeOff);
-        var plainMs = PerFrame(plain);
-        var momMs = PerFrame(momentsWatch);
-        var clipMs = PerFrame(clipped);
-        // The second pass has every frame's sky already; the medians it works out again.
-        var secondPrepMs = loadMs + calMs + medMs + offMs + takeMs;
-        var prepMs = secondPrepMs + readMs;
+        var (loadMs, calMs, medMs, readMs) = (PerFrame(load), PerFrame(calibrate), PerFrame(median), PerFrame(readSky));
+        var (first, second) = (loadMs + calMs + medMs + readMs, loadMs + calMs);
         output.WriteLine($"{frames.Count} frames {w}x{h} ({new FileInfo(frames[0].Path).Length / 1e6:F1} MB) from {root}");
-        output.WriteLine($"per frame, ms: load {loadMs:F0}, calibrate {calMs:F0}, medians {medMs:F0}, sky offset {offMs:F0}, " +
-                         $"read the sky {readMs:F0}, take it off {takeMs:F0} (prepare {prepMs:F0}, in the second pass {secondPrepMs:F0});");
-        output.WriteLine($"               kernel plain {plainMs:F0}, moments {momMs:F0}, clipped {clipMs:F0}; slope {slope.Elapsed.TotalMilliseconds:F0} ms once");
-        output.WriteLine($"one pass before #346 (prepare + plain): {prepMs + plainMs:F0} ms/frame");
-        var bothPreps = prepMs + secondPrepMs;
-        output.WriteLine($"a rejecting master now (both prepares + moments + clipped): {bothPreps + momMs + clipMs:F0} ms/frame, " +
-                         $"x{(bothPreps + momMs + clipMs) / (prepMs + plainMs):F2}; of which prepare {bothPreps / (bothPreps + momMs + clipMs):P0}");
+        output.WriteLine($"to prepare one frame, ms: load {loadMs:F0}, calibrate {calMs:F0}, medians {medMs:F0}, read the sky {readMs:F0}; the first pass {first:F0}, the second {second:F0}");
+        output.WriteLine($"a rejecting master with one frame prepared at a time: {first + PerFrame(pMoments) + second + PerFrame(pClipped):F0} ms/frame, " +
+                         $"of which preparing {(first + second) / (first + PerFrame(pMoments) + second + PerFrame(pClipped)):P0}");
         output.WriteLine($"clip rejected {rejected} of {total} deposits ({(double)rejected / Math.Max(1, total):P3})");
     }
 

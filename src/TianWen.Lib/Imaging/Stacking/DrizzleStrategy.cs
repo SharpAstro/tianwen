@@ -6,9 +6,7 @@ using System.Globalization;
 using System.Linq;
 using TianWen.Lib.Geometry;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
-using System.Threading.Channels;
 using System.Threading.Tasks;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -227,20 +225,22 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// that reaches one says so for every target. A half-master pair judged
     /// against the master's statistics would no longer be independent of the other half, which is the
     /// property N2N training needs from it; this keeps them independent.</para>
-    /// <para>Frames are prepared one ahead on a background task (<see cref="PrefetchDepth"/>) while the
-    /// current one deposits, and every deposit is split across canvas strips in parallel
-    /// (<see cref="DrizzleKernel"/>), which is also bit-identical to the serial deposit.</para>
+    /// <para><b>Several frames are prepared at once and deposited one after the other in the stream's order</b>
+    /// (<see cref="SideBySide"/>, <see cref="IntegrationJob.FramesAtOnce"/>), so every cell's sums are formed as
+    /// they are with one at a time, bit for bit. What is read off a frame in the first pass (its colours'
+    /// medians, its own sky) is kept for the second, which only loads it again. Every deposit is split across canvas
+    /// strips in parallel (<see cref="DrizzleKernel"/>), which is also bit-identical to the serial deposit.</para>
     /// </remarks>
     /// <param name="subsets">Targets, in the order the results come back. A target's frames are
-    /// ascending indices into <paramref name="job"/>'s <see cref="IntegrationJob.RawBayerFrames"/>
+    /// ascending indices into <paramref name="job"/>'s frames (<see cref="IntegrationJob.RawBayerFrameAt"/>)
     /// stream; a default array means every frame.</param>
     public async ValueTask<ImmutableArray<IntegrationResult>> RunSubsetsAsync(
         IntegrationJob job, IReadOnlyList<DrizzleSubset> subsets, CancellationToken ct)
     {
-        if (job.RawBayerFrames is null)
+        if (job.RawBayerFrameAt is not { } frameAt)
         {
             throw new InvalidOperationException(
-                "DrizzleStrategy needs IntegrationJob.RawBayerFrames; the pipeline " +
+                "DrizzleStrategy needs IntegrationJob.RawBayerFrameAt; the pipeline " +
                 "wires this on only when --strategy BayerDrizzle is selected.");
         }
 
@@ -312,7 +312,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // rejection says whether THIS frame's sample there is an outlier. A satellite or airplane
         // trail has full coverage and is an outlier, so every one in a drizzled session reached its
         // master (the Omega Cen 2024-02-16 gallery card carried an airplane through the cluster).
-        // With a clip, the frames are streamed TWICE: once to accumulate each cell's moments, once
+        // With a clip, the frames are loaded TWICE: once to accumulate each cell's moments, once
         // to deposit only the samples that pass against the rest of their cell. See DrizzleClip.
         var targets = new Target[subsets.Count];
         for (var t = 0; t < targets.Length; t++)
@@ -325,19 +325,26 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // A tick per frame in each pass, so the strip moves through a drizzle as it does through the staged strategies.
         var swStrat = Stopwatch.StartNew();
         var n = job.ExpectedFrameCount;
-        // Each streamed frame's own local sky, which its photosites are deposited less of (LocalSky): a target's master is
+        // Each frame's own local sky, which its photosites are deposited less of (LocalSky): a target's master is
         // given back what its own frames' come to. Read in the first pass and used again in the second.
-        var skies = new List<LocalSky>();
+        var skies = new List<LocalSky>(n);
         var steep = options.LeavesSteepBlocksOut ? new LocalSky.SteepBlocks() : null;
-        LocalSky[]? known = null;
-        var prepared = 0;
-        await foreach (var frame in Prefetch(job.RawBayerFrames(ct), Prepare, ct).WithCancellation(ct))
+        // What puts a frame's photosites on the stack's level, its sky with it: found in the first pass, and the second one's too.
+        var levels = new OntoTheLevel[n];
+        // The targets' planes are in memory by now, so what is free is what the frames under way may take. The canvas stands for a frame here: it is never the smaller by much.
+        var atOnce = job.FramesAtOnce ?? StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        int[] stream = [.. Enumerable.Range(0, n)];
+        await foreach (var read in SideBySide.SelectAsync(stream, atOnce, ReadAsync, ct))
         {
             ct.ThrowIfCancellationRequested();
-            if (frame.Sky is { } sky)
+            var frame = read.Frame;
+            // Here and not beside the reading, for the first frame that reaches a giant star's block says for all whether it is read (SteepBlocks).
+            var sky = read.Sky is { } blocks ? LocalSky.Of(blocks, steep) : null;
+            if (sky is not null)
             {
                 skies.Add(sky);
             }
+            var level = levels[frameIndex] = new OntoTheLevel(read.Whole, sky);
             foreach (var target in targets)
             {
                 if (!target.Takes(frameIndex))
@@ -350,8 +357,8 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 {
                     anyClip = true;
                     DrizzleKernel.IterateAndAccumulateMomentsParallel(
-                        frame.Raw, frame.Transform, frame.Pattern, halfP, moments,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.Shifts);
+                        frame.RawCfa, level, frame.TransformToCanvas, PatternOf(frame), halfP, moments,
+                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.ColourShifts);
                 }
                 else
                 {
@@ -362,8 +369,8 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                     // diverged subtly from the half-pixel convention in the warp path, producing
                     // dumbbell stars in combined-pier-flip output.
                     DrizzleKernel.IterateAndDepositParallel(
-                        frame.Raw, frame.Transform, frame.Pattern, halfP, target.Flux, target.Weight,
-                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.Shifts);
+                        frame.RawCfa, level, frame.TransformToCanvas, PatternOf(frame), halfP, target.Flux, target.Weight,
+                        canvasW, canvasH, badPixelMask, hasBadPixelMask, frame.ColourShifts);
                 }
             }
 
@@ -383,10 +390,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 target.Moments?.ComputeSlope();
                 target.ReadBlocked(skies);
             }
-            known = skies.Count > 0 ? [.. skies] : null;
-            prepared = 0;
             frameIndex = 0;
-            await foreach (var frame in Prefetch(job.RawBayerFrames(ct), Prepare, ct).WithCancellation(ct))
+            // Only loaded again: its level and its sky are known.
+            await foreach (var frame in SideBySide.SelectAsync(stream, atOnce, frameAt, ct))
             {
                 ct.ThrowIfCancellationRequested();
                 foreach (var target in targets)
@@ -397,12 +403,12 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                     }
 
                     // Where something stands before this frame's sky, none of it (SkyClip): its photosites there are masked.
-                    var blocked = frame.Sky is { } own && target.Blocked is { } sky && sky.Touches(target.At)
-                        ? own.LeftOut(frame.Raw, sky, target.At, hasBadPixelMask ? badPixelMask : null)
+                    var blocked = target.Blocked is { } sky && sky.Touches(target.At)
+                        ? skies[frameIndex].LeftOut(frame.RawCfa, sky, target.At, hasBadPixelMask ? badPixelMask : null)
                         : (BitMatrix?)null;
                     var (rejected, total) = DrizzleKernel.IterateAndDepositClippedParallel(
-                        frame.Raw, frame.Transform, frame.Pattern, halfP, moments, clip, target.Flux, target.Weight,
-                        canvasW, canvasH, blocked ?? badPixelMask, hasBadPixelMask || blocked is not null, target.Scatter, frame.Shifts);
+                        frame.RawCfa, levels[frameIndex], frame.TransformToCanvas, PatternOf(frame), halfP, moments, clip, target.Flux, target.Weight,
+                        canvasW, canvasH, blocked ?? badPixelMask, hasBadPixelMask || blocked is not null, target.Scatter, frame.ColourShifts);
                     target.RejectedDeposits += rejected;
                     target.TotalDeposits += total;
                 }
@@ -428,120 +434,54 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         }
         return results.MoveToImmutable();
 
-        // One frame's plane ready to deposit, normalised (or sky-shifted) and less its own local sky, with its
-        // Bayer pattern and transform, plus what a target reads off its FIRST frame. Both passes deposit
-        // identical values. Run ahead on the prefetch task, one frame at a time and in the stream's order.
-        PreparedFrame Prepare(RawBayerFrame frame)
+        // One frame loaded, and what the first pass reads off it: how its colours come onto the stack's level, and its own sky
+        // place by place. It looks at no other frame, so several are read at once.
+        //
+        // Nothing is written into the frame, nor beside it: the level and the sky are taken as each photosite is deposited
+        // (OntoTheLevel), before the deposit exactly like TilePipelinedStrategy normalises its debayered-but-not-yet-warped frame.
+        // The medians are whole-frame (there is no canvas-space StatsRect to restrict to here -- the raw CFA plane is still in
+        // SOURCE coordinates, pre-warp), and per CFA colour (not the pooled whole-plane scalar) -- see the comment above.
+        // Unnormalised, the sky still has to agree across frames at every phase, so a caller that keeps the linear scale (the
+        // dataset bake) shifts each colour onto one reference sky.
+        async Task<FrameRead> ReadAsync(int index, CancellationToken token)
         {
-            var meta = frame.RawCfa.ImageMeta;
-            // Bayer dispatch is direct: sensor pixel (ySrc, xSrc) has a
-            // fixed physical Bayer color set by the sensor's filter array
-            // -- the mount's pointing orientation doesn't change which
-            // colour each pixel measured. The registration transform
-            // handles the spatial mapping to canvas; the channel
-            // assignment stays in sensor coordinates. (A previous
-            // commit added an "M11 < 0 means flipped, swap BayerOffset"
-            // path here -- that was incorrect and caused R/B channel
-            // miscoloring in regions only post-flip frames covered.
-            // Streaks seen in combined-flip drizzle masters come from
-            // sub-pixel registration residual across the flip, not from
-            // Bayer dispatch; the fix for those is per-frame
-            // astrometric refinement, not a pattern swap.)
-            var pattern = meta.SensorType.GetBayerPatternMatrix(meta.BayerOffsetX, meta.BayerOffsetY);
-            // Normalise BEFORE deposit, exactly like TilePipelinedStrategy normalises its debayered-
-            // but-not-yet-warped frame: stats are whole-frame (there is no canvas-space StatsRect to
-            // restrict to here -- the raw CFA plane is still in SOURCE coordinates, pre-warp), and the
-            // transform applies unchanged afterwards. Per-CFA-colour (not the pooled whole-plane
-            // scalar) -- see the comment above.
-            // Unnormalised, the sky still has to agree across frames at every phase, so a caller that
-            // keeps the linear scale (the dataset bake) shifts each colour onto one reference sky.
-            var raw = applyNormalization
-                ? Normalizer.ApplyCfa(frame.RawCfa, Normalizer.ComputeCfaStats(frame.RawCfa), normalizationTarget)
+            var frame = await frameAt(index, token);
+            var pattern = PatternOf(frame);
+            var whole = applyNormalization
+                ? CfaLevel.Normalised(Normalizer.ComputeCfaStats(frame.RawCfa), normalizationTarget, pattern)
                 : job.Options.DrizzleSkyReference is { } skyReference
-                    ? Normalizer.OffsetCfaToReference(frame.RawCfa, Normalizer.ComputeCfaStats(frame.RawCfa), skyReference)
-                    : frame.RawCfa;
+                    ? CfaLevel.OnReference(Normalizer.ComputeCfaStats(frame.RawCfa), skyReference, pattern)
+                    : CfaLevel.Unchanged;
             // That is the sky of the whole frame. What it did in one place of it (a gradient that turned, haze) would still
             // reach the rows this frame feeds and not the next ones, so each place is levelled by its own (LocalSky).
-            LocalSky? sky = null;
-            if (options.LevelsLocalSky)
-            {
-                sky = known is null
-                    ? LocalSky.Measure(raw, pattern, frame.TransformToCanvas, frame.ColourShifts, canvasW, canvasH, steep)
-                    : known[prepared];
-                // In place only in a plane made here: the producer's frame states no hand-over.
-                raw = ReferenceEquals(raw, frame.RawCfa) ? sky.TakeOff(raw) : sky.TakeOffInPlace(raw);
-            }
-            prepared++;
-            // UnitScaleDivisor, not MaxValue: the canonical [0, 1] divisor, which prefers a
-            // DECLARED full scale (ImageMeta.SensorFullScaleAdu, i.e. a FITS SATURATE card) over
-            // the frame's own observed peak. A no-op for raw subs, which declare nothing and fall
-            // back to the peak exactly as before. It matters for a frame whose peak is not its
-            // full scale -- a per-frame starless plate, whose brightest pixel was a star that has
-            // been removed, so its peak understates its scale by ~7x.
-            return new PreparedFrame(raw, frame.TransformToCanvas, pattern, meta,
-                frame.RawCfa.UnitScaleDivisor, frame.RawCfa.Pedestal, frame.ColourShifts, sky);
+            return new FrameRead(frame, whole, options.LevelsLocalSky
+                ? LocalSky.Read(frame.RawCfa, whole, pattern, frame.TransformToCanvas, frame.ColourShifts, canvasW, canvasH)
+                : null);
+        }
+
+        // Bayer dispatch is direct: sensor pixel (ySrc, xSrc) has a
+        // fixed physical Bayer color set by the sensor's filter array
+        // -- the mount's pointing orientation doesn't change which
+        // colour each pixel measured. The registration transform
+        // handles the spatial mapping to canvas; the channel
+        // assignment stays in sensor coordinates. (A previous
+        // commit added an "M11 < 0 means flipped, swap BayerOffset"
+        // path here -- that was incorrect and caused R/B channel
+        // miscoloring in regions only post-flip frames covered.
+        // Streaks seen in combined-flip drizzle masters come from
+        // sub-pixel registration residual across the flip, not from
+        // Bayer dispatch; the fix for those is per-frame
+        // astrometric refinement, not a pattern swap.)
+        static int[,] PatternOf(RawBayerFrame frame)
+        {
+            var meta = frame.RawCfa.ImageMeta;
+            return meta.SensorType.GetBayerPatternMatrix(meta.BayerOffsetX, meta.BayerOffsetY);
         }
     }
 
-    /// <summary>Frames prepared ahead of the one depositing. One is enough to hide a load behind a
-    /// deposit (they take the same order of time on a USB disk); more would only hold more frames.</summary>
-    internal const int PrefetchDepth = 1;
-
-    /// <summary>
-    /// Enumerates <paramref name="source"/> on a background task, running <paramref name="prepare"/>
-    /// there too, <see cref="PrefetchDepth"/> frames ahead of the consumer. A fault in the producer
-    /// surfaces at the consumer's next read; the consumer leaving early cancels the producer and waits
-    /// for it, so no frame is being prepared after the enumeration ends.
-    /// </summary>
-    private static async IAsyncEnumerable<PreparedFrame> Prefetch(
-        IAsyncEnumerable<RawBayerFrame> source,
-        Func<RawBayerFrame, PreparedFrame> prepare,
-        [EnumeratorCancellation] CancellationToken ct)
-    {
-        // Qualified: inside TianWen.Lib.Imaging, a bare Channel is the image plane type.
-        var channel = System.Threading.Channels.Channel.CreateBounded<PreparedFrame>(new BoundedChannelOptions(PrefetchDepth)
-        {
-            SingleReader = true,
-            SingleWriter = true,
-            FullMode = BoundedChannelFullMode.Wait,
-        });
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var producer = Task.Run(async () =>
-        {
-            try
-            {
-                await foreach (var frame in source.WithCancellation(cts.Token))
-                {
-                    await channel.Writer.WriteAsync(prepare(frame), cts.Token);
-                }
-                channel.Writer.TryComplete();
-            }
-            catch (Exception ex)
-            {
-                // Handed to the reader, which rethrows it: nothing here is swallowed.
-                channel.Writer.TryComplete(ex);
-            }
-        }, CancellationToken.None);
-
-        try
-        {
-            await foreach (var frame in channel.Reader.ReadAllAsync(ct))
-            {
-                yield return frame;
-            }
-        }
-        finally
-        {
-            cts.Cancel();
-            // The producer catches everything and completes the channel with it, so this await only
-            // waits for it to stop; it never throws.
-            await producer;
-        }
-    }
-
-    /// <summary>One prepared frame and what a target reads off its first one.</summary>
-    private readonly record struct PreparedFrame(
-        Image Raw, Matrix3x2 Transform, int[,] Pattern, ImageMeta Meta, float UnitScaleDivisor, float Pedestal, ChannelShifts Shifts, LocalSky? Sky);
+    /// <summary>One frame of the first pass, and what was read off it before it is deposited: its colours' <paramref name="Whole"/> level, and its blocks' <paramref name="Sky"/> (null
+    /// where the frames are not levelled place by place).</summary>
+    private readonly record struct FrameRead(RawBayerFrame Frame, CfaLevel Whole, LocalSky.Readings? Sky);
 
     /// <summary>One integration of a fused run: its accumulators, statistics, clip, and first-frame
     /// metadata, exactly the state <see cref="RunAsync"/> keeps for its one integration.</summary>
@@ -613,13 +553,19 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         }
 
         /// <summary>First-pass bookkeeping for a frame this target takes.</summary>
-        public void Observe(PreparedFrame frame)
+        public void Observe(RawBayerFrame frame)
         {
             if (_refMeta is null)
             {
-                _refMeta = frame.Meta;
-                _sourceMaxValue = frame.UnitScaleDivisor;
-                _sourcePedestal = frame.Pedestal;
+                _refMeta = frame.RawCfa.ImageMeta;
+                // UnitScaleDivisor, not MaxValue: the canonical [0, 1] divisor, which prefers a
+                // DECLARED full scale (ImageMeta.SensorFullScaleAdu, i.e. a FITS SATURATE card) over
+                // the frame's own observed peak. A no-op for raw subs, which declare nothing and fall
+                // back to the peak exactly as before. It matters for a frame whose peak is not its
+                // full scale -- a per-frame starless plate, whose brightest pixel was a star that has
+                // been removed, so its peak understates its scale by ~7x.
+                _sourceMaxValue = frame.RawCfa.UnitScaleDivisor;
+                _sourcePedestal = frame.RawCfa.Pedestal;
             }
             _frameCount++;
         }

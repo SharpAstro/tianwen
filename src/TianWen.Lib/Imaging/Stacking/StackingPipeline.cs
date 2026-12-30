@@ -2054,7 +2054,7 @@ public sealed partial class StackingPipeline(
         // four arguments. Two separate runs can differ in every one of those, which is why this is
         // not simply "run the tool twice".
         string? layerSkipReason = null;
-        async Task<(string MasterPath, MasterWriteResult Post, int MaskedPixels,
+        async Task<(string MasterPath, MasterWriteResult Post, long MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
             IReadOnlyList<Matrix3x2> layerTransforms,
@@ -2070,9 +2070,6 @@ public sealed partial class StackingPipeline(
             // dark twice and divide by the flat twice; the originals still need the real thing. With
             // no --remove-stars the two are the same object and this is a no-op distinction.
             var layerCalibrator = useStarless ? integrationCalibrator : calibrator;
-            var maskedFramePixels = 0;
-            double[]? modelScaleSum = null;
-            var modelScaleCount = 0;
             var (canvasShift, outOriginX, outOriginY, outWidth, outHeight) =
                 CanvasGeometry.ComputeUnionCanvas(layerTransforms, referenceRaw.Width, referenceRaw.Height);
             logger.LogInformation("  [canvas] union bbox = {W}x{H} (origin {X},{Y} in ref space)",
@@ -2086,11 +2083,10 @@ public sealed partial class StackingPipeline(
             // added to either. This was two copies of the same block once, and a fix to one of them
             // was a fix to half the strategies.
             var bodyOnGrid = cometFit is { } gridFit ? CometCompose.BodyOnGrid(gridFit, reference.Meta) : default;
-            // One amplitude PER CHANNEL, per frame (see below); allocated once here and refilled per
-            // frame, since the producers hand out one frame at a time.
-            var amplitudes = new float[layerModel?.ChannelCount ?? 0];
-            var coreAmplitudes = new float[layerModel?.ChannelCount ?? 0];
-            async ValueTask<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, CancellationToken token)
+            // What of each frame went for the body, in the frame's own place: a drizzle prepares several at once, and each frame once a pass.
+            var bodyPixels = new int[matched.Count];
+            var bodyAmplitudes = new float[]?[matched.Count];
+            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, CancellationToken token)
             {
                 var lightInfo = useStarless && matched[fi].Starless is { } sl ? sl : matched[fi].Light;
                 var transformOrig = layerTransforms[fi];
@@ -2118,18 +2114,15 @@ public sealed partial class StackingPipeline(
                     // One amplitude PER CHANNEL: the comet layer normalised each channel to its own
                     // sky, so the model's channels are in different units and a pooled amplitude
                     // paints a colour cast along the track (SWAN: red -0.84 sigma, blue +0.36).
+                    var amplitudes = new float[model.ChannelCount];
                     if (model.FitScales(calibrated, toCometGrid, bodyOnGrid, cfa, amplitudes))
                     {
                         // The nucleus takes its own amplitude: it is as sharp as this frame's seeing
                         // and the coma's amplitude does not know that. A no-op without a spliced core.
+                        var coreAmplitudes = new float[model.ChannelCount];
                         model.FitCoreScales(calibrated, toCometGrid, bodyOnGrid, cfa, amplitudes, coreAmplitudes);
-                        maskedFramePixels += model.SubtractFrom(calibrated, toCometGrid, bodyOnGrid, cfa, amplitudes, coreAmplitudes);
-                        modelScaleSum ??= new double[model.ChannelCount];
-                        for (var c = 0; c < amplitudes.Length; c++)
-                        {
-                            modelScaleSum[c] += amplitudes[c];
-                        }
-                        modelScaleCount++;
+                        bodyPixels[fi] = model.SubtractFrom(calibrated, toCometGrid, bodyOnGrid, cfa, amplitudes, coreAmplitudes);
+                        bodyAmplitudes[fi] = amplitudes;
                     }
                 }
                 else if (layerMask is { } cometMask)
@@ -2140,7 +2133,7 @@ public sealed partial class StackingPipeline(
                     var srcToRef = transformOrig;
                     if (cometMask.SourcePositionAt(srcToRef, midExposure) is { } centre)
                     {
-                        maskedFramePixels += CometMask.Punch(calibrated, centre, cometMask.SourceRadius(srcToRef));
+                        bodyPixels[fi] = CometMask.Punch(calibrated, centre, cometMask.SourceRadius(srcToRef));
                     }
                 }
                 // Skipped under --remove-stars: integrationCalibrator is a no-op there and these
@@ -2172,19 +2165,15 @@ public sealed partial class StackingPipeline(
                 }
             }
 
-            // Drizzle producer: yields the calibrated 1-channel raw CFA frame +
+            // Drizzle producer: the calibrated 1-channel raw CFA frame +
             // composed source->canvas affine. NO debayer, NO warp -- DrizzleStrategy
             // forward-projects each Bayer sample onto the output grid itself.
-            // Only built when --strategy BayerDrizzle is selected; the strategy
-            // pulls from this and ignores WarpedFrames.
-            async IAsyncEnumerable<RawBayerFrame> RawBayerFramesProducer(
-                [EnumeratorCancellation] CancellationToken token)
+            // Only handed over when the BayerDrizzle strategy is chosen; the strategy
+            // asks for several at once and ignores WarpedFrames.
+            async Task<RawBayerFrame> RawBayerFrameAsync(int fi, CancellationToken token)
             {
-                for (var fi = 0; fi < matched.Count; fi++)
-                {
-                    var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
-                    yield return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(matched[fi].Light.Path));
-                }
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(matched[fi].Light.Path));
             }
 
             // Snapshot host + pick strategy.
@@ -2311,7 +2300,7 @@ public sealed partial class StackingPipeline(
             // and TilePipelinedDrizzle (strip-pipelined accumulator) both run
             // the drizzle algorithm and need DrizzleOptions + the bad-pixel
             // mask. They differ in producer plumbing: streaming uses
-            // RawBayerFrames (one-shot, frame-at-a-time), tile-pipelined uses
+            // RawBayerFrameAt (each frame loaded once a pass), tile-pipelined uses
             // RawLightSources (multi-pass per strip from cached calibrated
             // bayer). The bool `isDrizzle` gates BOTH; the producer pick
             // happens inside that branch.
@@ -2334,7 +2323,7 @@ public sealed partial class StackingPipeline(
                 Progress: integrationProgress,
                 MasterSinkFactory: sinkFactory,
                 Intermediates: intermediates,
-                RawBayerFrames: isStreamingDrizzle ? RawBayerFramesProducer : null,
+                RawBayerFrameAt: isStreamingDrizzle ? RawBayerFrameAsync : null,
                 DrizzleOptions: isDrizzle ? (options.DrizzleOptions ?? new DrizzleOptions()) : null,
                 // Handed over whoever integrates, as the dataset path already does. A drizzle leaves
                 // its photosites out of the deposit and TilePipelined repairs them before its
@@ -2376,7 +2365,8 @@ public sealed partial class StackingPipeline(
                 {
                     saturationSources.Add(new RawLightSource(matched[fi].Light.Path, layerTransforms[fi] * canvasShift));
                 }
-                if (SaturationCounter.Count(saturationSources, outWidth, outHeight, logger, ct) is { } saturationCount)
+                var atOnce = LightsAtOnce(referenceRaw.Width, referenceRaw.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+                if (await SaturationCounter.CountAsync(saturationSources, outWidth, outHeight, atOnce, logger, ct) is { } saturationCount)
                 {
                     intResult = intResult with { Saturation = saturationCount };
                 }
@@ -2443,14 +2433,16 @@ public sealed partial class StackingPipeline(
                     IntegrationFitsWriter.CompressedPathFor(IntegrationFitsWriter.RejectionPathFor(masterPath)));
             }
 
-            if (modelScaleCount > 0 && modelScaleSum is { } sums)
+            float[][] fitted = [.. bodyAmplitudes.OfType<float[]>()];
+            if (fitted.Length > 0)
             {
                 logger.LogInformation(
                     "  [comet] model subtracted from {N}/{Total} frames, mean amplitude per channel {Scales}",
-                    modelScaleCount, matched.Count,
-                    string.Join("/", Array.ConvertAll(sums, s => (s / modelScaleCount).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))));
+                    fitted.Length, matched.Count,
+                    string.Join("/", Enumerable.Range(0, fitted[0].Length)
+                        .Select(c => fitted.Average(of => (double)of[c]).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))));
             }
-            return (masterPath, postResult, maskedFramePixels, intResult, canvasShift, reachedRect, selection.Chosen.Kind);
+            return (masterPath, postResult, bodyPixels.Sum(static px => (long)px), intResult, canvasShift, reachedRect, selection.Chosen.Kind);
         }
 
         // The finished image of a comet run: the star layer plus the body, added back once. Written

@@ -329,7 +329,7 @@ public class DrizzleOutlierRejectionTests : IDisposable
         var full = await new DrizzleStrategy(minFrameCount: 1).RunAsync(
             BuildJob(frames, options, CanvasSize, tallHeight + Margin * 2), ct);
         var tiled = await new TilePipelinedDrizzleStrategy(minFrameCount: 1).RunAsync(
-            BuildJob(frames, options, CanvasSize, tallHeight + Margin * 2) with { RawBayerFrames = null, RawLightSources = sources, Calibrator = new Calibrator() }, ct);
+            BuildJob(frames, options, CanvasSize, tallHeight + Margin * 2) with { RawBayerFrameAt = null, RawLightSources = sources, Calibrator = new Calibrator() }, ct);
 
         tiled.DrizzleTotalDeposits.ShouldBe(full.DrizzleTotalDeposits, "both strategies judge every deposit");
         tiled.DrizzleRejectedDeposits.ShouldBe(full.DrizzleRejectedDeposits, "and reject the same ones");
@@ -420,17 +420,6 @@ public class DrizzleOutlierRejectionTests : IDisposable
     internal static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions options,
         int canvasWidth = CanvasSize, int canvasHeight = CanvasSize)
     {
-        // Re-enumerable, as the pipeline's producers are: a rejecting drizzle streams the frames twice.
-        async IAsyncEnumerable<RawBayerFrame> RawBayerFramesProducer([EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return frame;
-                await Task.Yield();
-            }
-        }
-
         static async IAsyncEnumerable<Image> EmptyWarpedFrames([EnumeratorCancellation] CancellationToken token)
         {
             await Task.CompletedTask;
@@ -443,7 +432,7 @@ public class DrizzleOutlierRejectionTests : IDisposable
             Options: options,
             StagingDir: Path.GetTempPath(),
             StatsRect: PixelRect.Empty,
-            RawBayerFrames: RawBayerFramesProducer,
+            RawBayerFrameAt: (i, _) => Task.FromResult(frames[i]),
             DrizzleOptions: new DrizzleOptions(),
             CanvasWidth: canvasWidth,
             CanvasHeight: canvasHeight);
