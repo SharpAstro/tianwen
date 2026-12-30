@@ -347,7 +347,7 @@ the planetary stacker.
 - **Whoever adds a drizzle up, the sums are the processor's to the bit** (`IDrizzleAdder`; the card's is `TianWen.Compute`): a formula both use is written once, in `DrizzleMath.cs`, with
   `product(a, b)` for every product that something is added to, and no division or root; the device (`StackingOptions.Device`) is in no step's key. A sum over a frame's sky is eight
   partial sums in one order (`PlaneSamples.Sum`).
-- Calibration is grouped by temperature run; a flat run is its folder, without a pause of more than a day (`FlatRuns`). The archive scan is one function,
+- Calibration is grouped by temperature run; a flat run is its folder, without a pause of more than 18 h (`FlatRuns`). The archive scan is one function,
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.
 - **Render model:** one SPCC white balance, then each plate self-stretches. An enhance solves it on the linear master

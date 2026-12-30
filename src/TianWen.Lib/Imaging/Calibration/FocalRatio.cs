@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace TianWen.Lib.Imaging.Calibration;
@@ -42,6 +44,36 @@ internal static partial class FocalRatio
     /// <summary>Whether both are known and they are two settings of a lens. One that nobody stated differs from nothing.</summary>
     public static bool Differ(double? one, double? other) => one is { } a && other is { } b && Math.Abs(2 * Math.Log2(a / b)) > Same;
 
+    /// <summary>
+    /// The f-numbers <paramref name="frames"/> were taken at, one for each setting of the lens (<see cref="Differ"/>), the widest first whatever order the frames come in. Empty where none of them states one.
+    /// </summary>
+    public static List<double> AmongThem(IReadOnlyList<FrameInfo> frames)
+    {
+        var all = new List<double>();
+        foreach (var frame in frames)
+        {
+            if (Of(frame) is { } number)
+            {
+                all.Add(number);
+            }
+        }
+
+        all.Sort();
+        var settings = new List<double>();
+        foreach (var number in all)
+        {
+            if (settings.Count == 0 || Differ(settings[^1], number))
+            {
+                settings.Add(number);
+            }
+        }
+
+        return settings;
+    }
+
+    /// <summary><c>f/2.8 and f/3.2</c>.</summary>
+    public static string Words(IReadOnlyList<double> numbers) => string.Join(" and ", numbers.Select(static number => Words(number)));
+
     /// <summary>What a flat is grouped by beside its other settings, so that two f-numbers never share a master; null for every other kind of frame, which sees no lens.</summary>
     public static double? GroupOf(FrameInfo frame) => frame.FrameType is FrameType.Flat && Of(frame) is { } number ? Math.Round(number, 1) : null;
 
@@ -50,7 +82,7 @@ internal static partial class FocalRatio
 
     private static bool IsOne(double number) => number is >= 0.7 and <= 64;
 
-    // A number after an f that stands by itself: with a decimal, or a whole one from 4 to 16, for "f1" to "f3" count fields. Not one behind a focal length: "135mm f2.0" names the lens and not how it was set.
-    [GeneratedRegex(@"(?<![A-Za-z0-9.,])(?<!mm[-_ ])[fF][-_ ]?(\d{1,2}[.,]\d{1,2}|[4-9]|1[0-6])(?![A-Za-z0-9]|[.,]\d)")]
+    // A number with a decimal after an f that stands by itself: a whole one counts something, a field ("f1") or the frames AutoStakkert kept ("AS_F4"). Not one behind a focal length: "135mm f2.0" names the lens and not how it was set.
+    [GeneratedRegex(@"(?<![A-Za-z0-9.,])(?<!mm[-_ ])[fF][-_ ]?(\d{1,2}[.,]\d{1,2})(?![A-Za-z0-9]|[.,]\d)")]
     private static partial Regex InAName();
 }
