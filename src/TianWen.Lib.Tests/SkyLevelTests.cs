@@ -87,40 +87,45 @@ public class SkyLevelTests(ITestOutputHelper output)
     [InlineData(2, 2)]
     public void PhotosOfBothSidesOfTheMeridianLeaveNoEdge(int before, int after)
     {
-        var random = new Random(28);
         static float Nebula(float x, float y) => 200f * MathF.Exp(-(((x - 0.3f) * (x - 0.3f)) + (y * y)) / 0.05f);
-        var whole = Enumerable.Range(0, before + after).Select(i =>
+        static bool AllReach(int block) => block % Columns is >= Aside and < Columns - Aside;
+
+        var (jumps, past) = (new List<double>(), new List<double>());
+        foreach (var random in Enumerable.Range(28, 8).Select(static night => new Random(night)))
         {
-            var (turned, own) = (i >= before, Slope(random, 6f));
-            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (40f * Shading(x, y, turned, steeper: 1f)) + own(x, y));
-        }).ToArray();
-        float[][][] frames = [.. whole.Select((frame, i) => new[] { frame[0].Select((v, block) => i < before == block % Columns < (i < before ? Columns - Aside : Aside) ? v : float.NaN).ToArray() })];
+            var whole = Enumerable.Range(0, before + after).Select(i =>
+            {
+                var (turned, own) = (i >= before, Slope(random, 6f));
+                return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (40f * Shading(x, y, turned, steeper: 1f)) + own(x, y));
+            }).ToArray();
+            float[][][] frames = [.. whole.Select((frame, i) => new[] { frame[0].Select((v, block) => i < before ? block % Columns < Columns - Aside ? v : float.NaN : block % Columns >= Aside ? v : float.NaN).ToArray() })];
 
-        var level = BlockSurface.LevelOf(frames, Grid)[0];
+            var (level, truth) = (BlockSurface.LevelOf(frames, Grid)[0], BlockSurface.LevelOf(whole, Grid)[0]);
 
-        // Past the ends, half a strip across and a sixth of it down at a time.
-        var truth = BlockSurface.LevelOf(whole, Grid)[0];
-        float[] apart = [.. level.Zip(truth, static (a, b) => a - b)];
-        var height = StatisticsHelper.MedianFast([.. apart.Where(static (_, i) => i % Columns is >= Aside and < Columns - Aside)]);
-        float[] past = [.. apart.Index().Where(static b => b.Index % Columns is < Aside or >= Columns - Aside)
-            .GroupBy(static b => (b.Index % Columns / (Aside / 2), b.Index / Columns * 6 / Rows)).Select(tile => tile.Average(static b => b.Item) - height)];
-        output.WriteLine($"past the ends the level lies {MathF.Sqrt(past.Average(static v => v * v)):F2} counts off the one of the whole photos, {past.Max(MathF.Abs):F2} at the most");
+            // Less what lies in the sky the level is smooth: what the photos' own skies come to where all of them reach, going on past where some of them end.
+            float[] smooth = [.. level.Select((v, i) => v - Nebula(((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f))];
+            jumps.AddRange([JumpAt(smooth, Columns - Aside), JumpAt(smooth, Aside)]);
 
-        // Less what lies in the sky the level is smooth: what the photos' own skies come to where all of them reach, going on past where some of them end.
-        float[] smooth = [.. level.Select((v, i) => v - Nebula(((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f))];
-        var (first, second) = (JumpAt(smooth, Columns - Aside), JumpAt(smooth, Aside));
-        output.WriteLine($"{before} photos before the meridian and {after} after it: the level jumps by {first:F2} counts where the first end and by {second:F2} where the others do");
-        Math.Abs(first).ShouldBeLessThan(0.15f * Noise);
-        Math.Abs(second).ShouldBeLessThan(0.15f * Noise);
+            // Half a strip across and a sixth of it down at a time.
+            float[] apart = [.. level.Zip(truth, static (a, b) => a - b)];
+            var height = StatisticsHelper.MedianFast([.. apart.Where(static (_, i) => AllReach(i))]);
+            past.AddRange(apart.Index().Where(static b => !AllReach(b.Index))
+                .GroupBy(static b => (b.Index % Columns / (Aside / 2), b.Index / Columns * 6 / Rows)).Select(tile => (double)(tile.Average(static b => b.Item) - height)));
 
-        var mean = PlainMeanOf(frames);
-        float[] off = [.. Enumerable.Range(0, Grid.Blocks).Where(static i => i % Columns is >= Aside and < Columns - Aside).Select(i => level[i] - mean[i])];
-        (off.Max() - off.Min()).ShouldBeLessThan(0.01f, "where every photo reaches it is their mean, but for its height");
+            var mean = PlainMeanOf(frames);
+            float[] off = [.. Enumerable.Range(0, Grid.Blocks).Where(AllReach).Select(i => level[i] - mean[i])];
+            (off.Max() - off.Min()).ShouldBeLessThan(0.01f, "where every photo reaches it is their mean, but for its height");
+        }
+
+        var (jump, away) = (RootMeanSquareOf(jumps), RootMeanSquareOf(past));
+        output.WriteLine($"{before} photos before the meridian and {after} after it: the level jumps by {jump:F2} counts where some end, and past there it lies {away:F2} off the one of the whole photos");
+        jump.ShouldBeLessThan(1.1);
+        away.ShouldBeLessThan(2.9);
     }
 
     /// <summary>
     /// Under a bright sky the shading stands far over the noise, and the few photos of the one side lie too far off the many of the other to have a part in the level. Where they alone reach, their sky says how it goes on all the
-    /// same, less the bend that it has over the others' where all of them look. A cloud through two of them says nothing beside those.
+    /// same, less the slope that it has over the others' where all of them look. A cloud through two of them says nothing beside those.
     /// </summary>
     [Fact]
     public void AFewPhotosWithoutAPartSayHowTheSkyGoesOn()
@@ -145,13 +150,13 @@ public class SkyLevelTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A strip that all photos share tells little of how one bends far off it, and what is wrong there grows with the distance. So a bend is followed a little way and held: the level never lies further off what the photos
-    /// say that reach a place than the two lots lie apart within the strip. Where hardly anything is shared none is followed at all.
+    /// A strip that all photos share tells little of how one lies far off it, and what is wrong there grows with the distance. So a slope is followed a little way and held: the level never lies further off what the photos
+    /// say that reach a place than the two lots lie apart within the strip. Where hardly anything is shared none is followed at all, and the level is what those photos say.
     /// </summary>
     [Theory]
-    [InlineData(30)]
-    [InlineData(8)]
-    public void ABendIsNotFollowedFarPastWhatAllPhotosShare(int shared)
+    [InlineData(30, true)]
+    [InlineData(8, false)]
+    public void ASlopeIsNotFollowedFarPastWhatAllPhotosShare(int shared, bool isFollowed)
     {
         var random = new Random(77);
         var reach = (Columns + shared) / 2;
@@ -172,8 +177,10 @@ public class SkyLevelTests(ITestOutputHelper output)
         var apart = Enumerable.Range(strip.Start.Value, shared).Max(column => Math.Abs(lots[0][column] - lots[1][column]));
         var past = Enumerable.Range(0, Columns).Where(column => column < strip.Start.Value || column >= strip.End.Value).Max(column => Math.Abs(off[column] - (column < reach ? lots[0] : lots[1])[column]));
         output.WriteLine($"{shared} columns shared: the lots lie up to {apart:F1} counts apart in them, the level past them up to {past:F1} off what the photos say there");
-        past.ShouldBeLessThan(apart);
+        past.ShouldBeLessThan(isFollowed ? apart : 0.1f);
     }
+
+    private static double RootMeanSquareOf(IEnumerable<double> values) => Math.Sqrt(values.Average(static v => v * v));
 
     // The mean of the frames that reach it, column by column; NaN where none does.
     private static float[] ColumnsOf(float[][][] frames)
