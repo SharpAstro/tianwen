@@ -311,7 +311,7 @@ public sealed class WorkbenchCalibrationPanelTests : IDisposable
             AssertNothingCutSilently(e2e);
             var flats = Joined(e2e);
             Has(flats, "Taken by no lights group");
-            Has(flats, "a flat by its filter, telescope and date");
+            Has(flats, "a flat by its filter, telescope, f-number and date");
             Has(flats, "a flat of another filter");
         }
         finally

@@ -243,7 +243,7 @@ public static class CalibrationResolver
         // with the master flag so a foreign already-integrated master is never medianed together with
         // raw subs of the same config (it is loaded directly, they are combined). Temperature is left
         // OUT of this key and decided below, by run rather than by degree.
-        var byKey = new Dictionary<(MasterGroupKey Key, CalTrain Train, bool IsMaster), List<FrameInfo>>();
+        var byKey = new Dictionary<(MasterGroupKey Key, CalTrain Train, bool IsMaster, double? FocalRatio), List<FrameInfo>>();
         var firstSeenIn = new Dictionary<(string Instrument, DateTimeOffset Start, TimeSpan Duration, int Width, int Height), string>();
         foreach (var frame in frames)
         {
@@ -255,7 +255,7 @@ public static class CalibrationResolver
             {
                 continue;
             }
-            var composite = (CalibrationEpochs.SetGroupKey(frame), CalTrain.ForFrame(frame), frame.IsMaster);
+            var composite = (CalibrationEpochs.SetGroupKey(frame), CalTrain.ForFrame(frame), frame.IsMaster, FocalRatio.GroupOf(frame));
             if (!byKey.TryGetValue(composite, out var list))
             {
                 byKey[composite] = list = new List<FrameInfo>();
@@ -263,8 +263,8 @@ public static class CalibrationResolver
             list.Add(frame);
         }
 
-        var sets = new List<((CalTrain Train, bool IsMaster) Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
-        foreach (var ((key, train, isMaster), list) in byKey)
+        var sets = new List<((CalTrain Train, bool IsMaster, double? FocalRatio) Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
+        foreach (var ((key, train, isMaster, focalRatio), list) in byKey)
         {
             // One CalGroup per EPOCH (task #25): a config whose library was re-shot years later
             // must not blend both shoots into one master (epoch merging attenuates recently-emerged
@@ -279,20 +279,24 @@ public static class CalibrationResolver
             // foreign master is one integrated file served as it is, so those keep the degree.
             foreach (var set in CalibrationEpochs.SplitSets(list, isMaster ? 0 : CalibrationEpochs.TemperatureToleranceC))
             {
-                sets.Add(((train, isMaster), key with { TemperatureC = set.TemperatureC }, set));
+                sets.Add(((train, isMaster, focalRatio), key with { TemperatureC = set.TemperatureC }, set));
             }
         }
 
         // And one per flat capture RUN whatever its exposures (sky flats), joined by folder.
         var byType = new Dictionary<FrameType, List<CalGroup>>();
-        foreach (var ((train, isMaster), key, set) in CalibrationEpochs.JoinFlatRuns(sets))
+        var joined = CalibrationEpochs.JoinFlatRuns(sets);
+        foreach (var ((train, isMaster, focalRatio), key, set) in joined)
         {
+            // Two that differ in the f-number alone would have one file for their masters.
+            var alike = focalRatio is not null && joined.Exists(other => other.Key == key && other.Scope != (train, isMaster, focalRatio) && other.Scope.Train == train && other.Scope.IsMaster == isMaster
+                && other.Set.EpochSuffix == set.EpochSuffix);
             if (!byType.TryGetValue(key.Type, out var groups))
             {
                 byType[key.Type] = groups = new List<CalGroup>();
             }
             groups.Add(new CalGroup(key, train, [.. set.Frames], isMaster,
-                EpochStart: set.Start, EpochEnd: set.End, EpochSuffix: set.EpochSuffix));
+                EpochStart: set.Start, EpochEnd: set.End, EpochSuffix: alike ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{set.EpochSuffix}_f{focalRatio:0.#}") : set.EpochSuffix));
         }
         return byType;
     }
@@ -701,7 +705,7 @@ public static class CalibrationResolver
     /// </remarks>
     /// <param name="Filter">0 for the lights' own filter, 500 for one stated on one side only (<see cref="FlatFilterPenalty"/>).</param>
     /// <param name="Optics">0 where the cards prove the lights' optics, 1 where they do not say, 2 where they name others.</param>
-    /// <param name="Days">Days between the flat and the lights; <see cref="TimeUnknownPenalty"/>'s years where either is undated.</param>
+    /// <param name="Days">Days between the flat and the lights, <see cref="TimeUnknownPenalty"/>'s years where either is undated, and <see cref="OtherFocalRatioDays"/> more for one shot at another f-number, by the share of the lights it differs from.</param>
     /// <param name="TieBreak">Gain and temperature.</param>
     internal readonly record struct FlatRank(double Filter, int Optics, double Days, double TieBreak) : IComparable<FlatRank>
     {
@@ -711,7 +715,8 @@ public static class CalibrationResolver
     /// <summary>The <see cref="FlatRank"/> of a flat for lights whose filter it does not contradict (<see cref="StatesAnotherFilter"/>).</summary>
     /// <param name="days">Days between the two; null where either is undated.</param>
     /// <param name="finished">The flat is another program's finished master (<see cref="FinishedMasterDays"/>).</param>
-    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished)
+    /// <param name="atAnotherFocalRatio">The share of the lights, 0 to 1, taken at another f-number than the flat, by what both state (<see cref="FocalRatio.Differ"/>).</param>
+    internal static FlatRank RankFlat(MasterGroupKey flat, CalTrain flatTrain, double? days, MasterGroupKey light, CalTrain lightTrain, bool finished, double atAnotherFocalRatio)
     {
         if (finished)
         {
@@ -721,9 +726,16 @@ public static class CalibrationResolver
         return new FlatRank(
             FlatFilterPenalty(flat, light, days),
             !flatTrain.TrainCompatibleWith(lightTrain) ? 2 : flatTrain.ProvesOpticsOf(lightTrain) ? 0 : 1,
-            days ?? TimeUnknownPenalty * 365.25,
+            (days ?? TimeUnknownPenalty * 365.25) + atAnotherFocalRatio * OtherFocalRatioDays,
             GainPenalty(flat, light) + TempPenalty(flat, light));
     }
+
+    /// <summary>
+    /// How much further from the lights a flat counts that was shot at another f-number than theirs, in days. Measured between the runs of one lens and filter (2026-12-30; green, the highest less the lowest
+    /// over the frame): two at one f-number differ by 0.2 to 1.3 % within two months, two at f/3.2 and f/2.8 by 1.6 to 2.3 %, and one of the year before by 3.4 to 3.9 %, for dust moves. So a flat at the
+    /// lights' own f-number goes before another for some months, and not for a year.
+    /// </summary>
+    internal const double OtherFocalRatioDays = 120;
 
     /// <summary>Days between <paramref name="target"/> and the group's capture span, zero inside it;
     /// null when either side is undated.</summary>
@@ -975,6 +987,7 @@ public static class CalibrationResolver
         if (flats is null) return null;
         lightKey ??= MasterGroupKey.FromFrame(light);
         var lightTrain = CalTrain.OpticalTrain(light);
+        var lightRatio = FocalRatio.Of(light);
         var lightStart = light.Meta.ExposureStartTime;
         CalGroup? best = null;
         var bestRank = default(FlatRank);
@@ -989,7 +1002,7 @@ public static class CalibrationResolver
             // Then proven before date-admitted, then, within each kind, the days between the flat
             // and the lights (an undated flat sits as far out as TimeUnknownPenalty's years), and
             // only then gain and temperature, as a tie-break (FlatRank, which the stack ranks by too).
-            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain, g.IsMaster);
+            var rank = RankFlat(g.Key, g.Train, DaysFromEpoch(g, lightStart), lightKey, lightTrain, g.IsMaster, FocalRatio.Differ(FocalRatio.Of(g.Frames[0]), lightRatio) ? 1 : 0);
             var order = best is null ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && SlugBefore(g, best)))
             {

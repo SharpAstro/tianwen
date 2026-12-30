@@ -162,6 +162,10 @@ another month went before the night's own, shot with the cooler off. It goes by 
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are
 never divided by a flat of another known filter (#3041); they go without one, and the log says so.
 
+**A flat belongs to the f-number it was shot at.** Between f/2.8 and f/3.2 a lens's corners differ by 1 to 3 %, so `tianwen stack` takes a flat at the lights' own f-number before a nearer one at
+another, unless it is months older. It reads the number off the folder's name first ("Panel 1 f3.2") and then off the card, for a lens is stopped down by hand and the capture program is not told.
+Where nothing says it, everything stays as it was. And flats of two folders, or of one folder shot more than 18 hours apart, are never blended into one master any more; they were where both had the same exposure.
+
 **A photo is put in its place by all of its stars** (#1543). The stacker finds out how a photo lies on the others by the shapes that its 100 brightest stars
 make. Two photos that share only a third of the picture have few of those stars in common, so such a photo was often left out. It is tried again with 300 and
 then 1,000 stars now, and stacked where it shares a third of its picture or more; of one that lies farther off the log says where. A place that only a handful
