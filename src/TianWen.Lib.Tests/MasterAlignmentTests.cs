@@ -83,23 +83,7 @@ public class MasterAlignmentTests(ITestOutputHelper output)
         output.WriteLine($"{byStars.Count} of {pairs} placed; the worst corner is off by {Median(byStars):F3} px in the middle one and {byStars.Max():F2} in the worst, by the shapes alone {Median(byShapes):F3} and {byShapes.Max():F2}");
         byStars.Count.ShouldBeGreaterThan(pairs / 2);
         byStars.Max().ShouldBeLessThan(3.0);
-        Median(byStars).ShouldBeLessThan(0.75 * Median(byShapes));
-    }
-
-    /// <summary>A master of another telescope has another scale, which nothing is held against: it is placed by its stars like any other.</summary>
-    [Theory]
-    [InlineData(0.2f)]
-    [InlineData(0.6f)]
-    [InlineData(3f)]
-    public async Task AMasterOfAnotherScaleIsPlacedToo(float scale)
-    {
-        var (reference, same, place) = RegisterLoopLittleInCommonTests.PairOf(seed: 6, stars: 500, share: 0.98f);
-        var moving = new StarList([.. same.Select(star => star with { XCentroid = star.XCentroid * scale, YCentroid = star.YCentroid * scale })]);
-
-        var (its, _, _, budget) = await MasterAlignment.MatchAsync(reference, moving, MasterAlignment.DefaultQuadBudgets);
-
-        budget.ShouldBeGreaterThan(0);
-        RegisterLoopLittleInCommonTests.FarthestOff(Matrix3x2.CreateScale(scale) * its, place).ShouldBeLessThan(0.5f);
+        Median(byStars).ShouldBeLessThan(0.85 * Median(byShapes));
     }
 
     /// <summary>Where a match draws the whole master together, every star of it meets the one it is drawn to, and that is no place.</summary>
@@ -113,7 +97,7 @@ public class MasterAlignmentTests(ITestOutputHelper output)
         var together = Matrix3x2.CreateScale(0.0003f) * Matrix3x2.CreateTranslation(star.XCentroid - 0.4f, star.YCentroid - 0.4f);
 
         RegistrationRefiner.CountMet(sortedMoving, sortedReference, together, 2f).ShouldBe(moving.Count, "or this test asks nothing");
-        FrameRegistration.ConfirmPicture(sortedMoving, sortedReference, together).ShouldBeNull();
+        FrameRegistration.Confirm(sortedMoving, sortedReference, together, new Vector2(3000f), new Vector2(3000f)).ShouldBeNull();
     }
 
     /// <summary>

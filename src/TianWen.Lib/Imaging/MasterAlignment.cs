@@ -20,7 +20,7 @@ namespace TianWen.Lib.Imaging;
 /// <para><b>The star budget is widened until one answers</b> (<see cref="MatchAsync"/>): the matcher takes the brightest
 /// N stars of each side, and two masters that share half a field can hold no quad in common among a hundred stars
 /// apiece, so a partial overlap starves the matcher rather than defeating it.</para>
-/// <para><b>Every star has its say</b> (<c>FrameRegistration.ConfirmPicture</c>). The shapes of the brightest stars leave a master some tenths of a pixel
+/// <para><b>Every star has its say</b> (<c>FrameRegistration.Confirm</c>). The shapes of the brightest stars leave a master some tenths of a pixel
 /// off at its corners, and with few stars now and then many pixels off, on the word of a handful. So their match is fitted to
 /// all the stars the two have, and where too few of them meet it is none.</para>
 /// <para><b>Resampling is a blur</b>, so a pair meant to be subtracted (a line and its continuum) is best aligned onto a
@@ -103,12 +103,23 @@ public static class MasterAlignment
             }
             tried = budget;
             var (solution, tolerance, _) = await FrameRegistration.TryMatchAsync(sortedMoving, sortedReference, budget);
-            if (solution is { } match && FrameRegistration.ConfirmPicture(sortedMoving, sortedReference, match) is { } its)
+            if (solution is { } match && FrameRegistration.Confirm(sortedMoving, sortedReference, match, ReachOf(moving), ReachOf(reference)) is { } its)
             {
                 return (its.Place, tolerance, its.RmsPx, budget);
             }
         }
         return (Matrix3x2.Identity, 0f, 0f, 0);
+    }
+
+    // How far a master's stars reach: its size as far as they are concerned.
+    private static Vector2 ReachOf(StarList stars)
+    {
+        var reach = Vector2.Zero;
+        foreach (var star in stars)
+        {
+            reach = Vector2.Max(reach, new Vector2(star.XCentroid, star.YCentroid));
+        }
+        return reach + Vector2.One;
     }
 
     /// <summary>
