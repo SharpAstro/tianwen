@@ -133,6 +133,37 @@ public class MosaicStackTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A panel of two nights, one of which the telescope was not moved on from one photo to the next. The panel as a whole lies far enough apart to be drizzled, and that night by itself does not,
+    /// so the panel is one stack and the mosaic is drizzled all the same.
+    /// </summary>
+    [Fact]
+    public async Task ANightThatWasNotDitheredIsNoPartOfItsOwnInADrizzledMosaic()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await DrawnSky.OfAsync(SensorType.RGGB, ct);
+        var first = new DrawnSky.Night(new DateTimeOffset(2026, 3, 14, 21, 0, 0, TimeSpan.Zero), Seconds: 60, Gain: 100, Starlight: 1, Sky: 450, Dark: 150, InTheCorners: 0.70);
+        var second = first with { At = first.At.AddDays(6) };
+        foreach (var night in new[] { first, second })
+        {
+            sky.TakeDarksAndFlats(workspace.RootDir, night);
+        }
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 5, night: first);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 10, night: first);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 4, night: second, dithered: false);
+
+        var log = new RecordingLogger(new XunitLogger(output));
+        // The cloud judge is off: it finds drawn noise patchy now and then, and every light is wanted here.
+        var result = await StackAsync(workspace, sky.Catalogue, static options => options with { DrizzleOptions = new DrizzleOptions(MinFrameCount: 4), QualityRejectSigma = 0f, RejectCloud = false }, log);
+
+        result.SkipReason.ShouldBeEmpty();
+        (result.FramesAttempted, result.FramesMatched).ShouldBe((19, 19));
+        DrizzleStrategy.Is(result.Strategy.ShouldNotBeNull()).ShouldBeTrue();
+        log.Messages.ShouldContain(static line => line.Contains("Vela panel 2: 2026-03-20") &&line.Contains("were not moved enough") && line.Contains("their panel is one stack"));
+        log.Messages.Count(static line => line.Contains("[strategy] picked")).ShouldBe(2);
+    }
+
     /// <summary>Which part of a panel the photos of a set go into: sets of three letters' photos, three of a kind being enough for a part.</summary>
     [Theory]
     [InlineData("aaaa", "0000")] // one set
@@ -357,14 +388,15 @@ public class MosaicStackTests(ITestOutputHelper output)
             PixelSizeX = 3.76f, PixelSizeY = 3.76f, FocalLength = 60, BinX = 1, BinY = 1, CCDTemperature = -5f, Gain = night?.Gain ?? 100, Offset = 25,
         };
 
-        /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian.</summary>
-        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null)
+        /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian; not <paramref name="dithered"/>, all alike.</summary>
+        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null, bool dithered = true)
         {
             var side = Side * _camera.DegreesPerPixel;
             for (var i = 0; i < count; i++)
             {
-                var pointed = _plane.PixelToSky(side * (at.X + Off(0.015)), side * (at.Y + Off(0.015))).ShouldNotBeNull();
-                var light = _camera.Pointed(pointed.RA, pointed.Dec, (i % 3 == 2 ? Math.PI : 0) + Off(0.01), mirrored: false);
+                var by = dithered ? 1 : 0;
+                var pointed = _plane.PixelToSky(side * (at.X + (by * Off(0.015))), side * (at.Y + (by * Off(0.015)))).ShouldNotBeNull();
+                var light = _camera.Pointed(pointed.RA, pointed.Dec, (i % 3 == 2 ? Math.PI : 0) + (by * Off(0.01)), mirrored: false);
                 var meta = MetaOf((night?.At ?? new DateTimeOffset(2026, 3, 14, 11, 0, 0, TimeSpan.Zero)).AddMinutes(2 * _taken), night) with
                 {
                     ObjectName = name, FrameType = FrameType.Light, TargetRA = saysWhere ? pointed.RA : double.NaN, TargetDec = saysWhere ? pointed.Dec : double.NaN,
