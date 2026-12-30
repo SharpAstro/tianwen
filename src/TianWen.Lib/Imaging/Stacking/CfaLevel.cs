@@ -22,6 +22,12 @@ internal sealed class CfaLevel
     {
     }
 
+    /// <summary>What is taken off a photosite, by its place in the pattern.</summary>
+    public ReadOnlySpan<float> Subtract => _subtract;
+
+    /// <summary>What it is multiplied by then, by its place.</summary>
+    public ReadOnlySpan<float> Multiply => _multiply;
+
     /// <summary>Every value stays what it is.</summary>
     public static CfaLevel Unchanged { get; } = new();
 

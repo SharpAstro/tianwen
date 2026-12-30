@@ -42,6 +42,9 @@ internal readonly struct ChannelDeltas((Vector2 Delta, float Less) red, (Vector2
         ? default
         : new ChannelDeltas(shifts.OnCanvas(0, transform), shifts.OnCanvas(1, transform), shifts.OnCanvas(2, transform));
 
+    /// <summary>What moves <paramref name="channel"/>: by how far, and by how much smaller it is drawn.</summary>
+    public (Vector2 Delta, float Less) this[int channel] => channel switch { 0 => red, 1 => green, _ => blue };
+
     /// <summary>Where a drop of <paramref name="channel"/> lands that the transform alone puts at <paramref name="p"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector2 Place(int channel, Vector2 p) => channel switch

@@ -15,6 +15,15 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     private readonly Vector2 _blocks = new(grid.Columns, grid.Rows);
     private readonly Vector2 _blocksPerPixel = new(grid.Columns / (float)grid.PictureWidth, grid.Rows / (float)grid.PictureHeight);
 
+    /// <summary>The blocks, across and down.</summary>
+    public Vector2 Blocks => _blocks;
+
+    /// <summary>How many of them a pixel is, across and down.</summary>
+    public Vector2 BlocksPerPixel => _blocksPerPixel;
+
+    /// <summary>The values of <paramref name="channel"/>, block by block and row by row.</summary>
+    public ReadOnlySpan<float> Of(int channel) => values[channel];
+
     /// <summary>The value at (<paramref name="x"/>, <paramref name="y"/>), a pixel's own middle being its index.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float At(int channel, float x, float y) => At(channel, new Vector2(x, y));

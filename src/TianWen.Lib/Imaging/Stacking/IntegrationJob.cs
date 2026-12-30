@@ -136,6 +136,12 @@ public sealed record IntegrationJob(
     // the debayer, which says at Debug when a frame's CFA gain was left at unity (#1991). Null says nothing.
     ILogger? Logger = null)
 {
+    /// <summary>The graphics card that adds a <see cref="DrizzleStrategy"/>'s frames up, to the processor's sums to the bit; null leaves it to the processor.</summary>
+    public IGraphicsCard? Card { get; init; }
+
+    /// <summary>Whether a <see cref="Card"/> that cannot do it ends the integration, for somebody asked for that card; the processor takes it over else.</summary>
+    public bool CardOnly { get; init; }
+
     /// <summary>
     /// How many frames <see cref="DrizzleStrategy"/> prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>). Never a part
     /// of a result: the tests state it to show that.

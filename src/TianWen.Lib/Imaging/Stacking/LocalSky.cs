@@ -143,6 +143,9 @@ internal sealed class LocalSky
         return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
     }
 
+    /// <summary>The sky by place of the pattern, every block of it.</summary>
+    public BlockSurface Surface => _sky;
+
     /// <summary>The sky at <paramref name="at"/> on the canvas, for the photosites at <paramref name="place"/> of the pattern: what one that lands there is deposited less of.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float At(int place, Vector2 at) => _sky.At(place, at);

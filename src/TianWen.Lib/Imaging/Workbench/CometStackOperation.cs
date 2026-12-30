@@ -97,7 +97,8 @@ public sealed record CometStackSettings : StackSettings
 /// track is not served.</param>
 /// <param name="starRemover">The remover the star layer subtracts the body with and, with
 /// <see cref="CometStackSettings.RemoveStars"/>, each frame's stars are removed by; or null.</param>
-public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null, ICelestialObjectDB? catalogDb = null, IStarRemover? starRemover = null)
+/// <param name="graphicsCards">Adds a drizzle up on this computer's best card, to the same bytes, or null.</param>
+public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null, ICelestialObjectDB? catalogDb = null, IStarRemover? starRemover = null, IGraphicsCards? graphicsCards = null)
     : RunNamedOperation<CometStackSettings>
 {
     /// <summary>The operation's id.</summary>
@@ -454,7 +455,8 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
             // each frame's stars are removed by it where that is asked: the verb hands it for either.
             starRemover: settings.StarLayer || settings.RemoveStars ? starRemover : null,
             // No data folder: a step never reads the clear nights this computer keeps.
-            external: null);
+            external: null,
+            graphicsCards: graphicsCards);
 
         var results = ImmutableArray.CreateBuilder<NamedResult>();
         var skipped = new List<string>();

@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Shouldly;
+using TianWen.Compute;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// A drizzle added up on a graphics card is the processor's to the bit, whatever the card: the programs keep to operations that are exactly rounded everywhere, and to an order (TianWen.Compute's
+/// Shaders/drizzle.glsl). In CI the card is Mesa's, played by the processor.
+/// </summary>
+[Collection(GpuCollection.Name)]
+public sealed class CardDrizzleTests(ITestOutputHelper output)
+{
+    // One for all tests, and kept to the end of the process: opening and closing Vulkan again and again is what Mesa's card has died of at the exit (OffscreenGpuFixtureBase).
+    private static readonly Lazy<(VulkanCards? Cards, string? WhyNone)> Found = new(static () => (VulkanCards.Find(out var whyNone), whyNone));
+
+    [Fact]
+    public void EveryCardOfThisComputer_AddsUpAsTheProcessorDoes()
+    {
+        var cards = Cards();
+        foreach (var card in cards.Cards)
+        {
+            output.WriteLine($"gpu{card.Number}: {card.Name}, {card.Kind}, {card.Bytes >> 20} MB{(card.WhyNot is { } why ? $", {why}" : "")}");
+            if (card.WhyNot is null)
+            {
+                CardCheck.Fails(cards, card).ShouldBeNull(card.Name);
+            }
+        }
+    }
+
+    /// <summary>The whole strategy on the card, and the master with its two halves at once, as the dataset bake asks for them: the masters, their coverage, their standard errors and what was left
+    /// out are those of the processor.</summary>
+    [Fact]
+    public async Task AStackOnACard_IsTheProcessors()
+    {
+        const int Frames = 60;
+        var ct = TestContext.Current.CancellationToken;
+        var cards = Cards();
+        var info = cards.Cards.FirstOrDefault(static card => card.WhyNot is null) ?? Skipped<CardInfo>("no card here can compute");
+        var (width, height) = DrizzleParallelBitIdentityTests.CanvasFor("rotation", Frames);
+        var frames = Enumerable.Range(0, Frames).Select(static f => new RawBayerFrame(DrizzleParallelBitIdentityTests.Frame(f), DrizzleParallelBitIdentityTests.TransformFor("rotation", f))).ToList();
+        var all = Enumerable.Range(0, Frames).ToImmutableArray();
+        DrizzleSubset[] subsets =
+        [
+            new(all, StackingPipeline.BuildRejector(Frames)),
+            new([.. all.Where(static i => i % 2 == 0)], StackingPipeline.BuildRejector(Frames / 2)),
+            new([.. all.Where(static i => i % 2 == 1)], StackingPipeline.BuildRejector(Frames / 2)),
+        ];
+        var job = DrizzleParallelBitIdentityTests.Job(frames, null, width, height);
+
+        var expected = await new DrizzleStrategy().RunSubsetsAsync(job, subsets, ct);
+        var onTheCard = await new DrizzleStrategy().RunSubsetsAsync(job with { Card = new GraphicsCard(cards, info), CardOnly = true }, subsets, ct);
+
+        for (var t = 0; t < subsets.Length; t++)
+        {
+            var (a, b) = (onTheCard[t], expected[t]);
+            (a.DrizzleRejectedDeposits, a.DrizzleTotalDeposits).ShouldBe((b.DrizzleRejectedDeposits, b.DrizzleTotalDeposits), $"target {t}");
+            b.DrizzleRejectedDeposits.ShouldBeGreaterThan(0, "there are outliers to leave out");
+            ShouldBeTheSame(a.Master, b.Master, $"master {t}");
+            ShouldBeTheSame(a.Coverage.ShouldNotBeNull(), b.Coverage.ShouldNotBeNull(), $"coverage {t}");
+            ShouldBeTheSame(a.StandardError.ShouldNotBeNull(), b.StandardError.ShouldNotBeNull(), $"standard error {t}");
+        }
+    }
+
+    private static VulkanCards Cards() => Found.Value.Cards ?? Skipped<VulkanCards>(Found.Value.WhyNone ?? "no Vulkan here");
+
+    private static T Skipped<T>(string why)
+    {
+        Assert.Skip(why);
+        throw new InvalidOperationException("not reached");
+    }
+
+    private static void ShouldBeTheSame(Image actual, Image expected, string what)
+    {
+        for (var c = 0; c < expected.ChannelCount; c++)
+        {
+            MemoryMarshal.AsBytes(actual.GetChannelSpan(c)).SequenceEqual(MemoryMarshal.AsBytes(expected.GetChannelSpan(c))).ShouldBeTrue($"{what}, channel {c}");
+        }
+    }
+}

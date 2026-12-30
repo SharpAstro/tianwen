@@ -146,7 +146,8 @@ public record StackSettings
 /// checked against its own frames; a step outside a project builds them in the folder it writes into, which the store does not keep.</para>
 /// </remarks>
 /// <param name="logger">Takes the pipeline's own lines, or null.</param>
-public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : RunNamedOperation<StackSettings>
+/// <param name="graphicsCards">Adds a drizzle up on this computer's best card, to the same bytes, or null.</param>
+public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGraphicsCards? graphicsCards = null) : RunNamedOperation<StackSettings>
 {
     /// <summary>
     /// RAM, in bytes, the runner states for the stacker to plan to (<see cref="MemoryBudget"/>); null plans to this computer.
@@ -674,7 +675,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null) : R
             catalogDb: null,
             progress: reports,
             // No data folder: a step never reads the clear nights this computer keeps.
-            external: null);
+            external: null,
+            graphicsCards: graphicsCards);
 
         var results = ImmutableArray.CreateBuilder<NamedResult>();
         var skipped = new List<string>();
