@@ -1072,7 +1072,7 @@ Four things it rests on, each learnt the hard way:
 - **Every product that something is added to is written `product(a, b)`.** A card works out a * b + c with one rounding instead of two where its driver sees both. Vulkan has a mark that forbids it
   (`NoContraction`, GLSL's `precise`), and the driver of a GTX 1070 ignores it: 78 % of the first pass's sums had another last digit, marked or not. So a product passes through an integer
   operation with a number that is 0, which the driver cannot know, before anything is added to it. That costs no time that could be measured. In C# `product(a, b)` is `a * b`, which .NET never merges.
-- **A driver is not taken at its word.** `CardCheck` adds six small frames up on both, once per process and card, and compares every number of every sum. A card with one that differs is not used.
+- **A driver is not taken at its word.** `CardCheck` adds six small frames up on both, once per process and card, and compares every number of every sum. A card with one that differs is not used. The log names it and says why, also where `auto` takes another card. A card that does not finish a piece of work within 60 s has given up, as one that was reset has (`Card.Answered`: a timed-out wait is a result above zero, which `CheckResult` lets pass).
 - **What needs a division is the processor's.** A cell's mean and its slope are quotients, and are worked out between the passes, from the sums, and sent back.
 - **Programs find their memory by address** (`bufferDeviceAddress`, Vulkan 1.2). A bound buffer may be 134 MB on the Adreno of a Surface laptop, and one plane of sums of 9 megapixels has 111; past
   the limit the trial's sums were garbage and nothing said so.

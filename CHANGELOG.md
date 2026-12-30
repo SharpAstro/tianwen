@@ -139,6 +139,11 @@ read. That went one photo after another, and some of it twice. Several photos ar
 them, takes about half as long to read. Every pixel comes out as before: in a stack of 80 real photos the picture, its maps and the calibration frames are the same in
 all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number.
 
+**Drizzled photos are added up on the graphics card** (#3047). `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
+`cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
+out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
+the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
+
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
 another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are

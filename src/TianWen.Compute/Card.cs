@@ -232,8 +232,27 @@ internal sealed unsafe class Card : IDisposable
         var fence = work.Done;
         work.IsUnderWay = false;
         // A driver that gives no answer in this time has lost the card: Windows takes it back from a program after two seconds.
-        _api.vkWaitForFences(1, &fence, true, 60_000_000_000).CheckResult();
+        Answered(_api.vkWaitForFences(1, &fence, true, 60_000_000_000), Info.Name);
         _api.vkResetFences(1, &fence).CheckResult();
+    }
+
+    /// <summary>
+    /// Takes nothing but <see cref="VkResult.Success"/> from a wait for the card. A wait that timed out is <see cref="VkResult.Timeout"/>, a result above zero, which <c>CheckResult</c> lets pass:
+    /// the card would still be at work on sums that are then taken for done.
+    /// </summary>
+    internal static void Answered(VkResult waited, string card)
+    {
+        if (waited != VkResult.Success)
+        {
+            throw new VkException(waited, $"{card} did not finish its work ({waited})");
+        }
+    }
+
+    /// <summary>Returns once the card has nothing left to do, or is lost. Whatever it may still be using is let go of only after this.</summary>
+    public void WaitIdle()
+    {
+        // Not checked: a card that was lost says so here too, and is let go of all the same.
+        _ = _api.vkDeviceWaitIdle();
     }
 
     /// <summary>Copies <paramref name="bytes"/> from one memory to another, once all that was sent before it is done; what comes after it finds them there.</summary>
@@ -276,10 +295,16 @@ internal sealed unsafe class Card : IDisposable
         _api.vkCmdDispatch(work.Commands, across, down, 1);
     }
 
+    /// <summary>How often it was let go of. Once is right; a second time does nothing, for what the first destroyed is gone.</summary>
+    internal int Disposals { get; private set; }
+
     public void Dispose()
     {
-        // Not checked: a card that was lost says so here too, and is let go of all the same.
-        _ = _api.vkDeviceWaitIdle();
+        if (Disposals++ > 0)
+        {
+            return;
+        }
+        WaitIdle();
         _api.vkDestroyPipelineLayout(_layout);
         _api.vkDestroyCommandPool(_pool);
         _api.vkDestroyDevice();

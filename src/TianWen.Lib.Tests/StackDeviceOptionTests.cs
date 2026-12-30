@@ -48,6 +48,19 @@ public sealed class StackDeviceOptionTests : IDisposable
         }
     }
 
+    /// <summary>Listing the cards and exiting 0 would read to a script as a finished stack.</summary>
+    [Theory]
+    [InlineData("--device")]
+    [InlineData("--device", "--output", "x")]
+    public async Task WithFramesAndNoDevice_ItIsRefused(params string[] args)
+    {
+        var (exit, resolved, host) = await RunAsync(sink: true, [_folders.Create("device-").FullName, .. args]);
+
+        exit.ShouldNotBe(0);
+        resolved.ShouldBeNull("nothing was stacked");
+        host.DidNotReceive().WriteScrollable(Arg.Any<string>());
+    }
+
     [Fact]
     public async Task WithNeither_TheFramesAreAskedFor()
     {
