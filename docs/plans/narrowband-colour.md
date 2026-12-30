@@ -457,7 +457,8 @@ Two verbs, each over Lib code the next phases reuse:
 
 - **`tianwen image align <reference> <masters...>`** (`MasterAlignment`): masters of one target from other nights or
   filters, matched by their stars to the reference (the stacker's quad matcher, its star budget widened until one
-  answers, hoisted out of the cross-night exporter so both use one) and resampled once onto its grid. A line and its
+  answers, hoisted out of the cross-night exporter so both use one; since 2026-12-30 fitted to all of their stars, which
+  halves what is left at the corners) and resampled once onto its grid. A line and its
   continuum are best put on a THIRD master's grid, so both carry the same resampling blur.
 - **`tianwen image continuum --line --continuum`** (`ContinuumSubtractor`): both scales reported, the line written as
   `line - k (continuum - median continuum)`.

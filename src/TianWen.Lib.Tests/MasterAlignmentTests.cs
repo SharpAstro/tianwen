@@ -56,6 +56,67 @@ public class MasterAlignmentTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// The shapes of the brightest stars leave a master some tenths of a pixel off at its corners, and with few stars now and then many pixels, on the word of a handful that no other star agrees
+    /// with. All of its stars have their say now: none of these pairs lies far off, and the middle one lies a good deal nearer than the shapes left it.
+    /// </summary>
+    [Theory]
+    [InlineData(150, 0.98f, 300)]
+    [InlineData(150, 0.5f, 300)]
+    [InlineData(500, 0.8f, 100)]
+    public async Task AMasterLiesWhereAllOfItsStarsSay(int stars, float share, int pairs)
+    {
+        var (byShapes, byStars) = (new List<double>(), new List<double>());
+        for (var seed = 0; seed < pairs; seed++)
+        {
+            var (reference, moving, place) = RegisterLoopLittleInCommonTests.PairOf(seed, stars, share);
+            var (its, _, _, budget) = await MasterAlignment.MatchAsync(reference, moving, MasterAlignment.DefaultQuadBudgets);
+            if (budget == 0)
+            {
+                continue;
+            }
+            byStars.Add(RegisterLoopLittleInCommonTests.FarthestOff(its, place));
+            using var sortedReference = new SortedStarList(reference);
+            using var sortedMoving = new SortedStarList(moving);
+            var (shapes, _, _) = await FrameRegistration.TryMatchAsync(sortedMoving, sortedReference, budget);
+            byShapes.Add(RegisterLoopLittleInCommonTests.FarthestOff(shapes.ShouldNotBeNull(), place));
+        }
+        output.WriteLine($"{byStars.Count} of {pairs} placed; the worst corner is off by {Median(byStars):F3} px in the middle one and {byStars.Max():F2} in the worst, by the shapes alone {Median(byShapes):F3} and {byShapes.Max():F2}");
+        byStars.Count.ShouldBeGreaterThan(pairs / 2);
+        byStars.Max().ShouldBeLessThan(3.0);
+        Median(byStars).ShouldBeLessThan(0.75 * Median(byShapes));
+    }
+
+    /// <summary>A master of another telescope has another scale, which nothing is held against: it is placed by its stars like any other.</summary>
+    [Theory]
+    [InlineData(0.2f)]
+    [InlineData(0.6f)]
+    [InlineData(3f)]
+    public async Task AMasterOfAnotherScaleIsPlacedToo(float scale)
+    {
+        var (reference, same, place) = RegisterLoopLittleInCommonTests.PairOf(seed: 6, stars: 500, share: 0.98f);
+        var moving = new StarList([.. same.Select(star => star with { XCentroid = star.XCentroid * scale, YCentroid = star.YCentroid * scale })]);
+
+        var (its, _, _, budget) = await MasterAlignment.MatchAsync(reference, moving, MasterAlignment.DefaultQuadBudgets);
+
+        budget.ShouldBeGreaterThan(0);
+        RegisterLoopLittleInCommonTests.FarthestOff(Matrix3x2.CreateScale(scale) * its, place).ShouldBeLessThan(0.5f);
+    }
+
+    /// <summary>Where a match draws the whole master together, every star of it meets the one it is drawn to, and that is no place.</summary>
+    [Fact]
+    public void AMatchThatDrawsAMasterTogetherOnOneStarIsNone()
+    {
+        var (reference, moving, _) = RegisterLoopLittleInCommonTests.PairOf(seed: 6, stars: 500, share: 0.98f);
+        using var sortedReference = new SortedStarList(reference);
+        using var sortedMoving = new SortedStarList(moving);
+        var star = reference.First();
+        var together = Matrix3x2.CreateScale(0.0003f) * Matrix3x2.CreateTranslation(star.XCentroid - 0.4f, star.YCentroid - 0.4f);
+
+        RegistrationRefiner.CountMet(sortedMoving, sortedReference, together, 2f).ShouldBe(moving.Count, "or this test asks nothing");
+        FrameRegistration.ConfirmPicture(sortedMoving, sortedReference, together).ShouldBeNull();
+    }
+
+    /// <summary>
     /// A plate warped onto the reference grid sits where the reference sits, not where its own stack's frame said (#2568): the aligned
     /// plate carries the reference's origin (none when the reference has none), a plain warp states none, and a Downsample keeps the scale-free cards
     /// and drops the origin while keeping the scaled pixel size, so the stale origin of the first review round cannot come back with every test green.

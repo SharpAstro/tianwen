@@ -20,6 +20,9 @@ namespace TianWen.Lib.Imaging;
 /// <para><b>The star budget is widened until one answers</b> (<see cref="MatchAsync"/>): the matcher takes the brightest
 /// N stars of each side, and two masters that share half a field can hold no quad in common among a hundred stars
 /// apiece, so a partial overlap starves the matcher rather than defeating it.</para>
+/// <para><b>Every star has its say</b> (<c>FrameRegistration.ConfirmPicture</c>). The shapes of the brightest stars leave a master some tenths of a pixel
+/// off at its corners, and with few stars now and then many pixels off, on the word of a handful. So their match is fitted to
+/// all the stars the two have, and where too few of them meet it is none.</para>
 /// <para><b>Resampling is a blur</b>, so a pair meant to be subtracted (a line and its continuum) is best aligned onto a
 /// THIRD master's grid, where both are resampled alike, rather than one onto the other.</para>
 /// </remarks>
@@ -81,7 +84,7 @@ public static class MasterAlignment
     }
 
     /// <summary>
-    /// The transform taking <paramref name="moving"/>'s stars onto <paramref name="reference"/>'s, at the first of
+    /// The transform taking <paramref name="moving"/>'s stars onto <paramref name="reference"/>'s, fitted to all of them, at the first of
     /// <paramref name="budgets"/> (each capped by the shorter list) that answers; a budget of 0 when none did.
     /// </summary>
     public static async Task<(Matrix3x2 Transform, float QuadTolerance, float RmsPx, int QuadStars)> MatchAsync(
@@ -99,18 +102,18 @@ public static class MasterAlignment
                 continue;
             }
             tried = budget;
-            var (solution, tolerance, rms) = await FrameRegistration.TryMatchAsync(sortedMoving, sortedReference, budget);
-            if (solution is { } transform)
+            var (solution, tolerance, _) = await FrameRegistration.TryMatchAsync(sortedMoving, sortedReference, budget);
+            if (solution is { } match && FrameRegistration.ConfirmPicture(sortedMoving, sortedReference, match) is { } its)
             {
-                return (transform, tolerance, rms, budget);
+                return (its.Place, tolerance, its.RmsPx, budget);
             }
         }
         return (Matrix3x2.Identity, 0f, 0f, 0);
     }
 
     /// <summary>
-    /// <paramref name="moving"/> on <paramref name="reference"/>'s grid, or null and why not (too few stars, no quad in
-    /// common, a transform with no inverse). <paramref name="referenceStars"/> may be passed to align several masters to
+    /// <paramref name="moving"/> on <paramref name="reference"/>'s grid, or null and why not (too few stars, no match that
+    /// they bear out, a transform with no inverse). <paramref name="referenceStars"/> may be passed to align several masters to
     /// one reference without reading its stars each time.
     /// </summary>
     public static async Task<(Aligned? Result, string Reason)> AlignAsync(
@@ -125,7 +128,7 @@ public static class MasterAlignment
         var (transform, tolerance, rms, quadStars) = await MatchAsync(refStars, stars, DefaultQuadBudgets);
         if (quadStars == 0)
         {
-            return (null, $"no quad in common at up to {Math.Min(DefaultQuadBudgets[^1], Math.Min(refStars.Count, stars.Count))} stars a side");
+            return (null, $"no match that their stars bear out, with up to {Math.Min(DefaultQuadBudgets[^1], Math.Min(refStars.Count, stars.Count))} stars a side");
         }
         var determinant = (transform.M11 * transform.M22) - (transform.M12 * transform.M21);
         if (Math.Abs(determinant) < 1e-9f)
