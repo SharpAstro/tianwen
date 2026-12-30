@@ -992,10 +992,19 @@ formed as they are with one frame at a time, to the bit. What it rests on:
   are kept from the first pass, so the second one only loads its frames.
 
 **Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
-every time. `RobustPlane` looks for a median where the last one lay (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside
-it, and only these are sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
-order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
-that loop).
+every time.
+
+- **They are made eight photosites at a time, in single precision** (`RobustPlane`, `PlaneSamples`). Each step fits what the plane before it leaves of the values, so what one step rounds off the next
+  one finds: on a drawn frame of 9 megapixels the skies lie two hundred-thousandths of their own noise from those in double precision on average, and under a hundredth in the worst of 9112.
+- **Each sum is eight partial sums**, a photosite going to the one of its number modulo eight, added up in one order whatever a processor's vectors hold. So a sky is the same on every computer
+  (`RobustPlaneTests` holds the fit as a plain loop, to the bit).
+- **Which photosites a block has is worked out for a whole row at once** (`LocalSky.BlockSamples`): every second one of a frame's row is of one place in the pattern, and those lie evenly on a
+  straight line on the canvas, so the block has them from a first to a last one. Until then every photosite was placed and asked by itself.
+- **A median is looked for where the last one lay** (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside it, and the middle one of these
+  is found by moving a limit, two or three times, until as many lie under it as should. Nothing there makes a processor guess at a value, which was most of the time as long as the picked ones
+  were sorted by. Where the median proves to lie elsewhere, all of the values are; what is remembered says how soon a fit is done and never what it comes to.
+
+One core of a laptop (Snapdragon X, 9 megapixels) reads a frame's sky in 170 ms, where the plain loops took 860. That is why the sky is not read on the graphics card.
 
 **A mosaic's three medians are counted, not sorted** (`MosaicMedians`): a float's bits are a whole number in the order of the floats, so one way through the photosites counts them by its first
 18 bits, which says where each colour's middle lies to a five hundredth of its value, and a second way counts the few that lie there by the rest. One thread does it in a quarter of the time that

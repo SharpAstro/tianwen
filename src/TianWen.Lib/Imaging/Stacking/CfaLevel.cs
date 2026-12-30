@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -47,6 +48,10 @@ internal sealed class CfaLevel
     /// <summary><paramref name="value"/>, of a photosite at <paramref name="place"/>, on the stack's level.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place) => (value - _subtract[place]) * _multiply[place];
+
+    /// <summary>The same for eight photosites of one place.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Vector256<float> Of(Vector256<float> values, int place) => (values - Vector256.Create(_subtract[place])) * _multiply[place];
 
     /// <summary>The same less the frame's own <paramref name="sky"/> there, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.levelled"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
