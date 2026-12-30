@@ -33,7 +33,9 @@ internal sealed class StackSubCommand(
     TianWen.Lib.Devices.IExternal external,
     // Optional: --remove-stars needs it, nothing else does, and a host that registered no AI backend
     // must still be able to run an ordinary stack.
-    TianWen.Lib.Imaging.Enhancement.IStarRemover? starRemover = null)
+    TianWen.Lib.Imaging.Enhancement.IStarRemover? starRemover = null,
+    // Optional too: without it every stack is added up by the processor.
+    IGraphicsCards? graphicsCards = null)
 {
     /// <summary>
     /// The frame quality gate's sigma when <c>--quality-reject-sigma</c> is not typed: the record's own default, read from it
@@ -59,6 +61,8 @@ internal sealed class StackSubCommand(
         var dataRootArg = new Argument<string>("data-root")
         {
             Description = "Folder recursively scanned for FITS lights + bias/dark/flat calibration frames.",
+            // Asked for by the command's own validator below, for --device alone lists the devices and needs no frames.
+            Arity = ArgumentArity.ZeroOrOne,
         };
 
         var outputOpt = new Option<string?>("--output", "-o")
@@ -340,6 +344,12 @@ internal sealed class StackSubCommand(
                 r.AddError($"--memory-budget '{text}' is not a size: give bytes or a number with KiB, MiB, GiB or TiB, more than 0.");
             }
         });
+        var deviceOpt = new Option<string?>("--device")
+        {
+            Description = "What a drizzled stack is added up on: auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
+            HelpName = "auto|cpu|gpu|gpu0|name",
+            Arity = ArgumentArity.ZeroOrOne,
+        };
         var enhanceOpt = new Option<bool>("--enhance")
         {
             Description = "Run the canonical AI sharpen pipeline (gradient correction + remove stars + sharpen stars + deconvolve + denoise + recombine) against each master after integration. Writes master_*_sharpened.fits and (when autocrop is active) master_*_sharpened_autocrop.fits alongside the raw masters; the linear masters are never overwritten. Each step needs an installed backend (RC-Astro, or model weights the resolver finds); one that has none fails naming the paths it searched.",
@@ -406,7 +416,7 @@ internal sealed class StackSubCommand(
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt,
-                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, verboseOpt,
+                noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, deviceOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
@@ -416,8 +426,24 @@ internal sealed class StackSubCommand(
         deconvKernelOpts.AddTo(stackCommand);
         var gradientOpt = GradientBackendOption.Create(" Implies --enhance unless 'auto'.");
         stackCommand.Options.Add(gradientOpt);
+        stackCommand.Validators.Add(r =>
+        {
+            if (r.GetResult(dataRootArg) is not { Tokens.Count: > 0 } && r.GetResult(deviceOpt) is not { Implicit: false, Tokens.Count: 0 })
+            {
+                r.AddError("Required argument missing for command: 'stack'.");
+            }
+        });
         stackCommand.SetAction(async (parseResult, ct) =>
         {
+            if (parseResult.GetResult(deviceOpt) is { Implicit: false, Tokens.Count: 0 })
+            {
+                foreach (var line in graphicsCards?.Describe() ?? ["cpu   the processor  <- auto"])
+                {
+                    consoleHost.WriteScrollable(line);
+                }
+                return 0;
+            }
+
             var dataRoot = parseResult.Required(dataRootArg);
             if (!Directory.Exists(dataRoot))
             {
@@ -746,11 +772,24 @@ internal sealed class StackSubCommand(
                 NominalProbe = parseResult.GetValue(nominalHostOpt),
                 // The RAM the plan is made against; stated, it never changes a pixel.
                 MemoryBudgetBytes = MemoryBudget.TryParse(parseResult.GetValue(memoryBudgetOpt), out var memoryBudgetBytes) ? memoryBudgetBytes : null,
+                // What a drizzle is added up on; it never changes a pixel either.
+                Device = ComputeDevice.Parse(parseResult.GetValue(deviceOpt) ?? "auto"),
             };
 
             if (OptionsSink is { } optionsSink)
             {
                 return optionsSink(options);
+            }
+
+            // A card that was asked for and is not there is a usage error: said before the first frame is read, not minutes later.
+            if (options.Device.Kind == ComputeDeviceKind.Card)
+            {
+                var whyNot = "this build computes on no graphics card";
+                if (graphicsCards is null || !graphicsCards.TryChoose(options.Device, out _, out whyNot))
+                {
+                    consoleHost.WriteError($"--device {options.Device}: {whyNot}");
+                    return 1;
+                }
             }
 
             var format = parseResult.GetValue(formatOpt);
@@ -907,7 +946,8 @@ internal sealed class StackSubCommand(
                 // unused -- the RC-vs-in-house choice and its licence probe are deferred to the first
                 // EnhanceAsync, so merely holding the reference spawns no process.
                 starRemover: options.RemoveStarsPerFrame || options.CometStarLayer ? starRemover : null,
-                external: external);
+                external: external,
+                graphicsCards: graphicsCards);
             // The preview PNG + split-plate TIFFs are rendered INSIDE the pipeline
             // (MasterPostProcessor) now, so they share one WB + bg-neut solve and the
             // plates come out colour-matched to the preview. EXR is still written here

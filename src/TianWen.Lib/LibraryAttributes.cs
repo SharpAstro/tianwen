@@ -5,6 +5,8 @@
 // They stay internal and see the DAL device abstraction through here, rather than that
 // abstraction being promoted to public API for a packaging split.
 [assembly: InternalsVisibleTo("TianWen.Devices.Native")]
+// The graphics cards likewise: who computes on one brings Vulkan along, and TianWen.Lib does not (see TianWen.Compute.csproj).
+[assembly: InternalsVisibleTo("TianWen.Compute")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests.Functional")]
 [assembly: InternalsVisibleTo("TianWen.Lib.Tests.Gpu")]

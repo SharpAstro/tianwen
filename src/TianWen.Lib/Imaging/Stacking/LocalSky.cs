@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Stat;
@@ -143,9 +144,12 @@ internal sealed class LocalSky
         return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
     }
 
+    /// <summary>The sky by place of the pattern, every block of it.</summary>
+    public BlockSurface Surface => _sky;
+
     /// <summary>The sky at <paramref name="at"/> on the canvas, for the photosites at <paramref name="place"/> of the pattern: what one that lands there is deposited less of.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float At(int place, Vector2 at) => _sky.At(place, at.X, at.Y);
+    public float At(int place, Vector2 at) => _sky.At(place, at);
 
     /// <summary><paramref name="raw"/> less this sky, written into its own plane. <b>Consumes</b> it, as
     /// <see cref="Normalizer.OffsetCfaToReferenceInPlace"/> does: for a caller that owns the frame, keeps only the result and reads it more than once. One that deposits it
@@ -154,13 +158,15 @@ internal sealed class LocalSky
     {
         var plane = raw.GetChannelArray(0);
         var width = plane.GetLength(1);
+        // Where the deposit will put them, to the bit: the sky is read there.
+        var map = new AffineMap(_toCanvas);
         Parallel.For(0, plane.GetLength(0), y =>
         {
             var row = MemoryMarshal.CreateSpan(ref plane[y, 0], width);
             for (var x = 0; x < width; x++)
             {
                 var place = PlaceOf(x, y);
-                row[x] -= At(place, _deltas.Place(_colours[place], Vector2.Transform(new Vector2(x, y), _toCanvas)));
+                row[x] -= At(place, _deltas.Place(_colours[place], map.Map(x, y)));
             }
         });
         return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);
@@ -339,89 +345,140 @@ internal sealed class LocalSky
         }
     }
 
-    /// <summary>One worker's buffers: a block's photosites per place of the pattern, how much of each lies in it, and the middle of where they
-    /// land.</summary>
+    /// <summary>One worker's buffers: a block's photosites per place of the pattern.</summary>
+    /// <remarks>Every second photosite of a frame's row is of one place, and those lie evenly on a straight line on the canvas. So which of them the block has is worked out for the row, from
+    /// the first to the last, and all between are taken without asking each: eight at a time.</remarks>
     private sealed class BlockSamples
     {
-        private readonly float[][] _values = [[], [], [], []];
-        private readonly float[][] _weights = [[], [], [], []];
-        private readonly Vector2[][] _at = [[], [], [], []];
-        private readonly int[] _count = new int[Places];
-        private readonly double[] _weight = new double[Places];
-        private readonly double[] _sumX = new double[Places];
-        private readonly double[] _sumY = new double[Places];
+        private static readonly Vector256<float> UpToSeven = Vector256.Create(0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f);
+
+        private readonly PlaneSamples[] _places = [new(), new(), new(), new()];
         private readonly RobustPlane _plane = new(Places);
-        private int _room;
+        private Vector2 _middle; // of the block, on the canvas
 
         public void Gather(Image raw, CfaLevel level, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas, BlockGrid grid, int column, int row, float scale, int halo)
         {
-            Array.Clear(_count);
-            Array.Clear(_weight);
-            Array.Clear(_sumX);
-            Array.Clear(_sumY);
-
             // A pixel reaches half a pixel to either side of its index.
-            var (left, right) = ((column * grid.ColumnWidth) - 0.5f, ((column + 1) * grid.ColumnWidth) - 0.5f);
-            var (top, bottom) = ((row * grid.RowHeight) - 0.5f, ((row + 1) * grid.RowHeight) - 0.5f);
-            var (x0, y0) = ((int)MathF.Floor(left), (int)MathF.Floor(top));
+            var half = 0.5f * new Vector2(grid.ColumnWidth, grid.RowHeight);
+            var (left, top) = ((column * (double)grid.ColumnWidth) - 0.5, (row * (double)grid.RowHeight) - 0.5);
+            var (middleX, middleY) = (left + half.X, top + half.Y);
+            _middle = new Vector2((float)middleX, (float)middleY);
+            var (x0, y0) = ((int)Math.Floor(left), (int)Math.Floor(top));
             var source = CanvasGeometry.ProjectCanvasRectToSourceRect(
-                new PixelRect(x0, y0, (int)MathF.Ceiling(right) - x0, (int)MathF.Ceiling(bottom) - y0), toCanvas, raw.Width, raw.Height, halo);
-            var most = ((source.Width / 2) + 1) * ((source.Height / 2) + 1);
-            if (_room < most)
+                new PixelRect(x0, y0, (int)Math.Ceiling(middleX + half.X) - x0, (int)Math.Ceiling(middleY + half.Y) - y0), toCanvas, raw.Width, raw.Height, halo);
+            foreach (var samples in _places)
             {
-                _room = most;
-                for (var p = 0; p < Places; p++)
-                {
-                    _values[p] = new float[most];
-                    _weights[p] = new float[most];
-                    _at[p] = new Vector2[most];
-                }
+                samples.Clear(((source.Width / 2) + 1) * ((source.Height / 2) + 1));
             }
 
             // Half the side of the 2 by 2 cell a photosite has to itself among those of its place, on the canvas.
             var reach = scale;
-            var perCell = 1f / (4f * reach * reach);
             var plane = raw.GetChannelSpan(0);
             for (var y = source.Y; y < source.Bottom; y++)
             {
-                var line = plane.Slice(y * raw.Width, raw.Width);
-                for (var x = source.X; x < source.Right; x++)
+                for (var parity = 0; parity < 2; parity++)
                 {
-                    var v = line[x];
-                    var place = PlaceOf(x, y);
-                    var p = deltas.Place(colours[place], Vector2.Transform(new Vector2(x, y), toCanvas));
-                    // A place on the canvas is never NaN, so the plain minimum and maximum will do, which is a fifth to a third of the time of this loop.
-                    var across = float.MinNative(p.X + reach, right) - float.MaxNative(p.X - reach, left);
-                    var down = float.MinNative(p.Y + reach, bottom) - float.MaxNative(p.Y - reach, top);
-                    // Nor does an infinite value say anything: times the nothing that it counts for it would be no number.
-                    if (!float.IsFinite(v) || across <= 0f || down <= 0f)
+                    var place = PlaceOf(parity, y);
+                    var (delta, less) = deltas[colours[place]];
+                    var drawn = 1.0 - less;
+                    var first = source.X + ((source.X ^ parity) & 1);
+                    // The first one lies here from the block's middle, and each further one a step from the one before it.
+                    var fromX = (drawn * ((first * (double)toCanvas.M11) + (y * (double)toCanvas.M21) + toCanvas.M31)) + delta.X - middleX;
+                    var fromY = (drawn * ((first * (double)toCanvas.M12) + (y * (double)toCanvas.M22) + toCanvas.M32)) + delta.Y - middleY;
+                    var (stepX, stepY) = (drawn * 2.0 * toCanvas.M11, drawn * 2.0 * toCanvas.M12);
+                    var (low, high) = (0.0, Math.Floor((source.Right - 1 - first) / 2.0));
+                    (low, high) = Within(fromX, stepX, half.X + reach, low, high);
+                    (low, high) = Within(fromY, stepY, half.Y + reach, low, high);
+                    if (low <= high)
                     {
-                        continue;
+                        Take(plane[((y * raw.Width) + first + (2 * (int)low))..], (int)(high - low) + 1, _places[place], level, place,
+                            new Vector2((float)(fromX + (low * stepX)), (float)(fromY + (low * stepY))), new Vector2((float)stepX, (float)stepY), half, reach);
                     }
-                    var weight = across * down * perCell;
-                    var at = _count[place]++;
-                    _values[place][at] = level.Of(v, place);
-                    _weights[place][at] = weight;
-                    _at[place][at] = p;
-                    _weight[place] += weight;
-                    _sumX[place] += (double)weight * p.X;
-                    _sumY[place] += (double)weight * p.Y;
                 }
             }
+
+            // Of the whole numbers from low to high those that put from + number * step nearer to 0 than most.
+            static (double Low, double High) Within(double from, double step, double most, double low, double high)
+            {
+                if (step == 0.0)
+                {
+                    return Math.Abs(from) < most ? (low, high) : (0.0, -1.0);
+                }
+                var (one, other) = ((-most - from) / step, (most - from) / step);
+                return (Math.Max(low, Math.Floor(Math.Min(one, other)) + 1.0), Math.Min(high, Math.Ceiling(Math.Max(one, other)) - 1.0));
+            }
+        }
+
+        // Adds so many photosites, every second one of those given, the first of which lies at from and each further one a step on.
+        private static void Take(
+            ReadOnlySpan<float> photosites, int count, PlaneSamples samples, CfaLevel level, int place, Vector2 from, Vector2 step, Vector2 half, float reach)
+        {
+            var (values, weights, xs, ys, at) = (samples.Values, samples.Weights, samples.X, samples.Y, samples.Count);
+            var perCell = 1f / (4f * reach * reach);
+            var hasAll = true;
+            for (var i = 0; i < count; i += Vector256<float>.Count)
+            {
+                var value = EightOf(photosites[(2 * i)..]);
+                hasAll &= Vector256.EqualsAll(value - value, Vector256<float>.Zero);
+                var number = Vector256.Create((float)i) + UpToSeven;
+                var x = Vector256.Create(from.X) + (number * step.X);
+                var y = Vector256.Create(from.Y) + (number * step.Y);
+                level.Of(value, place).CopyTo(values, at + i);
+                (Inside(x, reach, half.X) * Inside(y, reach, half.Y) * perCell).CopyTo(weights, at + i);
+                x.CopyTo(xs, at + i);
+                y.CopyTo(ys, at + i);
+            }
+            if (hasAll)
+            {
+                samples.Count = at + count;
+                return;
+            }
+            // One without a value, or with an infinite one, says nothing.
+            var kept = at;
+            for (var i = at; i < at + count; i++)
+            {
+                if (float.IsFinite(values[i]))
+                {
+                    (values[kept], weights[kept], xs[kept], ys[kept]) = (values[i], weights[i], xs[i], ys[i]);
+                    kept++;
+                }
+            }
+            samples.Count = kept;
+        }
+
+        // How much of what reaches so far to either side of a place lies in the block, along one axis.
+        private static Vector256<float> Inside(Vector256<float> at, float reach, float half)
+        {
+            var (its, edge) = (Vector256.Create(reach), Vector256.Create(half));
+            return Vector256.MaxNative(Vector256.MinNative(at + its, edge) - Vector256.MaxNative(at - its, -edge), Vector256<float>.Zero);
+        }
+
+        // The first of these, the third, and so on to the fifteenth; what the picture has no more of is 0.
+        private static Vector256<float> EightOf(ReadOnlySpan<float> photosites)
+        {
+            if (photosites.Length < 2 * Vector256<float>.Count)
+            {
+                Span<float> last = stackalloc float[2 * Vector256<float>.Count];
+                last.Clear();
+                photosites.CopyTo(last);
+                return EightOf(last);
+            }
+            var (one, other) = (Vector256.Create(photosites), Vector256.Create(photosites[Vector256<float>.Count..]));
+            return Vector256.Create(EverySecond.Even(one.GetLower(), one.GetUpper()), EverySecond.Even(other.GetLower(), other.GetUpper()));
         }
 
         /// <summary>A place's sky, how far its photosites spread about it, and their middle; NaN where they come to fewer than <paramref name="enough"/>
         /// whole ones.</summary>
         public (float Sky, float Spread, float AtX, float AtY) Read(int place, float enough)
         {
-            var (n, weight) = (_count[place], _weight[place]);
-            if (n == 0 || weight < enough)
+            var samples = _places[place];
+            var (weight, middle) = samples.Centre();
+            if (samples.Count == 0 || weight < enough)
             {
                 return (float.NaN, float.NaN, float.NaN, float.NaN);
             }
-            var middle = new Vector2((float)(_sumX[place] / weight), (float)(_sumY[place] / weight));
-            var (sky, spread) = _plane.At(middle, _values[place].AsSpan(0, n), _weights[place].AsSpan(0, n), _at[place].AsSpan(0, n), place);
-            return (sky, spread, middle.X, middle.Y);
+            var (sky, spread) = _plane.At(samples, place);
+            return (sky, spread, _middle.X + middle.X, _middle.Y + middle.Y);
         }
     }
 }

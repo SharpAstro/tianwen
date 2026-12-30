@@ -1,0 +1,14 @@
+#version 460
+//! include drizzle.glsl
+
+// The first pass of a drizzle that leaves outliers out: what a contribution is judged by later.
+vec3 total;
+void start(int colour, int cell) { int at = 9 * cell + 3 * colour; total = vec3(s.sums.v[at], s.sums.v[at + 1], s.sums.v[at + 2]); }
+void add(float value, float area) {
+    float weighted = product(value, area);
+    total.x += weighted;
+    total.y += area;
+    total.z += product(value, weighted);
+}
+void finish(int colour, int cell) { int at = 9 * cell + 3 * colour; s.sums.v[at] = total.x; s.sums.v[at + 1] = total.y; s.sums.v[at + 2] = total.z; }
+void done() { }

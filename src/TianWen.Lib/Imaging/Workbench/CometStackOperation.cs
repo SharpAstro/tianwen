@@ -97,7 +97,8 @@ public sealed record CometStackSettings : StackSettings
 /// track is not served.</param>
 /// <param name="starRemover">The remover the star layer subtracts the body with and, with
 /// <see cref="CometStackSettings.RemoveStars"/>, each frame's stars are removed by; or null.</param>
-public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null, ICelestialObjectDB? catalogDb = null, IStarRemover? starRemover = null)
+/// <param name="graphicsCards">Adds a drizzle up on this computer's best card, to the same bytes, or null.</param>
+public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null, ICelestialObjectDB? catalogDb = null, IStarRemover? starRemover = null, IGraphicsCards? graphicsCards = null)
     : RunNamedOperation<CometStackSettings>
 {
     /// <summary>The operation's id.</summary>
@@ -130,9 +131,9 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// has, as in its version 10. Version 14 (2026-12-29, #590, #682): the flat by its night, and another program's finished masters, as in its version 11. Version 15
     /// (2026-12-29): no flat of another known filter, as in its version 12. Version 16 (2026-12-30): with a drizzle stated, the colours of a layer that cannot be drizzled lie on
     /// each other too, where they were left as the lights had them; and a layer that follows another image stacks every frame of that one, where the gate and the cloud
-    /// judge cut its frames a second time.</remarks>
+    /// judge cut its frames a second time. Version 17 (2026-12-30): a drizzled layer's arithmetic, as in its version 13.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 16, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 17, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
@@ -454,7 +455,8 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
             // each frame's stars are removed by it where that is asked: the verb hands it for either.
             starRemover: settings.StarLayer || settings.RemoveStars ? starRemover : null,
             // No data folder: a step never reads the clear nights this computer keeps.
-            external: null);
+            external: null,
+            graphicsCards: graphicsCards);
 
         var results = ImmutableArray.CreateBuilder<NamedResult>();
         var skipped = new List<string>();

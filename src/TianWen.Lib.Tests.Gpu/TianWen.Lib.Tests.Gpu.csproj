@@ -29,6 +29,7 @@
     <!-- The unit suite's helpers and embedded test data (SharedTestData and the rest), taken as .Functional takes them. -->
     <ProjectReference Include="..\TianWen.Lib.Tests\TianWen.Lib.Tests.csproj" />
     <ProjectReference Include="..\TianWen.UI.Shared\TianWen.UI.Shared.csproj" />
+    <ProjectReference Include="..\TianWen.Compute\TianWen.Compute.csproj" />
   </ItemGroup>
 
 

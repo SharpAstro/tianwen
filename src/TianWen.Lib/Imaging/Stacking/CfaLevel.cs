@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -22,6 +23,12 @@ internal sealed class CfaLevel
     {
     }
 
+    /// <summary>What is taken off a photosite, by its place in the pattern.</summary>
+    public ReadOnlySpan<float> Subtract => _subtract;
+
+    /// <summary>What it is multiplied by then, by its place.</summary>
+    public ReadOnlySpan<float> Multiply => _multiply;
+
     /// <summary>Every value stays what it is.</summary>
     public static CfaLevel Unchanged { get; } = new();
 
@@ -41,6 +48,14 @@ internal sealed class CfaLevel
     /// <summary><paramref name="value"/>, of a photosite at <paramref name="place"/>, on the stack's level.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place) => (value - _subtract[place]) * _multiply[place];
+
+    /// <summary>The same for eight photosites of one place.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Vector256<float> Of(Vector256<float> values, int place) => (values - Vector256.Create(_subtract[place])) * _multiply[place];
+
+    /// <summary>The same less the frame's own <paramref name="sky"/> there, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.levelled"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float Of(float value, int place, float sky) => DrizzleMath.levelled(value, _subtract[place], _multiply[place], sky);
 
     /// <summary><paramref name="raw"/> on the stack's level, in a plane of its own; itself where nothing changes.</summary>
     public Image Applied(Image raw)

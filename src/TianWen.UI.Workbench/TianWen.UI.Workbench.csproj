@@ -40,6 +40,7 @@
     <ProjectReference Include="..\TianWen.UI.Shared\TianWen.UI.Shared.csproj" />
     <!-- The enhancers (the in-house ONNX models and the RC-Astro CLI wrappers) the workbench's enhance steps run on. -->
     <ProjectReference Include="..\TianWen.AI.Imaging\TianWen.AI.Imaging.csproj" />
+    <ProjectReference Include="..\TianWen.Compute\TianWen.Compute.csproj" />
   </ItemGroup>
 
   <Import Project="..\VCRuntimeRedist.targets" />

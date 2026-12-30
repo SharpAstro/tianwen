@@ -1,0 +1,9 @@
+#version 460
+//! include drizzle.glsl
+
+// A drizzle that leaves nothing out: one pass.
+vec2 total;
+void start(int colour, int cell) { int at = 15 * cell + 5 * colour; total = vec2(s.kept.v[at], s.kept.v[at + 1]); }
+void add(float value, float area) { total.x += product(value, area); total.y += area; }
+void finish(int colour, int cell) { int at = 15 * cell + 5 * colour; s.kept.v[at] = total.x; s.kept.v[at + 1] = total.y; }
+void done() { }
