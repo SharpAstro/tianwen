@@ -69,7 +69,7 @@ public class RegisterLoopLittleInCommonTests
 
     private static float Between(Random random, float from, float to) => from + ((to - from) * random.NextSingle());
 
-    private static float FarthestOff(Matrix3x2 place, Matrix3x2 truth)
+    internal static float FarthestOff(Matrix3x2 place, Matrix3x2 truth)
     {
         var farthest = 0f;
         foreach (var corner in (Vector2[])[Vector2.Zero, new(Side, 0f), new(0f, Side), new(Side, Side)])
@@ -136,10 +136,9 @@ public class RegisterLoopLittleInCommonTests
     }
 
     /// <summary>
-    /// A photo and its reference as a night of few stars gives them: a quarter of the faint ones missed in each, a tenth of what is found no star. Returned is how far off the photo is placed, at the
-    /// worst corner of it; null where it is not placed.
+    /// The stars of a photo and of its reference as a night of few stars gives them: a quarter of the faint ones missed in each, a tenth of what is found no star. And where the photo lies.
     /// </summary>
-    internal static async Task<float?> PlaceAsync(int seed, int stars, float share)
+    internal static (StarList Reference, StarList Photo, Matrix3x2 Place) PairOf(int seed, int stars, float share)
     {
         var random = new Random(seed);
         var place = PlaceOf(share, (seed % 3) switch { 0 => 0.01f, 1 => MathF.PI, _ => random.NextSingle() * MathF.Tau });
@@ -166,9 +165,16 @@ public class RegisterLoopLittleInCommonTests
             }
             return new StarList(found);
         }
-        using var loop = await RegisterLoop.CreateAsync(Found(Matrix3x2.Identity), FrameRegistration.DefaultQuadStars, Side, Side, TestContext.Current.CancellationToken);
-        var frame = Found(toFrame);
-        var attempt = await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken);
+        var reference = Found(Matrix3x2.Identity);
+        return (reference, Found(toFrame), place);
+    }
+
+    /// <summary>How far off such a photo is placed, at the worst corner of it; null where it is not placed.</summary>
+    internal static async Task<float?> PlaceAsync(int seed, int stars, float share)
+    {
+        var (reference, photo, place) = PairOf(seed, stars, share);
+        using var loop = await RegisterLoop.CreateAsync(reference, FrameRegistration.DefaultQuadStars, Side, Side, TestContext.Current.CancellationToken);
+        var attempt = await loop.RegisterAsync(photo, FrameRegistration.MetricsFrom(photo), TestContext.Current.CancellationToken);
         return (attempt.Transform ?? attempt.FarOff) is { } its ? FarthestOff(its, place) : null;
     }
 
