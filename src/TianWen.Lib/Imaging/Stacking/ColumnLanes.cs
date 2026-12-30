@@ -16,7 +16,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// one stretch, and the deviations from the middle are two sorted lists end to end. Which frame a value came from is not asked: the mean and the counts do not depend on it.
 /// </para>
 /// <para>
-/// <b>The mean is summed in double from the lowest value up.</b> So it is the same whatever the number of lanes and the order of the frames.
+/// <b>The mean is summed in double</b>, in which a column's values add up without rounding: they would have to lie some million times apart. So it is the same whatever the number of lanes and the order
+/// of the frames.
 /// </para>
 /// <para>
 /// A sample that is not there counts as the highest, so those that are there come first. In <see cref="Fit"/> the places left out are filled with the highest and the lowest value in turn, and what

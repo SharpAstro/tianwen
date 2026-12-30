@@ -159,6 +159,8 @@ photos of 5.8 megapixels, and more for larger ones.
 
 **A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
+Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
+time for 8 photos and a twelfth for 60. It leaves out the same values as before.
 The released x64 programs were slower still at the first, by about ten times, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
 

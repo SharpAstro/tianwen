@@ -190,9 +190,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them. Version 16 (2026-12-31): a frame's own sky is fitted in two steps a block (<see cref="RobustPlane"/>), which
     /// moves it by about two thousandths of the frame's noise, and last digits with it. Version 17 (2026-12-31): past the place where some of the lights end the sky goes on as all of them together
     /// would have it (<see cref="SharedSky"/>), where it stepped to that of those which are left. Version 18 (2026-12-31): a pixel beside a place without data takes its colour from those of its
-    /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; every other pixel is as it was, to the bit.</remarks>
+    /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; every other pixel is as it was, to the bit. Version 19 (2026-12-31): where a stack is not drizzled, a pixel's mean is
+    /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 18, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 19, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,
