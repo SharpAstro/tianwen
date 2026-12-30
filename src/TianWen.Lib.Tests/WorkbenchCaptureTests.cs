@@ -354,8 +354,11 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             else if (scenario == "stack")
             {
                 await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder read", ct);
+                static bool OpensThem((string Text, RectF32 Bounds) t) => t.Text.StartsWith("More settings", StringComparison.Ordinal);
                 e2e.SelectStepOf(StackOperation.Id);
-                await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("One picture", StringComparison.Ordinal)), "the Stack step's settings on the panel", ct);
+                await e2e.PumpUntilAsync(() => e2e.Texts().Any(OpensThem), "the Stack step on the panel", ct);
+                e2e.ClickText(e2e.Texts().Single(OpensThem).Text);
+                e2e.Texts().ShouldContain(static t => t.Text == "One picture of a mosaic");
             }
             else
             {
