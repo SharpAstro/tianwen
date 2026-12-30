@@ -153,7 +153,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
             var whole = CfaLevel.OnReference(stats, reference, pattern);
 
             readSky.Start();
-            var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, lights.TransformFor(i), default, canvasW, canvasH), steep);
+            var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), default, canvasW, canvasH), steep);
             readSky.Stop();
             (wholes[i], skies[i], levels[i]) = (whole, sky, new OntoTheLevel(whole, sky));
             prepared[i] = calibrated;
@@ -168,11 +168,11 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         for (var i = 0; i < frames.Count; i++)
         {
             pPlain.Start();
-            DrizzleKernel.IterateAndDepositParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pFlux, pWeight,
+            DrizzleKernel.IterateAndDepositParallel(prepared[i], levels[i], LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), pattern, HalfP, pFlux, pWeight,
                 canvasW, canvasH, default, false);
             pPlain.Stop();
             pMoments.Start();
-            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes,
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), pattern, HalfP, pMomentsPlanes,
                 canvasW, canvasH, default, false);
             pMoments.Stop();
         }
@@ -186,7 +186,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         for (var i = 0; i < frames.Count; i++)
         {
             pClipped.Start();
-            var (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, clip,
+            var (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), pattern, HalfP, pMomentsPlanes, clip,
                 pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
             pClipped.Stop();
             rejected += r;
@@ -209,10 +209,10 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
                 if ((turn == 0) == ((i & 1) == 0))
                 {
                     asItGoes[0].Start();
-                    DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, canvasW, canvasH, default, false);
+                    DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), pattern, HalfP, pMomentsPlanes, canvasW, canvasH, default, false);
                     asItGoes[0].Stop();
                     asItGoes[1].Start();
-                    DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, clip, pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
+                    DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], LightPatches.InOnePiece(lights.Width, lights.Height, lights.TransformFor(i)), pattern, HalfP, pMomentsPlanes, clip, pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
                     asItGoes[1].Stop();
                 }
                 else

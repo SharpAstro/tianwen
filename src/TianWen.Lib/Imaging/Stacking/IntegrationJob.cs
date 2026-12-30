@@ -29,7 +29,11 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// plane is smaller than the mosaic's, and a strategy that warps debayered planes (<see cref="TilePipelinedStrategy"/>) must
 /// remove what is left, not what the sky had. <c>default</c> when the frame was not read.</param>
 public sealed record RawLightSource(
-    string Path, Matrix3x2 TransformToCanvas, ChannelShifts ColourShifts = default, ChannelShifts DemosaicedColourShifts = default);
+    string Path, Matrix3x2 TransformToCanvas, ChannelShifts ColourShifts = default, ChannelShifts DemosaicedColourShifts = default)
+{
+    /// <summary>Where the light lies on the canvas patch by patch, for one that lies bent, as in a mosaic; null where <see cref="TransformToCanvas"/> says it for all of it.</summary>
+    internal LightPatches? Bent { get; init; }
+}
 
 /// <summary>
 /// Everything an <see cref="IIntegrationStrategy.RunAsync"/> implementation

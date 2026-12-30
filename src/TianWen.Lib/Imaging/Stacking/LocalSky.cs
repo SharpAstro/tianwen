@@ -52,18 +52,18 @@ internal sealed class LocalSky
     private readonly BlockSurface _sky; // the same, with every block that was not read held from its neighbours
     private readonly BlockGrid _grid;
     private readonly int[] _colours; // [place]
-    private readonly Matrix3x2 _toCanvas;
-    private readonly ChannelDeltas _deltas;
+    private readonly LightPatches _patches;
+    private readonly ChannelShifts _shifts;
 
-    private LocalSky(float[][] read, float[][] spread, BlockSurface sky, BlockGrid grid, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas)
+    private LocalSky(float[][] read, float[][] spread, BlockSurface sky, BlockGrid grid, int[] colours, LightPatches patches, ChannelShifts shifts)
     {
         _read = read;
         _spread = spread;
         _sky = sky;
         _grid = grid;
         _colours = colours;
-        _toCanvas = toCanvas;
-        _deltas = deltas;
+        _patches = patches;
+        _shifts = shifts;
     }
 
     /// <summary>
@@ -73,26 +73,22 @@ internal sealed class LocalSky
     /// stack, leaves out (null leaves out none).
     /// </summary>
     public static LocalSky Measure(Image raw, int[,] pattern, Matrix3x2 toCanvas, ChannelShifts shifts, int canvasWidth, int canvasHeight, SteepBlocks? steep = null)
-        => Of(Read(raw, CfaLevel.Unchanged, pattern, toCanvas, shifts, canvasWidth, canvasHeight), steep);
+        => Of(Read(raw, CfaLevel.Unchanged, pattern, LightPatches.InOnePiece(raw.Width, raw.Height, toCanvas), shifts, canvasWidth, canvasHeight), steep);
 
     /// <summary>What a frame's photosites say of its sky, block by block, before any block is left out (<see cref="Read"/>).</summary>
     internal sealed record Readings(
-        Image Raw, CfaLevel Level, float[][] Values, float[][] Spread, float[][] AtX, float[][] AtY, BlockGrid Grid, int[] Colours, Matrix3x2 ToCanvas, ChannelDeltas Deltas);
+        Image Raw, CfaLevel Level, float[][] Values, float[][] Spread, float[][] AtX, float[][] AtY, BlockGrid Grid, int[] Colours, LightPatches Patches, ChannelShifts Shifts);
 
     /// <summary>
     /// The part of <see cref="Measure"/> that looks at no other frame, which is nearly all of its work: several frames are read at once, and <see cref="Of"/> makes a sky of each, one after
     /// the other in the stack's order. Every photosite is taken through <paramref name="level"/> as it is read, so the frame itself need not be on the stack's level.
     /// </summary>
-    public static Readings Read(Image raw, CfaLevel level, int[,] pattern, Matrix3x2 toCanvas, ChannelShifts shifts, int canvasWidth, int canvasHeight)
+    /// <remarks>A block of the canvas is a quarter as long as a patch of a bent light, so all of it is read where the one patch at its middle puts the photosites.</remarks>
+    public static Readings Read(Image raw, CfaLevel level, int[,] pattern, LightPatches patches, ChannelShifts shifts, int canvasWidth, int canvasHeight)
     {
         // How many canvas pixels a photosite's own side is.
-        var scale = MathF.Sqrt(MathF.Abs(toCanvas.GetDeterminant()));
-        if (!(scale > 0f))
-        {
-            throw new ArgumentException("the frame's transform to the canvas has no inverse", nameof(toCanvas));
-        }
+        var scale = MathF.Sqrt(MathF.Abs(patches.Whole.GetDeterminant()));
         var grid = BlockGrid.For(canvasWidth, canvasHeight, BlockPx);
-        var deltas = ChannelDeltas.For(shifts, toCanvas);
         int[] colours = [pattern[0, 0], pattern[0, 1], pattern[1, 0], pattern[1, 1]];
         // A place has a quarter of a block's photosites, and a quarter of those is enough to read.
         var enough = grid.ColumnWidth * grid.RowHeight / (scale * scale) / 16f;
@@ -108,7 +104,8 @@ internal sealed class LocalSky
             for (var column = 0; column < grid.Columns; column++)
             {
                 var block = (row * grid.Columns) + column;
-                samples.Gather(raw, level, colours, toCanvas, deltas, grid, column, row, scale, halo);
+                var toCanvas = patches.Near(new Vector2((column + 0.5f) * grid.ColumnWidth, (row + 0.5f) * grid.RowHeight)).ToCanvas;
+                samples.Gather(raw, level, colours, toCanvas, ChannelDeltas.For(shifts, toCanvas), grid, column, row, scale, halo);
                 for (var p = 0; p < Places; p++)
                 {
                     (read[p][block], spread[p][block], atX[p][block], atY[p][block]) = samples.Read(p, enough);
@@ -116,7 +113,7 @@ internal sealed class LocalSky
             }
             return samples;
         }, static _ => { });
-        return new Readings(raw, level, read, spread, atX, atY, grid, colours, toCanvas, deltas);
+        return new Readings(raw, level, read, spread, atX, atY, grid, colours, patches, shifts);
     }
 
     /// <summary>
@@ -125,7 +122,7 @@ internal sealed class LocalSky
     /// </summary>
     public static LocalSky Of(Readings readings, SteepBlocks? steep)
     {
-        var (raw, level, read, spread, atX, atY, grid, colours, toCanvas, deltas) = readings;
+        var (raw, level, read, spread, atX, atY, grid, colours, patches, shifts) = readings;
         steep?.LeaveOut(read, spread);
 
         var held = new float[Places][];
@@ -141,7 +138,7 @@ internal sealed class LocalSky
                 Array.Fill(held[p], (colours[p] switch { 0 => whole.Red, 1 => whole.Green, _ => whole.Blue }).PerChannelMedian[0]);
             }
         }
-        return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
+        return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, patches, shifts);
     }
 
     /// <summary>The sky by place of the pattern, every block of it.</summary>
@@ -158,15 +155,19 @@ internal sealed class LocalSky
     {
         var plane = raw.GetChannelArray(0);
         var width = plane.GetLength(1);
-        // Where the deposit will put them, to the bit: the sky is read there.
-        var map = new AffineMap(_toCanvas);
         Parallel.For(0, plane.GetLength(0), y =>
         {
             var row = MemoryMarshal.CreateSpan(ref plane[y, 0], width);
-            for (var x = 0; x < width; x++)
+            for (var x = 0; x < width;)
             {
-                var place = PlaceOf(x, y);
-                row[x] -= At(place, _deltas.Place(_colours[place], map.Map(x, y)));
+                var (part, toCanvas) = _patches.Of(x, y);
+                // Where the deposit will put them, to the bit: the sky is read there.
+                var (map, deltas) = (new AffineMap(toCanvas), ChannelDeltas.For(_shifts, toCanvas));
+                for (; x < part.Right; x++)
+                {
+                    var place = PlaceOf(x, y);
+                    row[x] -= At(place, deltas.Place(_colours[place], map.Map(x, y)));
+                }
             }
         });
         return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);
@@ -246,15 +247,20 @@ internal sealed class LocalSky
         var leftOut = new BitMatrix(height, width);
         Parallel.For(0, height, y =>
         {
-            for (var x = 0; x < width; x++)
+            for (var x = 0; x < width;)
             {
-                var colour = _colours[PlaceOf(x, y)];
-                var p = _deltas.Place(colour, Vector2.Transform(new Vector2(x, y), _toCanvas));
-                var atX = Math.Clamp((int)MathF.Round(p.X), 0, _grid.PictureWidth - 1);
-                var atY = Math.Clamp((int)MathF.Round(p.Y), 0, _grid.PictureHeight - 1);
-                if ((bad is { } mask && mask[y, x]) || clip.LeavesOut(index, colour, atX, atY))
+                var (part, toCanvas) = _patches.Of(x, y);
+                var deltas = ChannelDeltas.For(_shifts, toCanvas);
+                for (; x < part.Right; x++)
                 {
-                    leftOut[y, x] = true;
+                    var colour = _colours[PlaceOf(x, y)];
+                    var p = deltas.Place(colour, Vector2.Transform(new Vector2(x, y), toCanvas));
+                    var atX = Math.Clamp((int)MathF.Round(p.X), 0, _grid.PictureWidth - 1);
+                    var atY = Math.Clamp((int)MathF.Round(p.Y), 0, _grid.PictureHeight - 1);
+                    if ((bad is { } mask && mask[y, x]) || clip.LeavesOut(index, colour, atX, atY))
+                    {
+                        leftOut[y, x] = true;
+                    }
                 }
             }
         });

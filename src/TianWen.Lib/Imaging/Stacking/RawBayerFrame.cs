@@ -25,4 +25,11 @@ namespace TianWen.Lib.Imaging.Stacking;
 public sealed record RawBayerFrame(
     Image RawCfa,
     Matrix3x2 TransformToCanvas,
-    ChannelShifts ColourShifts = default);
+    ChannelShifts ColourShifts = default)
+{
+    /// <summary>Where the frame lies on the canvas patch by patch, for one that lies bent, as in a mosaic; null where <see cref="TransformToCanvas"/> says it for all of it.</summary>
+    internal LightPatches? Bent { get; init; }
+
+    /// <summary>Where the frame lies on the canvas, bent or in one piece.</summary>
+    internal LightPatches Place => Bent ?? LightPatches.InOnePiece(RawCfa.Width, RawCfa.Height, TransformToCanvas);
+}

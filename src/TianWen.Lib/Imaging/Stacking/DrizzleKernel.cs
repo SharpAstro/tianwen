@@ -242,18 +242,17 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
-        => IterateAndDepositParallel(raw, default(AlreadyLevel), transform, pattern, halfP, flux, weight, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
+        => IterateAndDepositParallel(raw, default(AlreadyLevel), LightPatches.InOnePiece(raw.Width, raw.Height, transform), pattern, halfP, flux, weight, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
 
-    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    /// <summary>The same of a frame that lies on the canvas in one piece or bent, and whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
     public static void IterateAndDepositParallel<TLevel>(
-        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        Image raw, TLevel level, LightPatches patches, int[,] pattern, float halfP,
         float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
         where TLevel : struct, IDropLevel
     {
-        var deltas = ChannelDeltas.For(shifts, transform);
-        ForEachStrip(raw, transform, canvasW, canvasH, shifts, (y0, y1, source) =>
-            Iterate(raw, level, new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
+        ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
+            Iterate(raw, level, map, pattern, halfP, new FluxWeightSink(flux, weight),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
     }
 
@@ -263,18 +262,17 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
-        => IterateAndAccumulateMomentsParallel(raw, default(AlreadyLevel), transform, pattern, halfP, moments, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
+        => IterateAndAccumulateMomentsParallel(raw, default(AlreadyLevel), LightPatches.InOnePiece(raw.Width, raw.Height, transform), pattern, halfP, moments, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
 
-    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    /// <summary>The same of a frame that lies on the canvas in one piece or bent, and whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
     public static void IterateAndAccumulateMomentsParallel<TLevel>(
-        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        Image raw, TLevel level, LightPatches patches, int[,] pattern, float halfP,
         DrizzleMoments moments, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
         where TLevel : struct, IDropLevel
     {
-        var deltas = ChannelDeltas.For(shifts, transform);
-        ForEachStrip(raw, transform, canvasW, canvasH, shifts, (y0, y1, source) =>
-            Iterate(raw, level, new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
+        ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
+            Iterate(raw, level, map, pattern, halfP, new MomentsSink(moments),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
     }
 
@@ -284,28 +282,53 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
-        => IterateAndDepositClippedParallel(raw, default(AlreadyLevel), transform, pattern, halfP, moments, clip, flux, weight, canvasW, canvasH, badPixelMask, hasBadPixelMask, scatter, shifts);
+        => IterateAndDepositClippedParallel(raw, default(AlreadyLevel), LightPatches.InOnePiece(raw.Width, raw.Height, transform), pattern, halfP, moments, clip, flux, weight, canvasW, canvasH,
+            badPixelMask, hasBadPixelMask, scatter, shifts);
 
-    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    /// <summary>The same of a frame that lies on the canvas in one piece or bent, and whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
     public static (long Rejected, long Total) IterateAndDepositClippedParallel<TLevel>(
-        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        Image raw, TLevel level, LightPatches patches, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
         where TLevel : struct, IDropLevel
     {
         long rejected = 0, total = 0;
-        var deltas = ChannelDeltas.For(shifts, transform);
-        ForEachStrip(raw, transform, canvasW, canvasH, shifts, (y0, y1, source) =>
+        ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
         {
-            // Per strip: a counter shared between workers would be a race, not a count.
+            // Per part: a counter shared between workers would be a race, not a count.
             var counts = new long[2];
-            Iterate(raw, level, new AffineMap(transform), pattern, halfP,
+            Iterate(raw, level, map, pattern, halfP,
                 new ClippedSink(moments, clip, flux, weight, counts, scatter),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1);
             Interlocked.Add(ref rejected, counts[0]);
             Interlocked.Add(ref total, counts[1]);
         });
         return (rejected, total);
+    }
+
+    /// <summary>What deposits a part of a frame: where <paramref name="map"/> and <paramref name="deltas"/> put its photosites, the rows of the canvas that are this worker's, and which photosites.</summary>
+    private delegate void DepositPart(AffineMap map, ChannelDeltas deltas, int clampY0, int clampY1, PixelRect source);
+
+    /// <summary>
+    /// Runs <paramref name="body"/> for every part of the frame, several at a time: for each of <paramref name="patches"/> of a frame that lies bent, turn after turn
+    /// (<see cref="LightPatches.Turns"/>: no two of a turn reach one cell), and for each strip of the canvas (<see cref="ForEachStrip"/>) of one that lies there in one piece.
+    /// </summary>
+    private static void ForEachPart(Image raw, LightPatches patches, int canvasW, int canvasH, ChannelShifts shifts, DepositPart body)
+    {
+        if (patches.Turns is [[var all]])
+        {
+            var (map, deltas) = (new AffineMap(all.ToCanvas), ChannelDeltas.For(shifts, all.ToCanvas));
+            ForEachStrip(raw, all.ToCanvas, canvasW, canvasH, shifts, (y0, y1, source) => body(map, deltas, y0, y1, source));
+            return;
+        }
+        foreach (var turn in patches.Turns)
+        {
+            Parallel.For(0, turn.Length, i =>
+            {
+                var (part, toCanvas) = turn[i];
+                body(new AffineMap(toCanvas), ChannelDeltas.For(shifts, toCanvas), 0, canvasH, part);
+            });
+        }
     }
 
     /// <summary>

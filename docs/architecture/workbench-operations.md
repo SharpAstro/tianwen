@@ -520,7 +520,7 @@ with the hand rejects and keeps), and then each group ends: nothing is registere
   `GradeVerdicts`), never the Stack step's: the Grade step is where they are set, and the Stack step's panel does not offer its
   own where a Grade step comes before it (`AGroupGradedAsAnotherIsJudgedByTheStackWithTheGradesOwnCut`).
 - **Its settings are the stack's that say which lights there are and how they are measured and judged**, each with the stack's
-  default and name: the group filters, temperature tolerance, pier side, maybe-cloud and integrations, the quality sigma, reject
+  default and name: the group filters, temperature tolerance, pier side, mosaic, maybe-cloud and integrations, the quality sigma, reject
   cloud, gain match, the centroid debayer, SNR and minimum stars, and the reassignments (`GradeSettings`, `AsStack`). The hand
   rejects and keeps stay the stack's and are no part of the grade's key: a reject never grades again.
 - **It reports progress** (`IFindingOperation.FindAsync` with `IProgress<double>`, the stack's `FractionReports` in its grading
@@ -562,8 +562,8 @@ scanned, grouped, calibrated, registered and integrated, and each group's master
 group's name (the verb writes it as `master_<group>.fits`), with its map sidecars and its manifest beside it in the
 store.
 
-- **Its settings are the 24 options that choose what is stacked and how** (the owner's call of 2026-11-23): which
-  frames and groups (`groupFilter`, `groupExclude`, `groupTemperatureTolerance`, `splitByPierSide`,
+- **Its settings are the 25 options that choose what is stacked and how** (the owner's call of 2026-11-23): which
+  frames and groups (`groupFilter`, `groupExclude`, `groupTemperatureTolerance`, `splitByPierSide`, `mosaic`,
   `includeMaybeCloud`, `includeIntegrations`, `qualityRejectSigma`, `rejectCloud`, `requireGainMatch`), how they are
   registered (`centroidDebayer`, which changes nothing since stars are found on the mosaic and stays only because it is in every stored step's key,
   `snrMin`, `minStars`, `quadStars`, `referenceFrame`, `warpInterpolation`, `colourAlign`) and how they are integrated (`strategy`, `stackDebayer`, `rejectLowSigma`, `rejectHighSigma`,
@@ -574,7 +574,9 @@ store.
   `WorkbenchStackTests` replays a step's line, with every setting away from its default, through the verb's real
   option definitions and compares the pipeline's options whole.
 - **No plate solve and no picture.** A solve is a step of its own (`solve`), and nothing is rendered: the step's line
-  says `--no-plate-solve --output-format none`.
+  says `--no-plate-solve --output-format none`. Only a mosaic (`mosaic`, `--mosaic`) is solved within the stack, for the plate solution of one of its lights says where
+  all of them lie, and its master keeps the canvas's. What a mosaic cannot be stacked with (a split at the meridian, a reference frame, a strategy that works tile by tile) is
+  `StackOperation.Refusal`'s, before a light is read ([wcs-reprojection.md](../plans/wcs-reprojection.md), "A mosaic is one stack").
 - **A step never asks what this computer remembers.** `tianwen stack` judges cloud against the clear nights the
   viewer recorded on this computer (`LightGradeReferenceStore`); a step judges on the group's own baselines
   (`StackingOptions.ClearNightReferences` off), and its line says `--no-clear-night-references`, the verb's option

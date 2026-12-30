@@ -270,14 +270,14 @@ public class SaturationStackingTests(ITestOutputHelper output)
     {
         var raw = ClippedAt(clip, new ImageMeta { SensorType = SensorType.RGGB }, out var toCanvas);
         var ceiling = SaturationCounter.CeilingOf(raw).ShouldNotBeNull();
-        SaturationCounter.ClippedOn(raw.GetChannelArray(0), ceiling, toCanvas).ShouldBe([(8, 8)]);
+        SaturationCounter.ClippedOn(raw.GetChannelArray(0), ceiling, LightPatches.InOnePiece(raw.Width, raw.Height, toCanvas)).ShouldBe([(8, 8)]);
     }
 
     [Fact]
     public void ContainerCeiling_IgnoresAnOrdinaryBrightPhotosite()
     {
         var raw = ClippedAt(40000f, new ImageMeta { SensorType = SensorType.RGGB }, out var toCanvas);
-        SaturationCounter.ClippedOn(raw.GetChannelArray(0), SaturationCounter.CeilingOf(raw).ShouldNotBeNull(), toCanvas).ShouldBeEmpty();
+        SaturationCounter.ClippedOn(raw.GetChannelArray(0), SaturationCounter.CeilingOf(raw).ShouldNotBeNull(), LightPatches.InOnePiece(raw.Width, raw.Height, toCanvas)).ShouldBeEmpty();
     }
 
     /// <summary>A frame counts once on every canvas pixel that one of its clipped photosites lands on or beside, however many do, and one that lands off the canvas
@@ -322,7 +322,7 @@ public class SaturationStackingTests(ITestOutputHelper output)
             {
                 expected[at]++;
             }
-            SaturationCounter.CountFrame(SaturationCounter.ClippedOn(plane, Ceiling, toCanvas), f, CanvasW, CanvasH, lastBy, counts);
+            SaturationCounter.CountFrame(SaturationCounter.ClippedOn(plane, Ceiling, LightPatches.InOnePiece(plane.GetLength(1), plane.GetLength(0), toCanvas)), f, CanvasW, CanvasH, lastBy, counts);
         }
 
         expected.Max().ShouldBeGreaterThan(2, "some pixels are reached in several frames");

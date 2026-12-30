@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
+using TianWen.Lib.Imaging.Grading;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -54,7 +56,16 @@ internal sealed record MasterSet(MasterGroupKey Key, CalibrationEpochs.Calibrati
 }
 
 /// <summary>One lights group the stack stacks: its key, the name its files are written under, and its frames.</summary>
-internal sealed record LightSubGroup(LightGroupKey Key, string Slug, List<FrameInfo> Frames);
+internal sealed record LightSubGroup(LightGroupKey Key, string Slug, List<FrameInfo> Frames)
+{
+    /// <summary>
+    /// The group's lights by what they are calibrated by: all of them under the group's key, for a group takes one dark and one flat; of a mosaic those of each night and camera setting by themselves.
+    /// </summary>
+    public IReadOnlyList<CalibrationBatch> Batches { get; init; } = [new CalibrationBatch(Key.CalibrationKey, Frames)];
+}
+
+/// <summary>Lights that take the same masters, and the key that those are matched under.</summary>
+internal sealed record CalibrationBatch(MasterGroupKey Key, List<FrameInfo> Frames);
 
 /// <summary>
 /// The lights groups of a run (<see cref="StackCalibration.PlanLightGroups"/>), with what the run's log says of them.
@@ -153,9 +164,9 @@ internal static class StackCalibration
     public static Sets OnlyTaken(Sets sets, IReadOnlyList<FrameInfo>? lights, StackingOptions options)
     {
         var taken = new HashSet<MasterSet>(sets.Flats.Select(static flat => flat.Pedestal).OfType<MasterSet>(), ReferenceEqualityComparer.Instance);
-        foreach (var group in lights is { Count: > 0 } ? PlanLightGroups(lights, options).SubGroups : [])
+        foreach (var (_, choice) in lights is { Count: > 0 }
+            ? PlanLightGroups(lights, options).SubGroups.SelectMany(group => ChoicesFor(group, sets.Darks, sets.Flats, sets.Biases, options.RequireGainMatch)) : [])
         {
-            var choice = ChooseFor(group.Frames, group.Key.CalibrationKey, sets.Darks, sets.Flats, sets.Biases, options.RequireGainMatch);
             foreach (var (pool, at) in new[] { (sets.Darks, choice.Dark), (sets.Flats, choice.Flat), (sets.Biases, choice.Bias), (sets.Darks, choice.DefectDark), (sets.Darks, choice.DefectDarkAcross) })
             {
                 if (at >= 0)
@@ -554,6 +565,35 @@ internal static class StackCalibration
     }
 
     /// <summary>
+    /// What each light of <paramref name="group"/> takes from the pools: one choice for a group, and for a mosaic one for each night and camera setting (<see cref="LightSubGroup.Batches"/>), those
+    /// that come out alike put together. So a panel has the dark of its own gain and exposure and the flat of its own night, by the same rules (<see cref="ChooseFor"/>).
+    /// </summary>
+    public static List<(CalibrationBatch Batch, GroupCalibrationChoice Choice)> ChoicesFor(
+        LightSubGroup group, IReadOnlyList<MasterSet> darks, IReadOnlyList<MasterSet> flats, IReadOnlyList<MasterSet> biases, bool requireGainMatch)
+        => [.. group.Batches
+            .Select(batch => (Batch: batch, Choice: ChooseFor(batch.Frames, batch.Key, darks, flats, biases, requireGainMatch)))
+            .GroupBy(static each => each.Choice, static each => each.Batch)
+            .Select(static alike => (alike.Count() == 1 ? alike.First() : new CalibrationBatch(alike.OrderByDescending(static batch => batch.Frames.Count).First().Key, [.. alike.SelectMany(static batch => batch.Frames)]), alike.Key))];
+
+    /// <summary>Which lights these are, in words: <c>2025-12-17, 60 s, gain 252</c>, or <c>2 nights from 2026-01-05 to 2026-01-06, 120 s, gain 121</c>.</summary>
+    public static string NameOf(IReadOnlyList<FrameInfo> lights)
+    {
+        DateOnly[] nights = [.. lights.Select(static light => LightGrading.NightOf(light.Meta)).Where(static night => night != default).Distinct().Order()];
+        TimeSpan[] exposures = [.. lights.Select(static light => light.Meta.ExposureDuration).Distinct().Order()];
+        short[] gains = [.. lights.Select(static light => light.Meta.Gain).Distinct().Order()];
+        return string.Create(CultureInfo.InvariantCulture, $"{When()}, {(exposures.Length > 1 ? $"{exposures[0].TotalSeconds:0.##} to " : "")}{exposures[^1].TotalSeconds:0.##} s{Gain()}");
+
+        string When() => nights.Length switch
+        {
+            0 => "no date",
+            1 => nights[0].ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            _ => string.Create(CultureInfo.InvariantCulture, $"{nights.Length} nights from {nights[0]:yyyy-MM-dd} to {nights[^1]:yyyy-MM-dd}"),
+        };
+
+        string Gain() => gains.Length > 1 ? $", gain {string.Join(" and ", gains)}" : gains[0] >= 0 ? $", gain {gains[0]}" : "";
+    }
+
+    /// <summary>
     /// The lights groups the stack stacks from <paramref name="lights"/>: by <see cref="LightGroupKey"/> (calibration
     /// signature and <c>OBJECT</c>, so one night's two targets stack apart, and two cameras' lights of one, since a group takes one dark and
     /// one flat; with a temperature tolerance a drift across a degree stays one group), the include and exclude filters, the pier-side split,
@@ -561,7 +601,7 @@ internal static class StackCalibration
     /// </summary>
     public static LightGroupPlan PlanLightGroups(IReadOnlyList<FrameInfo> lights, StackingOptions options)
     {
-        var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC);
+        var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC, options.Mosaic);
         var lightGroups = lights.GroupBy(f => groupKeys[f]).ToList();
         var groups = lightGroups.Count;
         var everySlug = lightGroups.Select(g => g.Key.Slug()).ToList();
@@ -584,6 +624,16 @@ internal static class StackCalibration
         foreach (var lightGroup in lightGroups)
         {
             var baseSlug = lightGroup.Key.Slug();
+            if (options.Mosaic)
+            {
+                var all = lightGroup.ToList();
+                var own = LightGroupKey.CalibrationKeys(all, options.LightGroupTemperatureToleranceC);
+                subGroups.Add(new LightSubGroup(lightGroup.Key, baseSlug, all)
+                {
+                    Batches = [.. all.GroupBy(light => (Key: own[light], Night: LightGrading.NightOf(light.Meta))).Select(static batch => new CalibrationBatch(batch.Key.Key, [.. batch]))],
+                });
+                continue;
+            }
             if (!options.SplitByPierSide)
             {
                 subGroups.Add(new LightSubGroup(lightGroup.Key, baseSlug, lightGroup.ToList()));

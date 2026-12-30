@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Workbench;
@@ -45,6 +46,9 @@ public record StackSettings
 
     /// <summary>Stack the frames of each side of the meridian apart (<c>--split-by-pierside</c>).</summary>
     public bool SplitByPierSide { get; set; } = Defaults.SplitByPierSide;
+
+    /// <summary>The lights show the panels of a mosaic, and all of them go into one picture (<c>--mosaic</c>).</summary>
+    public bool Mosaic { get; set; } = Defaults.Mosaic;
 
     /// <summary>Take the frames a session named as suspected cloud too (<c>--include-maybe-cloud</c>).</summary>
     public bool IncludeMaybeCloud { get; set; } = Defaults.IncludeSuspectedCloud;
@@ -147,7 +151,8 @@ public record StackSettings
 /// </remarks>
 /// <param name="logger">Takes the pipeline's own lines, or null.</param>
 /// <param name="graphicsCards">Adds a drizzle up on this computer's best card, to the same bytes, or null.</param>
-public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGraphicsCards? graphicsCards = null) : RunNamedOperation<StackSettings>
+/// <param name="catalogDb">Says where on the sky a mosaic lies. Null lays its panels side by side as if the sky were flat.</param>
+public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGraphicsCards? graphicsCards = null, ICelestialObjectDB? catalogDb = null) : RunNamedOperation<StackSettings>
 {
     /// <summary>
     /// RAM, in bytes, the runner states for the stacker to plan to (<see cref="MemoryBudget"/>); null plans to this computer.
@@ -199,6 +204,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
                 "How far apart in sensor temperature, in degrees, two lights of one target may be and still go into one master.",
                 "0 groups by the temperature rounded to the degree; 2 covers a cooled camera's drift over a night (docs/plans/stacking.md).") { Label = "Temperature tolerance (°C)" },
             new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own.") { Label = "Each side of the meridian apart" },
+            new OperationSetting("mosaic", "The lights show the panels of a mosaic: all of them go into one picture, which is not cropped, whatever object each of them names.") { Label = "One picture of a mosaic" },
             new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too.") { Label = "Take maybe-cloud lights" },
             new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage.") { Label = "Take earlier masters as lights" },
             new OperationSetting("qualityRejectSigma", "How far, in sigma, a light may be worse than its group's typical light before it is left out; 0 leaves none out for quality.",
@@ -324,9 +330,20 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
             return "drizzlePixfrac and drizzleMinFrames are a drizzle's, and these settings run none: there is nothing they change";
         }
 
-        return settings is { BayerDrizzle: false, Strategy: IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle }
-            ? $"bayerDrizzle off keeps the stack from choosing a drizzle, and strategy {settings.Strategy} is one: say one of the two"
-            : null;
+        if (settings is { BayerDrizzle: false, Strategy: IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.TilePipelinedDrizzle })
+        {
+            return $"bayerDrizzle off keeps the stack from choosing a drizzle, and strategy {settings.Strategy} is one: say one of the two";
+        }
+
+        // Of a mosaic the verb warns that these change nothing, and goes on.
+        if (settings is { Mosaic: true, ReferenceFrame: not null })
+        {
+            return "a mosaic's canvas lies about its middle panel, whatever referenceFrame says: leave it out";
+        }
+
+        return settings is { Mosaic: true, Strategy: { } stated } && StackingPipeline.MosaicExclusions.TryGetValue(stated, out var whyNot)
+            ? $"strategy {stated} cannot stack a mosaic: {whyNot}"
+            : OptionsOf(settings, string.Empty, string.Empty).MosaicRefusal;
     }
 
     /// <summary>The places of a hand list written the one way: forward slashes, no leading <c>./</c>, ordered by place, none twice, so the
@@ -428,6 +445,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
             NominalProbe = true,
             // No master is solved: a solve is a step of its own (the line's --no-plate-solve).
             SolveMaster = false,
+            Mosaic = settings.Mosaic,
         };
     }
 
@@ -517,6 +535,11 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
         if (settings.SplitByPierSide)
         {
             line.Add("--split-by-pierside");
+        }
+
+        if (settings.Mosaic)
+        {
+            line.Add("--mosaic");
         }
 
         if (settings.IncludeMaybeCloud)
@@ -674,8 +697,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
         var pipeline = new StackingPipeline(
             OptionsOf(settings, frames, folder) with { MemoryBudgetBytes = MemoryBudgetBytes, Graded = graded, MastersFolder = inputs[0].MastersFolder },
             pipelineLogger,
-            // No plate solve: a solve is a step of its own.
-            catalogDb: null,
+            // No plate solve: a solve is a step of its own. Only a mosaic is laid on the sky by the plate solution of one of its lights, and its master keeps the canvas's.
+            catalogDb: settings.Mosaic ? catalogDb : null,
             progress: reports,
             // No data folder: a step never reads the clear nights this computer keeps.
             external: null,

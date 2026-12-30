@@ -182,6 +182,11 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
             return stack;
         }
 
+        if (settings.Mosaic)
+        {
+            return "a mosaic is laid on the stars, and a comet moves among them: stack one or the other";
+        }
+
         if (settings.RateX.HasValue != settings.RateY.HasValue)
         {
             return "rateX and rateY are one rate: give both or neither";

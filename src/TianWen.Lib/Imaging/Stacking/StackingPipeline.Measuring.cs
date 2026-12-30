@@ -10,16 +10,14 @@ namespace TianWen.Lib.Imaging.Stacking;
 public sealed partial class StackingPipeline
 {
     /// <summary>What the lights of a group are measured with (<see cref="MeasureLightAsync"/>). Nothing of it changes while they are.</summary>
-    /// <param name="Calibrator">The masters.</param>
-    /// <param name="KnownBad">The photosites the masters know to be defective, read as their neighbours by the star detection.</param>
+    /// <param name="Calibration">What each light is calibrated by, and the photosites that its masters know to be defective.</param>
     /// <param name="VotesOnBadPixels">Whether each light says which photosites stand out in it (<see cref="BadPixelAccumulator.VotesOf"/>).</param>
     /// <param name="Grades">Whether each light is graded (<see cref="LightGrading"/>).</param>
     /// <param name="ReadsColours">Whether each light's colour offsets are read.</param>
     /// <param name="ReadsDemosaiced">Whether what the stack's demosaic leaves of them is read at once: not where that waits for the pick of a strategy, nor where no colours are read.</param>
     /// <param name="ManifestEntryOf">A light's entry in the manifest that drives the run, by the light and its data's digest; null where no manifest does.</param>
     private sealed record Measuring(
-        Calibrator Calibrator,
-        BitMatrix[]? KnownBad,
+        GroupCalibration Calibration,
         bool VotesOnBadPixels,
         bool Grades,
         bool ReadsColours,
@@ -118,7 +116,8 @@ public sealed partial class StackingPipeline
         var (rawSky, rawPatchiness) = setup.Grades
             ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
             : (float.NaN, float.NaN);
-        var calibrated = setup.Calibrator.Apply(raw, out var apart, out var warmth);
+        var own = setup.Calibration.OfLight(light);
+        var calibrated = own.Masters.Apply(raw, out var apart, out var warmth);
         // The votes see the same values the integration producers' own Apply emits.
         // (The outlier test is scale-invariant per frame, but seeing the producer's values
         // is the invariant worth stating.)
@@ -146,7 +145,7 @@ public sealed partial class StackingPipeline
         }
         StarList stars;
         ChannelOffsetsResult? mosaic = null;
-        using (var hidden = BadPixelDetection.Hide(calibrated, setup.KnownBad))
+        using (var hidden = BadPixelDetection.Hide(calibrated, own.KnownBad))
         {
             (stars, _) = await FrameRegistration.FindStarsAsync(hidden.Image, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
             if (offsetsFrom is null && setup.ReadsColours && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3))

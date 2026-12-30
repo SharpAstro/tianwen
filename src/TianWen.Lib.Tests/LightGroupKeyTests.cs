@@ -99,6 +99,48 @@ namespace TianWen.Lib.Tests
             keys.Values.Distinct().Count().ShouldBe(2);
         }
 
+        /// <summary>
+        /// A mosaic's panels are filed under names of their own, and one may be taken on another night with another gain, exposure or temperature: they go into one picture all the same, under the key
+        /// of most of them. Another filter or another camera makes another picture.
+        /// </summary>
+        [Fact]
+        public void WhateverItsPanelsAreNamedAndTakenWithAMosaicIsOneGroup()
+        {
+            var most = Frames([12.4f, 12.4f, 12.4f], "Vela SNR panel 1");
+            var other = Light(-5f, "Vela SNR panel 2", "p2.fits");
+            other = other with { Meta = other.Meta with { Gain = 252, Offset = 20, ExposureDuration = TimeSpan.FromSeconds(60) } };
+            var filtered = Light(12.4f, "Vela SNR panel 3", "p3.fits");
+            filtered = filtered with { Meta = filtered.Meta with { Filter = Filter.HydrogenAlpha } };
+            var another = Light(12.4f, "Vela SNR panel 4", "p4.fits");
+            another = another with { Meta = another.Meta with { Instrument = "another camera" } };
+
+            var keys = LightGroupKey.Assign([.. most, other, filtered, another], 0.0, mosaic: true);
+
+            keys.Values.ShouldAllBe(static key => key.ObjectName == "Vela SNR_mosaic");
+            keys[other].ShouldBe(keys[most[0]]);
+            keys[other].CalibrationKey.ShouldBe(MasterGroupKey.FromFrame(most[0]));
+            keys.Values.Distinct().Count().ShouldBe(3);
+        }
+
+        /// <summary>The picture is named by what its panels' names have in common, to a whole word, and by nothing where that says nothing.</summary>
+        [Theory]
+        [InlineData("Vela SNR", "Vela SNR")]
+        [InlineData("Vela SNR", "Vela SNR panel 1", "Vela SNR panel 2", "Vela SNR panel 13")]
+        [InlineData("Vela SNR", "Vela SNR", "vela snr Panel 2")]
+        [InlineData("Vela", "Vela 1", "Vela 2")]
+        [InlineData("M31", "M31_P1x1", "M31_P1x2", "M31_P2x1")]
+        [InlineData("NGC 2237", "NGC 2237 p1", "NGC 2237 p2")]
+        [InlineData(null, "Panel 1", "Panel 2")]
+        [InlineData(null, "Tile_1", "Tile_2")]
+        [InlineData(null, "HD 74167", "HD 73882", "HD 72127")]
+        [InlineData(null, "NGC 2237", "NGC 2244")]
+        [InlineData(null, "Sh2-155", "Sh2-157")]
+        [InlineData(null, "Barnard 33", "Barnard 142")]
+        [InlineData(null, "", " ")]
+        [InlineData("Rosette", "", "Rosette")]
+        public void AMosaicIsNamedByWhatItsPanelsHaveInCommon(string? expected, params string[] names)
+            => LightGroupKey.InCommon(names).ShouldBe(expected);
+
         [Fact]
         public void AFrameWithoutATemperatureKeepsItsOwnGroup()
         {

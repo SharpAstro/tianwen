@@ -665,6 +665,18 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
         return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { Alignment = alignment }, SamplesAreUnitReferred);
     }
 
+    /// <summary>This image's planes (shared, not copied) saying that they show <paramref name="name"/>.</summary>
+    internal Image WithObjectName(string name)
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { ObjectName = name }, SamplesAreUnitReferred);
+    }
+
     /// <summary>
     /// This image's planes (shared, not copied) stating <paramref name="reached"/> as the area every frame of the stack reaches
     /// (<see cref="ImageMeta.StackSection"/>, #2952), or none where it is empty: for the two places that write a stack's masters, whose

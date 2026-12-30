@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging.Stacking;
@@ -10,7 +11,7 @@ namespace TianWen.Lib.Tests;
 /// rejection on HFD + ellipticity with a hard 80% keep floor. Tests are
 /// pure-function and run in &lt; 5 ms each (no images, no I/O).
 /// </summary>
-public class FrameQualityFilterTests
+public class FrameQualityFilterTests(ITestOutputHelper output)
 {
     /// <summary>
     /// Shared helper -- repeats a baseline metric N times and optionally
@@ -347,5 +348,98 @@ public class FrameQualityFilterTests
         {
             result.Reasons[i].ShouldBe(FrameRejectReason.HfdTooBroad);
         }
+    }
+
+    /// <summary>
+    /// Mosaics of seven panels with five lights each: every second panel lies in a crowded part of the sky, the last was taken on a night of bad air, and in one of the crowded ones a light went soft
+    /// and another through a cloud. By the way, each number of a good light is off by a hundredth.
+    /// </summary>
+    private static (FrameMetrics[] Metrics, int[] Panels) Mosaic(int seed)
+    {
+        var random = new Random(seed);
+        var metrics = new FrameMetrics[7 * 5];
+        var panels = new int[metrics.Length];
+        for (var i = 0; i < metrics.Length; i++)
+        {
+            var panel = panels[i] = i / 5;
+            var hfd = (panel == 6 ? 3.1f : 2.4f) * About() * (i == Soft ? 1.15f : 1f);
+            var stars = (panel % 2 == 0 ? 600 : 3200) * About() * (i == Clouded ? 0.6f : 1f);
+            metrics[i] = new FrameMetrics(hfd, hfd, 0.4f * About(), (int)stars);
+        }
+        return (metrics, panels);
+
+        // A bell curve of a hundredth.
+        float About() => 1f + (0.01f * MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle()));
+    }
+
+    private const int Soft = 6, Clouded = 18;
+
+    /// <summary>
+    /// A light of a mosaic is held against the others of its panel, by what all panels together say is usual. As one sky the clouded light passes, for a crowded panel has many stars left, and each panel
+    /// by itself loses one good light in ten, for five cannot say what is usual.
+    /// </summary>
+    [Fact]
+    public void ALightOfAMosaicIsHeldAgainstItsPanel()
+    {
+        const int Mosaics = 60;
+        var (together, asOneSky, byThemselves) = (new Tally(), new Tally(), new Tally());
+        for (var seed = 1; seed <= Mosaics; seed++)
+        {
+            var (metrics, panels) = Mosaic(seed);
+
+            together.Count(FrameQualityFilter.Filter(metrics, sigma: 3f, panels: panels).Reasons);
+            asOneSky.Count(FrameQualityFilter.Filter(metrics, sigma: 3f).Reasons);
+            byThemselves.Count([.. metrics.Chunk(5).SelectMany(static panel => FrameQualityFilter.Filter(panel, sigma: 3f).Reasons)]);
+        }
+
+        output.WriteLine($"of {33 * Mosaics} good lights {together.GoodOnesLost} go, {asOneSky.GoodOnesLost} as one sky, {byThemselves.GoodOnesLost} by themselves; found "
+            + $"{together.Soft}, {asOneSky.Soft}, {byThemselves.Soft} soft ones and {together.Clouded}, {asOneSky.Clouded}, {byThemselves.Clouded} clouded ones of {Mosaics}");
+        together.Soft.ShouldBe(Mosaics);
+        together.Clouded.ShouldBe(Mosaics);
+        together.GoodOnesLost.ShouldBeLessThan(33 * Mosaics / 50);
+        asOneSky.Clouded.ShouldBe(0);
+        byThemselves.GoodOnesLost.ShouldBeGreaterThan(33 * Mosaics / 15);
+    }
+
+    private sealed class Tally
+    {
+        public int Soft { get; private set; }
+
+        public int Clouded { get; private set; }
+
+        public int GoodOnesLost { get; private set; }
+
+        public void Count(FrameRejectReason[] reasons)
+        {
+            Soft += reasons[FrameQualityFilterTests.Soft].HasFlag(FrameRejectReason.HfdTooBroad) ? 1 : 0;
+            Clouded += reasons[FrameQualityFilterTests.Clouded].HasFlag(FrameRejectReason.StarCountTooLow) ? 1 : 0;
+            GoodOnesLost += reasons.Where(static (reason, i) => reason != FrameRejectReason.Kept && i is not (FrameQualityFilterTests.Soft or FrameQualityFilterTests.Clouded)).Count();
+        }
+    }
+
+    /// <summary>A panel of three lights says nothing of what is usual, so it is kept whole, as a session of three is; a light without a star is no light in any panel.</summary>
+    [Fact]
+    public void APanelOfThreeLightsIsNotJudged()
+    {
+        var (metrics, panels) = Mosaic(seed: 1);
+        FrameMetrics[] few = [new(2.4f, 2.4f, 0.4f, 600), new(9f, 9f, 0.9f, 40), new(2.4f, 2.4f, 0.4f, 0), new(2.5f, 2.5f, 0.4f, 610)];
+
+        var result = FrameQualityFilter.Filter([.. metrics, .. few], sigma: 3f, panels: [.. panels, 7, 7, 7, 7]);
+
+        result.Reasons[^4..].ShouldBe([FrameRejectReason.Kept, FrameRejectReason.Kept, FrameRejectReason.StarCountTooLow, FrameRejectReason.Kept]);
+        result.Reasons[..^4].ShouldBe(FrameQualityFilter.Filter(metrics, sigma: 3f, panels: panels).Reasons, "and it moves no line for the others");
+        result.KeptCount.ShouldBe(result.Reasons.Count(static reason => reason == FrameRejectReason.Kept));
+    }
+
+    /// <summary>One panel is a session, and is judged as one.</summary>
+    [Fact]
+    public void OnePanelIsJudgedAsASession()
+    {
+        var metrics = Mosaic(seed: 2).Metrics[..5];
+
+        var (alone, session) = (FrameQualityFilter.Filter(metrics, sigma: 2f, panels: new int[5]), FrameQualityFilter.Filter(metrics, sigma: 2f));
+
+        alone.Reasons.ShouldBe(session.Reasons);
+        alone.Limits.ShouldBe(session.Limits);
     }
 }

@@ -1,16 +1,15 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
 /// <summary>One frame of a drizzle, as it is added up.</summary>
 /// <param name="Raw">Its calibrated photosites.</param>
 /// <param name="Level">What puts them on the stack's level, the frame's own sky with it.</param>
-/// <param name="ToCanvas">Where they lie on the canvas.</param>
+/// <param name="Place">Where they lie on the canvas, in one piece or bent.</param>
 /// <param name="Pattern">Which colour each place of the 2 by 2 pattern has, <c>[row, column]</c>.</param>
 /// <param name="Shifts">Where the lens puts each colour, from where it puts green.</param>
-internal readonly record struct DrizzleFrame(Image Raw, OntoTheLevel Level, Matrix3x2 ToCanvas, int[,] Pattern, ChannelShifts Shifts);
+internal readonly record struct DrizzleFrame(Image Raw, OntoTheLevel Level, LightPatches Place, int[,] Pattern, ChannelShifts Shifts);
 
 /// <summary>What of a target a frame goes into.</summary>
 internal enum DrizzleSums
@@ -85,15 +84,15 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
             switch (into)
             {
                 case DrizzleSums.Everything:
-                    DrizzleKernel.IterateAndDepositParallel(frame.Raw, frame.Level, frame.ToCanvas, frame.Pattern, _halfDrop, planes.Flux, planes.Weight, _width, _height, bad, hasBad, frame.Shifts);
+                    DrizzleKernel.IterateAndDepositParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, planes.Flux, planes.Weight, _width, _height, bad, hasBad, frame.Shifts);
                     break;
 
                 case DrizzleSums.Moments when planes.Moments is { } moments:
-                    DrizzleKernel.IterateAndAccumulateMomentsParallel(frame.Raw, frame.Level, frame.ToCanvas, frame.Pattern, _halfDrop, moments, _width, _height, bad, hasBad, frame.Shifts);
+                    DrizzleKernel.IterateAndAccumulateMomentsParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, moments, _width, _height, bad, hasBad, frame.Shifts);
                     break;
 
                 case DrizzleSums.Clipped when planes.Moments is { } moments && _clips[target] is { } clip:
-                    var (rejected, judged) = DrizzleKernel.IterateAndDepositClippedParallel(frame.Raw, frame.Level, frame.ToCanvas, frame.Pattern, _halfDrop, moments, clip, planes.Flux, planes.Weight,
+                    var (rejected, judged) = DrizzleKernel.IterateAndDepositClippedParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, moments, clip, planes.Flux, planes.Weight,
                         _width, _height, bad, hasBad, planes.Scatter, frame.Shifts);
                     _planes[target] = planes with { LeftOut = planes.LeftOut + rejected, Judged = planes.Judged + judged };
                     break;

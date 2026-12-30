@@ -937,7 +937,7 @@ public static class IntegrationFitsWriter
 /// name and by every existing card.
 /// </summary>
 /// <param name="Basis">"Sidereal" for an ordinary star-aligned stack, "Comet" when registered on a
-/// moving body.</param>
+/// moving body, "Mosaic" for lights of several panels, each laid on one canvas of the sky by its own place there.</param>
 /// <param name="TargetBody">Designation the run tracked, when it knows one. A bare <c>--comet</c>
 /// reads it from the frames' own OBJECT card, which already states it, so this may be null.</param>
 /// <param name="DriftPxPerHour">The applied drift in CANVAS px/hr.</param>
@@ -962,6 +962,12 @@ public sealed record AlignmentProvenance(
     string? ReferenceFrame = null)
 {
     public static readonly AlignmentProvenance Sidereal = new("Sidereal");
+
+    /// <summary>A mosaic's. Its canvas is no light's pixel space, so it states no origin.</summary>
+    public static readonly AlignmentProvenance Mosaic = new("Mosaic");
+
+    /// <summary>Whether the master is a mosaic: no part of it need be reached by every light, and its corners may be empty.</summary>
+    public bool IsMosaic => string.Equals(Basis, Mosaic.Basis, StringComparison.Ordinal);
 
     /// <summary>The same provenance for a crop of the master whose top-left sits at
     /// (<paramref name="cropX"/>, <paramref name="cropY"/>) on the canvas: the origin moves with it.</summary>
@@ -1007,7 +1013,7 @@ public sealed record AlignmentProvenance(
         // disk today is in the second group -- the same ambiguity that let a missing FILTER read as
         // "no filter in the light path". FITS keywords cap at 8 characters, which is why this is not
         // spelled ALIGNMENT.
-        extras["ALIGNMNT"] = (Basis, "Registration basis (Sidereal | Comet)");
+        extras["ALIGNMNT"] = (Basis, "Registration basis (Sidereal | Comet | Mosaic)");
         if (DriftPxPerHour is { } drift)
         {
             // The drift is what makes the alignment reproducible without re-querying an ephemeris,

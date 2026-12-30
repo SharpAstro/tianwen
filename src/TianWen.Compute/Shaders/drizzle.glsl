@@ -2,6 +2,8 @@
 // that no two invocations write one cell. It looks at them row by row, as the frame has them, which is the order in which the processor's loop comes by the cell too: the sums are formed in the
 // same order and by the same operations (DrizzleMath.cs, which both compile), and are the processor's to the bit.
 //
+// A frame that lies bent on the canvas comes in patches, each with a place of its own, and a program runs once for each of them, over the cells that it can reach.
+//
 // A program that includes this file says what to do with a contribution: start(colour, cell) before the first of a colour, add(value, area), finish(colour, cell) after the last, and done() when
 // the cell has looked at all of them.
 #extension GL_EXT_buffer_reference : require
@@ -10,6 +12,7 @@ layout(local_size_x = 64, local_size_y = 1) in;
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frame {
     vec2 perX, perY, offset;            // the photosite (X, Y) lies at X * perX + Y * perY + offset on the canvas
     vec2 size, canvas;                  // the frame's and the canvas's width and height
+    vec2 first, last;                   // of its photosites that are added up, column and row: a patch's, or all
     vec2 blocks, blocksPerPixel;        // the columns and rows of the sky's blocks
     vec2 delta[3];                      // where the lens puts a colour, from where it puts green
     vec2 backX[3], backY[3], back0[3];  // from the canvas to the frame for each colour, only to find the photosites to look at
@@ -35,7 +38,7 @@ layout(push_constant) uniform Share {
     Floats kept;                        // what goes into the picture: value * area and area, and three sums more for its standard error
     Counts counts;
     float lowSigma, highSigma, minOthers, slopeScale;
-    int firstRow, hasBad;
+    int firstColumn, firstRow, hasBad;
 } s;
 
 // A product, rounded before anything is added to it: it goes through an integer operation with a 0 that the driver cannot know to be one. NVIDIA's would work out a * b + c with one rounding
@@ -70,14 +73,14 @@ bool isMissing(float value) { return (floatBitsToUint(value) & 0x7FFFFFFFu) > 0x
 bool isBad(int x, int y) { return s.hasBad != 0 && (s.bad.v[y * s.frame.badWordsPerRow + (x >> 5)] >> (x & 31) & 1u) != 0u; }
 
 void main() {
-    ivec2 at = ivec2(gl_GlobalInvocationID.xy) + ivec2(0, s.firstRow);
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy) + ivec2(s.firstColumn, s.firstRow);
     ivec2 canvas = ivec2(s.frame.canvas), size = ivec2(s.frame.size);
     if (at.x >= canvas.x || at.y >= canvas.y) return;
     int cell = at.y * canvas.x + at.x;
     for (int colour = 0; colour < 3; colour++) {
         // Near enough: what is found here is judged by the arithmetic that counts.
         vec2 middle = float(at.x) * s.frame.backX[colour] + float(at.y) * s.frame.backY[colour] + s.frame.back0[colour];
-        ivec2 from = max(ivec2(ceil(middle - s.frame.reach)), ivec2(0)), to = min(ivec2(floor(middle + s.frame.reach)), size - 1);
+        ivec2 from = max(ivec2(ceil(middle - s.frame.reach)), ivec2(s.frame.first)), to = min(ivec2(floor(middle + s.frame.reach)), ivec2(s.frame.last));
         bool touched = false;
         for (int y = from.y; y <= to.y; y++) {
             for (int x = from.x; x <= to.x; x++) {

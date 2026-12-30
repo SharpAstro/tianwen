@@ -385,6 +385,12 @@ public static class CaptureDetection
         IsCometObject(first.ObjectName) ? first.ObjectName.Trim() + ", a comet" : first.ObjectName, Seconds(first.ExposureDuration.TotalSeconds), FilterOf(first), GainOf(first.Gain),
         nights > 0 ? (nights == 1 ? "1 night" : $"{nights} nights") : string.Empty);
 
+    /// <summary>What sets the lights of a mosaic apart, in words: <c>Vela SNR, a mosaic · Optolong L-Ultimate · 2025-12-17, 60 s, gain 252</c>.</summary>
+    /// <param name="name">What the names of its panels have in common; null where that says nothing.</param>
+    /// <param name="first">One of the lights, for the filter.</param>
+    /// <param name="which">Which of its lights these are: the night or nights, the exposure and the gain.</param>
+    internal static string MosaicDetail(string? name, in ImageMeta first, string which) => Join(name is null ? "A mosaic" : name + ", a mosaic", FilterOf(first), which);
+
     /// <summary>The key the lights of one group share (target, set, camera): the one grouping, used by the detection and the calibration inspection.</summary>
     internal static string LightGroupKeyOf(FrameInfo frame) => LightGroupKey(frame);
 

@@ -868,7 +868,8 @@ public partial class Image
     /// weight, and the crop kept 11 % of a picture that all 15 frames reach. The stated rectangle is right
     /// there, and the holes come off it by the stack's own rule (<see cref="Stacking.CoverageAbsence.InsideTheOutline"/>),
     /// so the crop is the one <c>tianwen stack</c> writes as <c>_autocrop</c>. A rectangle that does not lie in
-    /// the image is some other program's crop beside an old card, and is not used.</para>
+    /// the image is some other program's crop beside an old card, and is not used. A mosaic states all of itself, and
+    /// that is kept whole.</para>
     /// <para><b>On a count plane a region a few frames short is a SEAM, not a little more noise.</b> The
     /// 0.95 of the weight rule is a noise argument, and as noise it holds: a region one frame of 31 short
     /// is 1.6% noisier. But it is also a region missing that frame's LEVEL, and wherever that frame's sky
@@ -896,6 +897,11 @@ public partial class Image
     {
         if (imageMeta.StackSection is { IsEmpty: false } reached && new PixelRect(0, 0, Width, Height).Contains(reached))
         {
+            if (imageMeta.Alignment is { IsMosaic: true })
+            {
+                // Its empty corners are no holes in it: a crop to the largest full rectangle would cut whole panels off.
+                return reached;
+            }
             var holes = Stacking.CoverageAbsence.InsideTheOutline;
             if (PixelRect.Intersect(reached, LargestCoveredRectangle(coverage, holes.UnderFraction, holes.BlockPx)) is { IsEmpty: false } kept)
             {

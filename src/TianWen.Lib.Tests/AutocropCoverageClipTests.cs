@@ -159,6 +159,19 @@ public class AutocropCoverageClipTests
         opened.ShouldNotBe(Geometric);
     }
 
+    /// <summary>A mosaic's empty corners are part of it: it opens whole, where a crop to the largest full rectangle would cut off the panels beside them.</summary>
+    [Fact]
+    public void AMosaicOpensWhole()
+    {
+        var whole = new PixelRect(0, 0, Size, Size);
+        var mosaic = Unstated().WithStackSection(whole);
+        // An L: a quarter of the canvas is empty.
+        var ell = Plane(static (x, y) => x >= Size / 2 && y < Size / 2 ? 0f : 12f);
+        MasterAutoCrop.Scan(mosaic, MasterAutoCropRule.ForViewing, () => ell).Rect.ShouldNotBe(whole, "premise: in any other master that is a hole at its edge");
+
+        MasterAutoCrop.Scan(mosaic.WithAlignment(AlignmentProvenance.Mosaic), MasterAutoCropRule.ForViewing, () => ell).Rect.ShouldBe(whole);
+    }
+
     /// <summary>A crop by a program that keeps cards it does not know leaves one that no longer fits, and it is not believed.</summary>
     [Fact]
     public void AStatedAreaThatDoesNotLieInTheImageIsNotUsed()

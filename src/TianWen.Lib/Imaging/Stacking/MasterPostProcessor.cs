@@ -52,6 +52,8 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     /// <see cref="IntegrationResult"/> -- the master may have been scaled into
     /// <c>[0, 1]</c> by its observed peak (a new image; <paramref name="result"/>'s
     /// own master is never modified), and its focal length and MaxValue backfilled.
+    /// <para>A mosaic (<see cref="AlignmentProvenance.IsMosaic"/>) is not cropped: no part of it is reached by every light, and its corners may be empty. Its canvas was laid on the sky, so it
+    /// brings its plate solution (<paramref name="solution"/>) and none is looked for.</para>
     /// </summary>
     public async Task<MasterWriteResult> WriteMasterAsync(
         IntegrationResult result,
@@ -71,6 +73,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         ColourCalibration? inheritedWhiteBalance = null,
         AlignmentProvenance? alignment = null,
         BitMatrix[]? badPixelMask = null,
+        WCS? solution = null,
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -109,10 +112,16 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         // The master states the area every frame reaches, which its coverage plane cannot say (#2952): the crop below starts from it, and so
         // does whoever opens the file later.
         master = master.WithStackSection(autocropRect);
+        if (alignment is { IsMosaic: true })
+        {
+            // Whoever crops it later has to know that its empty corners are part of it.
+            master = master.WithAlignment(alignment);
+        }
         result = result with { Master = master };
 
         // The registration's intersection, less the holes the coverage plane shows in it: the one auto-crop routine (#2291).
-        autocropRect = StackCrop(master, autocropRect, result.Coverage, logger);
+        // Of a mosaic everything is kept, its empty corners too: a crop to the largest full rectangle would cut whole panels off.
+        autocropRect = alignment is { IsMosaic: true } ? new PixelRect(0, 0, master.Width, master.Height) : StackCrop(master, autocropRect, result.Coverage, logger);
 
         // Pre-compute the cropped master once -- reused for the autocrop
         // FITS at the end.
@@ -148,7 +157,13 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         //    case (heavy crop on short-FOV scopes) still has a path.
         WCS? solvedWcs = null;
         PixelRect solveCrop = default;
-        if (searchHint is { } hint && catalogDb is { } db)
+        if (solution is { } known)
+        {
+            solvedWcs = known;
+            logger.LogInformation("  [plateSolve] the canvas was laid on the sky: RA={RA:F4}h Dec={Dec:F4}°, {Scale:F3}\"/px", known.CenterRA, known.CenterDec, known.PixelScaleArcsec);
+            StateFocalLength(known);
+        }
+        else if (searchHint is { } hint && catalogDb is { } db)
         {
             try
             {
@@ -191,35 +206,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                     logger.LogInformation("  [plateSolve] RA={RA:F4}h Dec={Dec:F4}° matched={Matched}/{Detected} ({Ms} ms)",
                         w.CenterRA, w.CenterDec, psResult.MatchedStars, psResult.DetectedStars, psResult.Elapsed.TotalMilliseconds);
 
-                    // Standard formula: focalLen_mm = pixelSize_um * bin
-                    // * 206.265 / pixelScale_arcsec. The source-frame
-                    // FOCALLEN is whatever the capture software wrote;
-                    // the plate-solve pixel scale is empirically what
-                    // the optical train actually produced. Stamp the
-                    // derived value on the master so the emitted FITS
-                    // header carries a focal length consistent with
-                    // the embedded WCS.
-                    var pxScale = w.PixelScaleArcsec;
-                    if (refMeta.PixelSizeX > 0 && refMeta.BinX > 0 && !double.IsNaN(pxScale) && pxScale > 0)
-                    {
-                        var effectivePxSize = refMeta.PixelSizeX * refMeta.BinX;
-                        var derivedFL = CoordinateUtils.FocalLengthMm(effectivePxSize, pxScale);
-                        if (!double.IsNaN(derivedFL))
-                        {
-                            var rounded = (int)Math.Round(derivedFL);
-                            var headerFL = master.ImageMeta.FocalLength;
-                            if (rounded > 0 && rounded != headerFL)
-                            {
-                                logger.LogInformation("  [focalLen] header={Header}mm -> solved={Solved}mm", headerFL, rounded);
-                                master = WithUpdatedFocalLength(master, rounded);
-                                result = result with { Master = master };
-                                if (croppedResult is not null)
-                                {
-                                    croppedResult = croppedResult with { Master = WithUpdatedFocalLength(croppedResult.Master, rounded) };
-                                }
-                            }
-                        }
-                    }
+                    StateFocalLength(w);
                 }
                 else
                 {
@@ -351,6 +338,39 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
 
         logger.LogInformation("  [post] total {Ms} ms", sw.ElapsedMilliseconds);
         return new MasterWriteResult(result, solvedWcs, enhanced?.Spcc ?? render?.Spcc);
+
+        void StateFocalLength(WCS solved)
+        {
+            // Standard formula: focalLen_mm = pixelSize_um * bin
+            // * 206.265 / pixelScale_arcsec. The source-frame
+            // FOCALLEN is whatever the capture software wrote;
+            // the plate-solve pixel scale is empirically what
+            // the optical train actually produced. Stamp the
+            // derived value on the master so the emitted FITS
+            // header carries a focal length consistent with
+            // the embedded WCS.
+            var pxScale = solved.PixelScaleArcsec;
+            if (refMeta.PixelSizeX > 0 && refMeta.BinX > 0 && !double.IsNaN(pxScale) && pxScale > 0)
+            {
+                var effectivePxSize = refMeta.PixelSizeX * refMeta.BinX;
+                var derivedFL = CoordinateUtils.FocalLengthMm(effectivePxSize, pxScale);
+                if (!double.IsNaN(derivedFL))
+                {
+                    var rounded = (int)Math.Round(derivedFL);
+                    var headerFL = master.ImageMeta.FocalLength;
+                    if (rounded > 0 && rounded != headerFL)
+                    {
+                        logger.LogInformation("  [focalLen] header={Header}mm -> solved={Solved}mm", headerFL, rounded);
+                        master = WithUpdatedFocalLength(master, rounded);
+                        result = result with { Master = master };
+                        if (croppedResult is not null)
+                        {
+                            croppedResult = croppedResult with { Master = WithUpdatedFocalLength(croppedResult.Master, rounded) };
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
