@@ -11,12 +11,13 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// The fit of a frame's local sky (<see cref="RobustPlane"/>) is made eight photosites at a time, in single precision, and looks for each median near the last one. What it comes to is what its
-/// sums are written out one value at a time, to the bit, so it is the same on every processor; and as good as nothing off the same fit in double precision.
+/// sums are written out one value at a time, to the bit, so it is the same on every processor. It takes two or three steps, and those end as good as nothing off the place where a hundred steps
+/// in double precision do.
 /// </summary>
 public class RobustPlaneTests(ITestOutputHelper output)
 {
     /// <summary>What a block's photosites can be like: how many there are, what they hold, and how the next block's level stands to this one's.</summary>
-    public static TheoryData<string> Kinds => ["noise", "a slope", "a star", "whole counts", "nearly all one count", "all one count", "two values", "the level jumps", "few", "on one line"];
+    public static TheoryData<string> Kinds => ["noise", "a slope", "a star", "whole counts", "nearly all one count", "all one count", "all one count where it starts", "two values", "the level jumps", "few", "on one line"];
 
     [Theory]
     [MemberData(nameof(Kinds))]
@@ -42,19 +43,22 @@ public class RobustPlaneTests(ITestOutputHelper output)
         (spreads > 300).ShouldBe(kind != "all one count");
     }
 
-    /// <summary>Held against the fit in double precision, which it replaced: the skies lie far less than their own noise apart, which is the spread over the root of the number of values.</summary>
+    /// <summary>Held against the same fit in double precision that goes on until it rests: the skies lie far less than their own noise apart, which is the spread over the root of the number of
+    /// values.</summary>
     [Theory]
-    [InlineData("noise")]
-    [InlineData("a slope")]
-    [InlineData("a star")]
-    [InlineData("whole counts")]
-    [InlineData("the level jumps")]
-    [InlineData("on one line")]
-    public void SinglePrecisionCostsNothing(string kind)
+    [InlineData("noise", 2.05, 0.01, 0.1)]
+    [InlineData("the level jumps", 2.05, 0.01, 0.1)]
+    [InlineData("on one line", 2.05, 0.01, 0.3)]
+    [InlineData("whole counts", 2.3, 0.03, 0.3)]
+    // A slope of thirteen times the noise from one edge to the other, and a star that fills the block.
+    [InlineData("a slope", 4.2, 0.01, 0.3)]
+    [InlineData("a star", 4.0, 0.1, 1.0)]
+    public void AFewStepsEndWhereManyDo(string kind, double steps, double mostApart, double mostAtWorst)
     {
         var random = new Random(kind.Length * 104729);
         var fit = new RobustPlane(1);
-        var (apart, worst) = (0.0, 0.0);
+        var (apart, worst, lean, taken) = (0.0, 0.0, 0.0, 0.0);
+        var (spreadsApart, worstSpread) = (0.0, 0.0);
         const int blocks = 400;
         for (var block = 0; block < blocks; block++)
         {
@@ -64,13 +68,20 @@ public class RobustPlaneTests(ITestOutputHelper output)
             var (height, spread) = fit.At(samples, 0);
             var (plainHeight, plainSpread) = PlainFit(middle + its, values, weights, at);
 
-            var off = Math.Abs(height - plainHeight) / (plainSpread / Math.Sqrt(values.Length));
-            (apart, worst) = (apart + (off / blocks), Math.Max(worst, off));
-            spread.ShouldBe(plainSpread, 0.01 * plainSpread, $"block {block}");
+            var off = (height - plainHeight) / (plainSpread / Math.Sqrt(values.Length));
+            (apart, worst, lean) = (apart + (Math.Abs(off) / blocks), Math.Max(worst, Math.Abs(off)), lean + (off / blocks));
+            taken += (double)fit.Steps / blocks;
+            var wider = Math.Abs((spread / plainSpread) - 1);
+            (spreadsApart, worstSpread) = (spreadsApart + (wider / blocks), Math.Max(worstSpread, wider));
         }
-        output.WriteLine($"{kind}: {apart:E1} of a sky's own noise apart on average, {worst:E1} at most");
-        apart.ShouldBeLessThan(1e-3);
-        worst.ShouldBeLessThan(0.02);
+        output.WriteLine($"{kind}: {apart:0.000} of a sky's own noise apart on average, {worst:0.000} at most, {lean:0.0000} to one side, after {taken:0.00} steps; "
+            + $"the spreads {100 * spreadsApart:0.00} % apart, {100 * worstSpread:0.0} % at most");
+        apart.ShouldBeLessThan(mostApart);
+        worst.ShouldBeLessThan(mostAtWorst);
+        taken.ShouldBeLessThan(steps);
+        // A spread of so few values is known to five or six percent.
+        spreadsApart.ShouldBeLessThan(0.02);
+        worstSpread.ShouldBeLessThan(0.12);
     }
 
     /// <summary>The middle that a block's photosites have together, by what each counts, whatever their number.</summary>
@@ -148,6 +159,7 @@ public class RobustPlaneTests(ITestOutputHelper output)
                 "whole counts" => MathF.Round(500f + (2f * noise)),
                 "nearly all one count" => random.Next(4) == 0 ? 501f : 500f,
                 "all one count" => 500f,
+                "all one count where it starts" => i / 8 % RobustPlane.StartFromEvery == 1 ? 501f : 500f,
                 "two values" => i % 2 == 0 ? level : level + 1f,
                 _ => level + (0.01f * noise),
             };
@@ -161,10 +173,15 @@ public class RobustPlaneTests(ITestOutputHelper output)
     private static (float Height, float Spread) OneByOne(PlaneSamples samples)
     {
         var n = samples.Count;
-        float[] left = [.. samples.Values.AsSpan(0, n)];
-        var (height, sigma) = StatisticsHelper.RobustSigma(left);
+        float[] all = [.. samples.Values.AsSpan(0, n)];
+        var few = n >= RobustPlane.StartFromEvery * RobustPlane.FewestToStartFrom;
+        var (height, sigma) = StatisticsHelper.RobustSigma(few ? [.. all.Take(n / 8 * 8).Where((_, i) => i / 8 % RobustPlane.StartFromEvery == 0)] : [.. all]);
+        if (sigma == 0)
+        {
+            (height, sigma) = StatisticsHelper.RobustSigma([.. all]);
+        }
         var (slopeX, slopeY) = (0f, 0f);
-        for (var step = 0; step < 5 && sigma > 0; step++)
+        for (var step = 1; sigma > 0; step++)
         {
             var perReach = 1f / ((float)StatisticsHelper.BiweightReach * (float)sigma);
             var parts = new float[9, 8];
@@ -192,27 +209,33 @@ public class RobustPlaneTests(ITestOutputHelper output)
             var (xv, yv) = (Sum(7) - (sumX * sumV / w), Sum(8) - (sumY * sumV / w));
             var determinant = (xx * yy) - (xy * xy);
             var (moreX, moreY) = determinant > MathF.Max(1e-6f * w * w, 1e-4f * xx * yy) ? (((xv * yy) - (yv * xy)) / determinant, ((yv * xx) - (xv * xy)) / determinant) : (0f, 0f);
-            height += (sumV - (moreX * sumX) - (moreY * sumY)) / w;
-            slopeX += moreX;
-            slopeY += moreY;
-            for (var i = 0; i < n; i++)
+            var more = (sumV - (moreX * sumX) - (moreY * sumY)) / w;
+            height += RobustPlane.Further * more;
+            slopeX += RobustPlane.Further * moreX;
+            slopeY += RobustPlane.Further * moreY;
+            var moved = MathF.Abs(more) + (RobustPlane.ToTheEdge * (MathF.Abs(moreX) + MathF.Abs(moreY)));
+            if (step == RobustPlane.MostSteps || (step > 1 && moved < RobustPlane.Enough * (float)sigma))
             {
-                left[i] = samples.Values[i] - height - (samples.X[i] * slopeX) - (samples.Y[i] * slopeY);
+                break;
             }
-            sigma = StatisticsHelper.RobustSigma(left).Sigma;
+            sigma = Spread([.. Enumerable.Range(0, n).Select(i => MathF.Abs(samples.Values[i] - height - (samples.X[i] * slopeX) - (samples.Y[i] * slopeY)))]);
 
             float Sum(int s) => parts[s, 0] + parts[s, 4] + (parts[s, 1] + parts[s, 5]) + (parts[s, 2] + parts[s, 6] + (parts[s, 3] + parts[s, 7]));
         }
         return (height, (float)sigma);
     }
 
-    /// <summary>The fit as it was written at first: in double precision, one value after the other, and every median by a selection over all of them.</summary>
+    // The robust sigma of values that lie so far from where they belong; where over half of them lie there, by the nearest that does not.
+    private static double Spread(float[] far)
+        => StatisticsHelper.MedianFast([.. far]) is > 0 and var middle ? 1.4826 * middle : 0.74 * far.Where(static f => f > 0).DefaultIfEmpty(0).Min();
+
+    /// <summary>The same fit in double precision, one value after the other, from the middle of all of them and by what its sums say, until it rests.</summary>
     internal static (float Height, float Spread) PlainFit(Vector2 middle, ReadOnlySpan<float> values, ReadOnlySpan<float> weights, ReadOnlySpan<Vector2> at)
     {
-        var off = values.ToArray();
-        var (median, sigma) = StatisticsHelper.RobustSigma(off);
+        var far = values.ToArray();
+        var (median, sigma) = StatisticsHelper.RobustSigma(far);
         var (height, slopeX, slopeY) = ((double)median, 0d, 0d);
-        for (var step = 0; step < 5 && sigma > 0; step++)
+        for (var step = 0; step < 100 && sigma > 0; step++)
         {
             var perReach = 1.0 / (StatisticsHelper.BiweightReach * sigma);
             double w = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, v = 0, xv = 0, yv = 0;
@@ -250,9 +273,9 @@ public class RobustPlaneTests(ITestOutputHelper output)
             slopeY += by;
             for (var i = 0; i < values.Length; i++)
             {
-                off[i] = (float)(values[i] - height - (slopeX * (at[i].X - middle.X)) - (slopeY * (at[i].Y - middle.Y)));
+                far[i] = (float)Math.Abs(values[i] - height - (slopeX * (at[i].X - middle.X)) - (slopeY * (at[i].Y - middle.Y)));
             }
-            sigma = StatisticsHelper.RobustSigma(off).Sigma;
+            sigma = Spread(far);
         }
         return ((float)height, (float)sigma);
     }

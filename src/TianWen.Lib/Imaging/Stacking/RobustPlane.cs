@@ -6,31 +6,53 @@ using TianWen.Lib.Stat;
 namespace TianWen.Lib.Imaging.Stacking;
 
 /// <summary>
-/// The plane through the photosites of one block that a few of them, a star's, do not move: each value weighted by its share times Tukey's biweight of how far it stands off the plane, in
-/// five steps from a level at the median. One worker's, for it holds the buffers.
+/// The plane through the photosites of one block that a few of them, a star's, do not move: each value weighted by its share times Tukey's biweight of how far it stands off the plane, which
+/// moves step by step from a level near the median until it comes to rest. One worker's, for it holds the buffers.
 /// </summary>
 /// <remarks>
 /// <para><b>A frame has some 36,000 of these fits with about 290 values each</b>, so they are made eight values at a time and in single precision. Nothing is lost by that: each step fits what
-/// the plane before it leaves of the values, so what one step rounds off the next one finds. On a drawn frame of 9 megapixels the skies lie two hundred-thousandths of their own noise from those
-/// in double precision, and under a hundredth in the worst of 9112 (2026-12-30).</para>
+/// the plane before it leaves of the values, so what one step rounds off the next one finds.</para>
+/// <para><b>Two steps do for nineteen blocks in twenty.</b> The first starts from a few of the values (<see cref="StartFromEvery"/>), each goes further than its sums say (<see cref="Further"/>),
+/// and one that hardly moves the plane is the last (<see cref="Enough"/>). On two real frames and a drawn one of 9 megapixels the skies lie 0.0004 to 0.0015 of the frame's noise from where a
+/// hundred steps lead, and the noise of 290 values moves a sky by forty times that (2026-12-31).</para>
 /// <para><b>Each sum is eight partial sums</b>, a value going to the one of its number modulo eight, and those are added up in one order (<see cref="PlaneSamples.Sum"/>), so the fit is the same
 /// on every processor (<c>RobustPlaneTests</c> holds it as a plain loop).</para>
-/// <para><b>Every step asks for two medians</b>, and about where a median lies is known from the step before, or from the block before, so <see cref="StatisticsHelper.MedianNear"/> looks
-/// there. What is remembered changes how soon a fit is done and never what it comes to.</para>
+/// <para><b>How far the values spread is asked about the plane itself</b>, one median a step, and about where that lies is known from the step before, or from the block before, so
+/// <see cref="StatisticsHelper.MedianNear"/> looks there. What is remembered changes how soon a fit is done and never what it comes to.</para>
 /// </remarks>
 internal sealed class RobustPlane
 {
-    /// <summary>How far from the last block's median a block's first is looked for, in robust sigmas.</summary>
-    private const float FromBlockToBlock = 0.3f;
+    /// <summary>Every so many eights of a block's values say where the fit of it starts. That need not be exact, for the steps lead to the same place from anywhere near it: a hundred values put it
+    /// within an eighth of their spread.</summary>
+    internal const int StartFromEvery = 3;
 
-    /// <summary>How far from the median before it each step's is, the plane moving less and less. Two in a hundred are not there, and twice as far would find nearly all of them, but
-    /// then half as many values again are looked through every time, which takes longer than to look again for those.</summary>
-    private static ReadOnlySpan<float> FromStepToStep => [0.3f, 0.12f, 0.08f, 0.06f, 0.06f];
+    /// <summary>No fewer values than these are started from, so a block with few starts from all it has.</summary>
+    internal const int FewestToStartFrom = 64;
 
-    // What the last fit of each kind (LocalSky: of each place in the pattern) had for its values' median and deviation.
+    /// <summary>How far from the last block's start a block's is looked for, in robust sigmas.</summary>
+    private const float FromBlockToBlock = 0.6f;
+
+    /// <summary>How far from the spread before it each step's is looked for, in the same. The first one's is that of the few at the start, with the slope in it; from then on the plane moves less and
+    /// less.</summary>
+    private static ReadOnlySpan<float> FromStepToStep => [0.5f, 0.12f, 0.08f, 0.06f];
+
+    /// <summary>One more than there are spreads to look for between them.</summary>
+    internal const int MostSteps = 5;
+
+    /// <summary>How much further than its sums say each step goes. What a value counts changes as the plane moves, so the sums alone go 83 hundredths of the way (for even noise; 1 less the sum of
+    /// the biweight's slope over that of its weights).</summary>
+    internal const float Further = 1.2f;
+
+    /// <summary>A step that moves the plane by less than this part of the values' spread, at the edge of the block, is the last: what is left of the way is about a twentieth of it.</summary>
+    internal const float Enough = 0.05f;
+
+    /// <summary>From the middle of a block to its edge, on the canvas.</summary>
+    internal const float ToTheEdge = LocalSky.BlockPx / 2f;
+
+    // What the last start of each kind (LocalSky: of each place in the pattern) had for its values' median and deviation.
     private readonly (float Median, float Mad)[] _last;
 
-    private float[] _off = [], _near = [];
+    private float[] _far = [], _near = [];
 
     /// <param name="kinds">How many kinds of blocks take turns, each with a level of its own.</param>
     public RobustPlane(int kinds)
@@ -39,49 +61,84 @@ internal sealed class RobustPlane
         Array.Fill(_last, (float.NaN, float.NaN));
     }
 
+    /// <summary>How many steps the last fit took.</summary>
+    public int Steps { get; private set; }
+
     /// <summary>
-    /// The height of the plane through the <paramref name="samples"/> at the middle that they share, and how far they spread about it (a robust sigma). After the first step the plane has the
-    /// slope and the spread is no longer the slope's.
+    /// The height of the plane through the <paramref name="samples"/> at the middle that they share, and how far they spread about it (a robust sigma), the slope not in it.
     /// </summary>
     /// <param name="samples">The photosites, about their own middle (<see cref="PlaneSamples.Centre"/>).</param>
     /// <param name="kind">Which kind of block it is.</param>
     public (float Height, float Spread) At(PlaneSamples samples, int kind)
     {
         var room = samples.Values.Length;
-        if (_off.Length < room)
+        if (_far.Length < room)
         {
-            (_off, _near) = (new float[room], new float[room]);
+            (_far, _near) = (new float[room], new float[room]);
         }
-        var off = _off.AsSpan(0, samples.Count);
-        samples.Values.AsSpan(0, samples.Count).CopyTo(off);
-        var (median, mad, sigma) = StatisticsHelper.RobustSigmaNear(off, _last[kind].Median, _last[kind].Mad, FromBlockToBlock, _near);
-        _last[kind] = (median, mad);
-
-        var plane = new Plane(median, 0f, 0f);
-        var near = 0f; // of what is left of the values, which the plane goes through the middle of
-        for (var step = 0; step < FromStepToStep.Length && sigma > 0; step++)
+        var (level, mad, sigma) = Start(samples, kind, samples.Count >= StartFromEvery * FewestToStartFrom ? StartFromEvery : 1);
+        if (!(sigma > 0))
         {
-            if (Fitted(samples, plane, 1f / ((float)StatisticsHelper.BiweightReach * (float)sigma)) is not { } fitted)
+            // The few are all one value, which the others need not be.
+            (level, mad, sigma) = Start(samples, kind, 1);
+        }
+
+        var plane = new Plane(level, 0f, 0f);
+        Steps = 0;
+        while (sigma > 0 && ToGo(samples, plane, 1f / ((float)StatisticsHelper.BiweightReach * (float)sigma)) is { } way)
+        {
+            plane = plane.Moved(way);
+            Steps++;
+            // Never the first, whose spread is a few values' and has the slope in it.
+            if (Steps == MostSteps || (Steps > 1 && way.AtTheEdge < Enough * (float)sigma))
             {
                 break;
             }
-            plane = fitted;
-            Left(samples, plane);
-            (near, mad, sigma) = StatisticsHelper.RobustSigmaNear(off, near, mad, FromStepToStep[step], _near);
+            HowFar(samples, plane);
+            (mad, sigma) = StatisticsHelper.SigmaNear(_far.AsSpan(0, samples.Count), mad, FromStepToStep[Steps - 1], _near);
         }
         return (plane.Height, (float)sigma);
+    }
+
+    // The middle of every so many eights of the values and how far those spread about it.
+    private (float Level, float Mad, double Sigma) Start(PlaneSamples samples, int kind, int every)
+    {
+        var n = samples.Count;
+        if (every == 1)
+        {
+            samples.Values.AsSpan(0, n).CopyTo(_far);
+        }
+        else
+        {
+            var eights = MemoryMarshal.Cast<float, Vector256<float>>(samples.Values.AsSpan(0, n));
+            n = 0;
+            for (var i = 0; i < eights.Length; i += every)
+            {
+                eights[i].CopyTo(_far, n);
+                n += Vector256<float>.Count;
+            }
+        }
+        var (median, mad, sigma) = StatisticsHelper.RobustSigmaNear(_far.AsSpan(0, n), _last[kind].Median, _last[kind].Mad, FromBlockToBlock, _near);
+        _last[kind] = (median, mad);
+        return (median, mad, sigma);
     }
 
     // The plane's height at the middle that the photosites share, and how much it rises for a pixel across and down.
     private readonly record struct Plane(float Height, float SlopeX, float SlopeY)
     {
+        /// <summary>How high it stands at the edge of a block, where it stands highest.</summary>
+        public float AtTheEdge => MathF.Abs(Height) + (ToTheEdge * (MathF.Abs(SlopeX) + MathF.Abs(SlopeY)));
+
+        /// <summary>This one after a step of <paramref name="way"/>, and a little further.</summary>
+        public Plane Moved(Plane way) => new(Height + (Further * way.Height), SlopeX + (Further * way.SlopeX), SlopeY + (Further * way.SlopeY));
+
         /// <summary>What it leaves of <paramref name="values"/>.</summary>
         public Vector256<float> TakenOff(Vector256<float> values, Vector256<float> x, Vector256<float> y)
             => values - Vector256.Create(Height) - (x * SlopeX) - (y * SlopeY);
     }
 
-    // The plane plus the one through what it leaves of the values; null where none of them counts.
-    private static Plane? Fitted(PlaneSamples samples, Plane plane, float perReach)
+    // The plane through what this one leaves of the values: how far it has still to go, by their sums. Null where none of them counts.
+    private static Plane? ToGo(PlaneSamples samples, Plane plane, float perReach)
     {
         var values = samples.Eights(samples.Values);
         var weights = samples.Eights(samples.Weights);
@@ -120,19 +177,19 @@ internal sealed class RobustPlane
         var determinant = (xx * yy) - (xy * xy);
         // Photosites on one line say nothing across it, whether it goes along the rows, where they lie a rounding apart, or slanting, where the two products are each a rounding off.
         var (slopeX, slopeY) = determinant > MathF.Max(1e-6f * w * w, 1e-4f * xx * yy) ? (((xv * yy) - (yv * xy)) / determinant, ((yv * xx) - (xv * xy)) / determinant) : (0f, 0f);
-        return new Plane(plane.Height + ((sumV - (slopeX * sumX) - (slopeY * sumY)) / w), plane.SlopeX + slopeX, plane.SlopeY + slopeY);
+        return new Plane((sumV - (slopeX * sumX) - (slopeY * sumY)) / w, slopeX, slopeY);
     }
 
-    // What the plane leaves of each value, for the medians.
-    private void Left(PlaneSamples samples, Plane plane)
+    // How far each value stands off the plane, to either side.
+    private void HowFar(PlaneSamples samples, Plane plane)
     {
         var values = samples.Eights(samples.Values);
         var xs = samples.Eights(samples.X);
         var ys = samples.Eights(samples.Y);
-        var left = MemoryMarshal.Cast<float, Vector256<float>>(_off.AsSpan());
+        var far = MemoryMarshal.Cast<float, Vector256<float>>(_far.AsSpan());
         for (var i = 0; i < values.Length; i++)
         {
-            left[i] = plane.TakenOff(values[i], xs[i], ys[i]);
+            far[i] = Vector256.Abs(plane.TakenOff(values[i], xs[i], ys[i]));
         }
     }
 }
