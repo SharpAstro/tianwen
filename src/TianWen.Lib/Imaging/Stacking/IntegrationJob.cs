@@ -148,8 +148,8 @@ public sealed record IntegrationJob(
     public bool CardOnly { get; init; }
 
     /// <summary>
-    /// How many frames <see cref="DrizzleStrategy"/> prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>). Never a part
-    /// of a result: the tests state it to show that.
+    /// How many frames <see cref="DrizzleStrategy"/> prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>), but never
+    /// fewer than two (<see cref="DrizzleStrategy.FramesAtOnce"/>). Never a part of a result: the tests state it to show that.
     /// </summary>
     internal int? FramesAtOnce { get; init; }
 }
