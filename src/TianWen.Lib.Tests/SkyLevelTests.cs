@@ -77,23 +77,34 @@ public class SkyLevelTests(ITestOutputHelper output)
 
     /// <summary>
     /// A mount that turned over at the meridian points a little beside where it did, and what the flat leaves of the lens's shading lies the other way round on the sky. Where only the photos of the one side reach, the
-    /// level is nevertheless the sky that all of them have together, tilted and curved as it is in the middle, and there is no edge where the others end. Where every photo reaches it is their mean, as ever.
+    /// level is nevertheless the sky that all of them have together: near to the one made of the same photos before their ends were cut off, and without an edge where the others end. Where every photo reaches it is their mean,
+    /// as ever.
     /// </summary>
     [Theory]
     [InlineData(8, 8)]
     [InlineData(14, 2)]
     [InlineData(2, 14)]
+    [InlineData(2, 2)]
     public void PhotosOfBothSidesOfTheMeridianLeaveNoEdge(int before, int after)
     {
         var random = new Random(28);
         static float Nebula(float x, float y) => 200f * MathF.Exp(-(((x - 0.3f) * (x - 0.3f)) + (y * y)) / 0.05f);
-        var frames = Enumerable.Range(0, before + after).Select(i =>
+        var whole = Enumerable.Range(0, before + after).Select(i =>
         {
             var (turned, own) = (i >= before, Slope(random, 6f));
-            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (40f * Shading(x, y, turned)) + own(x, y), fromColumn: turned ? Aside : 0, upToColumn: turned ? Columns : Columns - Aside);
+            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (40f * Shading(x, y, turned, steeper: 1f)) + own(x, y));
         }).ToArray();
+        float[][][] frames = [.. whole.Select((frame, i) => new[] { frame[0].Select((v, block) => i < before == block % Columns < (i < before ? Columns - Aside : Aside) ? v : float.NaN).ToArray() })];
 
         var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        // Past the ends, half a strip across and a sixth of it down at a time.
+        var truth = BlockSurface.LevelOf(whole, Grid)[0];
+        float[] apart = [.. level.Zip(truth, static (a, b) => a - b)];
+        var height = StatisticsHelper.MedianFast([.. apart.Where(static (_, i) => i % Columns is >= Aside and < Columns - Aside)]);
+        float[] past = [.. apart.Index().Where(static b => b.Index % Columns is < Aside or >= Columns - Aside)
+            .GroupBy(static b => (b.Index % Columns / (Aside / 2), b.Index / Columns * 6 / Rows)).Select(tile => tile.Average(static b => b.Item) - height)];
+        output.WriteLine($"past the ends the level lies {MathF.Sqrt(past.Average(static v => v * v)):F2} counts off the one of the whole photos, {past.Max(MathF.Abs):F2} at the most");
 
         // Less what lies in the sky the level is smooth: what the photos' own skies come to where all of them reach, going on past where some of them end.
         float[] smooth = [.. level.Select((v, i) => v - Nebula(((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f))];
@@ -212,12 +223,12 @@ public class SkyLevelTests(ITestOutputHelper output)
     }
 
     // What a flat that does not fit leaves of the lens's shading. It lies on the sensor, and after the meridian the camera is turned half round.
-    private static float Shading(float x, float y, bool turned)
+    private static float Shading(float x, float y, bool turned, float steeper = 0f)
     {
         const float Shift = Aside / (float)Columns;
         var (across, down) = (((x + 0.5f - (turned ? Shift : 0f)) / (1f - Shift)) - 0.5f, y);
         (across, down) = turned ? (-across, -down) : (across, down);
-        return across + (0.5f * down) + (across * across) + (down * down);
+        return across + (0.5f * down) + (across * across) + (down * down) + (steeper * across * across * across);
     }
 
     private static float[][] Frame(Random random, float height, Func<float, float, float> shape, int upToColumn = Columns, int fromColumn = 0)

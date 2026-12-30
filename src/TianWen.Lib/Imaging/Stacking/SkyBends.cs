@@ -33,9 +33,8 @@ internal static class SkyBends
     /// <summary>How far out a slope is followed, in halves of the width and height of what all frames read; from there on it is held, for a strip tells little of how a frame lies far off it.</summary>
     private const double Followed = 1.5;
 
-    /// <summary>What all frames read has to be so much of a frame, and so many blocks each way, or a slope is not told from it.</summary>
+    /// <summary>What all frames read has to be so much of a frame, or nothing is told from it.</summary>
     private const double LeastOfAFrame = 0.25;
-    private const int LeastAcross = 8;
 
     /// <summary>How wide the surroundings of a place at the edge are that say how far a frame lies off there: the sigma of a Gaussian, in blocks.</summary>
     private const double Beside = 4.0;
@@ -62,14 +61,10 @@ internal static class SkyBends
         {
             return;
         }
+
         var (left, right) = (shared.Min(i => i % grid.Columns), shared.Max(i => i % grid.Columns));
         var (top, bottom) = (shared[0] / grid.Columns, shared[^1] / grid.Columns);
-        if (right - left < LeastAcross || bottom - top < LeastAcross)
-        {
-            return;
-        }
-
-        var (middleX, middleY, halfX, halfY) = (0.5 * (left + right), 0.5 * (top + bottom), 0.5 * (right - left), 0.5 * (bottom - top));
+        var (middleX, middleY, halfX, halfY) = (0.5 * (left + right), 0.5 * (top + bottom), 0.5 * Math.Max(1, right - left), 0.5 * Math.Max(1, bottom - top));
         var over = new Over(shared, [.. shared.Select(TermsAt)], sky, frames, height);
         var (slopes, part) = SlopesOf(over, parts, usual);
         var ordinary = StatisticsHelper.MedianFast([.. parts.AsParallel().Select(f => (float)over.LeftOf(f, slopes[f], part))]);
@@ -92,7 +87,7 @@ internal static class SkyBends
         int[] others = [.. Enumerable.Range(0, sky.Length).Where(i => !isShared[i])];
         var nearest = NearestOf(others, isShared, grid);
         int[] edge = [.. nearest.Distinct().Order()];
-        var about = AboutEach(edge, shared, part, grid);
+        var about = AboutEach(edge, shared, grid);
         var off = new double[frames.Length][];
         Parallel.For(0, frames.Length, f => off[f] = Array.ConvertAll(about, near => over.OffBeside(f, slopes[f], near)));
         Parallel.For(0, others.Length, o =>
@@ -176,14 +171,14 @@ internal static class SkyBends
     }
 
     // The shared blocks about each block of the edge (their places in the list of the shared), and what each counts there.
-    private static (int[] Blocks, double[] Counts)[] AboutEach(int[] edge, int[] shared, double[] part, BlockGrid grid)
+    private static (int[] Blocks, double[] Counts)[] AboutEach(int[] edge, int[] shared, BlockGrid grid)
     {
         const double Reach = 3.0 * Beside;
         var about = new (int[], double[])[edge.Length];
         Parallel.For(0, edge.Length, e =>
         {
             int[] near = [.. Enumerable.Range(0, shared.Length).Where(s => Apart(shared[s], edge[e], grid) <= Reach * Reach)];
-            about[e] = (near, [.. near.Select(s => part[s] * Math.Exp(Apart(shared[s], edge[e], grid) / (-2.0 * Beside * Beside)))]);
+            about[e] = (near, [.. near.Select(s => Math.Exp(Apart(shared[s], edge[e], grid) / (-2.0 * Beside * Beside)))]);
         });
         return about;
     }
