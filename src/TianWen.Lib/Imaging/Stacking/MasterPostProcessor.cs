@@ -24,7 +24,11 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// Named record rather than a tuple so callers can deconstruct or assert by
 /// field name.
 /// </summary>
-internal readonly record struct MasterWriteResult(IntegrationResult Result, WCS? SolvedWcs, SpccDiagnostics? Spcc);
+/// <param name="Result">The integration, its master in the scale that was written.</param>
+/// <param name="SolvedWcs">Where the master lies on the sky; null where no solve found it.</param>
+/// <param name="Spcc">What the white balance was solved from; null where none was.</param>
+/// <param name="EnhanceFailure">Why the enhance that was asked for wrote nothing; null where it wrote its files, or was not asked for.</param>
+internal readonly record struct MasterWriteResult(IntegrationResult Result, WCS? SolvedWcs, SpccDiagnostics? Spcc, string? EnhanceFailure = null);
 
 /// <summary>
 /// Post-integration disk side-effects: MaxValue header fix-up, plate-solve
@@ -40,6 +44,43 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     /// <summary>The crop step of <see cref="WriteMasterAsync"/>: the stack's own rule, beside the outline the registration states.</summary>
     internal static PixelRect StackCrop(Image master, PixelRect outline, Image? coverage, ILogger? logger = null)
         => MasterAutoCrop.Scan(master, outline, coverage, MasterAutoCropRule.ForStack, logger).Rect;
+
+    /// <summary>
+    /// <paramref name="result"/> with its master, and its standard error with it, divided into [0, 1] as it is written; the very same one where nothing stands above 1.
+    /// </summary>
+    internal static IntegrationResult OnUnitScale(IntegrationResult result, ILogger logger)
+    {
+        var master = result.Master;
+        // Every strategy labels its master with its OBSERVED peak and no sensor full scale
+        // (IntegratedMaster.Labelled), and normalises each frame so a channel's sky median lands on NormalizationTarget (0.5) with nothing dividing back, so a
+        // star sits tens of times above it: 61.7 on the 10P/Tempel 2 master from the tile
+        // strategy, 62.0 from the per-colour drizzle. Before those labels were true this step
+        // re-tagged such a master MaxValue = 1 on the belief its data were already in [0, 1], and
+        // the file claimed DATAMAX = 1 over pixels up to 62, which the viewer clipped flat.
+        // ScaleFloatValuesToUnitCeiling divides by the canonical UnitScaleDivisor (the observed
+        // peak here), one scalar for every channel, so colour and the sky-to-star ratio survive.
+        // It is NOT ScaleFloatValuesToUnit, whose question is "are these samples ADU?" and which
+        // therefore leaves a peak up to 2.0 alone (flat-division overshoot); a layer normalised to a
+        // sky of 0.5 can peak at 1.5, and that question wrote it with DATAMAX 1.5. It returns NEW
+        // planes: a comet run still holds this integration and builds its composite from it after
+        // the master is written, in integration units.
+        // The reference check asks "did it divide?", for the log line and the result record; nothing
+        // is released on it.
+        var divisor = master.UnitScaleDivisor;
+        var scaled = master.ScaleFloatValuesToUnitCeiling();
+        if (ReferenceEquals(scaled, master))
+        {
+            return result;
+        }
+
+        logger.LogInformation("  master peak {Peak:G4} scaled into [0, 1]", master.MaxValue);
+        // The standard error is in the master's units, so it is divided by the same one scalar.
+        return result with
+        {
+            Master = scaled,
+            StandardError = result.StandardError is { } se ? StandardErrorPlane.Scaled(se, 1f / divisor) : null,
+        };
+    }
 
     /// <summary>
     /// Writes <paramref name="result"/>'s master FITS to <paramref name="masterPath"/>
@@ -77,37 +118,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
-        var master = result.Master;
 
-        // 0) Bring the master into unit scale. Every strategy labels its master with its OBSERVED
-        //    peak and no sensor full scale (IntegratedMaster.Labelled), and normalises each frame so a
-        //    channel's sky median lands on NormalizationTarget (0.5) with nothing dividing back, so a
-        //    star sits tens of times above it: 61.7 on the 10P/Tempel 2 master from the tile
-        //    strategy, 62.0 from the per-colour drizzle. Before those labels were true this step
-        //    re-tagged such a master MaxValue = 1 on the belief its data were already in [0, 1], and
-        //    the file claimed DATAMAX = 1 over pixels up to 62, which the viewer clipped flat.
-        //    ScaleFloatValuesToUnitCeiling divides by the canonical UnitScaleDivisor (the observed
-        //    peak here), one scalar for every channel, so colour and the sky-to-star ratio survive.
-        //    It is NOT ScaleFloatValuesToUnit, whose question is "are these samples ADU?" and which
-        //    therefore leaves a peak up to 2.0 alone (flat-division overshoot); a layer normalised to a
-        //    sky of 0.5 can peak at 1.5, and that question wrote it with DATAMAX 1.5. It returns NEW
-        //    planes: the pipeline still holds this integration and builds the comet composite from
-        //    it after this returns, in integration units.
-        //    The reference check asks "did it divide?", for the log line and the result record; nothing
-        //    is released on it.
-        var divisor = master.UnitScaleDivisor;
-        var scaled = master.ScaleFloatValuesToUnitCeiling();
-        if (!ReferenceEquals(scaled, master))
-        {
-            logger.LogInformation("  master peak {Peak:G4} scaled into [0, 1]", master.MaxValue);
-            master = scaled;
-            // The standard error is in the master's units, so it is divided by the same one scalar.
-            result = result with
-            {
-                Master = master,
-                StandardError = result.StandardError is { } se ? StandardErrorPlane.Scaled(se, 1f / divisor) : null,
-            };
-        }
+        // 0) Bring the master into unit scale, where the caller has not.
+        result = OnUnitScale(result, logger);
+        var master = result.Master;
 
         // The master states the area every frame reaches, which its coverage plane cannot say (#2952): the crop below starts from it, and so
         // does whoever opens the file later.
@@ -337,7 +351,8 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         }
 
         logger.LogInformation("  [post] total {Ms} ms", sw.ElapsedMilliseconds);
-        return new MasterWriteResult(result, solvedWcs, enhanced?.Spcc ?? render?.Spcc);
+        return new MasterWriteResult(result, solvedWcs, enhanced?.Spcc ?? render?.Spcc,
+            enhance && sharpenPipeline is null ? "this program has nothing to enhance with" : enhanced?.Failure);
 
         void StateFocalLength(WCS solved)
         {
@@ -406,10 +421,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
 
     /// <summary>What <see cref="EnhanceAndWriteAsync"/> did with the colour: the white balance solved on the linear
     /// master (<paramref name="Linear"/>), the one multiplied into the enhanced pixels (<paramref name="Applied"/>, null
-    /// when it stayed a display multiplier), SPCC's diagnostics, the preview render, and whether the enhanced masters
-    /// were written.</summary>
+    /// when it stayed a display multiplier), SPCC's diagnostics, the preview render, whether the enhanced masters
+    /// were written with all that belongs to them, and why there are none (<paramref name="Failure"/>).</summary>
     private readonly record struct EnhanceOutcome(
-        PreviewRender? Render, ColourCalibration? Linear, ColourCalibration? Applied, SpccDiagnostics? Spcc, bool Written);
+        PreviewRender? Render, ColourCalibration? Linear, ColourCalibration? Applied, SpccDiagnostics? Spcc, bool Written, string? Failure = null);
 
     private static ImmutableArray<string> RawMasterPaths(string masterPath, bool hasAutocrop)
         => hasAutocrop ? [masterPath, WithSuffix(masterPath, "_autocrop")] : [masterPath];
@@ -561,19 +576,18 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         Debug.Assert(sharpenPipeline is not null, "EnhanceAndWriteAsync called without SharpenPipeline -- guard upstream");
         var sw = Stopwatch.StartNew();
 
-        // Reclaim the integration working set before enhancing. The input-frame
+        // Give the integration's working set back before enhancing. The input-frame
         // arrays (held by the InRam sink) are dead by now but linger on the LOH.
         // The AI enhancers run on DirectML, and on an INTEGRATED GPU (e.g. the
         // Snapdragon Adreno on win-arm64) system RAM IS VRAM -- a bloated managed
         // heap starves GPU allocations and triggers a device-removed / TDR
         // (887A0007). This bites hardest with the RC-Astro backend: it's a separate
         // process that re-hydrates its OWN copy of the image + ONNX/GPU staging on
-        // top of our heap. A one-shot compacting collect decommits the dead frames
-        // back to the OS so the unified memory is available. Gated to the enhance
-        // path, so the normal stack loop never pays for it.
+        // top of our heap. Gated to the enhance path, so the normal stack loop never
+        // pays for it.
         var heapBeforeGB = GC.GetTotalMemory(forceFullCollection: false) / 1e9;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-        logger.LogDebug("  [enhance] reclaimed heap before enhance: {Before:F2} GB -> {After:F2} GB",
+        ManagedHeap.GiveBack();
+        logger.LogDebug("  [enhance] gave back what is no longer used: {Before:F2} GB in use before, {After:F2} GB after",
             heapBeforeGB, GC.GetTotalMemory(forceFullCollection: false) / 1e9);
 
         // ONE white balance, solved on the LINEAR master before the enhance (the crop where there is one, as the preview
@@ -615,6 +629,8 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             }
         }
 
+        // What fails after this is true (a preview, a plate's own file) leaves an enhanced master behind, whole.
+        var isWritten = false;
         try
         {
             // Linear-in / linear-out, with the per-step Blend exposed via
@@ -653,7 +669,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             if (sharpenResult.Final is not { } enhancedMaster)
             {
                 logger.LogWarning("  [enhance] SharpenPipeline returned no Final image; skipping write");
-                return new EnhanceOutcome(null, solve.Calibration, null, solve.Spcc, Written: false);
+                return new EnhanceOutcome(null, solve.Calibration, null, solve.Spcc, Written: false, "no step of it had anything to do");
             }
 
             // Reuse the original IntegrationResult shell (FrameCount, RejectionMap,
@@ -674,6 +690,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                     modifiedBy: SharpenPipeline.SoftwareModifier, logger: logger);
                 logger.LogInformation("  wrote {Path} (crop {W}x{H})", sharpenedCropPath, autocropRect.Width, autocropRect.Height);
             }
+            isWritten = true;
 
             // The preview and the --split-plates TIFFs share the ONE white balance solved on the linear master: none of
             // their own where it is already in the pixels (the renderer reads that off the metadata), else the solved
@@ -743,7 +760,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         catch (Exception ex)
         {
             logger.LogWarning("  [enhance] failed after {Ms} ms: {Type}: {Msg}", sw.ElapsedMilliseconds, ex.GetType().Name, ex.Message);
-            return new EnhanceOutcome(null, solve.Calibration, null, solve.Spcc, Written: false);
+            return new EnhanceOutcome(null, solve.Calibration, null, solve.Spcc, Written: false, isWritten ? null : ex.Message);
         }
     }
 

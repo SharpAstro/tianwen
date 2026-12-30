@@ -63,6 +63,10 @@ public sealed record GroupResult(
     /// (<see cref="StackingOptions.NominalProbe"/>). Empty where there is no strategy.</summary>
     public string StrategyFrom { get; init; } = string.Empty;
 
+    /// <summary>The group's masters that the run was to enhance (<see cref="StackingOptions.Enhance"/>) and could not, in the order they were written: each is whole as a stack. A comet's run writes three, its two layers
+    /// and the composite of both.</summary>
+    public ImmutableArray<NotEnhancedMaster> NotEnhanced { get; init; } = [];
+
     /// <summary>A grading run's answer (<see cref="StackingOptions.MeasureOnly"/>, #2649): every light of the group, what it measured and
     /// the verdict. Empty for a run that stacks.</summary>
     public ImmutableArray<MeasuredLight> Measured { get; init; } = [];
@@ -182,3 +186,8 @@ public sealed record ScanSummary(
     /// <summary>Finished calibration masters of another program found beside the frames (<see cref="FrameInfo.IsMaster"/>); not among <see cref="FramesScanned"/>.</summary>
     public int FinishedMasters { get; init; }
 }
+
+/// <summary>A master that a run wrote and could not enhance.</summary>
+/// <param name="MasterFitsPath">The master, which can still be enhanced by itself.</param>
+/// <param name="Why">What went wrong, in the words of what failed.</param>
+public readonly record struct NotEnhancedMaster(string MasterFitsPath, string Why);

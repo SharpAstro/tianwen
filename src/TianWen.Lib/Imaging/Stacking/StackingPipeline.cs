@@ -69,6 +69,12 @@ public sealed partial class StackingPipeline(
     IGraphicsCards? graphicsCards = null)
 {
     /// <summary>
+    /// For a test: each stack as it is combined (a layer's, a mosaic panel's, the picture that the panels are joined into), before it is brought to the scale that it is written in. By its enhance none of
+    /// these may still be held.
+    /// </summary>
+    internal Action<IntegrationResult>? StackCombined { get; init; }
+
+    /// <summary>
     /// The graphics card that adds a drizzle up (<see cref="StackingOptions.Device"/>); null leaves it to the processor. One that was asked for and is not there ends the stack, for somebody
     /// wanted to know.
     /// </summary>
@@ -568,6 +574,15 @@ public sealed partial class StackingPipeline(
                     k.TemperatureC?.ToString() ?? "n/a", k.FilterIdentity.Length > 0 ? k.FilterIdentity : "(empty)",
                     k.Offset, k.Gain, k.Width, k.Height, k.ChannelCount, k.SensorType,
                     System.IO.Path.GetFileName(sample.Path));
+            }
+        }
+        // Where they are all there is, no other group says what became of the run: it would end having made nothing, and why would stand in the log alone.
+        if (plan.SubGroups.Count == 0)
+        {
+            foreach (var tooSmall in tinySubGroups)
+            {
+                yield return new GroupResult(tooSmall.Slug, tooSmall.Frames.Count, FramesMatched: 0, Result: null, MasterFitsPath: null, PreviewPngPath: null, Elapsed: TimeSpan.Zero,
+                    SkipReason: $"{StackCalibration.GroupTooSmallWords}, and it has {tooSmall.Frames.Count}");
             }
         }
 
@@ -1777,6 +1792,7 @@ public sealed partial class StackingPipeline(
         // four arguments. Two separate runs can differ in every one of those, which is why this is
         // not simply "run the tool twice".
         string? layerSkipReason = null;
+        var notEnhanced = new List<NotEnhancedMaster>();
         async Task<(string MasterPath, MasterWriteResult Post, long MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
@@ -1787,8 +1803,15 @@ public sealed partial class StackingPipeline(
             string layerSuffix,
             AlignmentProvenance layerAlignment,
             CancellationToken token)
-            => await CombineLayerAsync(matched, layerTransforms, bent: null, layerMask, layerModel, useStarless, token) is { } combined
+            => await CombineToWriteAsync(layerTransforms, layerMask, layerModel, useStarless, token) is { } combined
                 ? await WriteLayerAsync(combined, layerSuffix, layerAlignment, solution: null) : null;
+
+        // A comet's picture is composed from its layers in the units they were combined in. Any other master goes on in the scale it is written in, so that it lies in memory once and not twice: a method
+        // of its own, so that the stack as it was combined ends with it.
+        async Task<CombinedLayer?> CombineToWriteAsync(IReadOnlyList<Matrix3x2> layerTransforms, CometMask? layerMask, CometModel? layerModel, bool useStarless, CancellationToken token)
+            => await CombineLayerAsync(matched, layerTransforms, bent: null, layerMask, layerModel, useStarless, token) is { } combined
+                ? cometRate is null ? combined with { Result = MasterPostProcessor.OnUnitScale(combined.Result, logger) } : combined
+                : null;
 
         // The first half: the lights of a layer combined, with nothing written yet. A mosaic does it for each of its panels, whose lights lie bent on its canvas, in a window of that canvas.
         async Task<CombinedLayer?> CombineLayerAsync(
@@ -2134,6 +2157,7 @@ public sealed partial class StackingPipeline(
                     (double)intResult.DrizzleRejectedDeposits / intResult.DrizzleTotalDeposits);
             }
             hostTracker.Log(logger, $"integrate/{slug}");
+            StackCombined?.Invoke(intResult);
             return new CombinedLayer(intResult, selection.Chosen.Kind, canvasShift, new PixelRect(outOriginX, outOriginY, outWidth, outHeight), reachedRect,
                 bodyPixels.Sum(static px => (long)px), [.. bodyAmplitudes.OfType<float[]>()]);
         }
@@ -2193,6 +2217,10 @@ public sealed partial class StackingPipeline(
                 solution: solution,
                 ct: ct);
             timings.Record(StageNames.Post, postStart, 1, (long)canvas.Width * canvas.Height);
+            if (postResult.EnhanceFailure is { } why)
+            {
+                notEnhanced.Add(new NotEnhancedMaster(masterPath, why));
+            }
             if (intResult.TotalRejections > 0)
             {
                 logger.LogInformation("  wrote {Path}",
@@ -2254,7 +2282,17 @@ public sealed partial class StackingPipeline(
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateMosaicAsync(MosaicPlan plan, CancellationToken token)
         {
+            if (await JoinedAsync(plan, token) is not var (picture, strategy))
+            {
+                return null;
+            }
             var canvas = new PixelRect(0, 0, plan.Width, plan.Height);
+            return await WriteLayerAsync(new CombinedLayer(picture, strategy, Matrix3x2.Identity, canvas, canvas, BlankedPixels: 0, []), layerSuffix: "", AlignmentProvenance.Mosaic, plan.Canvas);
+        }
+
+        // The panels combined and joined. A method of its own, for their stacks are gigabytes that go with it: what comes after, an enhance above all, needs that memory.
+        async Task<(IntegrationResult Picture, IntegrationStrategyKind Strategy)?> JoinedAsync(MosaicPlan plan, CancellationToken token)
+        {
             var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
             var isDrizzled = DrizzleAllPanels(plan, panels);
             // A drizzle that was asked for is not refused for lights that lie in one place, and one that the stack chose is.
@@ -2284,8 +2322,8 @@ public sealed partial class StackingPipeline(
             {
                 picture = picture with { Master = picture.Master.WithObjectName(name) };
             }
-            return await WriteLayerAsync(new CombinedLayer(picture, stacks[middle].Layer.Strategy, Matrix3x2.Identity, canvas, canvas, BlankedPixels: 0, []),
-                layerSuffix: "", AlignmentProvenance.Mosaic, plan.Canvas);
+            StackCombined?.Invoke(picture);
+            return (MasterPostProcessor.OnUnitScale(picture, logger), stacks[middle].Layer.Strategy);
         }
 
         // The finished image of a comet run: the star layer plus the body, added back once. Written
@@ -2336,7 +2374,7 @@ public sealed partial class StackingPipeline(
             var composite = IntegratedMaster.Composite(starMaster, planes);
             var path = Path.Combine(outputDir, $"master_{slug}_composite.fits");
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
-            await postProcessor.WriteMasterAsync(
+            var written = await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
                 layerReachedRect, layerStrategy,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
@@ -2350,6 +2388,10 @@ public sealed partial class StackingPipeline(
                 badPixelMask: badPixelMask,
                 ct: token);
             timings.Record(StageNames.Post, compositeStart, 1, (long)starMaster.Width * starMaster.Height);
+            if (written.EnhanceFailure is { } why)
+            {
+                notEnhanced.Add(new NotEnhancedMaster(path, why));
+            }
             logger.LogInformation(
                 "  [comet] composite wrote {Path}: body placed at ({X:F2}, {Y:F2}) on the star canvas over {Px:N0} px, "
                     + "reach {Reach:F0} px, comet->star gain {Gains}, in {ElapsedMs} ms",
@@ -2667,6 +2709,7 @@ public sealed partial class StackingPipeline(
             StarLayerFitsPath = starLayerPath,
             StrategyFrom = primary.Strategy == options.ForcedStrategy ? "stated"
                 : options.NominalProbe ? "chosen for the nominal computer" : "chosen for this computer",
+            NotEnhanced = [.. notEnhanced],
         };
     }
 
