@@ -993,7 +993,8 @@ formed as they are with one frame at a time, to the bit. What it rests on:
 
 **Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
 every time. `RobustPlane` looks for a median where the last one lay (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside
-it, and only these are sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
+it, and the middle one of these is found by moving a limit, two or three times, until as many lie under it as should. Nothing there makes a processor guess at a value, which was most of the
+time as long as the picked ones were sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
 order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
 that loop).
 
