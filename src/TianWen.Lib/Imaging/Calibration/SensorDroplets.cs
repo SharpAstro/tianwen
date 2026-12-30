@@ -517,7 +517,8 @@ internal static class SensorDroplets
         quads.CopyTo(calm.AsSpan());
         BoxBlur.Thrice(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
         // The blur is done with its working memory, which holds them all.
-        var (some, count) = (scratch.AsSpan(), 0);
+        var some = scratch.AsSpan();
+        var count = 0;
         for (var y = Every; y < rows - Every; y += Every)
         {
             for (var x = Every; x < columns - Every; x += Every)
@@ -538,7 +539,8 @@ internal static class SensorDroplets
         // As many as any block has, one block after the other.
         var most = MostOf(columnOf) * MostOf(rowOf);
         using var some = ScratchMemory.Rent<float>(grid.Blocks * most);
-        var (values, counts) = (some.AsSpan(), new int[grid.Blocks]);
+        var values = some.AsSpan();
+        var counts = new int[grid.Blocks];
         for (var y = 0; y < rows; y += step)
         {
             for (var x = 0; x < columns; x += step)
@@ -562,7 +564,8 @@ internal static class SensorDroplets
     {
         const int apart = 3;
         using var scratch = ScratchMemory.Rent<float>(((columns / every) + 1) * ((rows / every) + 1));
-        var (steps, count) = (scratch.AsSpan(), 0);
+        var steps = scratch.AsSpan();
+        var count = 0;
         for (var y = 1; y < rows - 1; y += every)
         {
             for (var x = apart + 1; x + apart < columns - 1; x += every)

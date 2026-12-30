@@ -363,6 +363,13 @@ public class DrizzleParallelBitIdentityTests
         return frame;
     }
 
+    [Theory]
+    [InlineData(4, 32L, 2)] // a small computer: LightsAtOnce says one
+    [InlineData(16, 0L, 2)] // one short of memory: the same
+    [InlineData(16, 32L, 4)]
+    public void ADrizzleAlwaysPreparesAFrameBehindTheOneDepositing(int processors, long freeGigabytes, int expected)
+        => DrizzleStrategy.FramesAtOnce(3008, 3008, processors, freeGigabytes << 30).ShouldBe(expected);
+
     [Fact]
     public async Task AFusedRun_IsEachSeparateRunBitForBit()
     {
