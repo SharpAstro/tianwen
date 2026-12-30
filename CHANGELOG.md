@@ -139,6 +139,11 @@ read. That went one photo after another, and some of it twice. Several photos ar
 them, takes about half as long to read. Every pixel comes out as before: in a stack of 80 real photos the picture, its maps and the calibration frames are the same in
 all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number.
 
+**Drizzled photos are added up on the graphics card** (#3047). `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
+`cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
+out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
+the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
+
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
 a panel that is only shifted and turned lies many pixels off at its far edge. The panels come out equally bright, measured on the stars that neighbours share, and fade into each other. Nothing is cropped off, and

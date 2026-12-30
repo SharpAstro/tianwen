@@ -434,9 +434,16 @@ internal sealed class StackSubCommand(
         stackCommand.Options.Add(gradientOpt);
         stackCommand.Validators.Add(r =>
         {
-            if (r.GetResult(dataRootArg) is not { Tokens.Count: > 0 } && r.GetResult(deviceOpt) is not { Implicit: false, Tokens.Count: 0 })
+            var hasDataRoot = r.GetResult(dataRootArg) is { Tokens.Count: > 0 };
+            var listsDevices = r.GetResult(deviceOpt) is { Implicit: false, Tokens.Count: 0 };
+            if (!hasDataRoot && !listsDevices)
             {
                 r.AddError("Required argument missing for command: 'stack'.");
+            }
+            else if (hasDataRoot && listsDevices)
+            {
+                // Listing and exiting 0 would read to a script as a finished stack.
+                r.AddError("--device takes a value when there are frames to stack (auto, cpu, gpu, gpu0 or a part of a card's name); alone, with no data root, it lists the devices.");
             }
         });
         stackCommand.SetAction(async (parseResult, ct) =>
