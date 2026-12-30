@@ -8,6 +8,7 @@ using TianWen.Lib.Geometry;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
