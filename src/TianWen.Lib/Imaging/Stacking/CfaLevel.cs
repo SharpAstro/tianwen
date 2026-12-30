@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 
@@ -52,6 +53,10 @@ internal sealed class CfaLevel
     /// <summary>The same for eight photosites of one place.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector256<float> Of(Vector256<float> values, int place) => (values - Vector256.Create(_subtract[place])) * _multiply[place];
+
+    /// <summary>The same for as many of them as the processor has lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Vector<float> Of(Vector<float> values, int place) => (values - new Vector<float>(_subtract[place])) * _multiply[place];
 
     /// <summary>The same less the frame's own <paramref name="sky"/> there, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.levelled"/>).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

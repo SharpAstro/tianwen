@@ -1104,10 +1104,33 @@ cell every frame is the rest of that cell, not an outlier. Pinned by `DrizzleOut
 kernels). A deposit is split across canvas strips (`DrizzleKernel.ForEachStrip`): each strip writes
 only its rows and still visits its photosites in row-major order, so every cell sums in the same
 order, and its source halo is sized from the transform's smallest singular value (a fixed halo
-drops contributions on a flipped or scaled frame). `DrizzleStrategy.RunSubsetsAsync` builds several
+drops contributions on a flipped or scaled frame). Of each row it visits only the photosites that can
+reach it (`ISourceToCanvas.Columns`): the rectangle around a strip is 3.5 times as tall as the strip for a
+frame that lies turned by 3 degrees and 34 times at 45. `DrizzleStrategy.RunSubsetsAsync` builds several
 integrations from one stream, **each with its own rejector** (`BuildRejector` follows the frame
 count), so the bake's master, halves and pier sides cost two passes over the raw lights, not two
 each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with the halo removed.
+
+**The processor deposits one colour at a time, and many photosites at once** (2026-12-30). Each colour has planes of its own, so
+one after the other leaves every cell its contributions in the frame's order. A row of a mosaic holds two colours and a clipped
+deposit reaches into nine planes for each: by itself, a colour moves through half as many places in memory. A cell is one number
+for all planes of a colour (`IDropSink`), where each looked its row and column up again. And where drops lie side by side, which
+is nearly everywhere in a frame that lies straight or upside down, as many are taken at once as the processor has lanes, four or
+eight (`DrizzleKernel.DepositLanes`); what does not (the edges, a rounding that falls the other way, a masked photosite, a frame
+turned by more than about 10 degrees) goes one by one. The arithmetic is `DrizzleLanes`, a second writing of `DrizzleMath`, and
+the sums are the same to the bit: `DrizzleLanesTests` hold each function and the whole deposit to that. **A change to one is a
+change to both.** Both passes of a photo of 4 megapixels, on 12 cores with four lanes:
+
+| The photo lies turned by | Before | Now |
+|---|---|---|
+| 0.1 degrees | 50 ms | 18 ms |
+| 1 degree | 59 ms | 27 ms |
+| 3 degrees | 56 ms | 34 ms |
+| 10 degrees | 60 ms | 29 ms |
+| 45 degrees | 88 ms | 30 ms |
+| 180.2 degrees | 52 ms | 22 ms |
+
+What limits it now at small angles is how fast the planes come from memory and go back: 17 of them in the two passes, for every colour.
 
 **Several frames are prepared at once, and each of their steps is done once** (2026-12-30). Since the deposit runs on all cores, what comes before it
 is most of a drizzle's time: a frame is loaded and calibrated, and its colours' medians and its own sky are read off it. `DrizzleStrategy` does that for several

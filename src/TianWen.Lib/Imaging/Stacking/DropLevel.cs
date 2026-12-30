@@ -13,6 +13,12 @@ internal interface IDropLevel
     /// <paramref name="at"/> on the canvas.
     /// </summary>
     float Of(float value, int place, Vector2 at);
+
+    /// <summary>
+    /// The same for as many photosites of one place as there are lanes (<see cref="DrizzleLanes"/>), to the bit. False where it has no quick answer for all of them together, and then they are
+    /// asked for one by one.
+    /// </summary>
+    bool TryOf(Vector<float> values, int place, Vector<float> x, Vector<float> y, out Vector<float> deposited);
 }
 
 /// <summary>All of it: the frame was put on its stack's level before.</summary>
@@ -20,6 +26,14 @@ internal readonly struct AlreadyLevel : IDropLevel
 {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place, Vector2 at) => value;
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryOf(Vector<float> values, int place, Vector<float> x, Vector<float> y, out Vector<float> deposited)
+    {
+        deposited = values;
+        return true;
+    }
 }
 
 /// <summary>
@@ -40,4 +54,18 @@ internal readonly struct OntoTheLevel(CfaLevel whole, LocalSky? sky) : IDropLeve
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place, Vector2 at) => sky is null ? whole.Of(value, place) : whole.Of(value, place, sky.At(place, at));
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryOf(Vector<float> values, int place, Vector<float> x, Vector<float> y, out Vector<float> deposited)
+    {
+        deposited = whole.Of(values, place);
+        if (sky is null)
+        {
+            return true;
+        }
+        var known = sky.TryAt(place, x, y, out var there);
+        deposited -= there;
+        return known;
+    }
 }

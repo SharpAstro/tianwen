@@ -148,6 +148,10 @@ internal sealed class LocalSky
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float At(int place, Vector2 at) => _sky.At(place, at);
 
+    /// <summary>The same at as many places as there are lanes (<see cref="BlockSurface.TryAt"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryAt(int place, Vector<float> x, Vector<float> y, out Vector<float> sky) => _sky.TryAt(place, x, y, out sky);
+
     /// <summary><paramref name="raw"/> less this sky, written into its own plane. <b>Consumes</b> it, as
     /// <see cref="Normalizer.OffsetCfaToReferenceInPlace"/> does: for a caller that owns the frame, keeps only the result and reads it more than once. One that deposits it
     /// once takes the sky off as it goes (<see cref="OntoTheLevel"/>).</summary>
