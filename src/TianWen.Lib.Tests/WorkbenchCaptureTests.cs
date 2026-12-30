@@ -303,10 +303,13 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
         { 1280, 800, UiThemeState.Light, "frames" },
         { 1280, 800, UiThemeState.Dark, "frames" },
         { 2000, 1100, UiThemeState.Night, "frames" },
+        { 1280, 800, UiThemeState.Light, "stack" },
+        { 1280, 800, UiThemeState.Dark, "stack" },
+        { 2000, 1100, UiThemeState.Night, "stack" },
     };
 
-    // The panel beside the tree as controls (#2553 section 3): a step with a checkbox, a dropdown and fields of every kind, and a frame group's
-    // file list with its kind dropdowns, with the capture's groups read. The PNGs are kept for a look; the checks are that nothing is cut
+    // The panel beside the tree as controls (#2553 section 3): a step with a checkbox, a dropdown and fields of every kind, the Stack step's own
+    // settings, which are the longest list there is, and a frame group's file list with its kind dropdowns, with the capture's groups read. The PNGs are kept for a look; the checks are that nothing is cut
     // silently (the whole text is on hover) and that no word of the panel runs past its edge.
     [Theory(Timeout = 180_000)]
     [MemberData(nameof(PanelCases))]
@@ -347,6 +350,12 @@ public sealed class WorkbenchCaptureTests(ITestOutputHelper output) : IDisposabl
             {
                 e2e.Click(e2e.StepCells()[0]);
                 await e2e.PumpUntilAsync(() => e2e.State.Plan is { Index: 0 }, "step 1 selected", ct);
+            }
+            else if (scenario == "stack")
+            {
+                await e2e.PumpUntilAsync(() => e2e.State.Frames is { Groups.IsEmpty: false }, "the capture folder read", ct);
+                e2e.SelectStepOf(StackOperation.Id);
+                await e2e.PumpUntilAsync(() => e2e.Texts().Any(static t => t.Text.StartsWith("One picture", StringComparison.Ordinal)), "the Stack step's settings on the panel", ct);
             }
             else
             {
