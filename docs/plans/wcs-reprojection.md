@@ -165,7 +165,7 @@ quarter with each neighbour. Where that does not fit the stack says so before it
 | M2 | The panels' plate solutions, the canvas, lights laid down in patches | stars of real lights against their place on the canvas; a normal stack to the bit |
 | M3 | One scale, heights, fading | made-up panels whose sky and stars are known |
 | M4 | `--mosaic`: which lights belong to it, judging by panel, crop, maps, manifest, the workbench's setting | photos of the real sky, drawn from the catalogue through a made-up lens, from files to master (`MosaicStackTests`) |
-| M5 | The panels' stacks on disk until they are joined, so that memory for one of them and for the picture is enough | the same picture |
+| M5 (#3050) | The panels' stacks on disk until they are joined, so that memory for one of them and for the picture is enough | the same picture |
 
 M1 to M4 are built (2026-12-30). A panel is drizzled on a graphics card as any stack is, which M2 taught the card, so what M5 leaves is memory alone.
 
