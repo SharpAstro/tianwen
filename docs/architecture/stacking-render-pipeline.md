@@ -1106,11 +1106,23 @@ formed as they are with one frame at a time, to the bit. What it rests on:
   frame used to be written down normalised and then less its sky, two more ways through all of its photosites, in both passes. The medians and the sky
   are kept from the first pass, so the second one only loads its frames.
 
-**Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
-every time.
+**A light is asked about itself once** (2026-12-31). What part of its dark's warmth it has (`DarkWarmth.ReadOn`) and how far its greens stand apart (`GreenBalance.StepOf`) is read off
+some 300,000 of its photosites, and with a dark that has warm ones that was three quarters of calibrating. It says the same every time, so what it says when it is measured (`LightSays`) goes with
+it into both passes. It counts only for the very masters it was asked about (`LightSays.HoldsFor`), and a plate without stars is another picture and is asked itself.
 
+**The masters go over it a row at a time** (`Calibrator.Swept`): bias, dark, flat, and the next row. A step at a time, a picture of 36 MB came from memory for each of them, and it went into another one
+with the first. Now it stays in its own planes. Every value is what the steps one by one make of it (`PooledFramesTests.InOneWayThroughALightIsWhatTheStepsMakeOfIt`). One core of a laptop (Snapdragon X)
+calibrates 9 megapixels in 14 ms the second time where it took 51, all twelve in 7 where they took 40.
+
+**Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each.
+
+- **Two steps do for nineteen fits in twenty** (2026-12-31; until then five, each with two medians). What a photosite counts changes as the plane moves, so a step goes only 83 hundredths of the way: each goes a fifth further
+  than its sums say. The first starts from every third eight of the values, for the steps lead to the same place from anywhere near it. One that moves the plane by under a twentieth of the
+  spread is the last. And how far the values spread is asked about the plane itself, not about their own middle, which is one median a step. On two real frames and a drawn one the skies lie 0.0004
+  to 0.0015 of the frame's noise from where a hundred steps lead, nearer than the five steps came (0.0008 to 0.0028), and on the drawn one as far from its true sky as before, 0.073. The noise of
+  290 photosites alone moves a sky by 0.06 (`RobustPlaneTests.AFewStepsEndWhereManyDo`).
 - **They are made eight photosites at a time, in single precision** (`RobustPlane`, `PlaneSamples`). Each step fits what the plane before it leaves of the values, so what one step rounds off the next
-  one finds: on a drawn frame of 9 megapixels the skies lie two hundred-thousandths of their own noise from those in double precision on average, and under a hundredth in the worst of 9112.
+  one finds.
 - **Each sum is eight partial sums**, a photosite going to the one of its number modulo eight, added up in one order whatever a processor's vectors hold. So a sky is the same on every computer
   (`RobustPlaneTests` holds the fit as a plain loop, to the bit).
 - **Which photosites a block has is worked out for a whole row at once** (`LocalSky.BlockSamples`): every second one of a frame's row is of one place in the pattern, and those lie evenly on a
@@ -1119,7 +1131,7 @@ every time.
   is found by moving a limit, two or three times, until as many lie under it as should. Nothing there makes a processor guess at a value, which was most of the time as long as the picked ones
   were sorted by. Where the median proves to lie elsewhere, all of the values are; what is remembered says how soon a fit is done and never what it comes to.
 
-One core of a laptop (Snapdragon X, 9 megapixels) reads a frame's sky in 170 ms, where the plain loops took 860. That is why the sky is not read on the graphics card.
+One core of a laptop (Snapdragon X) reads the sky of a real frame of 9 megapixels in 24 ms, where the five steps took 58 to 69. That is why the sky is not read on the graphics card.
 
 **A mosaic's three medians are counted, not sorted** (`MosaicMedians`): a float's bits are a whole number in the order of the floats, so one way through the photosites counts them by its first
 18 bits, which says where each colour's middle lies to a five hundredth of its value, and a second way counts the few that lie there by the rest. One thread does it in a quarter of the time that
