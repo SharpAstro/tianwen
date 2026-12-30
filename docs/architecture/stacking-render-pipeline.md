@@ -1198,9 +1198,9 @@ out over the owner's archive: another flat than the night's own on 23 of the 51 
   year before by 3.4 to 3.9 %, for dust moves. So a flat at another f-number counts as 120 days further from the lights (`CalibrationResolver.OtherFocalRatioDays`): it goes behind one at their own for some months, and not for a
   year. A group can hold lights of two f-numbers and takes one flat, so the 120 days count by the share of its lights that are at another one than the flat's, in whatever order they come. Flats of two f-numbers never share a master.
   - **A folder's name says it before the card does** (`2025-12-17 Panel 1 f3.2`, the nearest folder first), then `FOCRATIO`, then the focal length by the aperture. A camera lens is stopped down by hand, and the capture program is not
-    told: every photo and every flat of that lens says 2.8, and the starlight of a night in an f3.2 folder is 0.76 times that of one at f/2.8, as it should be. Where neither side or only one says a number, nothing is asked, as before.
+    told: every photo and every flat of that lens says 2.8, and the starlight of a night in an f3.2 folder is 0.76 times that of one at f/2.8, as it should be. Where neither side or only one says a number, nothing is asked, as before. A folder's number counts only with a decimal (`f4.0`): a whole one counts something, as AutoStakkert's `AS_F4` does its frames.
   - The log and the Calibrate page say where folder and card contradict each other, where the flat taken is at another f-number than the lights, and where a group's lights are of two. They do not say why it was taken (its telescope, its filter cards or its days), and the page asks for flats only at an f-number
-    the capture has none of.
+    where new ones, shot with one of the lights' nights, would be taken before the flat taken now (`StackCalibration.FNumbersToShoot`).
 - **A flat's own offset is chosen by the heat each candidate would leave in it** (`CalibrationResolver.FlatPedestalScore`, the bake's too).
   Charged by the degree, a bias one degree nearer went before the dark flats shot beside warm flats, though it leaves all their heat in. A dark
   flat that states no temperature is taken to be shot beside its flats and pays nothing for it (until then, in the bake too, a flat shorter than

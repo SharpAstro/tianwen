@@ -82,7 +82,7 @@ internal static partial class FocalRatio
 
     private static bool IsOne(double number) => number is >= 0.7 and <= 64;
 
-    // A number after an f that stands by itself: with a decimal, or a whole one from 4 to 16, for "f1" to "f3" count fields. Not one behind a focal length: "135mm f2.0" names the lens and not how it was set.
-    [GeneratedRegex(@"(?<![A-Za-z0-9.,])(?<!mm[-_ ])[fF][-_ ]?(\d{1,2}[.,]\d{1,2}|[4-9]|1[0-6])(?![A-Za-z0-9]|[.,]\d)")]
+    // A number with a decimal after an f that stands by itself: a whole one counts something, a field ("f1") or the frames AutoStakkert kept ("AS_F4"). Not one behind a focal length: "135mm f2.0" names the lens and not how it was set.
+    [GeneratedRegex(@"(?<![A-Za-z0-9.,])(?<!mm[-_ ])[fF][-_ ]?(\d{1,2}[.,]\d{1,2})(?![A-Za-z0-9]|[.,]\d)")]
     private static partial Regex InAName();
 }

@@ -519,11 +519,8 @@ public static class CalibrationInspector
             return $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'.";
         }
 
-        // Only for an f-number the capture has no flat of: one that is here already is not asked for again.
-        var ofFlat = FocalRatio.Of(flat.Frames[0]);
-        var wanted = FocalRatio.AmongThem(lights)
-            .Where(number => FocalRatio.Differ(ofFlat, number) && !StackCalibration.HasFlatAt(flats, light, through, number))
-            .ToList();
+        // Only where new flats at it would be taken: else the page asks for flats that change nothing.
+        var wanted = StackCalibration.FNumbersToShoot(flats, flat, lights, light);
         return wanted.Count > 0
             ? $"Shoot flats{filter} at {FocalRatio.Words(wanted)} and add them to the capture: at another f-number the lens shades its corners differently."
             : string.Empty;
