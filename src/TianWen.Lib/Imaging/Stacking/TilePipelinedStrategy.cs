@@ -208,8 +208,9 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         //  - On cache miss in pass 2 we only redo Load + Calibrate, not the
         //    expensive AHD debayer.
         //  - Pass 2 does sub-region debayer (only the strip footprint) per
-        //    strip-frame, so the 22x-vs-VNG AHD cost only applies to ~2% of
-        //    the canvas area per call.
+        //    strip-frame, so the AHD cost (22 times VNG's when this was
+        //    written, one and a half times since 2026-12-31) only applies to
+        //    ~2% of the canvas area per call.
         // Stats are computed once per frame from a full debayer that we then
         // drop -- same wall-clock cost as today's pass 1.
         var perFrameStats = opts.ApplyNormalization ? new NormalizationStats[n] : null;

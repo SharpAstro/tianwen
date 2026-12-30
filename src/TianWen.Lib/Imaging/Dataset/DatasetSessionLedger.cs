@@ -73,10 +73,11 @@ public static class DatasetSessionLedger
     /// third of its picture with the reference (<see cref="Stacking.FrameRegistration.MoreQuadStars"/>); sessions of recipes 5 to 12 are kept.
     /// 14 (2026-12-31): a sub's own sky is fitted in two steps a block (<see cref="Stacking.RobustPlane"/>), which moves it by about two thousandths of the sub's noise; sessions of recipes 5 to 13 are kept.
     /// 15 (2026-12-31): past the place where some subs end the sky of a master goes on as all of them together would have it (<see cref="Stacking.SharedSky"/>); a session's tiles lie where every sub reaches, so sessions of recipes 5 to 14 are kept.
+    /// 16 (2026-12-31): a pixel of a sub beside a place without data takes its colour from those of its neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; sessions of recipes 5 to 15 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 15; // the sky past the place where some subs end (SharedSky)
+    public const int RecipeVersion = 16; // the colour of a pixel beside a place without data (AhdTiles)
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

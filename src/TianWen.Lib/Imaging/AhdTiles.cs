@@ -580,8 +580,8 @@ internal sealed class AhdTiles(float[,] mosaic, int[,] pattern, float redGain, f
     /// <summary>The rows a tile needs at a time. They take turns: a row's place is that of the one so many before it.</summary>
     private sealed class HeldRows : IDisposable
     {
-        // For how many rows each is held: a guess asks two rows either way of the photosites, a vote two either way of green, and all else three rows.
-        private const int Turns = 6;
+        // For how many rows each is held: a guess asks two rows either way of the photosites, and a vote two either way of green.
+        private const int Turns = 5;
         private const int Kinds = (int)Kept.Sorted, SortedRows = 6;
 
         private readonly ScratchMemory<float> _values;

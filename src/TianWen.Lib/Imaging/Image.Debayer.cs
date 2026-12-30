@@ -862,51 +862,38 @@ public partial class Image
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private void ProcessEdgePixels(float[][,] debayered, int width, int height, int radius, int[,] bayerPattern, float scale = 1.0f, PixelRect? activeRect = null, float[,]? source = null)
+    private void ProcessEdgePixels(float[][,] debayered, int width, int height, int radius, int[,] bayerPattern, float scale = 1.0f)
     {
-        // If the caller is debayering a sub-region, restrict edge-pixel
-        // filling to the canvas-edge zone INSIDE that rect; pixels outside
-        // the rect aren't touched (caller doesn't care about them and the
-        // scratch arrays may hold pool-garbage there). Interior rects are
-        // typically a no-op (fast intersection check below).
-        var rect = activeRect ?? new PixelRect(0, 0, width, height);
-        var rx0 = Math.Max(0, rect.X);
-        var ry0 = Math.Max(0, rect.Y);
-        var rx1 = Math.Min(width, rect.X + rect.Width);
-        var ry1 = Math.Min(height, rect.Y + rect.Height);
-
-        // Top and bottom edges within rect
-        for (int y = ry0; y < ry1; y++)
+        // Top and bottom edges
+        for (int y = 0; y < height; y++)
         {
             if (y >= radius && y < height - radius) continue; // Skip interior rows
 
-            for (int x = rx0; x < rx1; x++)
+            for (int x = 0; x < width; x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
         }
 
-        // Left and right edges within rect (excluding corners already processed)
-        var sideY0 = Math.Max(ry0, radius);
-        var sideY1 = Math.Min(ry1, height - radius);
-        for (int y = sideY0; y < sideY1; y++)
+        // Left and right edges (excluding corners already processed)
+        for (int y = radius; y < height - radius; y++)
         {
-            for (int x = rx0; x < Math.Min(rx1, radius); x++)
+            for (int x = 0; x < Math.Min(width, radius); x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
-            for (int x = Math.Max(rx0, width - radius); x < rx1; x++)
+            for (int x = Math.Max(0, width - radius); x < width; x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
         }
     }
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private void ProcessEdgePixel(float[][,] debayered, int x, int y, int width, int height, int[,] bayerPattern, float scale, float[,]? source)
+    private void ProcessEdgePixel(float[][,] debayered, int x, int y, int width, int height, int[,] bayerPattern, float scale)
     {
-        var src = source ?? Planes[0].Data;
+        var src = Planes[0].Data;
         int knownColor = bayerPattern[y & 1, x & 1];
         debayered[knownColor][y, x] = src[y, x] * scale;
 
@@ -914,17 +901,17 @@ public partial class Image
         {
             if (c != knownColor)
             {
-                debayered[c][y, x] = BilinearInterpolateColorFast(x, y, c, width, height, bayerPattern, src) * scale;
+                debayered[c][y, x] = BilinearInterpolateColorFast(x, y, c, width, height, bayerPattern) * scale;
             }
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private float BilinearInterpolateColorFast(int x, int y, int targetColor, int width, int height, int[,] bayerPattern, float[,]? source = null)
+    private float BilinearInterpolateColorFast(int x, int y, int targetColor, int width, int height, int[,] bayerPattern)
     {
         float sum = 0;
         int count = 0;
-        var srcChannel = source ?? Planes[0].Data;
+        var srcChannel = Planes[0].Data;
 
         int yMin = Math.Max(0, y - 2);
         int yMax = Math.Min(height - 1, y + 2);

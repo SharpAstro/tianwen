@@ -225,6 +225,10 @@ public sealed record ResourceBudget(double RamSafetyFactor = 0.75, double DiskSa
 /// future calibration pass (warp one tile, time it, persist to disk) can
 /// replace the constants per host.
 /// </summary>
+/// <remarks>
+/// The figures are of May 2026 and several times too high by now: on the same 12 cores a demosaic takes 2 ns of the clock for a photosite since 2026-12-31, and a warp 3 for a pixel of a colour. What counts is how they
+/// rank the strategies, so none is corrected alone: that would change which one a night gets. They are to be measured anew together.
+/// </remarks>
 public sealed record IntegrationCostModel
 {
     /// <summary>Per-pixel CPU cost of the warp + bilinear sample (ns).</summary>

@@ -348,12 +348,12 @@ internal static class LanczosRow
         };
     }
 
-    // Image.Lanczos3Finish for each lane. Something was read in every one: all of the kernel lies in the picture and none of it is without data.
+    // Image.Lanczos3Finish for each lane. All of the kernel lies in the picture and none of it is without data, so what counts for a pixel always has more weight than what counts against it.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector<float> Finish(in Sums sums, float clampThreshold)
     {
         var (sum, weights, against, weightsAgainst) = (sums.For, sums.WeightFor, sums.Against, sums.WeightAgainst);
-        var (one, nothing) = (Vector<float>.One, new Vector<float>(float.NaN));
+        var one = Vector<float>.One;
         if (clampThreshold >= 1f)
         {
             return Quotient(sum, weights, against, weightsAgainst);
@@ -366,10 +366,8 @@ internal static class LanczosRow
         var past = (ratio - threshold) / new Vector<float>(1f - clampThreshold);
         var part = Vector.ConditionalSelect(isClamped & Vector.GreaterThan(ratio, threshold), one - (past * past), one);
         var values = Quotient(sum, weights, against * part, weightsAgainst * part);
-        // Where what counts against it is as much as what counts for it, it is what counts for it alone, and nothing where nothing does.
-        var alone = Vector.ConditionalSelect(Vector.GreaterThan(weights, Vector<float>.Zero), sum / weights, nothing);
-        values = Vector.ConditionalSelect(isAll, alone, values);
-        return Vector.ConditionalSelect(isClamped & Vector.Equals(sum, Vector<float>.Zero), Vector<float>.Zero, values);
+        // Where what counts against it is as much as what counts for it, it is what counts for it alone.
+        return Vector.ConditionalSelect(isAll, sum / weights, values);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
