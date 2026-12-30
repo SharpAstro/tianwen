@@ -105,10 +105,10 @@ public sealed class CalibrateOperation(ILogger<StackingPipeline>? logger = null)
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>). Version 3 (2026-12-29, #590, #682): a flat's
     /// own offset is chosen by the heat each candidate would leave in it, two telescopes' flats never share a master, and another program's
     /// finished master that something here takes is among them (<see cref="Calibration.FinishedMaster"/>). Version 4 (2026-12-29): one of another known filter is
-    /// taken by nothing, as in <see cref="StackOperation"/>'s version 12.</remarks>
+    /// taken by nothing, as in <see cref="StackOperation"/>'s version 12. Version 5 (2026-12-30): flats of two f-numbers never share a master, and one at the lights' own goes first, as in its version 15.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "Calibrate",
         Verb: "stack",
         OperationOutputKind.Finding,

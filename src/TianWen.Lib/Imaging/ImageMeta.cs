@@ -489,6 +489,12 @@ public record struct ImageMeta(
     public double? LimbEdge { get; init; }
 
     /// <summary>
+    /// The f-number the file states (FITS: FOCRATIO); null where it states none. It is what the capture program was told, which says nothing of a lens that was stopped down by hand:
+    /// <see cref="Calibration.FocalRatio"/> weighs it against the folder's name.
+    /// </summary>
+    public double? StatedFRatio { get; init; }
+
+    /// <summary>
     /// Rescales the scale-dependent metadata by the same factor applied to the pixel values, keeping
     /// the invariant that <see cref="SensorFullScaleAdu"/> is always in the SAME units as the pixel
     /// data (mirroring how <see cref="Image.Pedestal"/> travels through every rescale). After a

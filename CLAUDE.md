@@ -328,7 +328,7 @@ the planetary stacker.
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
   scan guesses a kind of its own.
-- **A flat is chosen by its filter, its telescope and its days from the lights, never by its temperature** (`CalibrationResolver.FlatRank`, the
+- **A flat is chosen by its filter, its telescope and its days from the lights, never by its temperature; one at another f-number counts as 120 days further off, a folder's name before the card (`FocalRatio`)** (`CalibrationResolver.FlatRank`, the
   bake's and the stack's one order, #590), **and one of another known filter is never taken** (`CalibrationResolver.StatesAnotherFilter`).
 - **Another program's finished master is a candidate of its own, taken as it is and never combined with raw frames** (`FinishedMaster`,
   `MasterSet.IsFinished`, #682): its scale and its colour pattern are the raw frames', never its own cards'.

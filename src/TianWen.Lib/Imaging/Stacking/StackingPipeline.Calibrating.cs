@@ -99,6 +99,23 @@ public sealed partial class StackingPipeline
         return GroupCalibration.Of(all);
     }
 
+    // At which f-numbers the lights and their flat were taken, where that is worth a word: the folder contradicts the card, or the two are not the same.
+    private void SayWhatFocalRatios(FrameInfo light, FrameInfo flat)
+    {
+        foreach (var (whose, frame) in ((string, FrameInfo)[])[("the lights'", light), ("the flat's", flat)])
+        {
+            if (FocalRatio.InTheNamesOf(frame.Path) is { } named && FocalRatio.OnTheCardsOf(frame.Meta) is { } card && FocalRatio.Differ(named, card))
+            {
+                logger.LogInformation("  {Whose} folder says {Named} and their card {Card}: the folder is believed, for a lens is stopped down by hand", whose, FocalRatio.Words(named), FocalRatio.Words(card));
+            }
+        }
+        if (FocalRatio.Of(light) is { } ofLight && FocalRatio.Of(flat) is { } ofFlat && FocalRatio.Differ(ofLight, ofFlat))
+        {
+            logger.LogWarning("  the lights were taken at {Lights} and the flat at {Flat}: their corners are shaded differently, by a percent or two between f/2.8 and f/3.2. No flat at the lights' own is near enough in time",
+                FocalRatio.Words(ofLight), FocalRatio.Words(ofFlat));
+        }
+    }
+
     /// <summary>The masters of <paramref name="choice"/>, for the lights of <paramref name="batch"/>, with what the log says of them.</summary>
     private LightCalibration CalibrationOf(
         CalibrationBatch batch,
@@ -161,6 +178,7 @@ public sealed partial class StackingPipeline
                 StackCalibration.DaysFrom(taken, lightList) is not { } days ? "on a date the cards do not state"
                     : days.Farthest - days.Nearest < 1 ? $"{days.Nearest:0.0} days from the lights" : $"{days.Nearest:0.0} to {days.Farthest:0.0} days from the lights, which are of several nights",
                 taken.IsFinished ? $", another program's finished master ({Path.GetFileName(taken.Frames[0].Path)})" : "");
+            SayWhatFocalRatios(lightList[0], taken.Frames[0]);
             // The least bad there is, and by the measure little better than none (CalibrationResolver.FlatRank): a person should know.
             if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
             {

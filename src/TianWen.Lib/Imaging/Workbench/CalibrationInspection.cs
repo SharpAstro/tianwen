@@ -485,9 +485,13 @@ public static class CalibrationInspector
         var telescope = !flat.Train.TrainCompatibleWith(through)
             ? $"through {OpticsWords(flat.Frames[0])}, not the lights' {OpticsWords(lightFrame)}: no flat of their telescope fits, so the stack divides by this one"
             : flat.Train.ProvesOpticsOf(through) ? $"through {OpticsWords(lightFrame)} as the lights" : "telescope not stated on one side, so it is taken to match";
+        var focalRatio = (FocalRatio.Of(flat.Frames[0]), FocalRatio.Of(lightFrame)) is ({ } ofFlat, { } ofLights)
+            ? FocalRatio.Differ(ofFlat, ofLights) ? $"at {FocalRatio.Words(ofFlat)}, the lights at {FocalRatio.Words(ofLights)}: none at theirs is near enough in time" : $"at {FocalRatio.Words(ofLights)} as the lights"
+            : string.Empty;
         return Compact(
             filter,
             telescope,
+            focalRatio,
             Shot(StackCalibration.DaysFrom(flat, lights)),
             Gain(flat.Key, light, "the lights"),
             Made(flat, $"{flat.Frames.Count} frames in {RunsOf(flat)}"));
@@ -498,6 +502,8 @@ public static class CalibrationInspector
         var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
         return !flat.Train.TrainCompatibleWith(CalibrationResolver.CalTrain.OpticalTrain(lightFrame))
             ? $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'."
+            : FocalRatio.Of(lightFrame) is { } ofLights && FocalRatio.Differ(FocalRatio.Of(flat.Frames[0]), ofLights)
+            ? $"Shoot flats{filter} at {FocalRatio.Words(ofLights)} and add them to the capture: at another f-number the lens shades its corners differently."
             : string.Empty;
     }
 

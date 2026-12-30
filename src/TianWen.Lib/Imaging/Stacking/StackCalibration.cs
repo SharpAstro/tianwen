@@ -244,8 +244,9 @@ internal static class StackCalibration
         // degree (CalibrationEpochs.SplitSets, the rule the dataset resolver groups by too).
         // What a flat was taken through is part of what it is: two telescopes behind one camera share every
         // other field of the key and neither vignetting nor dust.
-        var sets = new List<(CalibrationResolver.CalTrain Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
-        foreach (var group in frames.GroupBy(static frame => (Key: CalibrationEpochs.SetGroupKey(frame), Train: CalibrationResolver.CalTrain.ForFrame(frame))))
+        // And so is how far that was stopped down, for a lens shades its corners by it.
+        var sets = new List<((CalibrationResolver.CalTrain Train, double? FocalRatio) Scope, MasterGroupKey Key, CalibrationEpochs.CalibrationSet Set)>();
+        foreach (var group in frames.GroupBy(static frame => (Key: CalibrationEpochs.SetGroupKey(frame), Scope: (CalibrationResolver.CalTrain.ForFrame(frame), FocalRatio.GroupOf(frame)))))
         {
             // One master per EPOCH (task #25): a config whose library was re-shot years later must
             // not blend both shoots into one master -- epoch merging attenuates recently-emerged
@@ -256,7 +257,7 @@ internal static class StackCalibration
             // master rather than one per degree it crossed.
             foreach (var set in CalibrationEpochs.SplitSets(group.ToList()))
             {
-                sets.Add((group.Key.Train, group.Key.Key with { TemperatureC = set.TemperatureC }, set));
+                sets.Add((group.Key.Scope, group.Key.Key with { TemperatureC = set.TemperatureC }, set));
             }
         }
 
@@ -387,6 +388,7 @@ internal static class StackCalibration
     public static int BestFlat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
     {
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
+        var lightRatio = FocalRatio.Of(lights[0]);
         var best = -1;
         var bestRank = default(CalibrationResolver.FlatRank);
         for (var i = 0; i < flats.Count; i++)
@@ -398,7 +400,7 @@ internal static class StackCalibration
             }
 
             var days = DaysFrom(flat, lights)?.Ranked;
-            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished);
+            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished, FocalRatio.Differ(FocalRatio.Of(flat.Frames[0]), lightRatio));
             var order = best < 0 ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && string.CompareOrdinal(flat.Key.Slug(), flats[best].Key.Slug()) < 0))
             {
