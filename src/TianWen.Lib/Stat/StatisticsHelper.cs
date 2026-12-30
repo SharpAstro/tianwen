@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace TianWen.Lib.Stat;
 
@@ -304,20 +305,102 @@ public static class StatisticsHelper
     internal static (float Median, double Sigma) RobustSigma(Span<float> values)
     {
         var (median, mad) = MedianAndMad(values);
+        return (median, SigmaOf(values, mad));
+    }
+
+    /// <summary>
+    /// <see cref="RobustSigma"/> to the bit, sooner where it is known about what it comes to: the median is looked for near <paramref name="median"/> and the deviation near
+    /// <paramref name="mad"/> (<see cref="MedianNear"/>), <paramref name="reach"/> robust sigmas to either side. NaN for either, where nobody knows.
+    /// </summary>
+    /// <param name="values">The values, none of them NaN; overwritten.</param>
+    /// <param name="median">About where their median lies.</param>
+    /// <param name="mad">About how far from it half of them lie.</param>
+    /// <param name="reach">How far from there to look.</param>
+    /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
+    internal static (float Median, float Mad, double Sigma) RobustSigmaNear(Span<float> values, float median, float mad, float reach, Span<float> scratch)
+    {
+        median = MedianNear(values, median, reach * 1.4826f * mad, scratch);
+        AbsoluteDeviationsInPlace(values, median);
+        // The deviations lie closer together than the values do, two of them for each one.
+        mad = MedianNear(values, mad, 0.6f * reach * mad, scratch);
+        return (median, mad, SigmaOf(values, mad));
+    }
+
+    /// <summary>
+    /// <see cref="MedianFast(Span{float})"/> to the bit, sooner where the median lies within <paramref name="reach"/> of <paramref name="near"/>: one way through the values counts those
+    /// below that and picks out those in it, a tenth of them say, and only these are sorted by. Where the middle ranks prove not to be among them, or either number is NaN, it is
+    /// <see cref="MedianFast(Span{float})"/> itself, so what the caller expects never decides what comes out.
+    /// </summary>
+    /// <param name="values">The values, none of them NaN; may come back in another order.</param>
+    /// <param name="near">About where the median lies.</param>
+    /// <param name="reach">How far from there to look.</param>
+    /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
+    internal static float MedianNear(Span<float> values, float near, float reach, Span<float> scratch)
+    {
+        var (from, to) = (near - reach, near + reach);
+        var (low, high) = (Vector256.Create(from), Vector256.Create(to));
+        int below = 0, inside = 0, i = 0;
+        for (; i <= values.Length - Vector256<float>.Count; i += Vector256<float>.Count)
+        {
+            var eight = Vector256.Create<float>(values[i..]);
+            below += BitOperations.PopCount(Vector256.LessThan(eight, low).ExtractMostSignificantBits());
+            for (var hits = (Vector256.GreaterThanOrEqual(eight, low) & Vector256.LessThanOrEqual(eight, high)).ExtractMostSignificantBits(); hits != 0; hits &= hits - 1)
+            {
+                scratch[inside++] = values[i + BitOperations.TrailingZeroCount(hits)];
+            }
+        }
+        for (; i < values.Length; i++)
+        {
+            if (values[i] < from)
+            {
+                below++;
+            }
+            else if (values[i] <= to)
+            {
+                scratch[inside++] = values[i];
+            }
+        }
+
+        // The upper of the two middle ranks among those picked out, and the lower one before it.
+        var middle = (values.Length / 2) - below;
+        if (middle < 1 || middle >= inside)
+        {
+            return MedianFast(values);
+        }
+        var picked = scratch[..inside];
+        QuickSelect(picked, middle);
+        var upper = picked[middle];
+        if ((values.Length & 1) == 1)
+        {
+            return upper;
+        }
+        var lower = picked[0];
+        foreach (var value in picked[1..middle])
+        {
+            if (value > lower)
+            {
+                lower = value;
+            }
+        }
+        return (lower + upper) * 0.5f;
+    }
+
+    /// <summary>The robust sigma of values that lie <paramref name="deviations"/> from their median, half of them within <paramref name="mad"/> (<see cref="RobustSigma"/>).</summary>
+    private static double SigmaOf(ReadOnlySpan<float> deviations, float mad)
+    {
         if (mad > 0)
         {
-            return (median, 1.4826 * mad);
+            return 1.4826 * mad;
         }
-        // They hold the deviations now.
         var step = float.PositiveInfinity;
-        foreach (var deviation in values)
+        foreach (var deviation in deviations)
         {
             if (deviation > 0 && deviation < step)
             {
                 step = deviation;
             }
         }
-        return (median, float.IsPositiveInfinity(step) ? 0 : 0.74 * step);
+        return float.IsPositiveInfinity(step) ? 0 : 0.74 * step;
     }
 
     /// <summary>
