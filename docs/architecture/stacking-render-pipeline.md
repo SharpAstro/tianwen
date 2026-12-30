@@ -1460,6 +1460,34 @@ master out-detects Tycho-2); the stacking normaliser anchors every frame on its 
 (`Image.Pedestal`), never a pixel statistic (a per-channel MINIMUM let one hot pixel swing a frame's
 gain x3.7; absolute normalised levels quoted before 2026-08-27 are in the old units).
 
+**A star is matched with the catalogue by its distance on the sky, and the catalogue is asked once (2026-12-31).** SPCC, a
+light's photometric zero point and the live session's balance match through one routine, `Tycho2ColorCalibration.MatchStars`.
+It had a distance of its own, and that took right ascensions for degrees. They are HOURS in every type here
+(`WCS.PixelToSky`, `CelestialObject.RA`, `CoordinateUtils.PropagatePm`), so what lies between two stars in right ascension
+counted a fifteenth: a star 60" to the east passed for one 4" away. It is `CoordinateUtils.AngularSeparationDeg` now, as
+everywhere else. On five finished stacks of real nights, solved with both:
+
+| Scale | Detections | Matched before | Of them too far away | Farthest | Matched now | Red | Blue |
+|---|---|---|---|---|---|---|---|
+| 2.87"/px | 1197 | 319 | 1 | 30" | 318 | 0.3682, 0.3682 | 1.0321, 1.0321 |
+| 5.98"/px | 1342 | 488 | 6 | 7" | 481 | 0.4504, 0.4508 | 1.3711, 1.3711 |
+| 5.98"/px | 2483 | 2065 | 19 | 18" | 2045 | 0.4705, 0.4705 | 1.0641, 1.0644 |
+| 5.98"/px | 2581 | 2172 | 8 | 42" | 2162 | 0.5018, 0.5017 | 1.0499, 1.0500 |
+| 2.07"/px | 945 | 292 | 3 | 52" | 289 | 0.6043, 0.6044 | 0.8943, 0.8943 |
+
+- **No picture looks different.** The fit throws out the stars that disagree with the others, and it had thrown nearly all of
+  these out. The zero points move by 0.0012 mag at most.
+- **It is worse where the plate solution is poor.** Of detections drawn over the real catalogue 5 to 8" off their places, 1 to 4 %
+  were matched with a star 13 to 166" away. None is now.
+- **The funnel's middle distance was too small too**: 0.14 to 0.77" on these five, where it is 0.26 to 1.02". Figures of it in
+  older documents are of the old distance.
+- **Why no test saw it:** each one moved its stars in declination alone. And a test whose WCS stood one pixel off both ways (5.4")
+  went on matching 28 of its 72 stars, those that lay near a catalogue star in declination.
+
+A cell of the catalogue is a square degree, so hundreds of detections share the hundreds of stars in it. Each detection looked all of
+them up, in each of the three passes. `NeighboursOf` looks a star up once and hands the passes what lies near each detection: the
+matching of these five takes 5 to 44 ms on a laptop instead of 58 to 338.
+
 **SPCC is BROADBAND-ONLY; a narrowband master has no colour path at all.** Do not extend it by
 swapping a narrow passband over the existing Pickles SEDs (a spectral type average cannot tell Ha
 absorption from emission over 3 nm). **Narrowband SPCC is BLOCKED on data, not maths** (per-star Gaia

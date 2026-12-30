@@ -1369,6 +1369,9 @@ before trusting any SPCC triple). Tycho-2's own limit is why
 this needs no sample-size constant: the catalogue stars ARE the brightest detections, and once every
 one in the field is claimed no anonymous detection can find an unclaimed one. SWAN now probes to 5"
 and matches 597 one-to-one, and its observed colours track B-V (R/G 0.40 to 0.57 across the range).
+(The matcher's distances were wrong in right ascension until 2026-12-31, which moved no balance by more than
+0.001: `docs/architecture/stacking-render-pipeline.md`, "A star is matched with the catalogue by its
+distance on the sky".)
 
 **Defect 3: the observed colour range was compressed ~3-4x against the SED model, on both datasets,
 and it was the STACK, not SPCC.** With the matching right, SWAN's stars ran R/G 0.40 to 0.57 where the

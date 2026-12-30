@@ -174,6 +174,10 @@ never divided by a flat of another known filter (#3041); they go without one, an
 another, unless it is months older. It reads the number off the folder's name first ("Panel 1 f3.2") and then off the card, for a lens is stopped down by hand and the capture program is not told.
 Where nothing says it, everything stays as it was. And flats of two nights are never blended into one master any more; they were where both had the same exposure.
 
+**The colour balance matches the right stars, and faster.** A stack's colours are set by its stars, whose true colours a catalogue knows. When the stars were looked for there, the distance from east
+to west counted a fifteenth, so a few of them were taken for a neighbour up to a minute of arc away. The fit had thrown nearly all of those out: on five finished stacks the balance moves by 0.0004 at
+most, and no picture looks different. The search takes a tenth of the time. A workbench project's white-balance step runs again once.
+
 **A photo is put in its place by all of its stars** (#1543). The stacker finds out how a photo lies on the others by the shapes that its 100 brightest stars
 make. Two photos that share only a third of the picture have few of those stars in common, so such a photo was often left out. It is tried again with 300 and
 then 1,000 stars now, and stacked where it shares a third of its picture or more; of one that lies farther off the log says where. A place that only a handful

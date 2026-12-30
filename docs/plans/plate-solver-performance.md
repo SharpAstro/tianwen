@@ -1584,7 +1584,10 @@ The old query position sat a full plate scale from every star, so the probe pass
 displacement instead of the solve's residual and widened the tolerance to absorb it, spending most of
 the 5 arcsec radius on a bias -- which is how a close pair could hand a detection the wrong star. The
 matched set itself says which position is the star's: over the 576 matches the residual at the
-centroid is 0.68 arcsec and at `centroid + 1` it is 7.04, on both runs.
+centroid is 0.68 arcsec and at `centroid + 1` it is 7.04, on both runs. (The table's probe medians are
+smaller than that because the matcher counted what lies between two stars in right ascension a fifteenth,
+until 2026-12-31: `docs/architecture/stacking-render-pipeline.md`, "A star is matched with the catalogue by
+its distance on the sky".)
 
 ### The header hint: `OBJCTRA`/`OBJCTDEC` first, and `RA`/`DEC` is NOT the frame centre
 
