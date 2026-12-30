@@ -110,6 +110,19 @@ From files to picture (`MosaicStackTests`): three panels of the real sky in Vela
 the middle star lies 0.05 px off and 95 % of 195 within 0.16; the stars that only one panel shows are as bright as the others' to 0.6 %, and the sky is as high to 0.7 %, in squares of 40 px. That holds
 whether the lights are drizzled or demosaiced.
 
+A real night cut up: 32 photos of 9 megapixels, each cut into four that share 392 px with their neighbours, stacked as a mosaic, and uncut as usual. Both were drizzled.
+
+| Mosaic against the uncut stack | |
+|---|---|
+| The sky, in squares of 32 px | 0.01 % apart in the middle, 98 % of them within 0.02 %; a pixel's noise is 0.22 % |
+| Places of 5,000 stars | 0.12 px apart in the middle, 95 % within 0.38 |
+| Brightness of the stars, panel by panel | the same to 0.5 % |
+| Grain | 3 to 6 % finer |
+| Time, with a GTX 1070 | 30 seconds against 28 |
+
+No seam shows, neither in the pictures side by side nor in the map of their difference. One outermost corner lies half a pixel off, and that is the cut's doing: the middle of the lens lies at a corner of each piece, where a
+mosaic takes it to lie in the middle of every light.
+
 ### What comes out
 
 One master for the mosaic with its maps, and its canvas's plate solution in the header. Nothing is cropped off: a crop to the largest full rectangle would cut whole panels away. `STACKSEC` names all of it and
@@ -117,7 +130,7 @@ One master for the mosaic with its maps, and its canvas's plate solution in the 
 
 - **Who belongs to it.** `--mosaic` makes one group of the lights that share a camera, a filter and an exposure, whatever object they name, and names it by what those names have in common ("Vela SNR" of "Vela SNR
   panel 1" and "Vela SNR panel 2"; `mosaic` where they have nothing in common).
-- **What is left out, and said:** a light with too few stars; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
+- **What is left out, and said:** a light with too few stars; a light that shows its stars twice and lies on no panel; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
   canvas would be mostly empty (six times what the panels cover), which is what two targets in one folder look like.
 - **Without a plate solution** the panels are laid side by side as if the sky were flat, with a warning.
 - A mosaic refuses a comet, starless lights, a split at the meridian and a manifest (`StackingOptions.MosaicRefusal`).
