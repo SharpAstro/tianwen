@@ -156,6 +156,18 @@ public class FocalRatioTests
         pick.Fix.ShouldStartWith("Shoot flats at f/2.8 and add them to the capture");
     }
 
+    /// <summary>A set of the year before without TELESCOP and FOCALLEN says nothing of what new flats carry: it does not stand in for them.</summary>
+    [Fact]
+    public void AnOldFlatWithoutCardsDoesNotStandForANewOne()
+    {
+        var old = Run(NewYear.AddDays(-365), 1, "f2.8").Select(static flat => flat with { Meta = flat.Meta with { Telescope = "", FocalLength = -1 } });
+
+        var pick = CalibrationInspector.Inspect([.. Lights(NewYear, "f2.8"), .. Run(NewYear, 1.31, "f3.2"), .. old]).Groups.ShouldHaveSingleItem().Of(CalibrationRole.Flat);
+
+        pick.Reasons.ShouldContain("at f/3.2, the lights at f/2.8");
+        pick.Fix.ShouldStartWith("Shoot flats at f/2.8 and add them to the capture");
+    }
+
     /// <summary>Nor where they would not: the flat of most lights stays, whatever is shot for the others.</summary>
     [Fact]
     public void NoFlatIsAskedForThatWouldNotBeTaken()

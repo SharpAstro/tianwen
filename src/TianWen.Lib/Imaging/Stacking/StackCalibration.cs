@@ -418,7 +418,8 @@ internal static class StackCalibration
 
     /// <summary>
     /// The f-numbers of <paramref name="lights"/> that flats shot anew, with one of their nights, would be taken at instead of <paramref name="taken"/>:
-    /// what Calibrate asks for. New flats carry the cards of the capture's flats at that f-number, else those of <paramref name="taken"/>, and rank as
+    /// what Calibrate asks for. New flats carry the cards of the capture's flats at that f-number that lie no further from the lights than
+    /// <paramref name="taken"/> does, to a day, else those of <paramref name="taken"/>: an older set says nothing of what the flat program writes now. They rank as
     /// any flat does (<see cref="CalibrationResolver.RankFlat"/>). Only the f-numbers where new ones would rank best are answered, so none where the
     /// best would be at the f-number of <paramref name="taken"/>.
     /// </summary>
@@ -427,7 +428,11 @@ internal static class StackCalibration
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
         var lightRatios = lights.Select(static light => FocalRatio.Of(light)).ToArray();
         var ofTaken = FocalRatio.Of(taken.Frames[0]);
-        var takenRank = CalibrationResolver.RankFlat(taken.Key, taken.Train, DaysFrom(taken, lights)?.Ranked, lightKey, lightTrain, taken.IsFinished, ShareAtAnother(ofTaken, lightRatios));
+        var takenDays = DaysFrom(taken, lights)?.Ranked;
+        var takenRank = CalibrationResolver.RankFlat(taken.Key, taken.Train, takenDays, lightKey, lightTrain, taken.IsFinished, ShareAtAnother(ofTaken, lightRatios));
+
+        // What the flat program writes now: a set further from the lights than the one taken is of an earlier day of it.
+        var asRecent = flats.Where(flat => takenDays is not { } days || DaysFrom(flat, lights)?.Ranked <= days + 1).ToList();
 
         // Shot with a night of the lights, whichever lies nearest to all of them.
         double? fresh = null;
@@ -442,7 +447,7 @@ internal static class StackCalibration
         var anew = FocalRatio.AmongThem(lights).Select(number =>
         {
             var share = ShareAtAnother(number, lightRatios);
-            var rank = flats
+            var rank = asRecent
                 .Where(flat => LiesOn(flat, lightKey) && !CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey) && flat.Train.TrainCompatibleWith(lightTrain)
                     && FocalRatio.Of(flat.Frames[0]) is { } own && !FocalRatio.Differ(own, number))
                 .DefaultIfEmpty(taken)
