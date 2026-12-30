@@ -96,8 +96,13 @@ internal sealed class FakeCelestialObjectDB : ICelestialObjectDB
 
     public int CopyTycho2Stars(Span<Tycho2StarLite> destination, int startIndex = 0) => 0;
 
+    /// <summary>How often an object was looked up by its index.</summary>
+    public int LookUps => Volatile.Read(ref _lookUps);
+    private int _lookUps;
+
     public bool TryLookupByIndex(CatalogIndex index, out CelestialObject celestialObject)
     {
+        Interlocked.Increment(ref _lookUps);
         return _objects.TryGetValue(index, out celestialObject);
     }
 

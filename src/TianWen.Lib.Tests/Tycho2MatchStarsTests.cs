@@ -1,4 +1,3 @@
-using NSubstitute;
 using Shouldly;
 using System;
 using System.Collections.Concurrent;
@@ -13,8 +12,8 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Direct unit tests of <see cref="Tycho2ColorCalibration.MatchStars"/> covering
-/// the two-pass magnitude-gated matching pipeline. Uses an NSubstitute-backed
-/// <see cref="ICelestialObjectDB"/> with hand-crafted synthetic candidates so we
+/// the two-pass magnitude-gated matching pipeline. Uses a
+/// <see cref="FakeCelestialObjectDB"/> with hand-crafted synthetic candidates so we
 /// can construct close-pair contamination scenarios that would be impossible to
 /// reliably elicit from the real Tycho-2 catalog.
 /// <para>
@@ -60,22 +59,19 @@ public class Tycho2MatchStarsTests
     /// under the test zero-point. Inverts <c>V = zp - 2.5*log10(F)</c>.</summary>
     private static float FluxFor(float vMag) => MathF.Pow(10f, (ZeroPointTrue - vMag) / 2.5f);
 
-    /// <summary>
-    /// Minimum scaffolding to back an <see cref="ICelestialObjectDB"/> with a
-    /// predefined RA/Dec -> candidate list map and an index -> CelestialObject
-    /// lookup. CoordinateGrid is keyed off a small (1 arcmin) cell so test
-    /// detections in adjacent pixels share a candidate list.
-    /// </summary>
+    /// <summary>A catalogue of the stars a test lays out itself, over <see cref="FakeCelestialObjectDB"/>.</summary>
     internal sealed class FakeCatalog
     {
-        private readonly Dictionary<CatalogIndex, CelestialObject> _byIndex = new();
-        private readonly Dictionary<(int RaCell, int DecCell), List<CatalogIndex>> _byCell = new();
+        private readonly FakeCelestialObjectDB _db = new();
         private ulong _nextIndex = 1;
+
+        /// <summary>How often a star was looked up.</summary>
+        public int LookUps => _db.LookUps;
 
         public CatalogIndex Add(double raHours, double decDeg, float vMag, float bMinusV)
         {
             var idx = (CatalogIndex)_nextIndex++;
-            _byIndex[idx] = new CelestialObject(
+            _db.AddObject(new CelestialObject(
                 Index: idx,
                 ObjectType: ObjectType.Star,
                 RA: raHours,
@@ -84,64 +80,11 @@ public class Tycho2MatchStarsTests
                 V_Mag: (Half)vMag,
                 SurfaceBrightness: Half.NaN,
                 BMinusV: (Half)bMinusV,
-                CommonNames: new HashSet<string>());
-
-            // Bin into 1 arcmin grid cells. Detected stars within ~1' of a
-            // catalog star will find it via CoordinateGrid (more than enough
-            // for the 5" matching radius the test uses).
-            var key = CellKey(raHours, decDeg);
-            if (!_byCell.TryGetValue(key, out var list))
-                _byCell[key] = list = new List<CatalogIndex>();
-            list.Add(idx);
+                CommonNames: new HashSet<string>()), gridRA: raHours, gridDec: decDeg);
             return idx;
         }
 
-        public ICelestialObjectDB Build()
-        {
-            var grid = Substitute.For<IRaDecIndex>();
-            grid[Arg.Any<double>(), Arg.Any<double>()].Returns(call =>
-            {
-                var ra = (double)call[0]; var dec = (double)call[1];
-                var key = CellKey(ra, dec);
-                // Return entries from a 3x3 neighbourhood so a query at one
-                // cell still finds entries that landed in adjacent cells due
-                // to a few-arcsec WCS offset. Mirrors the real IRaDecIndex
-                // which uses overlap-buffered cells; without this, the 15"
-                // systematic-offset test would lose any detection whose Dec
-                // happens to straddle a cell boundary.
-                var result = new List<CatalogIndex>();
-                for (var dRa = -1; dRa <= 1; dRa++)
-                    for (var dDec = -1; dDec <= 1; dDec++)
-                    {
-                        if (_byCell.TryGetValue((key.Item1 + dRa, key.Item2 + dDec), out var list))
-                            result.AddRange(list);
-                    }
-                return (IReadOnlyCollection<CatalogIndex>)result;
-            });
-
-            var db = Substitute.For<ICelestialObjectDB>();
-            db.CoordinateGrid.Returns(grid);
-            db.TryLookupByIndex(Arg.Any<CatalogIndex>(), out Arg.Any<CelestialObject>())
-                .Returns(call =>
-                {
-                    var idx = (CatalogIndex)call[0];
-                    if (_byIndex.TryGetValue(idx, out var obj))
-                    {
-                        call[1] = obj;
-                        return true;
-                    }
-                    call[1] = default(CelestialObject);
-                    return false;
-                });
-            return db;
-        }
-
-        private static (int, int) CellKey(double raHours, double decDeg)
-            // 6' RA cell at the equator, 6' Dec cell. Big enough that detected
-            // stars and their catalog partners stay in the same cell even when
-            // tests synthesise tens of arcsec of WCS bias (the systematic-offset
-            // adaptive test moves catalog stars 15" off the detection).
-            => ((int)Math.Floor(raHours * 60.0 * 15.0 / 6.0), (int)Math.Floor(decDeg * 60.0 / 6.0));
+        public ICelestialObjectDB Build() => _db;
     }
 
     /// <summary>
@@ -272,6 +215,52 @@ public class Tycho2MatchStarsTests
         rescued.Tycho.V_Mag.ShouldBe((Half)10.0f, "mag gate must reject the V=6 contaminant");
     }
 
+    /// <summary>
+    /// A neighbour of the same brightness stands ten times as far from the detection as its own star, but to the east. Right ascensions are in hours; a distance that took them for degrees found the
+    /// neighbour 2" away and gave the detection its colour.
+    /// </summary>
+    [Fact]
+    public void GivenANeighbourFarToTheEast_ThenTheDetectionKeepsItsOwnStar()
+    {
+        var wcs = BuildTestWcs();
+        var cat = new FakeCatalog();
+        var dets = new ConcurrentBag<ImagedStar>();
+        for (var i = 0; i < 24; i++)
+        {
+            AddCleanPair(wcs, dets, cat, 100f + (i % 6 * 150f), 100f + (i / 6 * 200f), vMag: 10.0f, bMinusV: 0.5f);
+        }
+        const float detPx = 900f, detPy = 900f;
+        var sky = wcs.PixelToSky(detPx, detPy)!.Value;
+        var own = cat.Add(sky.RA, sky.Dec + (3.0 / 3600.0), vMag: 10.0f, bMinusV: 0.5f);
+        cat.Add(sky.RA + (30.0 / 3600.0 / 15.0), sky.Dec, vMag: 10.0f, bMinusV: 1.5f);
+        dets.Add(new ImagedStar(HFD: 2.5f, StarFWHM: 3.0f, SNR: 50f, Flux: FluxFor(10.0f), XCentroid: detPx, YCentroid: detPy, Ellipticity: 0.05f));
+
+        var (matches, _) = Tycho2ColorCalibration.MatchStars(new StarList(dets), wcs, cat.Build(), MatchRadiusArcsec, MaxMagDiff, dtJulianYears: 0, ImageWidth, ImageHeight);
+
+        matches.Count.ShouldBe(25);
+        matches.Find(static match => match.Star.XCentroid == detPx).Tycho.Index.ShouldBe(own);
+    }
+
+    /// <summary>
+    /// A cell of the catalogue holds hundreds of stars and lies under hundreds of detections, and there are three passes. A star looked up by each of them took a second of every stack in the Milky Way.
+    /// </summary>
+    [Fact]
+    public void GivenManyDetectionsInOneCell_ThenNoStarIsLookedUpTwice()
+    {
+        var wcs = BuildTestWcs();
+        var cat = new FakeCatalog();
+        var dets = new ConcurrentBag<ImagedStar>();
+        for (var i = 0; i < 100; i++)
+        {
+            AddCleanPair(wcs, dets, cat, 50f + (i % 10 * 100f), 50f + (i / 10 * 100f), vMag: 10.0f, bMinusV: 0.5f);
+        }
+
+        var (matches, _) = Tycho2ColorCalibration.MatchStars(new StarList(dets), wcs, cat.Build(), MatchRadiusArcsec, MaxMagDiff, dtJulianYears: 0, ImageWidth, ImageHeight);
+
+        matches.Count.ShouldBe(100);
+        cat.LookUps.ShouldBe(100);
+    }
+
     [Fact]
     public void GivenContaminantWithoutCorrectMatchThenRejectedInRejMagDiffBucket()
     {
@@ -378,8 +367,11 @@ public class Tycho2MatchStarsTests
         funnel.Accepted.ShouldBe(25);
     }
 
-    [Fact]
-    public void GivenSystematicWcsOffsetThenAdaptiveToleranceWidens()
+    [Theory]
+    [InlineData(0.0, 15.0)]
+    [InlineData(15.0, 0.0)] // to the east: a right ascension is in hours, and taken for degrees this offset counted as 1"
+    [InlineData(-9.0, 12.0)]
+    public void GivenSystematicWcsOffsetThenAdaptiveToleranceWidens(double eastArcsec, double northArcsec)
     {
         // Simulate a master with WCS error that puts catalog stars
         // systematically ~15" away from detections. The probe must measure
@@ -390,14 +382,13 @@ public class Tycho2MatchStarsTests
         var cat = new FakeCatalog();
         var dets = new ConcurrentBag<ImagedStar>();
 
-        // 15" Dec offset plus a few arcsec of per-star noise. The probe's
+        // 15" of offset plus a few arcsec of per-star noise. The probe's
         // median + 3*MAD math needs the residual distribution to have some
         // spread; an EXACT 15" offset on every star leaves MAD ~= 0, which
         // would push the adaptive tolerance right onto the boundary and
         // strict less-than in FindBestMatch rejects boundary residuals. A
         // couple of arcsec of jitter is what real plate-solve residuals
         // look like anyway.
-        const double offsetDecDeg = 15.0 / 3600.0;
         var rng = new Random(1234);
         for (var row = 0; row < 5; row++)
             for (var col = 0; col < 5; col++)
@@ -406,8 +397,9 @@ public class Tycho2MatchStarsTests
                 var py = 100f + row * 200f;
                 var sky = wcs.PixelToSky(px, py)!.Value;
                 var jitterArcsec = (rng.NextDouble() - 0.5) * 4.0;   // ~uniform [-2, +2]
-                var jitterDeg = jitterArcsec / 3600.0;
-                cat.Add(sky.RA, sky.Dec + offsetDecDeg + jitterDeg, vMag: 10.0f, bMinusV: 0.5f);
+                var stretch = (15.0 + jitterArcsec) / 15.0;
+                // At the equator, where an arc second to the east is 1/15 of a second of right ascension.
+                cat.Add(sky.RA + (eastArcsec * stretch / 3600.0 / 15.0), sky.Dec + (northArcsec * stretch / 3600.0), vMag: 10.0f, bMinusV: 0.5f);
                 dets.Add(new ImagedStar(
                     HFD: 2.5f, StarFWHM: 3.0f, SNR: 50f,
                     Flux: FluxFor(10.0f),
