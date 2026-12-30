@@ -1290,7 +1290,7 @@ public sealed partial class StackingPipeline(
         // reference itself has no stars, so building reference quads from its list is meaningless
         // work on an empty list.
         using var registerLoop = manifest is null
-            ? await RegisterLoop.CreateAsync(refCandidate.Stars, options.QuadStars, ct)
+            ? await RegisterLoop.CreateAsync(refCandidate.Stars, options.QuadStars, referenceRaw.Width, referenceRaw.Height, ct)
             : null;
         // State the fingerprint set on SUCCESS, not only when registration collapses. Both counts
         // were already computed here and thrown away, and their absence is what makes the
@@ -1409,6 +1409,7 @@ public sealed partial class StackingPipeline(
                 {
                     RegisterLoop.SkipCause.TooFewStars => FrameFate.SkippedTooFewStars,
                     RegisterLoop.SkipCause.NoQuadFit => FrameFate.SkippedNoQuadFit,
+                    RegisterLoop.SkipCause.TooLittleInCommon => FrameFate.SkippedTooLittleInCommon,
                     _ => FrameFate.Matched,
                 }, attempt.Transform));
                 switch (attempt.Skip)
@@ -1422,7 +1423,19 @@ public sealed partial class StackingPipeline(
                             "  [{Name}] stars={Stars} quads={Quads} vs reference quads={RefQuads} -> SKIP (no quad fit at any tolerance)",
                             name, candidate.Stars.Count, attempt.LightQuads, loop.ReferenceQuadCount);
                         break;
+                    case RegisterLoop.SkipCause.TooLittleInCommon when attempt.FarOff is { } farOff:
+                        var middle = new Vector2(referenceRaw.Width / 2f, referenceRaw.Height / 2f);
+                        var off = Vector2.Transform(middle, farOff) - middle;
+                        logger.LogInformation(
+                            "  [{Name}] stars={Stars} -> SKIP (it shares {InCommon:F0} % of its picture with the reference, under the {Least:F0} % a stack takes: its middle lies {Off:F0} px off, {OffX:F0} across and {OffY:F0} down)",
+                            name, candidate.Stars.Count, 100f * attempt.InCommon, 100f * FrameRegistration.LeastInCommon, off.Length(), off.X, off.Y);
+                        break;
                     default:
+                        if (attempt.QuadStars > options.QuadStars)
+                        {
+                            logger.LogInformation("  [{Name}] its {Fewer} brightest stars found no fit, its {More} brightest did; it shares {InCommon:F0} % of its picture with the reference",
+                                name, options.QuadStars, attempt.QuadStars, 100f * attempt.InCommon);
+                        }
                         logger.LogInformation(
                             "  [{Name}] stars={Stars} quads={Quads} hfd={Hfd:F2} fwhm={Fwhm:F2} ecc={Ecc:F3} -> MATCH qt={Tol:F3} refine: rot={Rot:F3}° s={Scale:F5} t=({Tx:F2},{Ty:F2}) rms={Rms:F2}px from {RefMatched} pairs, {Unmoved} unmoved dropped",
                             name, candidate.Stars.Count, attempt.LightQuads,
@@ -1485,8 +1498,8 @@ public sealed partial class StackingPipeline(
         else
         {
             logger.LogInformation(
-                "  registered {Matched}/{Attempted} frames (skipped {Skipped}: {TooFew} too-few-stars, {NoFit} no-quad-fit) in {ElapsedMs} ms; census {Census}",
-                matched.Count, lightList.Count, skipCount, registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit,
+                "  registered {Matched}/{Attempted} frames (skipped {Skipped}: {TooFew} too-few-stars, {NoFit} no-quad-fit, {FarOff} too-little-in-common) in {ElapsedMs} ms; census {Census}",
+                matched.Count, lightList.Count, skipCount, registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon,
                 (long)Stopwatch.GetElapsedTime(registerStart).TotalMilliseconds, registrationCensus);
         }
         // Items = every frame attempted (a failed match still cost its quad-form + tolerance
@@ -1804,9 +1817,9 @@ public sealed partial class StackingPipeline(
             else
             {
                 logger.LogWarning(
-                    "  [skip] fewer than 2 matched frames; integration would be meaningless. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {TooFew} too-few-stars + {NoFit} no-quad-fit. census {Census}",
+                    "  [skip] fewer than 2 matched frames; integration would be meaningless. reference {RefFile} stars={RefStars} quads={RefQuads}, skipped {TooFew} too-few-stars + {NoFit} no-quad-fit + {FarOff} too-little-in-common. census {Census}",
                     Path.GetFileName(reference.Path), registerLoop.ReferenceStarCount, registerLoop.ReferenceQuadCount,
-                    registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registrationCensus);
+                    registerLoop.SkippedTooFewStars, registerLoop.SkippedNoQuadFit, registerLoop.SkippedTooLittleInCommon, registrationCensus);
             }
             try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
             return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,

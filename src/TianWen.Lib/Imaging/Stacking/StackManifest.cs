@@ -25,6 +25,8 @@ namespace TianWen.Lib.Imaging.Stacking
         SkippedCloud,
         // Left out by hand (StackingOptions.RejectedByHand): the person's own word, not a gate's.
         SkippedHandReject,
+        // Placed, but it shares less than a third of its picture with the reference (RegisterLoop.SkipCause.TooLittleInCommon).
+        SkippedTooLittleInCommon,
     }
 
     /// <summary>What the stack measured on one light (the registration's detection), as a manifest records it. A plain class so the

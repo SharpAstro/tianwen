@@ -38,7 +38,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// policy knobs (the quality gate's keep-floor, and whether a matched dark is demanded before
 /// drizzling). Everything else belongs here.</para>
 /// </summary>
-public static class FrameRegistration
+public static partial class FrameRegistration
 {
     /// <summary>
     /// Minimum detected stars for a stable quad-invariant fit. Matches the matcher's internal

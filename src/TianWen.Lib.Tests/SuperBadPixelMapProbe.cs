@@ -397,7 +397,7 @@ namespace TianWen.Lib.Tests
                             }
                         }
                         using var registerLoop = await RegisterLoop.CreateAsync(
-                            reference.Stars, FrameRegistration.DefaultQuadStars, ct);
+                            reference.Stars, FrameRegistration.DefaultQuadStars, reference.Frame.Width, reference.Frame.Height, ct);
                         var transforms = new List<Matrix3x2> { Matrix3x2.Identity };
                         foreach (var a in analyzed)
                         {

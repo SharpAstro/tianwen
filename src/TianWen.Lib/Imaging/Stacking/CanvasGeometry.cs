@@ -59,6 +59,26 @@ internal static class CanvasGeometry
         return (canvasShift, outOriginX, outOriginY, outWidth, outHeight);
     }
 
+    /// <summary>The share of its picture that a frame at <paramref name="place"/> has in common with the reference, both of them <paramref name="width"/> by <paramref name="height"/>.</summary>
+    public static float ShareInCommon(Matrix3x2 place, int width, int height)
+    {
+        Span<Vector2> quad = [Vector2.Zero, new Vector2(width, 0f), new Vector2(width, height), new Vector2(0f, height)];
+        foreach (ref var corner in quad)
+        {
+            corner = Vector2.Transform(corner, place);
+        }
+        EnsureCwInCanvas(quad);
+        Span<(double X, double Y)> clip = [(quad[0].X, quad[0].Y), (quad[1].X, quad[1].Y), (quad[2].X, quad[2].Y), (quad[3].X, quad[3].Y)];
+        var common = ClipConvex<double>([(0d, 0d), (width, 0d), (width, height), (0d, height)], clip);
+        var twice = 0.0;
+        for (var i = 0; i < common.Count; i++)
+        {
+            var (a, b) = (common[i], common[(i + 1) % common.Count]);
+            twice += (a.X * b.Y) - (b.X * a.Y);
+        }
+        return (float)(Math.Abs(twice) / 2.0 / ((double)width * height));
+    }
+
     /// <summary>
     /// For each transform, computes the canvas-space AABB ("footprint") of
     /// the warped source rectangle. Also computes the convex intersection
