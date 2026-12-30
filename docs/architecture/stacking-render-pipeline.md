@@ -1169,7 +1169,7 @@ had taken 18 sessions from their own). `docs/known-limitations.md`, 2026-09-24.
 
 ### Which flat the lights take, and another program's finished masters (2026-12-29, #590, #682)
 
-**One order for the bake and the stack: filter, telescope, days, and only then gain and temperature** (`CalibrationResolver.FlatRank`,
+**One order for the bake and the stack: filter, telescope, days (more of them for another f-number), and only then gain and temperature** (`CalibrationResolver.FlatRank`,
 asked by `CalibrationResolver.BestFlat` and `StackCalibration.BestFlat`). A flat says what dust and shading lay before the sensor; the
 days between it and the lights are what the dust had time to do, and its temperature says nothing about either. Until then the stack
 charged a flat ten a degree and one a YEAR, so a cold flat of another season went before the night's own, shot with the cooler off. Worked
