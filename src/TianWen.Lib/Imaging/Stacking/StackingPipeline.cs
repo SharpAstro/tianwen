@@ -570,6 +570,15 @@ public sealed partial class StackingPipeline(
                     System.IO.Path.GetFileName(sample.Path));
             }
         }
+        // Where they are all there is, no other group says what became of the run: it would end having made nothing, and why would stand in the log alone.
+        if (plan.SubGroups.Count == 0)
+        {
+            foreach (var tooSmall in tinySubGroups)
+            {
+                yield return new GroupResult(tooSmall.Slug, tooSmall.Frames.Count, FramesMatched: 0, Result: null, MasterFitsPath: null, PreviewPngPath: null, Elapsed: TimeSpan.Zero,
+                    SkipReason: $"{StackCalibration.GroupTooSmallWords}, and it has {tooSmall.Frames.Count}");
+            }
+        }
 
         // Each group's share of the run, weighed by its lights, so a bar over the whole run goes on moving through every group after the first.
         var plannedLights = plan.SubGroups.Sum(static group => group.Frames.Count);

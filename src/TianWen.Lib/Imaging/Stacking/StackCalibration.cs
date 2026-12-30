@@ -125,6 +125,9 @@ internal static class StackCalibration
     /// <summary>A lights group below this many frames is left out of the stack: a ghost of header drift, not a group.</summary>
     public const int MinSubGroupFrames = 4;
 
+    /// <summary>What a lights group below <see cref="MinSubGroupFrames"/> lacks, in words.</summary>
+    public static readonly string GroupTooSmallWords = $"a group needs {MinSubGroupFrames} or more lights";
+
     /// <summary>
     /// Every set of a capture there can be a master of, by kind: what <see cref="StackingPipeline"/> and Calibrate's inspection both choose
     /// from, so the two cannot differ.

@@ -79,6 +79,9 @@ folder does not overrule its own word. Until then only the import page read the 
 A dataset bake's scan of the archive (`SessionDiscovery.ScanAsync`) is another one and reads the cards alone: a file that states no
 kind is in no bake, whatever its folder is called, so which frames a model was trained on does not change with a folder's name.
 
+**A group of fewer than four lights is left out** (`StackCalibration.MinSubGroupFrames`) with one line in the log, for beside a real group it is nearly always a frame or two whose cards drifted. Where no group is
+larger each is a result of the run with what it lacks (2026-12-31): until then the run ended in "0 integrated / 0 groups" and why stood in the log alone.
+
 **A master says what it was built from, and a stale one is built again (2026-12-22).** A master's file name says which
 configuration it serves, never which frames built it, so a cache asks the file (`MasterFrameBuilder.IsBuiltFrom`; `MasterSet.IsBuiltIn`):
 
