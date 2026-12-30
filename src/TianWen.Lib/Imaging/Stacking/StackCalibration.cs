@@ -388,7 +388,13 @@ internal static class StackCalibration
     public static int BestFlat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
     {
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
-        var lightRatio = FocalRatio.Of(lights[0]);
+        // Of all of them, as the days are: a group can hold two f-numbers, and its flat does not depend on which light the list starts with.
+        var lightRatios = new double?[lights.Count];
+        for (var i = 0; i < lights.Count; i++)
+        {
+            lightRatios[i] = FocalRatio.Of(lights[i]);
+        }
+
         var best = -1;
         var bestRank = default(CalibrationResolver.FlatRank);
         for (var i = 0; i < flats.Count; i++)
@@ -400,7 +406,14 @@ internal static class StackCalibration
             }
 
             var days = DaysFrom(flat, lights)?.Ranked;
-            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished, FocalRatio.Differ(FocalRatio.Of(flat.Frames[0]), lightRatio));
+            var flatRatio = FocalRatio.Of(flat.Frames[0]);
+            var atAnother = 0;
+            foreach (var ratio in lightRatios)
+            {
+                atAnother += FocalRatio.Differ(flatRatio, ratio) ? 1 : 0;
+            }
+
+            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished, (double)atAnother / lights.Count);
             var order = best < 0 ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && string.CompareOrdinal(flat.Key.Slug(), flats[best].Key.Slug()) < 0))
             {
@@ -410,6 +423,11 @@ internal static class StackCalibration
 
         return best;
     }
+
+    /// <summary>Whether <paramref name="flats"/> holds one at <paramref name="focalRatio"/> that the lights could take, through their telescope.</summary>
+    internal static bool HasFlatAt(IReadOnlyList<MasterSet> flats, MasterGroupKey lightKey, CalibrationResolver.CalTrain lightTrain, double focalRatio)
+        => flats.Any(flat => LiesOn(flat, lightKey) && !CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey) && flat.Train.TrainCompatibleWith(lightTrain)
+            && FocalRatio.Of(flat.Frames[0]) is { } own && !FocalRatio.Differ(own, focalRatio));
 
     // A flat of the lights' camera and frame size: it can be divided into them photosite by photosite.
     private static bool LiesOn(MasterSet flat, MasterGroupKey lightKey)
