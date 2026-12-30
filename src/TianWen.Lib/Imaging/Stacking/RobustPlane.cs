@@ -19,8 +19,12 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// </remarks>
 internal sealed class RobustPlane
 {
-    /// <summary>How far from the expected median the first step's, a later one's and a block's first is looked for, in robust sigmas: about two in a thousand are not there.</summary>
-    private const float AfterTheFirstStep = 0.35f, AfterALaterStep = 0.15f, FromBlockToBlock = 0.5f;
+    /// <summary>How far from the last block's median a block's first is looked for, in robust sigmas.</summary>
+    private const float FromBlockToBlock = 0.3f;
+
+    /// <summary>How far from the median before it each step's is, the plane moving less and less. Two in a hundred are not there, and twice as far would find nearly all of them, but
+    /// then half as many values again are sorted every time, which takes longer than to look again for those.</summary>
+    private static ReadOnlySpan<float> FromStepToStep => [0.3f, 0.12f, 0.08f, 0.06f, 0.06f];
 
     // What the last fit of each kind (LocalSky: of each place in the pattern) had for its values' median and deviation.
     private readonly (float Median, float Mad)[] _last;
@@ -67,7 +71,7 @@ internal sealed class RobustPlane
         Residuals(n, height, slopeX, slopeY);
 
         var near = 0f; // of the residuals, which the plane goes through the middle of
-        for (var step = 0; step < 5 && sigma > 0; step++)
+        for (var step = 0; step < FromStepToStep.Length && sigma > 0; step++)
         {
             Shares(n, 1.0 / (StatisticsHelper.BiweightReach * sigma));
             // Three sums in each: the shares by 1, dx, dy; the same by the residual; and by dx dx, dx dy, dy dy.
@@ -97,7 +101,7 @@ internal sealed class RobustPlane
             slopeY += by;
 
             Residuals(n, height, slopeX, slopeY);
-            (near, mad, sigma) = StatisticsHelper.RobustSigmaNear(off, near, mad, step == 0 ? AfterTheFirstStep : AfterALaterStep, _near);
+            (near, mad, sigma) = StatisticsHelper.RobustSigmaNear(off, near, mad, FromStepToStep[step], _near);
         }
         return ((float)height, (float)sigma);
     }
