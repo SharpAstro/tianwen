@@ -1,0 +1,23 @@
+// Each step of the arithmetic by itself, for 1024 by 1024 photosites spread over the frame: which one gives other bits than the processor?
+void put(int number, int at, float v) { sums[number * 1048576 + at] = v; }
+void main() {
+    int gx = int(gl_GlobalInvocationID.x), gy = int(gl_GlobalInvocationID.y);
+    if (gx >= 1024 || gy >= 1024) return;
+    int at = gy * 1024 + gx;
+    int x = gx * 47 % f.width, y = gy * 53 % f.height;
+    float across = float(x) * f.xx;
+    float down = float(y) * f.xy;
+    float both = across + down;
+    float px = landing(x, y, f.xx, f.xy, f.x0, 0.0, 0.0);
+    float py = landing(x, y, f.yx, f.yy, f.y0, 0.0, 0.0);
+    int place = ((y & 1) << 1) | (x & 1);
+    float among = amongBlocks(px, f.perPixelX, f.columns);
+    float s = skyAt(place, px, py);
+    float v = levelled(raw[y * f.width + x], f.subtract[place], f.multiply[place], s);
+    float dx = covered(px - f.halfP, px + f.halfP, firstCell(px - f.halfP));
+    float dy = covered(py - f.halfP, py + f.halfP, firstCell(py - f.halfP));
+    float area = dx * dy;
+    float weighted = v * area;
+    put(0, at, f.xx); put(1, at, f.x0); put(2, at, across); put(3, at, down); put(4, at, both); put(5, at, both + f.x0); put(6, at, px); put(7, at, py);
+    put(8, at, among); put(9, at, s); put(10, at, raw[y * f.width + x]); put(11, at, v); put(12, at, dx); put(13, at, dy); put(14, at, area); put(15, at, weighted); put(16, at, v * weighted);
+}

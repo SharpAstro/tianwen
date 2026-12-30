@@ -49,10 +49,11 @@ var sets = slots.Select(s => card.Set(s.Raw, s.Sky, sums, kept, tally, mask, slo
 var extra = card.NewSlot(10); double none = 0;
 card.Send(extra, c => card.Clear(c, extra.Times, sums, kept, slope, tally)); card.Wait(extra);
 var sendMask = card.ToSend(mask.Bytes); Put(MemoryMarshal.Cast<uint, float>(bad).ToArray(), sendMask); card.Send(extra, c => card.Copy(c, extra.Times, sendMask, mask)); card.Wait(extra);
+if (Environment.GetEnvironmentVariable("STEPS") == "1") { Steps(); return; }
 var (momentsWall, momentsCard) = Pass(moments);
 var fetch = card.ToFetch(sums.Bytes); var clock = Stopwatch.StartNew(); card.Send(extra, c => card.Copy(c, extra.Times, sums, fetch)); card.Wait(extra);
 var sumsBack = Get(fetch, 9 * cells); var fetched = clock.Elapsed.TotalMilliseconds;
-Console.WriteLine($"first pass, bit for bit: {Same(sumsBack, shared.Sums)} of {9 * cells} values the same");
+Console.WriteLine($"first pass, bit for bit: {Same(sumsBack, shared.Sums)} of {9 * cells} values the same; {Apart(sumsBack, shared.Sums)}");
 clock.Restart(); var slopes = Slopes(sumsBack); var sendSlope = card.ToSend(slope.Bytes); Put(slopes, sendSlope); card.Send(extra, c => card.Copy(c, extra.Times, sendSlope, slope)); card.Wait(extra); var sloped = clock.Elapsed.TotalMilliseconds;
 var (clippedWall, clippedCard) = Pass(clipped);
 var fetchKept = card.ToFetch(kept.Bytes); card.Send(extra, c => card.Copy(c, extra.Times, kept, fetchKept)); card.Wait(extra); var keptBack = Get(fetchKept, 6 * cells);
@@ -73,6 +74,39 @@ Console.WriteLine($"once: sums back {fetched:F0} ms, slopes {sloped:F0} ms");
     }
     foreach (var s in slots) { onCard += card.Wait(s.Slot); }
     return (wall.Elapsed.TotalMilliseconds, onCard);
+}
+
+// Every step of the arithmetic for a million photosites, on the card and here: at which step do the two part first, and what would give the card's bits?
+void Steps()
+{
+    const int Side = 1024, N = Side * Side; var program = card.Program(Compile("steps.comp")); var words = Words(1) with { CanvasW = Side, CanvasH = Side }; var s = slots[0];
+    Put(frames[1], s.From); Put(skies[1], s.SkyFrom); card.Send(s.Slot, c => { card.Copy(c, 40, s.SkyFrom, s.Sky); card.Frame(c, s.Slot.Times, program, sets[0], s.From, s.Raw, words); }); card.Wait(s.Slot);
+    var back = card.ToFetch(17 * (ulong)N * 4); card.Send(extra, c => card.Copy(c, extra.Times, sums, back)); card.Wait(extra); var got = Get(back, 17 * N); var f = Words(1);
+    string[] names = ["xx as sent", "x0 as sent", "x * xx", "y * xy", "their sum", "+ x0", "landing x", "landing y", "among blocks", "sky", "raw value", "levelled", "covered x", "covered y", "area", "weighted", "squared"];
+    var first = new long[17]; var same = new long[17]; var shown = 0; var guesses = new Dictionary<string, long>();
+    for (var at = 0; at < N; at++)
+    {
+        int gx = at % Side, gy = at / Side, x = gx * 47 % w, y = gy * 53 % h, place = ((y & 1) << 1) | (x & 1);
+        float across = x * f.XX, down = y * f.XY, both = across + down, px = landing(x, y, f.XX, f.XY, f.X0, 0f, 0f), py = landing(x, y, f.YX, f.YY, f.Y0, 0f, 0f);
+        float sky = SkyShared(skies[1], f, place, px, py), v = levelled(frames[1][y * w + x], 480f, new[] { f.Multiply.X, f.Multiply.Y, f.Multiply.Z, f.Multiply.W }[place], sky);
+        float dx = covered(px - HalfP, px + HalfP, firstCell(px - HalfP)), dy = covered(py - HalfP, py + HalfP, firstCell(py - HalfP)), area = dx * dy, weighted = v * area;
+        float[] mine = [f.XX, f.X0, across, down, both, both + f.X0, px, py, amongBlocks(px, f.PerPixelX, columns), sky, frames[1][y * w + x], v, dx, dy, area, weighted, v * weighted];
+        var found = false;
+        for (var k = 0; k < 17; k++)
+        {
+            var theirs = got[k * N + at]; if (BitConverter.SingleToInt32Bits(theirs) == BitConverter.SingleToInt32Bits(mine[k])) { same[k]++; continue; }
+            if (found) { continue; }
+            found = true; first[k]++;
+            if (shown++ < 6) { Console.WriteLine($"  x {x} y {y}: {names[k]} is {theirs:R} on the card and {mine[k]:R} here, {BitConverter.SingleToInt32Bits(theirs) - BitConverter.SingleToInt32Bits(mine[k])} steps of the last digit apart"); }
+        }
+        void Guess(string name, float value, int k) { if (BitConverter.SingleToInt32Bits(got[k * N + at]) == BitConverter.SingleToInt32Bits(value)) { guesses[name] = guesses.GetValueOrDefault(name) + 1; } }
+        Guess("their sum: as written", both, 4); Guess("their sum: x*xx merged into it", MathF.FusedMultiplyAdd(x, f.XX, down), 4); Guess("their sum: y*xy merged into it", MathF.FusedMultiplyAdd(y, f.XY, across), 4);
+        Guess("landing x: as written", px, 6); Guess("landing x: x*xx merged", MathF.FusedMultiplyAdd(x, f.XX, down) + f.X0, 6); Guess("landing x: y*xy merged", MathF.FusedMultiplyAdd(y, f.XY, across) + f.X0, 6);
+        Guess("landing x: offset first, both merged", MathF.FusedMultiplyAdd(x, f.XX, MathF.FusedMultiplyAdd(y, f.XY, f.X0)), 6); Guess("landing x: offset first, the other way", MathF.FusedMultiplyAdd(y, f.XY, MathF.FusedMultiplyAdd(x, f.XX, f.X0)), 6);
+        Guess("landing x: in double, rounded once", (float)((double)x * f.XX + (double)y * f.XY + f.X0), 6);
+    }
+    for (var k = 0; k < 17; k++) { Console.WriteLine($"{names[k],-14} the same {same[k],8} of {N}; the first to differ {first[k],8} times"); }
+    foreach (var (name, n) in guesses.OrderBy(g => g.Key, StringComparer.Ordinal)) { Console.WriteLine($"  the card's bits, {name}: {n} of {N}"); }
 }
 
 FrameWords Words(int i)
@@ -186,6 +220,17 @@ float[] Slopes(float[] s)
         }
     });
     return result;
+}
+
+static string Apart(float[] a, float[] b)
+{
+    long n = 0, first = -1, last = -1; var steps = new long[5]; double worst = 0;
+    for (var i = 0; i < a.Length; i++)
+    {
+        var d = Math.Abs((long)BitConverter.SingleToInt32Bits(a[i]) - BitConverter.SingleToInt32Bits(b[i])); if (d == 0) { continue; }
+        n++; if (first < 0) { first = i; } last = i; steps[d == 1 ? 0 : d <= 4 ? 1 : d <= 64 ? 2 : d <= 4096 ? 3 : 4]++; if (b[i] != 0) { worst = Math.Max(worst, Math.Abs((a[i] - b[i]) / b[i])); }
+    }
+    return n == 0 ? "none apart" : $"apart: from value {first} to {last}; by 1 step of the last digit {steps[0]}, 2 to 4 {steps[1]}, to 64 {steps[2]}, to 4096 {steps[3]}, more {steps[4]}; the most, as a part of the value, {worst:E1}";
 }
 
 static long Same(float[] a, float[] b) { long n = 0; for (var i = 0; i < a.Length; i++) { if (BitConverter.SingleToInt32Bits(a[i]) == BitConverter.SingleToInt32Bits(b[i])) { n++; } } return n; }
