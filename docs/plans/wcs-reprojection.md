@@ -1,6 +1,6 @@
 # WCS-Driven Image Reprojection (undistort + mosaic stitching)
 
-**Status: NOT STARTED.** Raised 2026-08-29, out of the [astropy-parity](astropy-parity.md) audit's
+**Status: P1 STARTED 2026-12-30 as `tianwen stack --mosaic` (see "A mosaic is one stack"); P0 NOT STARTED.** Raised 2026-08-29, out of the [astropy-parity](astropy-parity.md) audit's
 wide-angle-lens/large-mosaic discussion. `WCS.PixelToSky`/`SkyToPixel` (+ SIP) already exist as a
 validated pixel<->sky mapping, built for astrometry and cataloging, but nothing in the pipeline
 uses them *generatively*, to resample pixels. Two capabilities share this one plan because they
@@ -23,7 +23,82 @@ linear (SIP zeroed) -- straight lines stay straight, with no dependency on any o
 - Reuses `SipPolynomial.Apply` exactly as-is; the new code is the resampling loop + interpolation
   kernel, not the math.
 
+## A mosaic is one stack (`tianwen stack --mosaic`)
+
+Decided by the owner on 2026-12-30: a normal stack stays as it is, cropped to what every light reaches, and `--mosaic`
+takes in all lights and is cropped to the whole picture. This is P1 below in the stacker's own terms: the lights go
+straight onto one canvas, as in a stack, and no panel is stacked and resampled first.
+
+### Who lies where
+
+The owner's three steps. They keep the number of matches low, which would be half a million if each of a thousand
+lights were held against every other one.
+
+1. **Panels.** A light is matched against the panels found so far, first against the one that the light before it fell
+   into. One that shares most of its picture with a panel's first light belongs to it, by a normal registration; one that
+   fits none starts a panel. Object names play no part: N.I.N.A. writes "Target Panel 3", and one mosaic of the
+   owner's is filed under star names.
+2. **The centre.** The panels' first lights are matched with each other, and the panel that shares most with the others is the
+   mosaic's reference. What touches it is placed on it directly.
+3. **The rest** is placed through a neighbour that has a place, the one it shares most with first, and by its plate solution
+   where no neighbour has one: a panel may stand alone.
+
+So 1,000 lights in 20 panels take about 1,190 matches of a few milliseconds each, and 20 plate solutions.
+
+### The exact place needs the sky
+
+A light is flat and the sky is round. A shift, a turn and a scale, which is all that a normal registration finds, put a
+panel right where it meets its neighbour and leave its far edge off (calculated for a sensor of 3,008 px of 3.76 um, the panel fitted
+where the two overlap):
+
+| Focal length | Panels apart | In common | Worst star off |
+|---|---|---|---|
+| 135 mm | 2.4 degrees | 50 % | 7 px |
+| 135 mm | 3.8 degrees | 21 % | 15 px |
+| 250 mm | 2.0 degrees | 23 % | 4 px |
+| 400 mm | 1.3 degrees | 20 % | 2 px |
+| 800 mm | 0.65 degrees | 20 % | 0.5 px |
+
+So a panel's reference light is plate solved whether or not a neighbour places it. Its solution holds the lens's own
+bend as well (SIP), which is what registration has no model for (#454). The canvas is flat about the middle of the central panel (TAN), with
+that panel's scale and turn, so its plate solution is known before the first light is added.
+
+**A light is laid down in patches**, each with a shift, a turn, a scale and a shear of its own, so the drizzle keeps its
+arithmetic, on the processor and on a card. Patches of 128 px leave the worst pixel 0.02 px off at 135 mm and 7.6 degrees from the
+centre, and 0.07 px where the lens bends by 0.3 % as well; patches of 256 px 0.07 and 0.27. A normal stack is one patch, and stays the same to the bit.
+
+### Brightness and seams
+
+- **One scale.** A normal stack scales each light by its own sky, which holds where all of them show the same sky. In a mosaic a
+  panel full of nebula would come out darker for it. The scale is that of the stars two lights have in common; between panels that
+  do not touch, that of the catalogue's stars.
+- **Heights** come from the blocks that two panels share (`BlockSurface`, `LocalSky`), solved for all panels together. Today's rule gives each
+  light one height, the middle of its blocks, and says itself that sets of lights sharing under half of their blocks can leave an edge.
+- **A panel fades out towards its edge**, over what it shares with the next one, so that what is left of a difference makes no line.
+
+### Whom a light is judged by
+
+Its own panel. A count of stars or a sky's brightness says little about a light when the others show another part of the sky.
+
+### What comes out
+
+One master for the mosaic, its maps, and a crop to all that any light reached, with what none reached marked as absent. `STACKSEC`
+says "reached by any frame". A mosaic of 128 megapixels takes 15 GB as the drizzle works today; done in pieces, each with the lights that touch it,
+it fits a card too.
+
+### In this order
+
+| Step | What | Checked by |
+|---|---|---|
+| M1 | Panels, the centre and the way to each panel, from star lists | made-up mosaics whose places are known: a ring round a centre, a strip, a panel that stands alone |
+| M2 | The panels' plate solutions, the canvas, lights laid down in patches | stars of real lights against their place on the canvas; a normal stack to the bit |
+| M3 | One scale, heights, fading | a real stack cut into panels, against the whole one |
+| M4 | `--mosaic`: which lights belong to it, judging by panel, crop, maps, manifest, the workbench's setting | a made-up mosaic from files to master |
+| M5 | In pieces, on a card | the same picture as in one piece |
+
 ## P1: multi-frame reprojection onto a shared WCS (mosaic stitching)
+
+The general case, as it was written before "A mosaic is one stack" above, which is how the stacker does it.
 
 Goal: combine N frames with *different* pointings (the true wide-angle/mosaic case, not
 same-target stacking) onto one output canvas.
