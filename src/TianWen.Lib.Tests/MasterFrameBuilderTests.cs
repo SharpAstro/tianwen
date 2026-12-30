@@ -103,6 +103,49 @@ public class MasterFrameBuilderTests
         withoutTicks.ShouldBe(told, "the ticks change no pixel");
     }
 
+    /// <summary>
+    /// Pixels are combined eight at a time, and each gets the middle one of its sorted column: whatever the number of frames, at the end of a row that is no multiple of eight, and where a frame has
+    /// no value, which sorting puts first.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(7)]
+    [InlineData(30)]
+    [InlineData(51)]
+    public void EveryPixelIsTheMiddleOfItsSortedColumn(int count)
+    {
+        const int side = 83;
+        var random = new Random(count);
+        var frames = new List<Image>();
+        for (var f = 0; f < count; f++)
+        {
+            var pixels = new float[side * side];
+            foreach (ref var pixel in pixels.AsSpan())
+            {
+                pixel = random.Next(400) == 0 ? float.NaN : random.Next(30) + 700f;
+            }
+            frames.Add(MonoFrame(pixels, side: side));
+        }
+
+        var master = MasterFrameBuilder.BuildDarkMaster(frames);
+
+        var values = new float[count];
+        for (var y = 0; y < side; y++)
+        {
+            for (var x = 0; x < side; x++)
+            {
+                for (var f = 0; f < count; f++)
+                {
+                    values[f] = frames[f][0, y, x];
+                }
+                Array.Sort(values);
+                var expected = count % 2 == 1 ? values[count / 2] : 0.5f * (values[(count / 2) - 1] + values[count / 2]);
+                master[0, y, x].ShouldBe(expected, $"({x}, {y}) of {count} frames");
+            }
+        }
+    }
+
     [Fact]
     public void BuildBiasMaster_MedianAcrossOddNumberOfFrames_PicksMiddleValue()
     {
