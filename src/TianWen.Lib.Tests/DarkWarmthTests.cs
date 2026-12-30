@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -44,6 +45,44 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
         if (part != 1f)
         {
             Math.Abs(asItIs).ShouldBeGreaterThan(3f * Noise, "or this light shows nothing");
+        }
+    }
+
+    /// <summary>A row is corrected eight photosites at a time, and every one of them gets to the bit what it gets by itself: the cool ones, the warm ones among them, those without a value.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(64)]
+    [InlineData(1003)]
+    public void ARowIsItsPhotositesOneByOne(int width)
+    {
+        var random = new Random(17);
+        // Two classes that said nothing, one of them the warmest.
+        ImmutableArray<float> parts = [0.12f, 0.3f, 0.45f, float.NaN, 0.5f, 0.55f, 0.6f, 0.7f, 0.65f, 0.8f, float.NaN];
+        ImmutableArray<float> middles = [4f, 25f, 60f, 150f, 375f, 900f, 2300f, 5800f, 14_000f, 36_000f, 90_000f];
+        var has = new DarkWarmth.Reading(parts, middles, Spread: 6f, Middle: 300f);
+        var (own, off, over, to) = (new float[width], new float[width], new float[width], new float[width]);
+        for (var x = 0; x < width; x++)
+        {
+            off[x] = 500f + (30f * random.NextSingle());
+            own[x] = random.Next(40) == 0 ? float.NaN : 520f + (200f * random.NextSingle());
+            over[x] = random.Next(12) switch { 0 => float.NaN, 1 => -MathF.Exp(random.NextSingle() * 6f), 2 or 3 => MathF.Exp(random.NextSingle() * 13f), 4 => middles[random.Next(11)], _ => 12f * (random.NextSingle() - 0.5f) };
+            to[x] = own[x] - off[x];
+        }
+        var expected = to.ToArray();
+        for (var x = 0; x < width; x++)
+        {
+            if (float.IsFinite(over[x]))
+            {
+                expected[x] = Math.Max(0f, own[x] - off[x] + ((1f - has.At(over[x])) * 0.8f * over[x]) + 3f);
+            }
+        }
+
+        DarkWarmth.CorrectRow(to, own, off, over, pedestal: 3f, has, scale: 0.8f);
+
+        for (var x = 0; x < width; x++)
+        {
+            BitConverter.SingleToInt32Bits(to[x]).ShouldBe(BitConverter.SingleToInt32Bits(expected[x]), $"photosite {x}, {over[x]} over its neighbours: {to[x]} for {expected[x]}");
         }
     }
 
