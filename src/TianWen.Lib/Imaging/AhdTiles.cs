@@ -503,11 +503,12 @@ internal sealed class AhdTiles(float[,] mosaic, int[,] pattern, float redGain, f
         return (EverySecond.Even(first.AsVector128(), second.AsVector128()).AsVector(), EverySecond.Odd(first.AsVector128(), second.AsVector128()).AsVector());
     }
 
+    // Not a fused multiply and add: a program made for any x64 processor has none, and calls a function for each value.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector<float> LightOf(Vector<float> red, Vector<float> green, Vector<float> blue)
     {
         var (wR, wG, wB) = LumaWeighting.Rec709.Weights;
-        return Vector.FusedMultiplyAdd(new Vector<float>(wR), red, Vector.FusedMultiplyAdd(new Vector<float>(wG), green, new Vector<float>(wB) * blue));
+        return (new Vector<float>(wR) * red) + ((new Vector<float>(wG) * green) + (new Vector<float>(wB) * blue));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

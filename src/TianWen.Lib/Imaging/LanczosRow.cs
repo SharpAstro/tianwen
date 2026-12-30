@@ -102,8 +102,8 @@ internal static class LanczosRow
             var column = Vector.ConvertToSingle(new Vector<int>(x + done) + order);
             var placeX = Vector.MultiplyAddEstimate(m21, line, m11 * column) + m31;
             var placeY = Vector.MultiplyAddEstimate(m22, line, m12 * column) + m32;
-            var (floorX, floorY) = (Vector.Floor(placeX), Vector.Floor(placeY));
-            var (wholeX, wholeY) = (Vector.ConvertToInt32(floorX), Vector.ConvertToInt32(floorY));
+            // Cut off and not rounded down, which is the same from zero on, and what lies below it is no place for the lanes either way.
+            var (wholeX, wholeY) = (Vector.ConvertToInt32Native(placeX), Vector.ConvertToInt32Native(placeY));
             // All six pixels either way lie in the picture where none of these is below zero.
             if (Vector.LessThanAny((wholeX - two) | (lastX - wholeX) | (wholeY - two) | (lastY - wholeY), Vector<int>.Zero))
             {
@@ -114,8 +114,8 @@ internal static class LanczosRow
                 continue;
             }
 
-            WeightsOf(placeX - floorX, across);
-            WeightsOf(placeY - floorY, down);
+            WeightsOf(placeX - Vector.ConvertToSingle(wholeX), across);
+            WeightsOf(placeY - Vector.ConvertToSingle(wholeY), down);
             var first = ((wholeY[0] - 2) * width) + wholeX[0] - 2;
             var areBeside = Vector.EqualsAll(wholeX, new Vector<int>(wholeX[0]) + Vector<int>.Indices) && Vector.EqualsAll(wholeY, new Vector<int>(wholeY[0]));
             if (!areBeside)

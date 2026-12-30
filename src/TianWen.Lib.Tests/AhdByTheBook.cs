@@ -149,7 +149,7 @@ internal static class AhdByTheBook
     {
         var (r, g, b) = (planes[Red][y, x], planes[Green][y, x], planes[Blue][y, x]);
         var (wR, wG, wB) = LumaWeighting.Rec709.Weights;
-        return (MathF.FusedMultiplyAdd(wR, r, MathF.FusedMultiplyAdd(wG, g, wB * b)), r - g, b - g);
+        return ((wR * r) + ((wG * g) + (wB * b)), r - g, b - g);
     }
 
     private static float MeanRound(float[,] source, int[,] pattern, int y, int x, int colour)
