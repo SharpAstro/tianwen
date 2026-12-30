@@ -848,7 +848,7 @@ public partial class Image
         {
             var channel = new Channel(planes[c], default, minValue, maxValue, (byte)c);
             builder.Add(rented[c]
-                ? channel with { Buffer = new ChannelBuffer(planes[c], static array => Array2DPool<float>.Return(array)) }
+                ? channel with { Buffer = new ChannelBuffer(planes[c], ToThePool) }
                 : channel);
         }
         return builder.MoveToImmutable();

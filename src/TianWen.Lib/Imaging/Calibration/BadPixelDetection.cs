@@ -515,55 +515,118 @@ public static class BadPixelDetection
         {
             return image;
         }
-        var step = channels == 1 && image.ImageMeta.SensorType is SensorType.RGGB ? 2 : 1;
+        var step = StepOf(image);
         var planes = new float[channels][,];
-        Span<float> n = stackalloc float[24];
         for (var c = 0; c < channels; c++)
         {
             var src = image.GetChannelArray(c);
-            var plane = src.Copy();
-            var m = mask[c];
-            var noise = keepStars ? new BlockNoise(src, m) : null;
-            for (var y = 0; y < height; y++)
+            planes[c] = src.Copy();
+            Replace(src, planes[c], mask[c], step, keepStars ? new BlockNoise(src, mask[c]) : null);
+        }
+        return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    /// <summary>
+    /// <see cref="WithMaskedFromNeighbours"/> without a copy, for one who has <paramref name="image"/> alone and needs its defects again afterwards: they read as their neighbours until the
+    /// answer is disposed, which puts every value back.
+    /// </summary>
+    /// <param name="image">A calibrated frame, a mosaic or not. Nobody reads it, but through <see cref="HiddenDefects.Image"/>, until then.</param>
+    /// <param name="mask">The photosites known to be defective, a map per channel; null for none.</param>
+    internal static HiddenDefects Hide(Image image, BitMatrix[]? mask)
+        => mask is null || mask.Length != image.ChannelCount || !mask.Any(static m => m.Any()) ? new HiddenDefects(image) : new HiddenDefects(image, mask);
+
+    /// <summary>A frame whose known defects read as their neighbours for as long as this lives (<see cref="Hide"/>).</summary>
+    internal sealed class HiddenDefects : IDisposable
+    {
+        private readonly (float[,] Plane, BitMatrix Mask, float[] Own)[] _hidden;
+
+        internal HiddenDefects(Image image) => (Image, _hidden) = (image, []);
+
+        internal HiddenDefects(Image image, BitMatrix[] mask)
+        {
+            _hidden = new (float[,], BitMatrix, float[])[mask.Length];
+            for (var c = 0; c < mask.Length; c++)
             {
-                for (var x = m.NextSetBit(y, 0); x >= 0; x = m.NextSetBit(y, x + 1))
+                var plane = image.GetChannelArray(c);
+                var own = new List<float>();
+                for (var y = 0; y < image.Height; y++)
                 {
-                    if (noise is not null && OnAStar(src, m, noise, y, x) is { } star)
+                    for (var x = mask[c].NextSetBit(y, 0); x >= 0; x = mask[c].NextSetBit(y, x + 1))
                     {
-                        plane[y, x] = star;
-                        continue;
+                        own.Add(plane[y, x]);
                     }
-                    var count = 0;
-                    for (var ring = 1; ring <= 2 && count < 3; ring++)
+                }
+                _hidden[c] = (plane, mask[c], [.. own]);
+                Replace(plane, plane, mask[c], StepOf(image), noise: null);
+            }
+            // The same planes in a picture of its own: what one remembers of its samples (its stars, the levels of its colours) is not the other's.
+            Image = new Image([.. _hidden.Select(static each => each.Plane)], image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+        }
+
+        /// <summary>The frame without its defects; the very one that was given where the mask holds nothing.</summary>
+        public Image Image { get; }
+
+        public void Dispose()
+        {
+            foreach (var (plane, mask, own) in _hidden)
+            {
+                var next = 0;
+                for (var y = 0; y < plane.GetLength(0); y++)
+                {
+                    for (var x = mask.NextSetBit(y, 0); x >= 0; x = mask.NextSetBit(y, x + 1))
                     {
-                        count = 0;
-                        for (var dy = -ring; dy <= ring; dy++)
-                        {
-                            var ny = y + dy * step;
-                            if (ny < 0 || ny >= height)
-                            {
-                                continue;
-                            }
-                            for (var dx = -ring; dx <= ring; dx++)
-                            {
-                                var nx = x + dx * step;
-                                if ((dy == 0 && dx == 0) || nx < 0 || nx >= width || m[ny, nx] || !float.IsFinite(src[ny, nx]))
-                                {
-                                    continue;
-                                }
-                                n[count++] = src[ny, nx];
-                            }
-                        }
-                    }
-                    if (count > 0)
-                    {
-                        plane[y, x] = Middle(n[..count]);
+                        plane[y, x] = own[next++];
                     }
                 }
             }
-            planes[c] = plane;
         }
-        return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
+    }
+
+    // How far off the next photosite of the same colour is.
+    private static int StepOf(Image image) => image.ChannelCount == 1 && image.ImageMeta.SensorType is SensorType.RGGB ? 2 : 1;
+
+    // Every masked sample of `from` as its neighbours have it, written into `to`, which may be the same plane: a masked one is asked for nothing but itself.
+    private static void Replace(float[,] from, float[,] to, BitMatrix mask, int step, BlockNoise? noise)
+    {
+        var (height, width) = (from.GetLength(0), from.GetLength(1));
+        Span<float> n = stackalloc float[24];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = mask.NextSetBit(y, 0); x >= 0; x = mask.NextSetBit(y, x + 1))
+            {
+                if (noise is not null && OnAStar(from, mask, noise, y, x) is { } star)
+                {
+                    to[y, x] = star;
+                    continue;
+                }
+                var count = 0;
+                for (var ring = 1; ring <= 2 && count < 3; ring++)
+                {
+                    count = 0;
+                    for (var dy = -ring; dy <= ring; dy++)
+                    {
+                        var ny = y + dy * step;
+                        if (ny < 0 || ny >= height)
+                        {
+                            continue;
+                        }
+                        for (var dx = -ring; dx <= ring; dx++)
+                        {
+                            var nx = x + dx * step;
+                            if ((dy == 0 && dx == 0) || nx < 0 || nx >= width || mask[ny, nx] || !float.IsFinite(from[ny, nx]))
+                            {
+                                continue;
+                            }
+                            n[count++] = from[ny, nx];
+                        }
+                    }
+                }
+                if (count > 0)
+                {
+                    to[y, x] = Middle(n[..count]);
+                }
+            }
+        }
     }
 
     // The photosites beside a masked one stand out from their surroundings by more than so many noises, in the middle, where a star lies on it: twice what
