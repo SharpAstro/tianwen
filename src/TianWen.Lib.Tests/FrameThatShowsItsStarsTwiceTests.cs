@@ -13,7 +13,7 @@ namespace TianWen.Lib.Tests;
 public class FrameThatShowsItsStarsTwiceTests
 {
     // The first image has its share of the light, the second the rest, a few pixels off; either is found a third of a pixel off at most.
-    private static StarList Twice(StarList once, Vector2 by, float share = 0.5f)
+    internal static StarList Twice(StarList once, Vector2 by, float share = 0.5f)
     {
         var random = new Random(7);
         float Off() => (random.NextSingle() - 0.5f) * 0.6f;
