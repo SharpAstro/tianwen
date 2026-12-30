@@ -5,8 +5,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.Arm;
-using System.Runtime.Intrinsics.X86;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Stat;
@@ -437,7 +435,7 @@ internal static class SensorDroplets
     internal static void QuadsOf(Image light, ReadOnlySpan<float> levels, int row, Span<float> quads)
     {
         var column = 0;
-        if ((AdvSimd.Arm64.IsSupported || Sse.IsSupported) && levels[0] > 0f && levels[1] > 0f && levels[2] > 0f && levels[3] > 0f)
+        if (Vector128.IsHardwareAccelerated && levels[0] > 0f && levels[1] > 0f && levels[2] > 0f && levels[3] > 0f)
         {
             var plane = light.GetChannelArray(0);
             var upper = MemoryMarshal.CreateReadOnlySpan(ref plane[Quad * row, 0], light.Width);
@@ -467,9 +465,7 @@ internal static class SensorDroplets
         static (Vector128<float> Even, Vector128<float> Odd) Apart(ReadOnlySpan<float> eight)
         {
             var (some, others) = (Vector128.Create(eight), Vector128.Create(eight[Vector128<float>.Count..]));
-            return AdvSimd.Arm64.IsSupported
-                ? (AdvSimd.Arm64.UnzipEven(some, others), AdvSimd.Arm64.UnzipOdd(some, others))
-                : (Sse.Shuffle(some, others, 0b10_00_10_00), Sse.Shuffle(some, others, 0b11_01_11_01));
+            return (EverySecond.Even(some, others), EverySecond.Odd(some, others));
         }
     }
 

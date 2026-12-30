@@ -984,42 +984,85 @@ public static class BadPixelDetection
     internal static float[,] ExcessOverNeighbours(float[,] data, int yStart, int xStart, int step, int latH, int latW)
     {
         var excess = new float[latH, latW];
-        Span<float> n = stackalloc float[8];
-        for (var ly = 0; ly < latH; ly++)
+        // Away from the edges all eight are there, and eight pixels are done at once wherever they and their neighbours have a value.
+        var network = new MedianNetwork(8);
+        ParallelFor.RunBands(latH, (from, to) =>
         {
-            for (var lx = 0; lx < latW; lx++)
+            Span<float> n = stackalloc float[8];
+            for (var ly = from; ly < to; ly++)
             {
-                var v = data[yStart + ly * step, xStart + lx * step];
-                var count = 0;
-                for (var dy = -1; dy <= 1; dy++)
+                for (var lx = 0; lx < latW;)
                 {
-                    var ny = Mirror(ly + dy, latH);
-                    for (var dx = -1; dx <= 1; dx++)
+                    if (step <= 2 && ly > 0 && lx > 0 && ly < latH - 1 && lx + Vector256<float>.Count < latW && ExcessOfEight(ly, lx))
                     {
-                        var nx = Mirror(lx + dx, latW);
-                        if ((dy == 0 && dx == 0) || (ny == ly && nx == lx))
-                        {
-                            continue;
-                        }
-                        var u = data[yStart + ny * step, xStart + nx * step];
-                        if (float.IsFinite(u))
-                        {
-                            n[count++] = u;
-                        }
+                        lx += Vector256<float>.Count;
+                        continue;
+                    }
+                    excess[ly, lx] = ExcessOf(ly, lx, n);
+                    lx++;
+                }
+            }
+        });
+        return excess;
+
+        bool ExcessOfEight(int ly, int lx)
+        {
+            Span<Vector256<float>> beside = stackalloc Vector256<float>[8];
+            var its = Eight(ly, lx);
+            var finite = Vector256.Equals(its - its, Vector256<float>.Zero);
+            for (var i = 0; i < beside.Length; i++)
+            {
+                // Those about a pixel, row by row, itself left out.
+                var at = i < 4 ? i : i + 1;
+                var one = Eight(ly + (at / 3) - 1, lx + (at % 3) - 1);
+                finite &= Vector256.Equals(one - one, Vector256<float>.Zero);
+                beside[i] = one;
+            }
+            if (!Vector256.EqualsAll(finite.AsInt32(), Vector256<int>.AllBitsSet))
+            {
+                return false;
+            }
+            (its - network.Of(beside)).StoreUnsafe(ref excess[ly, lx]);
+            return true;
+        }
+
+        // Eight pixels of the lattice in a row.
+        Vector256<float> Eight(int ly, int lx)
+        {
+            ref var first = ref data[yStart + (ly * step), xStart + (lx * step)];
+            return step == 1 ? Vector256.LoadUnsafe(ref first) : EverySecond.Eight(ref first);
+        }
+
+        float ExcessOf(int ly, int lx, Span<float> n)
+        {
+            var v = data[yStart + ly * step, xStart + lx * step];
+            var count = 0;
+            for (var dy = -1; dy <= 1; dy++)
+            {
+                var ny = Mirror(ly + dy, latH);
+                for (var dx = -1; dx <= 1; dx++)
+                {
+                    var nx = Mirror(lx + dx, latW);
+                    if ((dy == 0 && dx == 0) || (ny == ly && nx == lx))
+                    {
+                        continue;
+                    }
+                    var u = data[yStart + ny * step, xStart + nx * step];
+                    if (float.IsFinite(u))
+                    {
+                        n[count++] = u;
                     }
                 }
-                if (!float.IsFinite(v) || count == 0)
-                {
-                    excess[ly, lx] = float.NaN;
-                    continue;
-                }
-                var some = n[..count];
-                some.Sort();
-                var median = (count & 1) == 1 ? some[count / 2] : 0.5f * (some[(count / 2) - 1] + some[count / 2]);
-                excess[ly, lx] = v - median;
             }
+            if (!float.IsFinite(v) || count == 0)
+            {
+                return float.NaN;
+            }
+            var some = n[..count];
+            some.Sort();
+            var median = (count & 1) == 1 ? some[count / 2] : 0.5f * (some[(count / 2) - 1] + some[count / 2]);
+            return v - median;
         }
-        return excess;
 
         // About the edge sample, never repeating it; a lattice one pixel wide has nothing to mirror to.
         static int Mirror(int i, int length)

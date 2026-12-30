@@ -226,7 +226,7 @@ public partial class Image
                     {
                         var raw = step == 1
                             ? Vector128.LoadUnsafe(ref rowOrigin, (nuint)w)
-                            : EvenLanes(Vector128.LoadUnsafe(ref rowOrigin, (nuint)w), Vector128.LoadUnsafe(ref rowOrigin, (nuint)(w + 4)));
+                            : EverySecond.Even(Vector128.LoadUnsafe(ref rowOrigin, (nuint)w), Vector128.LoadUnsafe(ref rowOrigin, (nuint)(w + 4)));
                         var value = raw * vScale;
 
                         var first = value - vPedestal;
@@ -492,7 +492,7 @@ public partial class Image
                     {
                         var raw = step == 1
                             ? Vector128.LoadUnsafe(ref rowOrigin, (nuint)w)
-                            : EvenLanes(Vector128.LoadUnsafe(ref rowOrigin, (nuint)w), Vector128.LoadUnsafe(ref rowOrigin, (nuint)(w + 4)));
+                            : EverySecond.Even(Vector128.LoadUnsafe(ref rowOrigin, (nuint)w), Vector128.LoadUnsafe(ref rowOrigin, (nuint)(w + 4)));
                         var value = raw * vScale;
 
                         var first = value - vPedestal;
@@ -611,15 +611,6 @@ public partial class Image
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> BinIndices(Vector128<float> value, Vector128<float> maxBin)
         => Vector128.ConvertToInt32(Vector128.Min(Vector128.Max(Vector128.Round(value), Vector128<float>.Zero), maxBin));
-
-    // Lanes 0 and 2 of each vector, in order: the samples at w, w + 2, w + 4 and w + 6 of eight contiguous
-    // ones, which is a CFA colour's next four photosites along its row. UZP1 on Arm, SHUFPS on x86; Traverse
-    // only calls this where one of the two exists.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> EvenLanes(Vector128<float> lower, Vector128<float> upper)
-        => AdvSimd.Arm64.IsSupported
-            ? AdvSimd.Arm64.UnzipEven(lower, upper)
-            : Sse.Shuffle(lower, upper, 0b10_00_10_00);
 
     // The increments for the lanes `lanes` selects: a histogram is a scatter, so these stay scalar. The one
     // place both walks bin a vector, so Traverse and WalkBand cannot bin differently.
