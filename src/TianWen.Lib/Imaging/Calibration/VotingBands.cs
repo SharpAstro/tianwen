@@ -41,8 +41,11 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
 
     private void Cast(int from, int to)
     {
+        var words = ResidualRow.WordsOf(_width);
         using var rented = ScratchMemory.Rent<float>(HeldRows * Side * _width);
-        var residuals = rented.AsSpan();
+        using var marks = ScratchMemory.Rent<ulong>(HeldRows * Side * ResidualRow.Marks * words);
+        using var peaks = ScratchMemory.Rent<float>(HeldRows * Side * words);
+        var residuals = new HeldResiduals(rented.AsSpan(), marks.AsSpan(), peaks.AsSpan(), _width);
         var (grain, bars) = (new float[HeldRows * _across], new float[_across]);
         for (var row = Math.Max(0, from - 1); row <= Math.Min(_down - 1, to); row++)
         {
@@ -60,20 +63,30 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
     }
 
     // The residuals of the photosites in a row of blocks, and how many times the frame's own the grain of each block is, 0 for one that is as quiet.
-    private void Read(int blocks, bool isOwn, Span<float> residuals, Span<float> grain)
+    private void Read(int blocks, bool isOwn, HeldResiduals residuals, Span<float> grain)
     {
         var (numbers, quiet) = (new int[_across], new int[_across]);
+        // Whether a row's values are all numbers, for the last eight of them that were asked.
+        Span<bool> areNumbers = stackalloc bool[8];
+        var asked = Math.Max(0, (blocks * Side) - step);
         for (var y = blocks * Side; y < Math.Min(_height, (blocks + 1) * Side); y++)
         {
             // The border of `step` px has no full neighbourhood and never votes (and so is never flagged).
-            var own = RowOf(residuals, y);
+            var held = residuals.Row(y);
+            var own = held.Residuals;
             own.Fill(float.NaN);
             if (y < step || y >= _height - step)
             {
+                held.Mark();
                 continue;
             }
+            for (; asked <= y + step; asked++)
+            {
+                areNumbers[asked % areNumbers.Length] = NeighbourResiduals.AreNumbers(Row(asked));
+            }
             var subplane = (y % step) * step;
-            if (NeighbourResiduals.OfRow(Row(y - step), Row(y), Row(y + step), step, grains[subplane], grains[subplane + step - 1], own) && isOwn)
+            var allAre = areNumbers[(y - step) % areNumbers.Length] && areNumbers[y % areNumbers.Length] && areNumbers[(y + step) % areNumbers.Length];
+            if (NeighbourResiduals.OfRow(Row(y - step), Row(y), Row(y + step), step, grains[subplane], grains[subplane + step - 1], own, allAre) && isOwn)
             {
                 // A non-finite pixel is unusable by definition and counts as an outlier.
                 var row = Row(y);
@@ -86,6 +99,7 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
                     }
                 }
             }
+            held.Mark();
             Count(own, numbers, quiet);
         }
         for (var block = 0; block < _across; block++)
@@ -97,13 +111,13 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
     }
 
     // The residuals are in weak bars, so dark sky's middle one stands at 1 / (1.4826 * WeakOutlierSigma), on every lattice of a mosaic alike.
-    private float GrainOf(int blocks, int block, ReadOnlySpan<float> residuals)
+    private float GrainOf(int blocks, int block, HeldResiduals residuals)
     {
         Span<float> some = stackalloc float[Side * Side];
         var count = 0;
         for (var y = blocks * Side; y < Math.Min(_height, (blocks + 1) * Side); y++)
         {
-            foreach (var residual in residuals.Slice((y % (HeldRows * Side) * _width) + (block * Side), Math.Min(_width - (block * Side), Side)))
+            foreach (var residual in residuals.Row(y).Residuals.Slice(block * Side, Math.Min(_width - (block * Side), Side)))
             {
                 some[count] = MathF.Abs(residual);
                 count += some[count] < float.PositiveInfinity ? 1 : 0;
@@ -142,7 +156,7 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
 
     // The votes of a row of blocks, with each bar raised by the grain round the photosite, of the block and of those round it the greatest: an outlier votes where it stands ALONE in this frame
     // (BadPixelAccumulator.Beside), a strong one for both.
-    private void Vote(int blocks, ReadOnlySpan<float> residuals, ReadOnlySpan<float> grain, Span<float> bars)
+    private void Vote(int blocks, HeldResiduals residuals, ReadOnlySpan<float> grain, Span<float> bars)
     {
         for (var block = 0; block < _across; block++)
         {
@@ -159,14 +173,26 @@ internal sealed class VotingBands(float[,] data, int step, SubplaneGrain[] grain
         for (var y = Math.Max(step, blocks * Side); y < Math.Min(_height - step, (blocks + 1) * Side); y++)
         {
             var (even, odd) = ((y % step) * step, ((y % step) * step) + step - 1);
-            NeighbourResiduals.VotesOfRow(RowOf(residuals, y - 1), RowOf(residuals, y), RowOf(residuals, y + 1), step, bars,
+            NeighbourResiduals.VotesOfRow(residuals.Row(y - 1), residuals.Row(y), residuals.Row(y + 1), step, bars,
                 (grains[even].Bar, deltas[even]), (grains[odd].Bar, deltas[odd]), strong.RowWords(y), weak.RowWords(y));
         }
     }
 
     private ReadOnlySpan<float> Row(int y) => MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], _width);
 
-    private Span<float> RowOf(Span<float> residuals, int y) => residuals.Slice(y % (HeldRows * Side) * _width, _width);
+    // The residuals of the last three rows of blocks, and their marks: a row's place is that of the row three blocks above it.
+    private readonly ref struct HeldResiduals(Span<float> residuals, Span<ulong> marks, Span<float> peaks, int width)
+    {
+        private readonly Span<float> _residuals = residuals;
+        private readonly Span<ulong> _marks = marks;
+        private readonly Span<float> _peaks = peaks;
+        private readonly int _width = width;
+        private readonly int _words = ResidualRow.WordsOf(width);
 
-    private ReadOnlySpan<float> RowOf(ReadOnlySpan<float> residuals, int y) => residuals.Slice(y % (HeldRows * Side) * _width, _width);
+        public ResidualRow Row(int y)
+        {
+            var at = y % (HeldRows * Side);
+            return new ResidualRow(_residuals.Slice(at * _width, _width), _marks.Slice(at * ResidualRow.Marks * _words, ResidualRow.Marks * _words), _peaks.Slice(at * _words, _words));
+        }
+    }
 }
