@@ -37,6 +37,13 @@ namespace TianWen.Lib.Imaging.Stacking
             None,
             TooFewStars,
             NoQuadFit,
+
+            /// <summary>A further try with more stars found where the frame lies, and it shares less than <see cref="FrameRegistration.LeastInCommon"/> of its picture with the
+            /// reference (<see cref="Attempt.FarOff"/>).</summary>
+            TooLittleInCommon,
+
+            /// <summary>It found no place, for it shows every star twice: the telescope moved while it was exposed (<see cref="Attempt.TwiceBy"/>).</summary>
+            StarsTwice,
         }
 
         /// <summary>
@@ -56,20 +63,38 @@ namespace TianWen.Lib.Imaging.Stacking
             float RefineTy,
             float RefineRmsPx,
             int RefineMatchedPairs,
-            int RefineUnmovedDropped);
+            int RefineUnmovedDropped)
+        {
+            /// <summary>How many of the brightest stars formed the shapes that placed the frame.</summary>
+            public int QuadStars { get; init; }
+
+            /// <summary>The share of its picture that the frame has in common with the reference; NaN where no place was found.</summary>
+            public float InCommon { get; init; } = float.NaN;
+
+            /// <summary>Where a frame lies that is left out for <see cref="SkipCause.TooLittleInCommon"/>; null for every other one.</summary>
+            public Matrix3x2? FarOff { get; init; }
+
+            /// <summary>How far apart a frame shows the two images of each star (<see cref="FrameRegistration.TwiceBy"/>); null where it shows them once. One with a place keeps it: the second image is the
+            /// fainter one by far, or it would have found none.</summary>
+            public Vector2? TwiceBy { get; init; }
+        }
 
         private readonly SortedStarList _referenceSorted;
         private readonly int _quadStars;
+        private readonly int _width;
+        private readonly int _height;
         private readonly List<int> _censusStars = [];
         private readonly List<int> _censusQuads = [];
         private readonly List<float> _censusHfd = [];
         private readonly List<float> _censusEcc = [];
 
-        private RegisterLoop(SortedStarList referenceSorted, int referenceQuadCount, int quadStars)
+        private RegisterLoop(SortedStarList referenceSorted, int referenceQuadCount, int quadStars, int width, int height)
         {
             _referenceSorted = referenceSorted;
             ReferenceQuadCount = referenceQuadCount;
             _quadStars = quadStars;
+            _width = width;
+            _height = height;
         }
 
         /// <summary>
@@ -77,11 +102,16 @@ namespace TianWen.Lib.Imaging.Stacking
         /// so the counts are reportable before the first frame and the per-frame matcher reuses the
         /// memoised quad build.
         /// </summary>
-        public static async Task<RegisterLoop> CreateAsync(StarList referenceStars, int quadStars, CancellationToken cancellationToken = default)
+        /// <param name="referenceStars">The reference's stars.</param>
+        /// <param name="quadStars">How many of the brightest form the shapes of the first try.</param>
+        /// <param name="width">The frames' width, the reference's and every other one's.</param>
+        /// <param name="height">Their height.</param>
+        /// <param name="cancellationToken">Cancellation.</param>
+        public static async Task<RegisterLoop> CreateAsync(StarList referenceStars, int quadStars, int width, int height, CancellationToken cancellationToken = default)
         {
             var referenceSorted = new SortedStarList(referenceStars);
             var referenceQuads = await referenceSorted.FindQuadsAsync(maxStars: quadStars, cancellationToken: cancellationToken);
-            return new RegisterLoop(referenceSorted, referenceQuads.Count, quadStars);
+            return new RegisterLoop(referenceSorted, referenceQuads.Count, quadStars, width, height);
         }
 
         /// <summary>Stars in the reference's sorted list (the "reference stars=" both consumers log).</summary>
@@ -96,6 +126,18 @@ namespace TianWen.Lib.Imaging.Stacking
         /// <summary>Frames whose quads matched at no rung of the tolerance ladder.</summary>
         public int SkippedNoQuadFit { get; private set; }
 
+        /// <summary>Frames that a further try placed, with too little in common with the reference (<see cref="SkipCause.TooLittleInCommon"/>).</summary>
+        public int SkippedTooLittleInCommon { get; private set; }
+
+        /// <summary>Frames that found no place because they show their stars twice (<see cref="SkipCause.StarsTwice"/>).</summary>
+        public int SkippedStarsTwice { get; private set; }
+
+        /// <summary>All frames that were left out.</summary>
+        public int Skipped => SkippedTooFewStars + SkippedNoQuadFit + SkippedTooLittleInCommon + SkippedStarsTwice;
+
+        /// <summary>How many were left out for what, in the words of a log line.</summary>
+        public string SkippedFor => $"{SkippedTooFewStars} too-few-stars, {SkippedNoQuadFit} no-quad-fit, {SkippedTooLittleInCommon} too-little-in-common, {SkippedStarsTwice} stars-twice";
+
         /// <summary>
         /// Contributes the reference frame to the census without registering it (its transform is
         /// identity by definition, so it never goes through <see cref="RegisterAsync"/>).
@@ -107,7 +149,11 @@ namespace TianWen.Lib.Imaging.Stacking
             _censusEcc.Add(referenceMetrics.MedianEllipticity);
         }
 
-        /// <summary>Registers one frame's detected stars against the reference.</summary>
+        /// <summary>
+        /// Registers one frame's detected stars against the reference. A frame that the brightest stars do not place is tried again with more of them
+        /// (<see cref="FrameRegistration.MoreQuadStars"/>): it may share so little sky with the reference that its brightest stars are others. A frame whose first match its stars bear
+        /// out (<see cref="FrameRegistration.IsBorneOut"/>) keeps exactly the transform it had before there were further tries.
+        /// </summary>
         public async Task<Attempt> RegisterAsync(StarList stars, FrameMetrics metrics, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -122,11 +168,37 @@ namespace TianWen.Lib.Imaging.Stacking
             using var lightSorted = new SortedStarList(stars);
             var lightQuads = await lightSorted.FindQuadsAsync(maxStars: _quadStars, cancellationToken: cancellationToken);
             _censusQuads.Add(lightQuads.Count);
-            var (solution, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, _quadStars);
+            var quadStars = _quadStars;
+            var (solution, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, quadStars);
+            if (solution is { } first && !FrameRegistration.IsBorneOut(lightSorted, _referenceSorted, first, _width, _height))
+            {
+                solution = FrameRegistration.KeepsItsSize(first) ? FrameRegistration.Confirm(lightSorted, _referenceSorted, first, _width, _height) : null;
+            }
+            foreach (var more in FrameRegistration.MoreQuadStars)
+            {
+                // Where neither list has more stars than the last try took, a further one would form the same shapes.
+                if (solution is not null || quadStars >= Math.Max(lightSorted.Count, _referenceSorted.Count))
+                {
+                    break;
+                }
+                if (more <= quadStars)
+                {
+                    continue;
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                quadStars = more;
+                (var match, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, quadStars);
+                solution = match is { } found ? FrameRegistration.Confirm(lightSorted, _referenceSorted, found, _width, _height) : null;
+            }
+            var twiceBy = FrameRegistration.TwiceBy(stars);
             if (solution is null)
             {
-                SkippedNoQuadFit++;
-                return new Attempt(null, SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0);
+                var twice = twiceBy is not null;
+                (SkippedStarsTwice, SkippedNoQuadFit) = twice ? (SkippedStarsTwice + 1, SkippedNoQuadFit) : (SkippedStarsTwice, SkippedNoQuadFit + 1);
+                return new Attempt(null, twice ? SkipCause.StarsTwice : SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0)
+                {
+                    TwiceBy = twiceBy,
+                };
             }
             // Rigid (rotation + isotropic scale + translation) refinement on top of the bulk quad
             // fit -- closes the sub-pixel residual the fingerprint match averages away, which
@@ -137,7 +209,21 @@ namespace TianWen.Lib.Imaging.Stacking
             // calibration left the defects in (RegistrationRefiner's remarks have the numbers).
             var (refined, scale, rotationDeg, tx, ty, refineRmsPx, matchedPairs, unmovedDropped) =
                 RegistrationRefiner.RefineRigid(lightSorted, _referenceSorted, solution.Value);
-            return new Attempt(refined, SkipCause.None, lightQuads.Count, quadTolerance, matchRmsPx, scale, rotationDeg, tx, ty, refineRmsPx, matchedPairs, unmovedDropped);
+            var inCommon = CanvasGeometry.ShareInCommon(refined, _width, _height);
+            // The area every frame reaches is what a stack is cropped to, so a frame far off would cost it more than it brings. The first try's are taken as ever.
+            var farOff = quadStars > _quadStars && inCommon < FrameRegistration.LeastInCommon;
+            if (farOff)
+            {
+                SkippedTooLittleInCommon++;
+            }
+            return new Attempt(farOff ? null : refined, farOff ? SkipCause.TooLittleInCommon : SkipCause.None, lightQuads.Count, quadTolerance, matchRmsPx, scale, rotationDeg, tx, ty,
+                refineRmsPx, matchedPairs, unmovedDropped)
+            {
+                QuadStars = quadStars,
+                InCommon = inCommon,
+                FarOff = farOff ? refined : null,
+                TwiceBy = twiceBy,
+            };
         }
 
         /// <summary>The census over every frame this loop saw, in the order it saw them.</summary>

@@ -69,10 +69,11 @@ public static class DatasetSessionLedger
     /// droplets, and four had a sky to be seen jumping. 11 (2026-12-28, #455): a light loses as much of its dark's unevenness as it has (<see cref="Calibration.DarkWarmth"/>),
     /// so a night colder or warmer than its dark has no pits or dots of it and every master less of the dark's own noise; sessions of recipes 5 to 10 are kept.
     /// 12 (2026-12-30): a drizzle's arithmetic is the one a graphics card repeats to the bit (<see cref="Stacking.DrizzleMath"/>), which moves last digits and one contribution in a hundred million over the
-    /// line between left out and kept; sessions of recipes 5 to 11 are kept. An entry adopted from a PSF record says 5 whatever recipe made its session.
+    /// line between left out and kept; sessions of recipes 5 to 11 are kept. 13 (2026-12-30): a sub that its brightest stars did not place is tried again with more of them, and taken where it shares a
+    /// third of its picture with the reference (<see cref="Stacking.FrameRegistration.MoreQuadStars"/>); sessions of recipes 5 to 12 are kept. An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 12; // the drizzle's arithmetic (DrizzleMath)
+    public const int RecipeVersion = 13; // a second try for a sub whose brightest stars found no fit (FrameRegistration.MoreQuadStars)
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

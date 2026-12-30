@@ -155,6 +155,9 @@ internal static class RegistrationRefiner
         return best;
     }
 
+    /// <summary>How many of the frame's stars have one of the reference's <paramref name="within"/> them once the frame lies at <paramref name="place"/>, without those fixed to the sensor.</summary>
+    internal static int CountMet(SortedStarList lightStars, SortedStarList referenceStars, Matrix3x2 place, float within) => Pair(lightStars, referenceStars, place, within).Matched;
+
     /// <summary>
     /// Returns <paramref name="bulkAffine"/> shifted by the median
     /// (dx, dy) residual between the frame's stars (after warp by

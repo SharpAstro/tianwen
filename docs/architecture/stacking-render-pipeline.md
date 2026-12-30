@@ -114,6 +114,56 @@ width, so a master's width is its subs' plus the kernel's plus any misregistrati
 The measurements behind each clause: `docs/plans/deconvolver-training.md`, E2.10a "the third finding
 placed" and R1; the traps: `docs/known-limitations.md`.
 
+**A light that its hundred brightest stars do not place is tried again with 300 and then 1,000 of them**
+(`FrameRegistration.MoreQuadStars`, 2026-12-30, #1543). A quad is known again only where all four of its stars
+are among the brightest of both frames, and two frames that share a fifth of their sky have few of the
+hundred brightest in common. Of 400 made-up pairs each (turned any way, a quarter of the faint stars missed by
+one of the two, a tenth of the stars false) so many were placed, by the first try and by all three:
+
+| Stars a frame | 30 % of the picture in common | 20 % | 15 % | 10 % |
+|---|---|---|---|---|
+| 150 | 47, 118 | 15, 51 | 7, 18 | 4, 10 |
+| 400 | 351, 366 | 226, 257 | 110, 131 | 34, 44 |
+| 1,200 | 355, 400 | 219, 386 | 110, 330 | 40, 180 |
+| 3,000 | 353, 400 | 228, 397 | 112, 378 | 34, 276 |
+
+- **Not 1,000 from the start.** The fainter stars are the ones that differ from frame to frame, and there is a
+  night on which 500 of them placed nothing (`FrameRegistration.DefaultQuadStars`).
+- **What is found is held against every star of the frame**, since more stars make more quads that look alike: at
+  least eight stars, and at least a fifth of those that lie on both frames, meet one of the reference's within
+  2 px. Of 7,596 matches of such pairs the 7,565 right ones met 64 % of them or more, the 31 wrong ones under
+  eight stars or 2 %. The limit lies low because a real frame has fewer to meet: warm photosites, a lens that
+  bends its corners.
+- **The first try is held against it too** (`FrameRegistration.IsBorneOut`): alone it placed 60 of 8,358 pairs 12
+  to 210 px off, by its loosest tolerance and a handful of quads, and such a light went into the stack. A match
+  that enough stars bear out, and that another round of the fit does not change, keeps exactly the transform it
+  had. Any other is fitted until no more stars meet (`Confirm`, which also wants the camera's scale, to a
+  hundredth), and is given up where that does not bear it out either.
+- **Such a light is stacked where it shares a third of its picture with the reference**
+  (`FrameRegistration.LeastInCommon`). A stack is cropped to what every light reaches, so one that is far off
+  would cost the picture more than it brings. It is left out as `SkippedTooLittleInCommon`, and the log says how
+  much it shares and where it lies. The first try's lights are taken however little they share, as ever.
+- **A match that draws the whole frame together is no place** (`FrameRegistration.KeepsItsSize`): once in those
+  pairs the affine put every star of a frame onto one star of the reference.
+- **A light that shows its stars twice says so** (`FrameRegistration.TwiceBy`). Where the telescope moved while a light was
+  exposed, the nearest star to each is its own second image. Where the two are about as bright, none of its shapes is one of
+  the reference's, however many stars are asked, and it is left out as `SkippedStarsTwice`: right so, for it would put every
+  star into the stack twice. Where the second image is faint the light has a place and keeps it, and the log names it. It is
+  told by the hundred brightest stars: a third of them or more have a neighbour at one and the same offset, up to 40 px
+  away. Eight of 22 lights of an M33 night are so, and none of the 165 of three other nights. Such a light has up to twice as
+  many stars, which speaks for it in `ReferenceScore`, so `TryPickReference` passes it over: no other light would find its
+  place on it.
+- **Two finished masters are held against each other's stars in the same way** (`MasterAlignment.MatchAsync`: `image align`,
+  the workbench's Align, a dataset's pairs of nights). They were left where the shapes put them. Of 9,000 made-up pairs with 60
+  to 500 stars that placed 7,012, 215 of them more than a pixel off at their worst corner, 55 more than five, one 3,178. Fitted
+  to all of their stars 6,989 are placed, 22 of them more than a pixel off and none more than 1.4, and with 500 stars the middle
+  one lies 0.08 to 0.12 px off instead of 0.13 to 0.18. Those figures are of that sweep of 9,000, which is not in the tree. The pairs a test holds are others
+  (`MasterAlignmentTests.AMasterLiesWhereAllOfItsStarsSay`: 700 of them, 600 with 150 stars), and the worst of its 150-star ones are 2.24 and 1.73 px off. A master of another scale finds no match at all, as ever: the matcher
+  compares the longest side of a shape in pixels.
+
+Pinned by `RegisterLoopLittleInCommonTests`, which has pairs that the first try alone misplaced, by
+`FrameThatShowsItsStarsTwiceTests`, and for masters by `MasterAlignmentTests.AMasterLiesWhereAllOfItsStarsSay`.
+
 **Drizzle normalises per frame, per CFA COLOUR, same as every other strategy normalises per channel.**
 `DrizzleStrategy` and `TilePipelinedDrizzleStrategy` forward-project raw CFA samples directly (no
 debayer, no warp), and used to skip `Normalizer` entirely on the theory that "every interior pixel

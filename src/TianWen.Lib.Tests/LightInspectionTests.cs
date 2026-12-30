@@ -238,8 +238,8 @@ public sealed class LightInspectionTests
     {
         var after = AfterOf(new StackSettings { Reject = ["Lights/hand.fits"], Keep = ["Lights/kept.fits", "Lights/back.fits"] },
             Recorded("hand", FrameFate.SkippedHandReject), Recorded("gate", FrameFate.SkippedQualityReject), Recorded("cloud", FrameFate.SkippedCloud),
-            Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("fit", FrameFate.SkippedNoQuadFit),
-            Recorded("kept", FrameFate.SkippedTooFewStars, stars: 0), Recorded("back", FrameFate.SkippedQualityReject), Recorded("in", FrameFate.Matched));
+            Recorded("stars", FrameFate.SkippedTooFewStars, stars: 0), Recorded("fit", FrameFate.SkippedNoQuadFit), Recorded("far", FrameFate.SkippedTooLittleInCommon),
+            Recorded("twice", FrameFate.SkippedStarsTwice), Recorded("kept", FrameFate.SkippedTooFewStars, stars: 0), Recorded("back", FrameFate.SkippedQualityReject), Recorded("in", FrameFate.Matched));
 
         after.Rows.ToDictionary(static row => System.IO.Path.GetFileNameWithoutExtension(row.Place), static row => row.LeftOutWhy).ShouldBe(new Dictionary<string, string?>
         {
@@ -248,6 +248,8 @@ public sealed class LightInspectionTests
             ["cloud"] = "cloud or twilight",
             ["stars"] = "too few stars",
             ["fit"] = "no fit to the reference",
+            ["far"] = "too little sky in common with the reference",
+            ["twice"] = "every star twice, the telescope moved",
             ["kept"] = "too few stars, though you kept it",
             ["back"] = null,
             ["in"] = null,

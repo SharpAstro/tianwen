@@ -26,7 +26,8 @@ public sealed class AlignOperation : Operation<NoSettings>
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        // 2: the image lies where all of its stars say, not the brightest ones' shapes alone.
+        Version: 2,
         Title: "Align",
         Verb: "image align",
         OperationOutputKind.Stored,
