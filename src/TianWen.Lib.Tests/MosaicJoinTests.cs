@@ -65,6 +65,28 @@ public class MosaicJoinTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>What a height and a slope cannot take out is told, panel by panel: next to nothing where every flat fits, and most for the panel whose flat leaves its corners dark.</summary>
+    [Fact]
+    public void ThePanelWhoseFlatDoesNotFitIsTheOneThatStandsOff()
+    {
+        var (even, shaded) = (StillOff(cornersDarker: 0f), StillOff(cornersDarker: 0.05f));
+
+        output.WriteLine($"still off its neighbours, panel by panel: {Told(even)} where every flat fits, and {Told(shaded)} where the last one's leaves its corners 5 % darker");
+        even.ShouldAllBe(static off => off < 0.003);
+        shaded[^1].ShouldBe(shaded.Max());
+        shaded[^1].ShouldBeGreaterThan(0.01);
+        shaded[0].ShouldBeLessThan(0.5 * shaded[^1]);
+
+        static double[] StillOff(float cornersDarker)
+        {
+            var sky = new Sky(5) { CornersDarker = cornersDarker };
+            var (_, fittings) = MosaicJoin.Join(sky.Panels(Grid), 1, Width, Height, Sky.StarRadius, TestContext.Current.CancellationToken);
+            return [.. fittings.Select(static each => each.Max(static channel => channel.StillOff))];
+        }
+
+        static string Told(double[] off) => string.Join(" / ", off.Select(static each => each.ToString("P2")));
+    }
+
     /// <summary>The picture is off by what its standard error says, with one panel and with several, and what several say together is surer than what each does.</summary>
     [Fact]
     public void WhatSeveralPanelsShowIsSurerAndSaysSo()
@@ -259,6 +281,11 @@ public class MosaicJoinTests(ITestOutputHelper output)
         /// <summary>What a stack holds where none of its lights reached.</summary>
         public float Empty { get; init; } = float.NaN;
 
+        /// <summary>The share of the sky that the last panel's flat leaves missing in its corners.</summary>
+        public float CornersDarker { get; init; }
+
+        private float Shade(int number, float across, float down) => number == Grid.Length - 1 ? 1 - (CornersDarker * ((across * across) + (down * down)) / 2) : 1;
+
         public MosaicJoin.Panel[] Panels(PixelRect[] windows) => [.. windows.Select((window, p) => PanelOf(window, p))];
 
         private MosaicJoin.Panel PanelOf(PixelRect window, int number)
@@ -294,7 +321,7 @@ public class MosaicJoinTests(ITestOutputHelper output)
                             continue;
                         }
                         var noise = LightNoise / MathF.Sqrt(counts[y, x]);
-                        master[c][y, x] += (bright[c] * _nebula[c][y + window.Y, x + window.X]) + Level + (across * ((2f * x / window.Width) - 1)) + (down * ((2f * y / window.Height) - 1)) + (noise * Normal());
+                        master[c][y, x] += (bright[c] * _nebula[c][y + window.Y, x + window.X]) + (Level * Shade(number, (2f * x / window.Width) - 1, (2f * y / window.Height) - 1)) + (across * ((2f * x / window.Width) - 1)) + (down * ((2f * y / window.Height) - 1)) + (noise * Normal());
                         error[c][y, x] = noise * (0.9f + (0.2f * _random.NextSingle()));
                         if (number == 2 && OnTheGhost(x + window.X, y + window.Y))
                         {

@@ -40,6 +40,12 @@ internal static class MosaicJoin
     /// <param name="Down">How much higher it is at the window's lower edge.</param>
     public readonly record struct Fitting(double Scale, double Height, double Right, double Down)
     {
+        /// <summary>
+        /// How far its sky still stands off its neighbours' after that, as a share of the picture's: in nine of ten squares that it has in common with one of them it is less. A plane takes out what
+        /// differs evenly, so what is left is mostly a flat that does not fit the lights. NaN where it has no square in common with another.
+        /// </summary>
+        public double StillOff { get; init; } = double.NaN;
+
         /// <summary>The plane's height at a place, counted from the window's middle in halves of its sides.</summary>
         public double At(double across, double down) => Height + (Right * across) + (Down * down);
     }
@@ -95,10 +101,10 @@ internal static class MosaicJoin
         {
             cancellationToken.ThrowIfCancellationRequested();
             var scales = Scales(panels, middle, meetings, channel, starRadius);
-            var planes = Heights(panels, middle, meetings, channel, scales);
+            var planes = Heights(panels, middle, meetings, channel, scales, out var stillOff);
             for (var p = 0; p < panels.Count; p++)
             {
-                fittings[p][channel] = new Fitting(scales[p], planes[p].Height, planes[p].Right, planes[p].Down);
+                fittings[p][channel] = new Fitting(scales[p], planes[p].Height, planes[p].Right, planes[p].Down) { StillOff = stillOff[p] };
             }
         }
         var mosaic = Blend(panels, middle, width, height, fittings, cancellationToken);
@@ -253,7 +259,7 @@ internal static class MosaicJoin
 
     // The plane to add to each panel by which the sky that two of them show comes out equally high: least squares over all squares of the canvas at once, in which one that says something else than the
     // others (a trail, a reflection) counts little.
-    private static (double Height, double Right, double Down)[] Heights(IReadOnlyList<Panel> panels, int middle, List<Meeting> meetings, int channel, double[] scales)
+    private static (double Height, double Right, double Down)[] Heights(IReadOnlyList<Panel> panels, int middle, List<Meeting> meetings, int channel, double[] scales, out double[] stillOff)
     {
         var steps = Steps(panels, meetings, channel, scales);
         var planes = new (double Height, double Right, double Down)[panels.Count];
@@ -292,7 +298,7 @@ internal static class MosaicJoin
             {
                 planes[p] = (solved[3 * p], solved[(3 * p) + 1], solved[(3 * p) + 2]);
             }
-            var left = steps.Select(step => step.Higher + On(planes[step.One], step.InOne) - On(planes[step.Other], step.InOther)).ToArray();
+            var left = steps.Select(Left).ToArray();
             var usual = Math.Max(3 * 1.4826 * StatisticsHelper.MedianFast(Array.ConvertAll(left, static each => (float)Math.Abs(each))), 1e-12);
             for (var s = 0; s < weights.Length; s++)
             {
@@ -300,7 +306,12 @@ internal static class MosaicJoin
             }
         }
         LevelIslands(panels, middle, steps, channel, scales, planes);
+        var sky = LevelOf(panels[middle], channel) is { } level ? scales[middle] * level : double.NaN;
+        stillOff = [.. panels.Select((_, p) => steps.Where(step => step.One == p || step.Other == p).Select(step => (float)Math.Abs(Left(step))).ToArray() is { Length: > 0 } own
+            ? StatisticsHelper.PercentileFast(own, 0.9) / Math.Abs(sky) : double.NaN)];
         return planes;
+
+        double Left(Step step) => step.Higher + On(planes[step.One], step.InOne) - On(planes[step.Other], step.InOther);
 
         static double On((double Height, double Right, double Down) plane, (double Across, double Down) at) => plane.Height + (plane.Right * at.Across) + (plane.Down * at.Down);
     }
@@ -380,22 +391,25 @@ internal static class MosaicJoin
             return panel;
         }
 
-        double Level(int panel)
+        double Level(int panel) => (scales[panel] * (LevelOf(panels[panel], channel) ?? 0)) + planes[panel].Height;
+    }
+
+    // The middle one of some of a panel's pixels; null where it has none.
+    private static double? LevelOf(Panel panel, int channel)
+    {
+        var plane = panel.Stack.Master.GetChannelArray(channel);
+        var some = new List<float>();
+        for (var y = 0; y < plane.GetLength(0); y += 7)
         {
-            var plane = panels[panel].Stack.Master.GetChannelArray(channel);
-            var some = new List<float>();
-            for (var y = 0; y < plane.GetLength(0); y += 7)
+            for (var x = 0; x < plane.GetLength(1); x += 7)
             {
-                for (var x = 0; x < plane.GetLength(1); x += 7)
+                if (float.IsFinite(plane[y, x]))
                 {
-                    if (float.IsFinite(plane[y, x]))
-                    {
-                        some.Add(plane[y, x]);
-                    }
+                    some.Add(plane[y, x]);
                 }
             }
-            return some.Count == 0 ? planes[panel].Height : (scales[panel] * StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(some))) + planes[panel].Height;
         }
+        return some.Count == 0 ? null : StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(some));
     }
 
     // One picture: at each pixel the panels' values by how sure each of them is there, which is as many lights as it has there, by what one of them says, and by how far from its edge it is.

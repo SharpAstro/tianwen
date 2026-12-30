@@ -115,6 +115,9 @@ for all panels at once, by least squares:
 - **A panel fades out towards its edge**, over 256 px, and counts by how sure it is of a pixel: as many lights as it has there, by what one of them says. So what is left of a difference makes no line, and the
   picture's standard error stays right where panels meet.
 
+The log says of each panel, or part of one, how far its sky still stands off its neighbours' after that, in the worst of ten places. A height and a slope take out what differs evenly, so what is left is mostly a flat
+that does not fit: on made-up panels 0.12 to 0.15 % where every flat fits, and 1.5 % for one whose flat leaves 5 % in its corners (`MosaicJoinTests`).
+
 On made-up panels that came 0.76 to 1.34 times as bright as each other, the scale is right to 0.16 %. The highest step between two neighbouring squares of 20 px is 0.0019 of a sky of 0.5, about its noise, where the
 panels simply laid over each other leave 0.029 to 0.037. The picture is off by what its standard error says, 0.0026 where one panel shows it and 0.0021 where two do (`MosaicJoinTests`).
 
