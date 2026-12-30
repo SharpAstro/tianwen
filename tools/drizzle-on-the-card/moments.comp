@@ -1,0 +1,40 @@
+// The first pass of a rejecting drizzle, turned round: every cell of the canvas looks at the photosites whose drops can reach it, row by row as the frame has them, which is the order in
+// which the processor's loop over the photosites reaches the cell too. So the sums are formed in the same order, and no two invocations write one cell.
+void main() {
+    int xc = int(gl_GlobalInvocationID.x);
+    int yc = int(gl_GlobalInvocationID.y) + f.firstRow;
+    if (xc >= f.canvasW || yc >= f.canvasH) return;
+    float sx = xc * f.ixx + yc * f.ixy + f.ix0;
+    float sy = xc * f.iyx + yc * f.iyy + f.iy0;
+    int x0 = max(0, int(ceil(sx - f.reach))), x1 = min(f.width - 1, int(floor(sx + f.reach)));
+    int y0 = max(0, int(ceil(sy - f.reach))), y1 = min(f.height - 1, int(floor(sy + f.reach)));
+    if (x1 < x0 || y1 < y0) return;
+    int cell = yc * f.canvasW + xc;
+    precise vec3 total[3];
+    bool touched[3] = bool[3](false, false, false);
+    for (int c = 0; c < 3; c++) { int at = 3 * (c * f.canvasW * f.canvasH + cell); total[c] = vec3(sums[at], sums[at + 1], sums[at + 2]); }
+    for (int y = y0; y <= y1; y++) {
+        for (int x = x0; x <= x1; x++) {
+            int at = y * f.width + x;
+            float value = raw[at];
+            if (isMissing(value) || (bad[at >> 5] >> (at & 31) & 1u) != 0u) continue;
+            float px = landing(x, y, f.xx, f.xy, f.x0, 0.0, 0.0);
+            float py = landing(x, y, f.yx, f.yy, f.y0, 0.0, 0.0);
+            float dy = covered(py - f.halfP, py + f.halfP, yc);
+            float dx = covered(px - f.halfP, px + f.halfP, xc);
+            if (dy <= 0.0 || dx <= 0.0) continue;
+            int place = ((y & 1) << 1) | (x & 1);
+            int c = colourOf(place);
+            precise float v = levelled(value, f.subtract[place], f.multiply[place], skyAt(place, px, py));
+            precise float area = dx * dy;
+            precise float weighted = v * area;
+            total[c].x += weighted;
+            total[c].y += area;
+            total[c].z += v * weighted;
+            touched[c] = true;
+        }
+    }
+    for (int c = 0; c < 3; c++) {
+        if (touched[c]) { int at = 3 * (c * f.canvasW * f.canvasH + cell); sums[at] = total[c].x; sums[at + 1] = total[c].y; sums[at + 2] = total[c].z; }
+    }
+}
