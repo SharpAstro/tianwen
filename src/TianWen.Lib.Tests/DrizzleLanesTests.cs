@@ -40,7 +40,7 @@ public class DrizzleLanesTests
         // Judged from the first sample on, so that the clip has much to say on few frames.
         var clip = new DrizzleClip(2f, 3f, MinOtherWeight: 0.5f, SlopeScale: 0.1f);
         var (one, many) = (new Sums(ch, cw), new Sums(ch, cw));
-        long placed = 0;
+        var (placed, placedOneByOne) = (0L, 0L);
         for (var pass = 0; pass < 2; pass++)
         {
             for (var f = 0; f < Frames; f++)
@@ -52,6 +52,7 @@ public class DrizzleLanesTests
                 var count = new long[1];
                 Add(one, new OneByOne(new AffineMap(t), count, null));
                 count[0].ShouldBeGreaterThan(raw.Width * raw.Height, "one by one, each photosite is placed, for every worker that it is near to");
+                placedOneByOne += count[0];
                 Add(many, new OneByOne(new AffineMap(t), count = new long[1], t));
                 placed += count[0];
 
@@ -87,7 +88,8 @@ public class DrizzleLanesTests
         one.Left.ShouldBeGreaterThan(one.Judged / 200, "the clip has something to say");
         if (DrizzleLanes.AreThere && drop <= 0.5f)
         {
-            placed.ShouldBeLessThan(one.Judged / 2, "most of them went together");
+            // Against what the same deposits place one by one, seams and edges included, on any number of lanes.
+            placed.ShouldBeLessThan(placedOneByOne / 2, "most of them went together");
         }
     }
 
