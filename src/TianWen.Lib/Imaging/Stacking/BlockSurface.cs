@@ -198,7 +198,8 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// How many times as far as in the better quarter of the frames a sky's shape may lie off the common one before the frame has less of a part, and from where on it has none. Nearly every frame of a clear
     /// night has the same one that way: what the frames were levelled by holds a giant star's light too, which changes with the seeing, and a mean that left the frames of poor seeing out would take some of it.
     /// </summary>
-    private const double BetterPart = 0.25, AllOfIt = 3.0, NoneOfIt = 6.0;
+    internal const double BetterPart = 0.25;
+    private const double AllOfIt = 3.0, NoneOfIt = 6.0;
 
     /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by a thousandth of a pixel's noise.</summary>
     private const int Rounds = 6;
@@ -240,8 +241,9 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
             }
         }
 
+        SkyBends.GoOnWhereFramesEnd(shape, frames, height, weight, usual, grid);
+
         // Of the frames that have a part: the others are there for the shape of a block nothing else reached.
-        SkyBends.GoOnWhereFramesEnd(shape, frames, [.. Enumerable.Range(0, frames.Length).Where(f => weight[f] > Least)], height, weight, usual, grid);
         float[] taken = [.. height.Where((_, f) => weight[f] > Least)];
         var at = StatisticsHelper.BiweightMean(FiniteOf(taken), new float[taken.Length]);
         for (var i = 0; i < blocks; i++)
@@ -251,7 +253,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return shape;
     }
 
-    private static Span<float> FiniteOf(float[] values)
+    internal static Span<float> FiniteOf(float[] values)
     {
         var finite = new float[values.Length];
         return finite.AsSpan(0, StatisticsHelper.CompactFinite(values, finite));
@@ -317,9 +319,10 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     }
 
     // The weight of a frame that has no part. Never quite none, or a block that only such frames reached would have no level.
-    private const double Least = 1e-6;
+    internal const double Least = 1e-6;
 
-    private static double WeightOf(double distance, double ordinary)
+    /// <summary>What a frame counts whose shape lies <paramref name="distance"/> off the common one, <paramref name="ordinary"/> being what the better quarter of them does.</summary>
+    internal static double WeightOf(double distance, double ordinary)
     {
         if (double.IsNaN(distance))
         {

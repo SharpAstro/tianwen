@@ -11,11 +11,14 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// </summary>
 /// <remarks>
 /// <para>Past the place where some frames end the sky is a mean of fewer, and what those have of their own shows as a step. After the meridian flip the camera sees the sky the other way round, so what the flat leaves of the
-/// lens's shading lies the other way round on it, and the mount seldom points where it did: on a night of a mosaic of Vela the photos lay 420 px further on then, and where the first ones ended the sky stepped by 2 % (2026-12-31).</para>
+/// lens's shading lies the other way round on it, and the mount seldom points where it did: on a night of a mosaic of Vela the photos lay 420 px further on then, and where the first ones ended the sky stepped by 1 to 3 %
+/// (2026-12-31).</para>
 /// <para><b>A bend is seen where all of the frames look</b>, for there each stands beside the same others: a height, a tilt and a curve, least squares over those blocks. Frames that read on have theirs taken off outside.
 /// The blocks that all of them read keep their value: in the mean of all the bends come to nothing.</para>
 /// <para><b>A block counts by what is left there once the bends are off.</b> By how far the frames lie apart with their bends still on, the blocks where these are large counted less, and among them those whose noise makes
 /// them look small counted most: a tenth of the step stayed. All alike, a few giant stars whose light follows the seeing bend everything.</para>
+/// <para><b>A frame without a part in the level has a bend too, if one explains it.</b> Under a bright sky the shading stands far above the noise of a block, and of 12 photos before the meridian and 4 after it the 4 have no part.
+/// Past the 12 there is no other to ask. A cloud's light is no bend: what such a frame says stays as it is, and counts nothing beside any other.</para>
 /// </remarks>
 internal static class SkyBends
 {
@@ -32,19 +35,21 @@ internal static class SkyBends
     private const double LeastOfAFrame = 0.25;
     private const int LeastAcross = 8;
 
+    /// <summary>What a frame without a part counts once its bend explains it: nothing beside one that has a part, and all beside a cloud.</summary>
+    private const double Explained = 1e-3;
+
     /// <summary>
-    /// Gives <paramref name="sky"/>, the mean of the frames <paramref name="parts"/> less their heights, in every block that some of them did not read the value that it would have with all of them. A block that none of them
-    /// read stays as it is.
+    /// Gives <paramref name="sky"/>, the mean of the frames less their heights, in every block that some of those with a part did not read the value that it would have with all of them. A block that no frame read stays as it is.
     /// </summary>
     /// <param name="sky">The sky that the frames have together, block by block.</param>
     /// <param name="frames">Each frame's own, NaN where it read none.</param>
-    /// <param name="parts">The frames that have a part in the sky.</param>
     /// <param name="height">How much higher each frame's lies.</param>
-    /// <param name="weight">What each counts in the mean.</param>
+    /// <param name="weight">What each counts in the mean, <see cref="BlockSurface.Least"/> for one without a part.</param>
     /// <param name="usual">How far the frames usually lie off the sky in a block.</param>
     /// <param name="grid">The blocks.</param>
-    public static void GoOnWhereFramesEnd(float[] sky, float[][] frames, int[] parts, float[] height, double[] weight, float[] usual, BlockGrid grid)
+    public static void GoOnWhereFramesEnd(float[] sky, float[][] frames, float[] height, double[] weight, float[] usual, BlockGrid grid)
     {
+        int[] parts = [.. Enumerable.Range(0, frames.Length).Where(f => weight[f] > BlockSurface.Least)];
         var isShared = new bool[sky.Length];
         Parallel.For(0, sky.Length, i => isShared[i] = Array.TrueForAll(parts, f => !float.IsNaN(frames[f][i])));
         int[] shared = [.. Enumerable.Range(0, sky.Length).Where(i => isShared[i])];
@@ -60,7 +65,7 @@ internal static class SkyBends
         }
 
         var (middleX, middleY, halfX, halfY) = (0.5 * (left + right), 0.5 * (top + bottom), 0.5 * (right - left), 0.5 * (bottom - top));
-        var bends = BendsOver(shared, TermsAt, sky, frames, parts, height, usual);
+        var (bends, counts) = BendsOver(shared, TermsAt, sky, frames, parts, height, weight, usual);
         Parallel.For(0, sky.Length, i =>
         {
             if (isShared[i])
@@ -69,12 +74,12 @@ internal static class SkyBends
             }
             var terms = TermsAt(i);
             var (sum, total) = (0.0, 0.0);
-            for (var p = 0; p < parts.Length; p++)
+            for (var f = 0; f < frames.Length; f++)
             {
-                if (frames[parts[p]][i] is var own && !float.IsNaN(own))
+                if (frames[f][i] is var own && !float.IsNaN(own))
                 {
-                    sum += weight[parts[p]] * (own - height[parts[p]] - At(bends[p], terms));
-                    total += weight[parts[p]];
+                    sum += counts[f] * (own - height[f] - (bends[f] is { } bend ? At(bend, terms) : 0.0));
+                    total += counts[f];
                 }
             }
             if (total > 0.0)
@@ -91,57 +96,96 @@ internal static class SkyBends
         }
     }
 
-    private static double[][] BendsOver(int[] shared, Func<int, double[]> termsAt, float[] sky, float[][] frames, int[] parts, float[] height, float[] usual)
+    // Each frame's bend over the shared blocks, null for one that none explains, and what the frame counts outside them.
+    private static (double[]?[] Bends, double[] Counts) BendsOver(int[] shared, Func<int, double[]> termsAt, float[] sky, float[][] frames, int[] parts, float[] height, double[] weight, float[] usual)
     {
         var terms = Array.ConvertAll(shared, i => termsAt(i));
         var unit = Array.ConvertAll(shared, i => usual[i]);
-        var bends = new double[parts.Length][];
-        for (var round = 0; ; round++)
+        var part = new double[shared.Length];
+        var bends = new double[frames.Length][];
+        for (var round = 0; round < Rounds; round++)
         {
             // The usual distance of few frames may come out as next to nothing.
             var least = Math.Max(0.25f * StatisticsHelper.MedianFast([.. unit]), float.Epsilon);
-            double[] part = [.. unit.Select(u => 1.0 / ((double)Math.Max(u, least) * Math.Max(u, least)))];
-            // The same for every frame, so that in the mean of all of them the bends come to nothing.
-            var normal = new double[Terms, Terms];
-            for (var s = 0; s < shared.Length; s++)
+            for (var s = 0; s < part.Length; s++)
             {
-                for (var a = 0; a < Terms; a++)
-                {
-                    for (var b = 0; b < Terms; b++)
-                    {
-                        normal[a, b] += part[s] * terms[s][a] * terms[s][b];
-                    }
-                }
+                part[s] = 1.0 / ((double)Math.Max(unit[s], least) * Math.Max(unit[s], least));
             }
-            Parallel.For(0, parts.Length, p =>
-            {
-                var says = new double[Terms];
-                for (var s = 0; s < shared.Length; s++)
-                {
-                    var off = part[s] * Off(p, s);
-                    for (var a = 0; a < Terms; a++)
-                    {
-                        says[a] += off * terms[s][a];
-                    }
-                }
-                bends[p] = PolynomialLeastSquares.SolveNormalEquations(normal, says) ?? new double[Terms];
-            });
-            if (round == Rounds - 1)
-            {
-                return bends;
-            }
+            Parallel.ForEach(parts, f => bends[f] = BendOf(f) ?? new double[Terms]);
             Parallel.For(0, shared.Length, () => new float[parts.Length], (s, _, left) =>
             {
                 for (var p = 0; p < parts.Length; p++)
                 {
-                    left[p] = (float)Math.Abs(Off(p, s) - At(bends[p], terms[s]));
+                    left[p] = (float)Math.Abs(Off(parts[p], s) - At(bends[parts[p]], terms[s]));
                 }
                 unit[s] = StatisticsHelper.MedianFast(left);
                 return left;
             }, static _ => { });
         }
 
-        double Off(int p, int s) => (double)frames[parts[p]][shared[s]] - height[parts[p]] - sky[shared[s]];
+        var distance = new float[frames.Length];
+        Parallel.For(0, frames.Length, f => distance[f] = (bends[f] ??= weight[f] > 0.0 ? BendOf(f) : null) is { } bend ? LeftOf(f, bend) : float.NaN);
+        var ordinary = StatisticsHelper.PercentileFast([.. parts.Select(f => distance[f])], BlockSurface.BetterPart);
+        var counts = new double[frames.Length];
+        for (var f = 0; f < frames.Length; f++)
+        {
+            counts[f] = weight[f];
+            if (weight[f] <= BlockSurface.Least)
+            {
+                var explained = BlockSurface.WeightOf(distance[f], ordinary);
+                (bends[f], counts[f]) = explained > BlockSurface.Least ? (bends[f], explained * Explained) : (null, weight[f]);
+            }
+        }
+        return (bends, counts);
+
+        double Off(int f, int s) => (double)frames[f][shared[s]] - height[f] - sky[shared[s]];
+
+        // Null where the frame read too few of the blocks to tell.
+        double[]? BendOf(int f)
+        {
+            var (normal, says, n) = (new double[Terms, Terms], new double[Terms], 0);
+            for (var s = 0; s < shared.Length; s++)
+            {
+                var off = Off(f, s);
+                if (double.IsNaN(off))
+                {
+                    continue;
+                }
+                n++;
+                var at = terms[s];
+                for (var a = 0; a < Terms; a++)
+                {
+                    var counted = part[s] * at[a];
+                    says[a] += counted * off;
+                    for (var b = 0; b <= a; b++)
+                    {
+                        normal[a, b] += counted * at[b];
+                    }
+                }
+            }
+            for (var a = 0; a < Terms; a++)
+            {
+                for (var b = 0; b < a; b++)
+                {
+                    normal[b, a] = normal[a, b];
+                }
+            }
+            return 2 * n < shared.Length ? null : PolynomialLeastSquares.SolveNormalEquations(normal, says);
+        }
+
+        float LeftOf(int f, double[] bend)
+        {
+            var (sum, n) = (0.0, 0);
+            for (var s = 0; s < shared.Length; s++)
+            {
+                if (Off(f, s) - At(bend, terms[s]) is var left && !double.IsNaN(left))
+                {
+                    sum += part[s] * left * left;
+                    n++;
+                }
+            }
+            return (float)Math.Sqrt(sum / n);
+        }
     }
 
     private static double At(double[] bend, double[] terms)
