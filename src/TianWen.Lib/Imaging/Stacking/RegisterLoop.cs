@@ -70,6 +70,9 @@ namespace TianWen.Lib.Imaging.Stacking
 
             /// <summary>Where a frame lies that is left out for <see cref="SkipCause.TooLittleInCommon"/>; null for every other one.</summary>
             public Matrix3x2? FarOff { get; init; }
+
+            /// <summary>How far apart a frame that found no place shows the two images of each star, where that is why (<see cref="FrameRegistration.TwiceBy"/>); null for every other one.</summary>
+            public Vector2? TwiceBy { get; init; }
         }
 
         private readonly SortedStarList _referenceSorted;
@@ -177,7 +180,10 @@ namespace TianWen.Lib.Imaging.Stacking
             if (solution is null)
             {
                 SkippedNoQuadFit++;
-                return new Attempt(null, SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0);
+                return new Attempt(null, SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0)
+                {
+                    TwiceBy = FrameRegistration.TwiceBy(stars),
+                };
             }
             // Rigid (rotation + isotropic scale + translation) refinement on top of the bulk quad
             // fit -- closes the sub-pixel residual the fingerprint match averages away, which
