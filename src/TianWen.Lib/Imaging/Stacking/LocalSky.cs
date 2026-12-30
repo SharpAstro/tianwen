@@ -393,7 +393,8 @@ internal sealed class LocalSky
                     // A place on the canvas is never NaN, so the plain minimum and maximum will do, which is a fifth to a third of the time of this loop.
                     var across = float.MinNative(p.X + reach, right) - float.MaxNative(p.X - reach, left);
                     var down = float.MinNative(p.Y + reach, bottom) - float.MaxNative(p.Y - reach, top);
-                    if (float.IsNaN(v) || across <= 0f || down <= 0f)
+                    // Nor does an infinite value say anything: times the nothing that it counts for it would be no number.
+                    if (!float.IsFinite(v) || across <= 0f || down <= 0f)
                     {
                         continue;
                     }
