@@ -84,6 +84,10 @@ public class Tycho2MatchStarsTests
             return idx;
         }
 
+        /// <summary>Gives a star the proper motion that Tycho-2 states, in tenths of a milliarcsecond a year.</summary>
+        public void Moves(CatalogIndex star, int raTenthMasPerYr, int decTenthMasPerYr)
+            => _db.SetTycho2Star(star, new Tycho2StarLite(0f, 0f, 0f, 0f, raTenthMasPerYr, decTenthMasPerYr));
+
         public ICelestialObjectDB Build() => _db;
     }
 
@@ -230,7 +234,7 @@ public class Tycho2MatchStarsTests
             AddCleanPair(wcs, dets, cat, 100f + (i % 6 * 150f), 100f + (i / 6 * 200f), vMag: 10.0f, bMinusV: 0.5f);
         }
         const float detPx = 900f, detPy = 900f;
-        var sky = wcs.PixelToSky(detPx, detPy)!.Value;
+        var sky = wcs.PixelToSky(detPx, detPy).ShouldNotBeNull();
         var own = cat.Add(sky.RA, sky.Dec + (3.0 / 3600.0), vMag: 10.0f, bMinusV: 0.5f);
         cat.Add(sky.RA + (30.0 / 3600.0 / 15.0), sky.Dec, vMag: 10.0f, bMinusV: 1.5f);
         dets.Add(new ImagedStar(HFD: 2.5f, StarFWHM: 3.0f, SNR: 50f, Flux: FluxFor(10.0f), XCentroid: detPx, YCentroid: detPy, Ellipticity: 0.05f));
@@ -239,6 +243,31 @@ public class Tycho2MatchStarsTests
 
         matches.Count.ShouldBe(25);
         matches.Find(static match => match.Star.XCentroid == detPx).Tycho.Index.ShouldBe(own);
+    }
+
+    /// <summary>The catalogue says where a star stood in 2000. One that has moved farther since than a match may lie off is looked for where it stands in the picture.</summary>
+    [Fact]
+    public void GivenAStarThatMovedSinceTheCatalogue_ThenItIsFoundWhereItStandsNow()
+    {
+        const double Years = 26.9;
+        var wcs = BuildTestWcs();
+        var cat = new FakeCatalog();
+        var dets = new ConcurrentBag<ImagedStar>();
+        for (var i = 0; i < 24; i++)
+        {
+            AddCleanPair(wcs, dets, cat, 100f + (i % 6 * 150f), 100f + (i / 6 * 200f), vMag: 10.0f, bMinusV: 0.5f);
+        }
+        const float detPx = 900f, detPy = 900f;
+        var now = wcs.PixelToSky(detPx, detPy).ShouldNotBeNull();
+        // 0.4" a year to the east and 0.3" to the south, 13" in all.
+        var moved = cat.Add(now.RA - (0.4 * Years / 3600.0 / 15.0), now.Dec + (0.3 * Years / 3600.0), vMag: 10.0f, bMinusV: 0.5f);
+        cat.Moves(moved, raTenthMasPerYr: 4000, decTenthMasPerYr: -3000);
+        dets.Add(new ImagedStar(HFD: 2.5f, StarFWHM: 3.0f, SNR: 50f, Flux: FluxFor(10.0f), XCentroid: detPx, YCentroid: detPy, Ellipticity: 0.05f));
+
+        var (matches, _) = Tycho2ColorCalibration.MatchStars(new StarList(dets), wcs, cat.Build(), MatchRadiusArcsec, MaxMagDiff, dtJulianYears: Years, ImageWidth, ImageHeight);
+
+        matches.Count.ShouldBe(25);
+        matches.Find(static match => match.Star.XCentroid == detPx).Tycho.Index.ShouldBe(moved);
     }
 
     /// <summary>
