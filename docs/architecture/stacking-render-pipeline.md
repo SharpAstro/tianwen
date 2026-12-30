@@ -145,7 +145,6 @@ one of the two, a tenth of the stars false) so many were placed, by the first tr
   much it shares and where it lies. The first try's lights are taken however little they share, as ever.
 - **A match that draws the whole frame together is no place** (`FrameRegistration.KeepsItsSize`): once in those
   pairs the affine put every star of a frame onto one star of the reference.
-
 - **Two finished masters are held against each other's stars in the same way** (`FrameRegistration.ConfirmPicture`, called by
   `MasterAlignment.MatchAsync`: `image align`, the workbench's Align, a dataset's pairs of nights). They were left where the
   shapes put them. Of 9,000 made-up pairs with 60 to 500 stars that placed 7,012, 215 of them more than a pixel off at their
