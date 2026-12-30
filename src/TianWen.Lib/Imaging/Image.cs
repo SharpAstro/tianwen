@@ -44,7 +44,9 @@ namespace TianWen.Lib.Imaging;
 /// is required of the consumer. <see cref="Release"/> is a no-op and must STAY one: several call
 /// sites release an image and go on reading it, which is well defined only under this convention.</item>
 /// <item><b>Pool-owned</b> (<c>TryReadFitsFile(..., pooled: true)</c>) -- OWN it, exactly as for a
-/// camera frame; here <see cref="Release"/> returns the array to <c>Array2DPool</c> instead.</item>
+/// camera frame; here <see cref="Release"/> returns the array to <c>Array2DPool</c> instead. Nobody else
+/// reads it, which <see cref="IsPooled"/> tells a step that consumes it: what the step makes is the
+/// pool's too, and may be made in the same planes (<see cref="HandOver"/>).</item>
 /// <item><b>Consumed input</b> (<see cref="ScaleFloatValuesToUnitInPlace"/>,
 /// <c>AstroImageDocument.AdoptImageAsync</c>, <c>Calibrator.Apply</c>) -- CONSUME: the input is spent
 /// and only the result may be used. Some consumers hand back a view of the input's own arrays with
