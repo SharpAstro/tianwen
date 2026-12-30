@@ -154,7 +154,7 @@ public class DrizzleParallelBitIdentityTests
         var mask = Mask();
         var serialMoments = new DrizzleMoments(3, ch, cw);
         var parallelMoments = new DrizzleMoments(3, ch, cw);
-        var frames = Enumerable.Range(0, Frames).Select(Frame).ToArray();
+        var frames = Enumerable.Range(0, Frames).Select(static f => Frame(f)).ToArray();
         for (var f = 0; f < Frames; f++)
         {
             DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, serialMoments,
@@ -319,7 +319,7 @@ public class DrizzleParallelBitIdentityTests
         const int Frames = 60;
         var ct = TestContext.Current.CancellationToken;
         var (cw, ch) = CanvasFor("rotation", Frames);
-        // Every second frame of a four has a steep patch where the first one has none, so the two orders disagree about its block.
+        // The last frame of each four, the first of them to be ready, has a steep patch where the others have none, so the two orders disagree about its block.
         var frames = Enumerable.Range(0, Frames).Select(f => new RawBayerFrame(f % 4 == 3 ? WithASteepPatch(Frame(f)) : Frame(f), TransformFor("rotation", f))).ToList();
         var alone = await new DrizzleStrategy().RunAsync(Job(frames, StackingPipeline.BuildRejector(Frames), cw, ch) with { FramesAtOnce = 1 }, ct);
 

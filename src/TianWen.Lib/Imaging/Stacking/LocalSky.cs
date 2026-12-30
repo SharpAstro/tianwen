@@ -350,7 +350,8 @@ internal sealed class LocalSky
         private readonly double[] _weight = new double[Places];
         private readonly double[] _sumX = new double[Places];
         private readonly double[] _sumY = new double[Places];
-        private float[] _scratch = [];
+        private readonly RobustPlane _plane = new(Places);
+        private int _room;
 
         public void Gather(Image raw, CfaLevel level, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas, BlockGrid grid, int column, int row, float scale, int halo)
         {
@@ -366,9 +367,9 @@ internal sealed class LocalSky
             var source = CanvasGeometry.ProjectCanvasRectToSourceRect(
                 new PixelRect(x0, y0, (int)MathF.Ceiling(right) - x0, (int)MathF.Ceiling(bottom) - y0), toCanvas, raw.Width, raw.Height, halo);
             var most = ((source.Width / 2) + 1) * ((source.Height / 2) + 1);
-            if (_scratch.Length < most)
+            if (_room < most)
             {
-                _scratch = new float[most];
+                _room = most;
                 for (var p = 0; p < Places; p++)
                 {
                     _values[p] = new float[most];
@@ -417,66 +418,8 @@ internal sealed class LocalSky
                 return (float.NaN, float.NaN, float.NaN, float.NaN);
             }
             var middle = new Vector2((float)(_sumX[place] / weight), (float)(_sumY[place] / weight));
-            var (sky, spread) = RobustPlaneAt(middle, _values[place].AsSpan(0, n), _weights[place].AsSpan(0, n), _at[place].AsSpan(0, n), _scratch.AsSpan(0, n));
+            var (sky, spread) = _plane.At(middle, _values[place].AsSpan(0, n), _weights[place].AsSpan(0, n), _at[place].AsSpan(0, n), place);
             return (sky, spread, middle.X, middle.Y);
-        }
-
-        /// <summary>
-        /// The height at <paramref name="middle"/> of the plane through the values, each weighted by its share times Tukey's biweight of how far it
-        /// stands off the plane, in five steps from a level at the median, and how far the values spread about it (a robust sigma). After the first step
-        /// the plane has the slope and the spread is no longer the slope's.
-        /// </summary>
-        private static (float Height, float Spread) RobustPlaneAt(Vector2 middle, ReadOnlySpan<float> values, ReadOnlySpan<float> weights, ReadOnlySpan<Vector2> at, Span<float> off)
-        {
-            values.CopyTo(off);
-            var (median, sigma) = StatisticsHelper.RobustSigma(off);
-            var (height, slopeX, slopeY) = ((double)median, 0d, 0d);
-            for (var step = 0; step < 5 && sigma > 0; step++)
-            {
-                var perReach = 1.0 / (StatisticsHelper.BiweightReach * sigma);
-                double w = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, v = 0, xv = 0, yv = 0;
-                for (var i = 0; i < values.Length; i++)
-                {
-                    double dx = at[i].X - middle.X, dy = at[i].Y - middle.Y;
-                    var residual = values[i] - height - (slopeX * dx) - (slopeY * dy);
-                    var u = residual * perReach;
-                    var inside = 1.0 - (u * u);
-                    if (inside <= 0)
-                    {
-                        continue;
-                    }
-                    var share = inside * inside * weights[i];
-                    w += share;
-                    x += share * dx;
-                    y += share * dy;
-                    xx += share * dx * dx;
-                    xy += share * dx * dy;
-                    yy += share * dy * dy;
-                    v += share * residual;
-                    xv += share * dx * residual;
-                    yv += share * dy * residual;
-                }
-                if (!(w > 0))
-                {
-                    break;
-                }
-                // What is left of the values, fitted: 3 by 3 and symmetric, solved about their own middle.
-                var (cxx, cxy, cyy) = (xx - (x * x / w), xy - (x * y / w), yy - (y * y / w));
-                var (cxv, cyv) = (xv - (x * v / w), yv - (y * v / w));
-                var determinant = (cxx * cyy) - (cxy * cxy);
-                // Photosites on one line say nothing across it.
-                var (bx, by) = determinant > 1e-6 * w * w ? (((cxv * cyy) - (cyv * cxy)) / determinant, ((cyv * cxx) - (cxv * cxy)) / determinant) : (0d, 0d);
-                height += (v - (bx * x) - (by * y)) / w;
-                slopeX += bx;
-                slopeY += by;
-
-                for (var i = 0; i < values.Length; i++)
-                {
-                    off[i] = (float)(values[i] - height - (slopeX * (at[i].X - middle.X)) - (slopeY * (at[i].Y - middle.Y)));
-                }
-                sigma = StatisticsHelper.RobustSigma(off).Sigma;
-            }
-            return ((float)height, (float)sigma);
         }
     }
 }

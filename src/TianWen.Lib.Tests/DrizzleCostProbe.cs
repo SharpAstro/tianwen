@@ -1,9 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
+using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
@@ -18,6 +23,7 @@ namespace TianWen.Lib.Tests;
 /// moments, clipped), which put a photosite on the stack's level and take its sky off as they go. Both
 /// passes load every light from its disk, so the first is load + calibrate + medians + sky + moments and the
 /// second load + calibrate + clipped, and the question is which of those a faster rejection has to attack.
+/// And how many frames at once are worth preparing (<see cref="HowManyFramesAtOnceAreWorthIt"/>).
 /// </summary>
 /// <remarks>
 /// <para>Set <c>TIANWEN_DRIZZLE_COST_PROBE</c> to a folder of RGGB lights (the first
@@ -27,12 +33,25 @@ namespace TianWen.Lib.Tests;
 /// </remarks>
 public sealed class DrizzleCostProbe(ITestOutputHelper output)
 {
-    [Fact]
-    public async Task WhereARejectingDrizzlePassSpendsItsTime()
+    private const int Margin = 16;
+
+    /// <summary>The lights that the probe was given, a calibration for them, and where each is put on the canvas.</summary>
+    private sealed record Lights(string Root, List<FrameInfo> Frames, Calibrator Calibrator, int Width, int Height, ImageMeta Meta)
+    {
+        public int CanvasWidth => Width + (2 * Margin);
+
+        public int CanvasHeight => Height + (2 * Margin);
+
+        public Matrix3x2 TransformFor(int i)
+            => Matrix3x2.CreateRotation(0.0035f, new Vector2(Width / 2f, Height / 2f))
+               * Matrix3x2.CreateTranslation(Margin + (0.37f * i), Margin + (0.23f * i));
+    }
+
+    /// <summary>The first lights of the folder that the environment names; skips the test where it names none.</summary>
+    private static async Task<Lights> LightsAsync(CancellationToken ct)
     {
         var root = Environment.GetEnvironmentVariable("TIANWEN_DRIZZLE_COST_PROBE");
         Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "TIANWEN_DRIZZLE_COST_PROBE not set");
-        var ct = TestContext.Current.CancellationToken;
         var count = int.TryParse(Environment.GetEnvironmentVariable("TIANWEN_DRIZZLE_COST_PROBE_FRAMES"), out var n) ? n : 12;
 
         var frames = Directory.EnumerateFiles(root, "*.fits")
@@ -46,19 +65,65 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         // The synthetic masters, loaded outside the timed loop.
         var dark = await frames[0].LoadFullAsync(ct);
         var flat = await frames[0].LoadFullAsync(ct);
-        var calibrator = new Calibrator(Dark: dark, Flat: flat);
-        var (w, h) = (dark.Width, dark.Height);
-        var meta = dark.ImageMeta;
+        return new Lights(root, frames, new Calibrator(Dark: dark, Flat: flat), dark.Width, dark.Height, dark.ImageMeta);
+    }
+
+    /// <summary>
+    /// The whole integration, from the files, with as many frames prepared at once as each line says: how long it takes, how much of the computer it keeps busy, and that the master is the
+    /// same to the bit. One frame at a time comes twice, so the last line against the second says what two equal runs lie apart; the first is the warm-up.
+    /// </summary>
+    [Fact]
+    public async Task HowManyFramesAtOnceAreWorthIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lights = await LightsAsync(ct);
+        var frames = lights.Frames;
+
+        static async IAsyncEnumerable<Image> NoWarped([EnumeratorCancellation] CancellationToken token)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+
+        var job = new IntegrationJob(
+            WarpedFrames: NoWarped,
+            ExpectedFrameCount: frames.Count,
+            Options: new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(frames.Count)),
+            StagingDir: Path.GetTempPath(),
+            StatsRect: PixelRect.Empty,
+            RawBayerFrameAt: async (i, token) => new RawBayerFrame(lights.Calibrator.Apply(await frames[i].LoadFullAsync(token)), lights.TransformFor(i)),
+            DrizzleOptions: new DrizzleOptions(),
+            CanvasWidth: lights.CanvasWidth,
+            CanvasHeight: lights.CanvasHeight);
+        output.WriteLine($"{frames.Count} frames {lights.Width}x{lights.Height} from {lights.Root}, {Environment.ProcessorCount} threads");
+
+        Image? first = null;
+        foreach (var atOnce in new[] { 4, 1, 2, 4, 6, 8, 1 })
+        {
+            var (busy, paused, allocated) = (Environment.CpuUsage.TotalTime, GC.GetTotalPauseDuration(), GC.GetTotalAllocatedBytes());
+            var wall = Stopwatch.StartNew();
+            var master = (await new DrizzleStrategy().RunAsync(job with { FramesAtOnce = atOnce }, ct)).Master;
+            wall.Stop();
+            output.WriteLine($"{atOnce} at once: {wall.Elapsed.TotalMilliseconds / frames.Count:F0} ms/frame, {(Environment.CpuUsage.TotalTime - busy) / wall.Elapsed:F1} threads busy, " +
+                             $"collector {(GC.GetTotalPauseDuration() - paused).TotalMilliseconds / frames.Count:F0} ms/frame, {(GC.GetTotalAllocatedBytes() - allocated) / 1e6 / frames.Count:F0} MB/frame allocated");
+            first ??= master;
+            for (var c = 0; c < 3; c++)
+            {
+                MemoryMarshal.AsBytes(master.GetChannelSpan(c)).SequenceEqual(MemoryMarshal.AsBytes(first.GetChannelSpan(c))).ShouldBeTrue($"{atOnce} at once: channel {c} is another one");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task WhereARejectingDrizzlePassSpendsItsTime()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lights = await LightsAsync(ct);
+        var (root, frames, calibrator, w, h, meta) = lights;
         var pattern = meta.SensorType.GetBayerPatternMatrix(meta.BayerOffsetX, meta.BayerOffsetY);
-        const int Margin = 16;
-        var canvasW = w + (2 * Margin);
-        var canvasH = h + (2 * Margin);
+        var (canvasW, canvasH) = (lights.CanvasWidth, lights.CanvasHeight);
         const float HalfP = 0.5f;
         var clip = new DrizzleClip(3f, 5f);
-
-        Matrix3x2 TransformFor(int i)
-            => Matrix3x2.CreateRotation(0.0035f, new Vector2(w / 2f, h / 2f))
-               * Matrix3x2.CreateTranslation(Margin + (0.37f * i), Margin + (0.23f * i));
 
         var load = new Stopwatch();
         var calibrate = new Stopwatch();
@@ -87,7 +152,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
             var whole = CfaLevel.OnReference(stats, reference, pattern);
 
             readSky.Start();
-            var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, TransformFor(i), default, canvasW, canvasH), steep);
+            var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, lights.TransformFor(i), default, canvasW, canvasH), steep);
             readSky.Stop();
             levels[i] = new OntoTheLevel(whole, sky);
             prepared[i] = calibrated;
@@ -102,11 +167,11 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         for (var i = 0; i < frames.Count; i++)
         {
             pPlain.Start();
-            DrizzleKernel.IterateAndDepositParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pFlux, pWeight,
+            DrizzleKernel.IterateAndDepositParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pFlux, pWeight,
                 canvasW, canvasH, default, false);
             pPlain.Stop();
             pMoments.Start();
-            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pMomentsPlanes,
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes,
                 canvasW, canvasH, default, false);
             pMoments.Stop();
         }
@@ -120,7 +185,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         for (var i = 0; i < frames.Count; i++)
         {
             pClipped.Start();
-            var (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], TransformFor(i), pattern, HalfP, pMomentsPlanes, clip,
+            var (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, clip,
                 pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
             pClipped.Stop();
             rejected += r;

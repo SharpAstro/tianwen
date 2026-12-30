@@ -328,9 +328,9 @@ path), not per strip, so a cached frame stays byte-identical to `DrizzleStrategy
 pass -- pinned by the existing `Stack_TilePipelinedDrizzle_MatchesBayerDrizzleByteForByte` parity test.
 It normalises IN PLACE (`Normalizer.ApplyCfaInPlace`), because it owns the calibrated frame and keeps only
 the normalised one; the copy was a whole plane of garbage per frame, about 36 MB at 3008 squared.
-`DrizzleStrategy` keeps the copying `ApplyCfa`: both of today's
-`RawBayerFrame` producers drop the frame after yielding it, but the record states no hand-over, and
-convention 4 fails silently in the pixels.
+`DrizzleStrategy` writes no normalised plane at all: a photosite comes onto the stack's level as it is
+deposited (`CfaLevel`, `OntoTheLevel`), by the same float operations in the same order, which is what
+keeps the two strategies the same to the byte ("Several frames are prepared at once" below).
 Reproduced and pinned by `DrizzlePerFrameNormalizationTests` (a flat RGGB set whose dither drifts and
 sky level both ramp monotonically with frame index, the same time-correlated shape a real session's
 periodic tracking error / progressive dithering plus its sky trend produce, PLUS a small per-colour
@@ -938,7 +938,8 @@ clip at 65532, never 65535), never the observed `MaxValue`. **It is one pass bes
 inside each**: each raw light is read once and its clipped photosites go through the same source-to-canvas
 transform the strategy warps with (`RawLightSource.TransformToCanvas`), each marking its pixel and the eight
 around it (the demosaic's and a drop's footprint), once per frame, so a count never exceeds the frame count and
-the cost is linear in frames. That covers the AHD tile path and both drizzle paths alike. **A set with nothing at
+the cost is linear in frames. Several lights are read at once (`CountAsync`), and one is added to the counts at its clipped
+photosites only, without a way over the canvas. That covers the AHD tile path and both drizzle paths alike. **A set with nothing at
 the ceiling writes NO sidecar** (and removes one an earlier run left, best effort: a file a viewer holds open
 stays, said at Debug naming it, since SPCC's own count never reads it but a later reader of the folder would), and
 absence means "the peak gate alone"; the post-processor uses the run's in-memory count, cropped with
@@ -963,8 +964,9 @@ high sigma of 5. **A sample may also deviate by the cell's local SLOPE** (`Drizz
 deposit varies with WHERE the star fell inside it, and without the allowance the clip took a median
 0.75% of every faint star's flux on that master (0.05% with it, the trails removed just the same).
 The tile strategy's strip moments carry a one-row halo so the slope reads the same neighbours as on
-the full canvas. A rejecting drizzle streams `RawBayerFrames` twice, so a producer must be
-re-enumerable. It does NOT replace the dark gate: a hot photosite that tracking lands in the same
+the full canvas. A rejecting drizzle asks for every frame twice, by its number and for several at once
+(`IntegrationJob.RawBayerFrameAt`), so a producer gives the same frame both times and shares nothing
+between two calls. It does NOT replace the dark gate: a hot photosite that tracking lands in the same
 cell every frame is the rest of that cell, not an outlier. Pinned by `DrizzleOutlierRejectionTests`.
 **Its cost is paid in parallel and once per stream, and both are BIT-IDENTICAL to the serial code**
 (2026-09-24; the bake had doubled on drizzled sessions, all of it in the single-threaded deposit
@@ -975,6 +977,29 @@ drops contributions on a flipped or scaled frame). `DrizzleStrategy.RunSubsetsAs
 integrations from one stream, **each with its own rejector** (`BuildRejector` follows the frame
 count), so the bake's master, halves and pier sides cost two passes over the raw lights, not two
 each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with the halo removed.
+
+**Several frames are prepared at once, and each of their steps is done once** (2026-12-30). Since the deposit runs on all cores, what comes before it
+is most of a drizzle's time: a frame is loaded and calibrated, and its colours' medians and its own sky are read off it. `DrizzleStrategy` does that for several
+frames side by side (`SideBySide`, as many as `LightsAtOnce` says) and deposits them one after the other in the stack's order, so every cell's sums are
+formed as they are with one frame at a time, to the bit. What it rests on:
+
+- **A producer loads a frame by its number and looks at no other** (`IntegrationJob.RawBayerFrameAt`, a stream until then).
+- **What one frame says for all of them is taken in the stack's order, never beside the reading.** A giant star's blocks are left out by the stack's first
+  frame that reaches them (`LocalSky.SteepBlocks`), so what is read off one frame (`LocalSky.Read`) is apart from what becomes of it (`LocalSky.Of`), which
+  the loop calls. Beside the reading, the first frame to be ready would say it, and that is another one in every run.
+- **A photosite comes onto the stack's level as it is deposited** (`IDropLevel`, `OntoTheLevel`), where the deposit has just worked out where it lands. A
+  frame used to be written down normalised and then less its sky, two more ways through all of its photosites, in both passes. The medians and the sky
+  are kept from the first pass, so the second one only loads its frames.
+
+**Reading a frame's sky is the largest part of preparing it**: 36,000 fits on 9 megapixels, a plane through some 290 photosites each, in five steps that ask for two medians
+every time. `RobustPlane` looks for a median where the last one lay (`StatisticsHelper.MedianNear`): one way through the values counts those below that and picks out the tenth beside
+it, and only these are sorted by; where the median proves to lie elsewhere, all of them are. The nine sums of a step are formed three at a time, each still in the photosites' own
+order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
+that loop).
+
+The tile strategy still writes a levelled plane, for it reads a cached frame once for every strip, and the two are held together to the byte. Pinned by
+`FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime` (the last frame of each four is ready first, and it alone has a steep patch) and
+`AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore`.
 
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
 (`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
