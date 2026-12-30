@@ -200,6 +200,20 @@ public class MosaicPanelsTests
         layout.Panels.Sum(static panel => panel.Lights.Length).ShouldBe(15);
     }
 
+    /// <summary>With a faint second image it lies on the others of its panel, those that come after it too.</summary>
+    [Fact]
+    public async Task ALightWithAFaintSecondImageIsPlacedThoughItComesFirst()
+    {
+        var night = new Night(seed: 9, Strip);
+        night.Take(3, panelAfterPanel: true);
+        night.Lights[0] = new MosaicPanels.Light(FrameThatShowsItsStarsTwiceTests.Twice(night.Lights[0].Stars, new Vector2(4.6f, -2.9f), share: 0.95f));
+
+        var layout = await night.FindAsync();
+
+        layout.StarsTwice.ShouldBeEmpty();
+        night.ShouldHaveFoundItsPanels(layout);
+    }
+
     [Fact]
     public async Task WithoutLightsThereIsNothing()
     {

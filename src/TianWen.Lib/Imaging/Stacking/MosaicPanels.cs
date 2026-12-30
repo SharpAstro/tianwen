@@ -46,7 +46,7 @@ internal static class MosaicPanels
     /// <param name="Panels">In the order in which they were found.</param>
     /// <param name="Centre">The number of the middle one; -1 where there are no panels at all.</param>
     /// <param name="TooFewStars">The lights that have too few stars to be placed.</param>
-    /// <param name="StarsTwice">The lights that show their stars twice, since the telescope moved while they were exposed (<see cref="FrameRegistration.TwiceBy"/>).</param>
+    /// <param name="StarsTwice">The lights that lie on no panel because they show their stars twice (<see cref="FrameRegistration.TwiceBy"/>).</param>
     /// <param name="Matches">How many times two lights' stars were held against each other.</param>
     internal sealed record Layout(ImmutableArray<Panel> Panels, int Centre, ImmutableArray<int> TooFewStars, ImmutableArray<int> StarsTwice, int Matches)
     {
@@ -122,20 +122,17 @@ internal static class MosaicPanels
         try
         {
             var last = -1;
-            // Where not one light shows its stars once, the optics draw them twice (RegisterLoop.RegisterAsync has the same rule).
+            // Where not one light shows its stars once, the optics draw them twice.
             var onceIsUsual = lights.Any(static light => FrameRegistration.TwiceBy(light.Stars) is null);
-            for (var i = 0; i < lights.Count; i++)
+            var order = Enumerable.Range(0, lights.Count).ToList();
+            for (var next = 0; next < order.Count; next++)
             {
+                var i = order[next];
                 cancellationToken.ThrowIfCancellationRequested();
                 var (stars, name) = lights[i];
                 if (stars.Count < FrameRegistration.MinStarsForMatch)
                 {
                     tooFew.Add(i);
-                    continue;
-                }
-                if (onceIsUsual && FrameRegistration.TwiceBy(stars) is not null)
-                {
-                    twice.Add(i);
                     continue;
                 }
                 var metrics = FrameRegistration.MetricsFrom(stars);
@@ -152,6 +149,20 @@ internal static class MosaicPanels
                         found[panel].Lights.Add(new Placed(i, on.Place, on.InCommon));
                         mine = panel;
                     }
+                }
+                if (mine < 0 && onceIsUsual && FrameRegistration.TwiceBy(stars) is not null)
+                {
+                    // No panel begins with a light that shows its stars twice: with two images as bright as each other it would stay the only one of it. With a faint second image it lies on others of
+                    // its panel that may come after it, so it is asked once more when all have been.
+                    if (next < lights.Count)
+                    {
+                        order.Add(i);
+                    }
+                    else
+                    {
+                        twice.Add(i);
+                    }
+                    continue;
                 }
                 if (mine < 0)
                 {
