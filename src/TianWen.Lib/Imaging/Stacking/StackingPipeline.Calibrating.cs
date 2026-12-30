@@ -99,20 +99,32 @@ public sealed partial class StackingPipeline
         return GroupCalibration.Of(all);
     }
 
-    // At which f-numbers the lights and their flat were taken, where that is worth a word: the folder contradicts the card, or the two are not the same.
-    private void SayWhatFocalRatios(FrameInfo light, FrameInfo flat)
+    // At which f-numbers the lights and their flat were taken, where that is worth a word: a folder contradicts its card, the lights are of two, or theirs is not the flat's.
+    private void SayWhatFocalRatios(IReadOnlyList<FrameInfo> lights, FrameInfo flat)
     {
-        foreach (var (whose, frame) in ((string, FrameInfo)[])[("the lights'", light), ("the flat's", flat)])
+        foreach (var (whose, frames) in ((string, IReadOnlyList<FrameInfo>)[])[("the lights'", lights), ("the flat's", [flat])])
         {
-            if (FocalRatio.InTheNamesOf(frame.Path) is { } named && FocalRatio.OnTheCardsOf(frame.Meta) is { } card && FocalRatio.Differ(named, card))
+            foreach (var frame in frames)
             {
-                logger.LogInformation("  {Whose} folder says {Named} and their card {Card}: the folder is believed, for a lens is stopped down by hand", whose, FocalRatio.Words(named), FocalRatio.Words(card));
+                if (FocalRatio.InTheNamesOf(frame.Path) is { } named && FocalRatio.OnTheCardsOf(frame.Meta) is { } card && FocalRatio.Differ(named, card))
+                {
+                    logger.LogInformation("  {Whose} folder says {Named} and their card {Card}: the folder is believed, for a lens is stopped down by hand", whose, FocalRatio.Words(named), FocalRatio.Words(card));
+                    break;
+                }
             }
         }
-        if (FocalRatio.Of(light) is { } ofLight && FocalRatio.Of(flat) is { } ofFlat && FocalRatio.Differ(ofLight, ofFlat))
+
+        var ofLights = FocalRatio.AmongThem(lights);
+        var ofFlat = FocalRatio.Of(flat);
+        if (ofLights.Count > 1)
         {
-            logger.LogWarning("  the lights were taken at {Lights} and the flat at {Flat}: their corners are shaded differently, by a percent or two between f/2.8 and f/3.2. No flat at the lights' own is near enough in time",
-                FocalRatio.Words(ofLight), FocalRatio.Words(ofFlat));
+            logger.LogWarning("  the lights were taken at {Lights} and take one flat, at {Flat}: the corners of those at another f-number are shaded differently from it",
+                FocalRatio.Words(ofLights), ofFlat is { } own ? FocalRatio.Words(own) : "an f-number that is not stated");
+        }
+        else if (ofLights.Count == 1 && ofFlat is { } number && FocalRatio.Differ(ofLights[0], number))
+        {
+            logger.LogWarning("  the lights were taken at {Lights} and the flat at {Flat}: their corners are shaded differently, by a percent or two between f/2.8 and f/3.2",
+                FocalRatio.Words(ofLights[0]), FocalRatio.Words(number));
         }
     }
 
@@ -178,7 +190,7 @@ public sealed partial class StackingPipeline
                 StackCalibration.DaysFrom(taken, lightList) is not { } days ? "on a date the cards do not state"
                     : days.Farthest - days.Nearest < 1 ? $"{days.Nearest:0.0} days from the lights" : $"{days.Nearest:0.0} to {days.Farthest:0.0} days from the lights, which are of several nights",
                 taken.IsFinished ? $", another program's finished master ({Path.GetFileName(taken.Frames[0].Path)})" : "");
-            SayWhatFocalRatios(lightList[0], taken.Frames[0]);
+            SayWhatFocalRatios(lightList, taken.Frames[0]);
             // The least bad there is, and by the measure little better than none (CalibrationResolver.FlatRank): a person should know.
             if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
             {

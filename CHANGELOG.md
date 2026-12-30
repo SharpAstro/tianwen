@@ -175,7 +175,7 @@ never divided by a flat of another known filter (#3041); they go without one, an
 
 **A flat belongs to the f-number it was shot at.** Between f/2.8 and f/3.2 a lens's corners differ by 1 to 3 %, so `tianwen stack` takes a flat at the lights' own f-number before a nearer one at
 another, unless it is months older. It reads the number off the folder's name first ("Panel 1 f3.2") and then off the card, for a lens is stopped down by hand and the capture program is not told.
-Where nothing says it, everything stays as it was. And flats of two nights are never blended into one master any more; they were where both had the same exposure.
+Where nothing says it, everything stays as it was. And flats of two folders, or of one folder shot more than 18 hours apart, are never blended into one master any more; they were where both had the same exposure.
 
 **The colour balance matches the right stars, and faster.** A stack's colours are set by its stars, whose true colours a catalogue knows. When the stars were looked for there, the distance from east
 to west counted a fifteenth, so a few of them were taken for a neighbour up to a minute of arc away. The fit had thrown nearly all of those out: on five finished stacks the balance moves by 0.0004 at

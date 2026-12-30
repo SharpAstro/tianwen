@@ -326,7 +326,7 @@ namespace TianWen.Lib.Tests
         }
 
         [Fact]
-        public void OneFolderHoldsARunForEveryPauseOfMoreThanADay()
+        public void OneFolderHoldsARunForEveryPauseOfMoreThanEighteenHours()
         {
             // An evening's twilight flats and the next morning's are one run, whatever their exposures; those of the week after are not, though they lie in one folder.
             var evening = Day(2026, 1, 3).AddHours(19);
@@ -334,6 +334,16 @@ namespace TianWen.Lib.Tests
                 .Select(shot => Flat("Lu/FLAT", evening.AddHours(shot.Item1), shot.Item2));
 
             Group(frames).Select(static s => s.Set.Frames.Count).ToArray().ShouldBe([4, 2]);
+        }
+
+        [Fact]
+        public void TwoEveningsFlatsInOneFolderAreTwoRuns_ThoughLessThanADayApart()
+        {
+            // 17:05 on one day and 17:00 on the next is a pause of 23 h 55 m.
+            var evening = Day(2026, 1, 3).AddHours(17);
+            var frames = new[] { 0.0, 5, 24 * 60, (24 * 60) + 5 }.Select(minutes => Flat("Lu/FLAT", evening.AddMinutes(minutes), 4.46));
+
+            Group(frames).Select(static s => s.Set.Frames.Count).ToArray().ShouldBe([2, 2]);
         }
 
         [Fact]
