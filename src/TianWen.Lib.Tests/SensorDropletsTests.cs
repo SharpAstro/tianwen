@@ -33,6 +33,7 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     [Theory]
     [InlineData(300, 210)]
     [InlineData(97, 64)]
+    [InlineData(78, 60)] // blocks of 39, of which 32 are taken sixteen at a time and the rest one by one
     [InlineData(65, 33)]
     public void TheDarkestSkyIsThatOfTheSortedValues(int columns, int rows)
     {
@@ -40,9 +41,9 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         var quads = new float[columns * rows];
         for (var i = 0; i < quads.Length; i++)
         {
-            // A sky with a slope and a dark corner, and stars.
+            // A sky that grows brighter across and down, a dark corner, and stars.
             var (x, y) = (i % columns, i / columns);
-            quads[i] = 1000f + (0.4f * x) - (x < 40 && y < 30 ? 150f : 0f) + (Noise * (random.NextSingle() + random.NextSingle() - 1f)) + (random.Next(200) == 0 ? 5000f : 0f);
+            quads[i] = 1000f + (0.4f * x) + (1.5f * y) - (x < 40 && y < 30 ? 150f : 0f) + (Noise * (random.NextSingle() + random.NextSingle() - 1f)) + (random.Next(200) == 0 ? 5000f : 0f);
         }
 
         float[] calm = [.. quads];

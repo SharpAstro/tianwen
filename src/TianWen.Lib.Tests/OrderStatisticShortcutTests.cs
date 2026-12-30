@@ -23,6 +23,7 @@ public class OrderStatisticShortcutTests(ITestOutputHelper output)
             {
                 "sky" => 1000f + noise,
                 "stars" => 1000f + noise + (random.Next(12) == 0 ? random.Next(30_000) : 0),
+                "stars and gaps" => 1000f + noise + (random.Next(12) switch { 0 => random.Next(30_000), 1 => -random.Next(1000), _ => 0 }),
                 "counts" => MathF.Round(1000f + noise),
                 "three counts" => MathF.Round(1000f + (noise / 90f)),
                 "one value" => 512f,
@@ -164,6 +165,7 @@ public class OrderStatisticShortcutTests(ITestOutputHelper output)
     [Theory]
     [InlineData("sky", true)]
     [InlineData("stars", true)]
+    [InlineData("stars and gaps", true)]
     [InlineData("counts", true)]
     [InlineData("three counts", false)]
     [InlineData("one value", false)]
