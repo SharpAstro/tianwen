@@ -98,6 +98,8 @@ public class MasterAlignmentTests(ITestOutputHelper output)
 
         RegistrationRefiner.CountMet(sortedMoving, sortedReference, together, 2f).ShouldBe(moving.Count, "or this test asks nothing");
         FrameRegistration.Confirm(sortedMoving, sortedReference, together, new Vector2(3000f), new Vector2(3000f)).ShouldBeNull();
+        // Nor does it pass for a first try that is right as it is, which the register loop would stack without asking further.
+        FrameRegistration.IsBorneOut(sortedMoving, sortedReference, together, 3000, 3000).ShouldBeFalse();
     }
 
     /// <summary>

@@ -47,7 +47,8 @@ public static partial class FrameRegistration
         var met = RegistrationRefiner.CountMet(light, reference, fit.Refined, MetWithinPx);
         var again = RegistrationRefiner.CountMet(light, reference, RegistrationRefiner.RefineRigid(light, reference, fit.Refined).Refined, MetWithinPx);
         // As long as a round brings in many more stars, what it started from was right at one end of the frame only.
-        return 4 * met <= 5 * fit.MatchedCount && 4 * again <= 5 * met && EnoughMeet(light, reference, fit.Refined, met, new(width, height), new(width, height));
+        // A match that draws the frame together on one star has every star meet it, so how many meet does not say it is none.
+        return KeepsItsSize(fit.Refined) && 4 * met <= 5 * fit.MatchedCount && 4 * again <= 5 * met && EnoughMeet(light, reference, fit.Refined, met, new(width, height), new(width, height));
     }
 
     /// <summary>

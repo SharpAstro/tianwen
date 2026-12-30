@@ -198,6 +198,15 @@ public class RegisterLoopLittleInCommonTests
         }
     }
     [Theory]
+    [InlineData(RegisterLoop.SkipCause.TooFewStars, "a: left out, 40 stars are too few to match")]
+    [InlineData(RegisterLoop.SkipCause.NoQuadFit, "a: left out, 40 stars did not match the reference")]
+    [InlineData(RegisterLoop.SkipCause.TooLittleInCommon, "a: left out, too little sky in common with the reference")]
+    [InlineData(RegisterLoop.SkipCause.StarsTwice, "a: left out, every star twice, the telescope moved")]
+    [InlineData(null, "a: left out, not a matched frame in the manifest")]
+    public void ALightThatIsLeftOutSaysWhy(RegisterLoop.SkipCause? skip, string line)
+        => StackingPipeline.LeftOutText("a", 40, skip).ShouldBe(line);
+
+    [Theory]
     [InlineData(1f, 1f, true)]
     [InlineData(1f, -1f, true)] // a mirrored one keeps its size
     [InlineData(0.0004f, 0.0003f, false)] // the whole frame drawn together on one star

@@ -279,6 +279,20 @@ public sealed partial class StackingPipeline(
             : new SynchronousProgress<IntegrationProgress>(p => progress.Report(
                 new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
 
+    /// <summary>The progress line of a light that the registration leaves out; <paramref name="skip"/> is null where a manifest chose the frames and does not list this one as matched.</summary>
+    internal static string LeftOutText(string name, int stars, RegisterLoop.SkipCause? skip, string against = "the reference") => $"{name}: left out, {WhyLeftOut(stars, skip, against)}";
+
+    /// <summary>Why the registration leaves a light out, in words.</summary>
+    /// <param name="against">What its stars were held against: the reference, or a mosaic's panels.</param>
+    private static string WhyLeftOut(int stars, RegisterLoop.SkipCause? skip, string against) => skip switch
+    {
+        RegisterLoop.SkipCause.TooFewStars => $"{stars} stars are too few to match",
+        RegisterLoop.SkipCause.NoQuadFit => $"{stars} stars did not match {against}",
+        RegisterLoop.SkipCause.TooLittleInCommon => "too little sky in common with the reference",
+        RegisterLoop.SkipCause.StarsTwice => "every star twice, the telescope moved",
+        _ => "not a matched frame in the manifest",
+    };
+
     /// <summary>A light's guiding as the reject log line names it: the value the gate judged (peak or RMS) in arcseconds, or "unknown".</summary>
     internal static string GuidingText(GuidingStats? guiding, bool peak)
     {
@@ -1249,6 +1263,9 @@ public sealed partial class StackingPipeline(
             var name = Path.GetFileNameWithoutExtension(candidate.Frame.Path);
 
             Matrix3x2? transform;
+            // Why the register loop, or the mosaic, left the frame out; stays null where a manifest chose the frames.
+            RegisterLoop.SkipCause? skip = null;
+            var matchedAgainst = mosaic is null ? "the reference" : "any panel of the mosaic";
             var frameMetrics = candidate.Metrics;
             var inMosaic = mosaic?.Lights[number];
             if (inMosaic is { } laid)
@@ -1258,7 +1275,13 @@ public sealed partial class StackingPipeline(
                 manifestFates.Add((candidate.Frame, laid.Fate, transform));
                 if (transform is null)
                 {
-                    logger.LogInformation("  [{Name}] stars={Stars} -> SKIP (no place in the mosaic)", name, candidate.Stars.Count);
+                    skip = laid.Fate switch
+                    {
+                        FrameFate.SkippedTooFewStars => RegisterLoop.SkipCause.TooFewStars,
+                        FrameFate.SkippedStarsTwice => RegisterLoop.SkipCause.StarsTwice,
+                        _ => RegisterLoop.SkipCause.NoQuadFit,
+                    };
+                    logger.LogInformation("  [{Name}] -> SKIP (no place in the mosaic: {Why})", name, WhyLeftOut(candidate.Stars.Count, skip, matchedAgainst));
                 }
             }
             else if (string.Equals(candidate.Frame.Path, reference.Path, StringComparison.OrdinalIgnoreCase))
@@ -1310,6 +1333,7 @@ public sealed partial class StackingPipeline(
                         "No manifest and no register loop: nothing can register this frame.");
                 var attempt = await loop.RegisterAsync(candidate.Stars, candidate.Metrics, ct);
                 transform = attempt.Transform;
+                skip = attempt.Skip;
                 manifestFates.Add((candidate.Frame, attempt.Skip switch
                 {
                     RegisterLoop.SkipCause.TooFewStars => FrameFate.SkippedTooFewStars,
@@ -1384,7 +1408,7 @@ public sealed partial class StackingPipeline(
                 skipCount++;
                 progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
                 {
-                    Item = $"{name}: left out, {candidate.Stars.Count} stars did not match {(mosaic is null ? "the reference" : "any panel of the mosaic")}",
+                    Item = LeftOutText(name, candidate.Stars.Count, skip, matchedAgainst),
                 });
                 continue;
             }
