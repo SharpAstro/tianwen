@@ -1359,14 +1359,14 @@ public partial class Image
             // The reader has always keyed on this suffix, so the two ends agree with no format
             // negotiation.
             //
-            // Straight down a GZipStream. FitsWriter only ever WRITES its stream, where FITS.Lib's
+            // Straight down the compressing stream. FitsWriter only ever WRITES its stream, where FITS.Lib's
             // old writer wrapped any stream in a BufferedDataStream that built a BinaryReader over it
-            // and so refused a write-only GZipStream ("Stream was not readable"): this used to write
+            // and so refused a write-only one ("Stream was not readable"): this used to write
             // a plain scratch file and then compress it.
             using var target = new FileStream(fileName, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
             // Optimal rather than SmallestSize: on a quantised map the two land within a few
             // percent of each other and Optimal costs a fraction of the time.
-            using var gzip = new GZipStream(target, CompressionLevel.Optimal);
+            using var gzip = new GzipInPieces(target, CompressionLevel.Optimal);
             using var writer = new FitsWriter(gzip, leaveOpen: true);
             writer.WriteHeader(header);
             WriteData(writer);
