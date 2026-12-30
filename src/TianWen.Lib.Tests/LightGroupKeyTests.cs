@@ -130,6 +130,8 @@ namespace TianWen.Lib.Tests
         [InlineData("Vela", "Vela 1", "Vela 2")]
         [InlineData("M31", "M31_P1x1", "M31_P1x2", "M31_P2x1")]
         [InlineData("NGC 2237", "NGC 2237 p1", "NGC 2237 p2")]
+        [InlineData(null, "Panel 1", "Panel 2")]
+        [InlineData(null, "Tile_1", "Tile_2")]
         [InlineData(null, "HD 74167", "HD 73882", "HD 72127")]
         [InlineData(null, "NGC 2237", "NGC 2244")]
         [InlineData(null, "Sh2-155", "Sh2-157")]
