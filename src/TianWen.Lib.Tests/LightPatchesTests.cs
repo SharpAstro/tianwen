@@ -1,8 +1,10 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Geometry;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
@@ -67,6 +69,67 @@ public class LightPatchesTests
         }
         patches.Near(Vector2.Transform(new Vector2(-900f, 9000f), turned)).Part.ShouldBe(patches.Of(0, 449).Part);
         LightPatches.InOnePiece(700, 450, turned).Turns.ShouldHaveSingleItem().ShouldHaveSingleItem().ShouldBe(new LightPatch(new PixelRect(0, 0, 700, 450), turned));
+    }
+
+    /// <summary>In the corners of a bent light too, where the patch of its middle would point many pixels beside.</summary>
+    [Fact]
+    public void APatchIsFoundWhereTheLightIsBent()
+    {
+        var toCanvas = FlatOnFlat(135, 7.6, 0.003);
+        var patches = LightPatches.Bent(Side, Side, toCanvas).ShouldNotBeNull();
+        foreach (var (x, y) in (ReadOnlySpan<(int, int)>)[(0, 0), (127, 128), (Side - 1, 0), (0, Side - 1), (Side - 1, Side - 1), (1500, 2047)])
+        {
+            var at = toCanvas(x + 0.4, y + 0.4).ShouldNotBeNull();
+            patches.Near(new Vector2((float)at.X, (float)at.Y)).Part.Contains(x, y).ShouldBeTrue($"{x}, {y}");
+        }
+    }
+
+    /// <summary>
+    /// The other way round, as a light is warped: each pixel of the canvas is read off the place of the light that lies there. The light's planes say where they were read, blue beside the others by what
+    /// the lens put it beside green.
+    /// </summary>
+    [Fact]
+    public async Task ABentLightIsWarpedFromWhereItLies()
+    {
+        const int Width = 700, Height = 450;
+        var (red, green, blue) = (new float[Height, Width], new float[Height, Width], new float[Height, Width]);
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                (red[y, x], green[y, x], blue[y, x]) = (x, y, x);
+            }
+        }
+        var light = new Image([red, green, blue], BitDepth.Float32, Width, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
+        // A strongly bent one, by up to 30 px.
+        static (double X, double Y)? ToCanvas(double x, double y) => (x + (6e-5 * x * x) + (4e-5 * y * y), y + (5e-5 * x * y));
+        var place = LightPatches.Bent(Width, Height, ToCanvas).ShouldNotBeNull();
+
+        var warped = await light.WarpToReferenceGridAsync(place, 740, 470, WarpInterpolation.Bilinear, new ChannelShifts(default, default, new Vector2(0.75f, 0f)), TestContext.Current.CancellationToken);
+
+        var (fromX, fromY, blueX) = (warped.GetChannelArray(0), warped.GetChannelArray(1), warped.GetChannelArray(2));
+        var (read, worst) = (0, 0.0);
+        for (var y = 0; y < 470; y++)
+        {
+            for (var x = 0; x < 740; x++)
+            {
+                if (float.IsNaN(fromX[y, x]) || float.IsNaN(blueX[y, x]))
+                {
+                    continue;
+                }
+                read++;
+                var at = ToCanvas(fromX[y, x], fromY[y, x]).ShouldNotBeNull();
+                worst = Math.Max(worst, Math.Max(Math.Abs(at.X - x), Math.Abs(at.Y - y)));
+                // Not on the light's last column or row, where a place between two pixels has only one of them.
+                if (blueX[y, x] < Width - 1.01f && fromY[y, x] < Height - 1.01f)
+                {
+                    (blueX[y, x] - fromX[y, x]).ShouldBe(0.75f, 1e-3f);
+                }
+            }
+        }
+        // All of the light but the last fraction of a pixel along its edges, bent as it is.
+        read.ShouldBeGreaterThan(Width * Height);
+        worst.ShouldBeLessThan(0.2);
     }
 
     /// <summary>Two patches of one turn never touch: there is a whole patch between them, along the rows or down the columns.</summary>

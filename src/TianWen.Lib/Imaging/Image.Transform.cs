@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging;
 
@@ -109,9 +110,17 @@ public partial class Image
     /// source-space translation then <paramref name="transform"/>. <see cref="ChannelShifts.None"/> is the warp above, bit for
     /// bit; an image that is not three planes ignores the shifts.
     /// </summary>
-    public async Task<Image> WarpToReferenceGridAsync(Matrix3x2 transform, int refWidth, int refHeight, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken = default)
+    public Task<Image> WarpToReferenceGridAsync(Matrix3x2 transform, int refWidth, int refHeight, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken = default)
+        => WarpToReferenceGridAsync(LightPatches.InOnePiece(Width, Height, transform), refWidth, refHeight, interpolation, shifts, cancellationToken);
+
+    /// <summary>
+    /// The same for an image that may lie bent on the grid, as a light of a mosaic does (<see cref="LightPatches"/>): each small block of the grid is read through the patch that lies there. In one
+    /// piece it is the warp above, bit for bit.
+    /// </summary>
+    internal async Task<Image> WarpToReferenceGridAsync(LightPatches place, int refWidth, int refHeight, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken = default)
     {
         var shifted = ChannelCount == 3 && !shifts.IsZero;
+        var bent = place.Count > 1;
 
         // Identity-skip fast path. The reference frame in StackingPipeline
         // is registered against itself with transform = Matrix3x2.Identity
@@ -120,18 +129,19 @@ public partial class Image
         // sample + NaN-bounds check that otherwise runs over the full
         // canvas. Matches the precedent in TransformAsync (line 53) where
         // identity already short-circuits.
-        if (!shifted && transform.IsIdentity && refWidth == Width && refHeight == Height)
+        if (!shifted && !bent && place.Whole.IsIdentity && refWidth == Width && refHeight == Height)
         {
             await Task.CompletedTask;
             return this;
         }
 
-        var inverses = InverseTransformsPerChannel(transform, shifts, shifted, ChannelCount);
-
         var channelCount = ChannelCount;
         var srcW = Width;
         var srcH = Height;
         var output = CreateChannelData(channelCount, refHeight, refWidth);
+        // How many columns and rows of the grid are read through one patch. A patch is four times as wide, so what it is off a little past its edge is not much more than within.
+        const int Block = 32;
+        var step = bent ? Block : refWidth;
 
         var parallelOptions = new ParallelOptions
         {
@@ -149,7 +159,7 @@ public partial class Image
             var channel = c;
             var dstChannel = output[channel];
             var srcPlane = srcPlanes[channel];
-            var inverseTransform = inverses[channel];
+            var back = place.Back(shifted ? shifts : ChannelShifts.None, channel);
             // Null for every other kernel, and for a plane with no noise to set the root's scale by: the clamped kernel then, today's.
             var rooted = interpolation == WarpInterpolation.Lanczos3Rooted ? RootedPlane.TryCreate(this, channel, srcPlane) : null;
             var plainKernel = interpolation == WarpInterpolation.Lanczos3Rooted ? WarpInterpolation.Lanczos3Clamped : interpolation;
@@ -160,12 +170,17 @@ public partial class Image
                 // per-sample cost it replaces.
                 var src = MemoryMarshal.CreateReadOnlySpan(ref srcPlane[0, 0], srcPlane.Length);
                 var dstRow = MemoryMarshal.CreateSpan(ref dstChannel[y, 0], refWidth);
-                for (var x = 0; x < refWidth; x++)
+                for (var first = 0; first < refWidth; first += step)
                 {
-                    var srcPos = Vector2.Transform(new Vector2(x, y), inverseTransform);
-                    dstRow[x] = srcPos.X >= 0 && srcPos.X < srcW && srcPos.Y >= 0 && srcPos.Y < srcH
-                        ? rooted is null ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, plainKernel) : rooted.Sample(srcW, srcH, srcPos.X, srcPos.Y)
-                        : float.NaN;
+                    var inverseTransform = back[bent ? place.NumberNear(new Vector2(first + (Block / 2), (y / Block * Block) + (Block / 2))) : 0];
+                    var end = Math.Min(first + step, refWidth);
+                    for (var x = first; x < end; x++)
+                    {
+                        var srcPos = Vector2.Transform(new Vector2(x, y), inverseTransform);
+                        dstRow[x] = srcPos.X >= 0 && srcPos.X < srcW && srcPos.Y >= 0 && srcPos.Y < srcH
+                            ? rooted is null ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, plainKernel) : rooted.Sample(srcW, srcH, srcPos.X, srcPos.Y)
+                            : float.NaN;
+                    }
                 }
                 return ValueTask.CompletedTask;
             }, ct));

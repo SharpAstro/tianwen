@@ -110,7 +110,8 @@ internal static class SaturationCounter
         try
         {
             // What the RAW frame states, never the observed peak of a calibrated one.
-            return CeilingOf(raw) is { } limit && raw.ChannelCount == 1 ? ClippedOn(raw.GetChannelArray(0), limit, source.TransformToCanvas) : [];
+            return CeilingOf(raw) is { } limit && raw.ChannelCount == 1
+                ? ClippedOn(raw.GetChannelArray(0), limit, source.Bent ?? LightPatches.InOnePiece(raw.Width, raw.Height, source.TransformToCanvas)) : [];
         }
         finally
         {
@@ -119,7 +120,7 @@ internal static class SaturationCounter
     }
 
     /// <summary>The canvas pixels that the centres of <paramref name="plane"/>'s photosites at or above <paramref name="ceiling"/> map to.</summary>
-    internal static List<(int X, int Y)> ClippedOn(float[,] plane, float ceiling, Matrix3x2 toCanvas)
+    internal static List<(int X, int Y)> ClippedOn(float[,] plane, float ceiling, LightPatches place)
     {
         var clipped = new List<(int X, int Y)>();
         var width = plane.GetLength(1);
@@ -137,7 +138,7 @@ internal static class SaturationCounter
                 }
                 if (!(row[x] < ceiling))
                 {
-                    var p = Vector2.Transform(new Vector2(x, y), toCanvas);
+                    var p = Vector2.Transform(new Vector2(x, y), place.Of(x, y).ToCanvas);
                     clipped.Add(((int)MathF.Round(p.X), (int)MathF.Round(p.Y)));
                 }
                 x++;

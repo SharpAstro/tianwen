@@ -220,10 +220,25 @@ public static partial class FrameRegistration
         BitMatrix[]? knownBad,
         CancellationToken cancellationToken = default)
     {
+        var shifted = transformToReference * canvasShift;
+        return (await WarpToCanvasAsync(calibrated, LightPatches.InOnePiece(calibrated.Width, calibrated.Height, shifted), debayerAlgorithm, canvasWidth, canvasHeight, interpolation, colourShifts,
+            knownBad, cancellationToken), shifted);
+    }
+
+    /// <summary>The same for a light that may lie bent on its canvas, as in a mosaic.</summary>
+    internal static async Task<Image> WarpToCanvasAsync(
+        Image calibrated,
+        LightPatches place,
+        DebayerAlgorithm debayerAlgorithm,
+        int canvasWidth,
+        int canvasHeight,
+        WarpInterpolation interpolation,
+        ChannelShifts colourShifts,
+        BitMatrix[]? knownBad,
+        CancellationToken cancellationToken = default)
+    {
         var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
         var debayered = await repaired.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
-        var shifted = transformToReference * canvasShift;
-        var warped = await debayered.WarpToReferenceGridAsync(shifted, canvasWidth, canvasHeight, interpolation, colourShifts, cancellationToken);
-        return (warped, shifted);
+        return await debayered.WarpToReferenceGridAsync(place, canvasWidth, canvasHeight, interpolation, colourShifts, cancellationToken);
     }
 }

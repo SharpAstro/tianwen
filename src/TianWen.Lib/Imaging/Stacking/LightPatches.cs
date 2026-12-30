@@ -28,7 +28,8 @@ internal sealed class LightPatches
     private readonly int _columns;
     private readonly int _rows;
     private readonly LightPatch[] _patches; // row by row
-    private readonly Matrix3x2 _fromCanvas; // about
+    private readonly Matrix3x2[] _fromCanvas; // of each patch
+    private readonly int _middle; // the number of the patch that Whole is
 
     private LightPatches(int side, int columns, int rows, LightPatch[] patches)
     {
@@ -42,11 +43,8 @@ internal sealed class LightPatches
             }
         }
         Turns = turns.ToImmutable();
-        Whole = _patches[((rows / 2) * columns) + (columns / 2)].ToCanvas;
-        if (!Matrix3x2.Invert(Whole, out _fromCanvas))
-        {
-            throw new ArgumentException("the light's transform to the canvas has no inverse", nameof(patches));
-        }
+        _middle = ((rows / 2) * columns) + (columns / 2);
+        _fromCanvas = Back(ChannelShifts.None, 0);
 
         IEnumerable<LightPatch> Turn(int turn)
         {
@@ -67,17 +65,33 @@ internal sealed class LightPatches
     public ImmutableArray<ImmutableArray<LightPatch>> Turns { get; }
 
     /// <summary>Where the light's middle lies, and about where all of it does.</summary>
-    public Matrix3x2 Whole { get; }
+    public Matrix3x2 Whole => _patches[_middle].ToCanvas;
+
+    /// <summary>How many patches there are: one for a light in one piece.</summary>
+    public int Count => _patches.Length;
 
     /// <summary>The patch of the photosite at (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public LightPatch Of(int x, int y) => _patches[((y / _side) * _columns) + (x / _side)];
 
-    /// <summary>The patch at <paramref name="onCanvas"/>, or the one next to it: a patch is as good as exact a few pixels past its edge. Beside the light it is the nearest.</summary>
-    public LightPatch Near(Vector2 onCanvas)
+    /// <summary>The patch at <paramref name="onCanvas"/>. Beside the light it is the nearest.</summary>
+    public LightPatch Near(Vector2 onCanvas) => _patches[NumberNear(onCanvas)];
+
+    /// <summary>The number of the patch at <paramref name="onCanvas"/>, as <see cref="Back"/> counts them.</summary>
+    public int NumberNear(Vector2 onCanvas)
     {
-        var at = Vector2.Transform(onCanvas, _fromCanvas) / _side;
-        return _patches[(Math.Clamp((int)MathF.Floor(at.Y), 0, _rows - 1) * _columns) + Math.Clamp((int)MathF.Floor(at.X), 0, _columns - 1)];
+        // The middle's patch says about where on the light that is, some pixels off in a corner, and the patch there says it exactly.
+        var about = NumberOf(Vector2.Transform(onCanvas, _fromCanvas[_middle]));
+        return about == _middle ? about : NumberOf(Vector2.Transform(onCanvas, _fromCanvas[about]));
+
+        int NumberOf(Vector2 onLight)
+            => (Math.Clamp((int)MathF.Floor(onLight.Y / _side), 0, _rows - 1) * _columns) + Math.Clamp((int)MathF.Floor(onLight.X / _side), 0, _columns - 1);
     }
+
+    /// <summary>For each patch, by its number, where a pixel of the canvas lies on the light's <paramref name="channel"/>, which the lens put beside the reference colour by <paramref name="shifts"/>.</summary>
+    /// <exception cref="ArgumentException">A patch lies on a line or in a point.</exception>
+    public Matrix3x2[] Back(ChannelShifts shifts, int channel)
+        => Array.ConvertAll(_patches, patch => Matrix3x2.Invert(shifts.Compose(channel, patch.ToCanvas), out var back)
+            ? back : throw new ArgumentException($"the light's transform to the canvas has no inverse at {patch.Part}"));
 
     /// <summary>A light of <paramref name="width"/> by <paramref name="height"/> pixels that is only shifted, turned, scaled and sheared: one patch.</summary>
     public static LightPatches InOnePiece(int width, int height, Matrix3x2 toCanvas)
