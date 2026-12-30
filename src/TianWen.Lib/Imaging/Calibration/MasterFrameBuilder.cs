@@ -404,8 +404,10 @@ public static class MasterFrameBuilder
     /// combine, <see cref="BuildFlatMaster"/> normalises them IN PLACE precisely because they are
     /// throwaway, and the combine allocates its own output. Nothing can be holding them afterwards.</para>
     /// <para>This is also where pooling pays most: a master is built from tens of same-shape frames
-    /// in one pass, so every rent after the first is a hit and the whole set is recycled between
-    /// masters instead of being handed to the large-object heap once each.</para>
+    /// in one pass, so the whole set is recycled between masters instead of being handed to the
+    /// large-object heap once each. The pool keeps about seven frames of 9 megapixels by itself, so whoever
+    /// builds several masters asks it to keep a set (<see cref="Array2DPool{T}.Hold"/>): without that, four
+    /// masters of thirty frames left 3 GB behind for the collector.</para>
     /// <para><b>The release is in a finally.</b> A shape mismatch throws out of the middle of the
     /// combine, and a stack run that fails on one master goes on to build the others -- leaking a
     /// pooled frame there would be a real leak rather than a tidy-up the GC eventually performs.</para>
