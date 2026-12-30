@@ -392,8 +392,9 @@ internal sealed class LocalSky
                     var v = line[x];
                     var place = PlaceOf(x, y);
                     var p = deltas.Place(colours[place], Vector2.Transform(new Vector2(x, y), toCanvas));
-                    var across = MathF.Min(p.X + reach, right) - MathF.Max(p.X - reach, left);
-                    var down = MathF.Min(p.Y + reach, bottom) - MathF.Max(p.Y - reach, top);
+                    // A place on the canvas is never NaN, so the plain minimum and maximum will do, which is a fifth to a third of the time of this loop.
+                    var across = float.MinNative(p.X + reach, right) - float.MaxNative(p.X - reach, left);
+                    var down = float.MinNative(p.Y + reach, bottom) - float.MaxNative(p.Y - reach, top);
                     if (float.IsNaN(v) || across <= 0f || down <= 0f)
                     {
                         continue;

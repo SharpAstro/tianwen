@@ -132,6 +132,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         Normalizer.CfaNormalizationStats? reference = null;
 
         var prepared = new Image[frames.Count];
+        var (wholes, skies) = (new CfaLevel[frames.Count], new LocalSky[frames.Count]);
         var levels = new OntoTheLevel[frames.Count];
         var steep = new LocalSky.SteepBlocks();
 
@@ -154,7 +155,7 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
             readSky.Start();
             var sky = LocalSky.Of(LocalSky.Read(calibrated, whole, pattern, lights.TransformFor(i), default, canvasW, canvasH), steep);
             readSky.Stop();
-            levels[i] = new OntoTheLevel(whole, sky);
+            (wholes[i], skies[i], levels[i]) = (whole, sky, new OntoTheLevel(whole, sky));
             prepared[i] = calibrated;
         }
 
@@ -194,6 +195,39 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         output.WriteLine($"parallel, {Environment.ProcessorCount} cores, ms/frame: plain {pPlain.Elapsed.TotalMilliseconds / frames.Count:F0}, " +
                          $"moments {pMoments.Elapsed.TotalMilliseconds / frames.Count:F0}, clipped {pClipped.Elapsed.TotalMilliseconds / frames.Count:F0}; " +
                          $"slope {pSlope.Elapsed.TotalMilliseconds:F0} ms once");
+
+        // What it costs the deposit to put each photosite on its level as it goes: against the same frames put on it before, which takes a plane for each and more ways through it.
+        var (bring, asItGoes, broughtBefore) = (new Stopwatch(), new Stopwatch[] { new(), new() }, new Stopwatch[] { new(), new() });
+        for (var i = 0; i < frames.Count; i++)
+        {
+            bring.Start();
+            var levelled = skies[i].TakeOffInPlace(wholes[i].Applied(prepared[i]));
+            bring.Stop();
+            // Turn about, so that neither always finds the planes as the other left them.
+            for (var turn = 0; turn < 2; turn++)
+            {
+                if ((turn == 0) == ((i & 1) == 0))
+                {
+                    asItGoes[0].Start();
+                    DrizzleKernel.IterateAndAccumulateMomentsParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, canvasW, canvasH, default, false);
+                    asItGoes[0].Stop();
+                    asItGoes[1].Start();
+                    DrizzleKernel.IterateAndDepositClippedParallel(prepared[i], levels[i], lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, clip, pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
+                    asItGoes[1].Stop();
+                }
+                else
+                {
+                    broughtBefore[0].Start();
+                    DrizzleKernel.IterateAndAccumulateMomentsParallel(levelled, lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, canvasW, canvasH, default, false);
+                    broughtBefore[0].Stop();
+                    broughtBefore[1].Start();
+                    DrizzleKernel.IterateAndDepositClippedParallel(levelled, lights.TransformFor(i), pattern, HalfP, pMomentsPlanes, clip, pcFlux, pcWeight, canvasW, canvasH, default, false, scatter);
+                    broughtBefore[1].Stop();
+                }
+            }
+        }
+        output.WriteLine($"the level taken as the deposit goes, ms/frame: moments {PerFrame(asItGoes[0]):F0}, clipped {PerFrame(asItGoes[1]):F0}; " +
+                         $"before it: moments {PerFrame(broughtBefore[0]):F0}, clipped {PerFrame(broughtBefore[1]):F0}, and {PerFrame(bring):F0} to write the frame down");
 
         // The same frames again, now in the OS file cache: what is left of a load is the decode.
         var warmLoad = Stopwatch.StartNew();
