@@ -101,8 +101,8 @@ public sealed record CalibrationPick(
 
 /// <summary>What one lights group takes for calibration, and why.</summary>
 /// <param name="Slug">The group's name as the stack writes its files (<see cref="LightGroupKey.Slug"/>, with the stack's suffixes).</param>
-/// <param name="Heading">The group in one line: <c>M 33 · 60 s · IDAS LPS-D3 · gain 121</c>. A mosaic's nights and camera settings that take masters of their own share the name of the group's files, and
-/// this says which of them it is.</param>
+/// <param name="Heading">The group in one line: <c>M 33 · 60 s · IDAS LPS-D3 · gain 121</c>. The nights and camera settings of a mosaic that take masters of their own share the name of the group's files, and
+/// this says which of them it is: <c>Vela SNR, a mosaic · Optolong L-Ultimate · 2025-12-17, 60 s, gain 252</c>.</param>
 /// <param name="Lights">How many lights.</param>
 /// <param name="Picks">The four roles, in the order of <see cref="CalibrationRole"/>.</param>
 /// <param name="PreCalibrated">The CALSTAT letters the lights carry (<c>BDF</c>); empty where they carry none.</param>
@@ -246,29 +246,29 @@ public static class CalibrationInspector
         }
 
         var plan = StackCalibration.PlanLightGroups(lights, options);
-        var headings = plan.SubGroups.Select(static sub => HeadingOf(sub.Frames)).ToList();
+        var headings = plan.SubGroups.Select(sub => HeadingOf(sub.Frames, sub.Frames, options.Mosaic)).ToList();
         var groups = ImmutableArray.CreateBuilder<LightGroupCalibration>(plan.SubGroups.Count);
         for (var i = 0; i < plan.SubGroups.Count; i++)
         {
             var sub = plan.SubGroups[i];
             // Two groups of one heading (a temperature split, a pier side) are told apart by what parts them: the stack's name.
-            var heading = headings.Count(each => each == headings[i]) > 1 ? $"{headings[i]} ({sub.Slug})" : headings[i];
+            var alike = headings.Count(each => each == headings[i]) > 1;
             // Each night and camera setting of a mosaic takes masters of its own, so each is told by itself.
-            var choices = StackCalibration.ChoicesFor(sub, library.Darks, library.Flats, library.Biases, options.RequireGainMatch);
-            foreach (var (batch, choice) in choices)
+            foreach (var (batch, choice) in StackCalibration.ChoicesFor(sub, library.Darks, library.Flats, library.Biases, options.RequireGainMatch))
             {
-                groups.Add(GroupOf(sub.Slug, batch, choice, choices.Count > 1 ? $"{heading}, the lights of {StackCalibration.NameOf(batch.Frames)}" : heading, library, mastersFolder));
+                var heading = HeadingOf(sub.Frames, batch.Frames, options.Mosaic);
+                groups.Add(GroupOf(sub.Slug, batch, choice, alike ? $"{heading} ({sub.Slug})" : heading, library, mastersFolder));
             }
         }
 
-        var leftOut = plan.Ghosts.Select(static ghost =>
-            $"{HeadingOf(ghost.Frames)} ({ghost.Slug}): {ghost.Frames.Count} light(s), left out of the stack: {InspectedLight.GroupTooSmallWords}");
+        var leftOut = plan.Ghosts.Select(ghost =>
+            $"{HeadingOf(ghost.Frames, ghost.Frames, options.Mosaic)} ({ghost.Slug}): {ghost.Frames.Count} light(s), left out of the stack: {InspectedLight.GroupTooSmallWords}");
         // The groups the stack's group include or exclude filter drops: in neither the stacked groups nor the too-small ones.
         var planned = new HashSet<string>(plan.SubGroups.Concat(plan.Ghosts).SelectMany(static sub => sub.Frames).Select(static frame => frame.Path), StringComparer.OrdinalIgnoreCase);
         // Keyed over all the lights at once, as the stack's plan does, so a temperature tolerance clusters them as the stack would.
         var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC, options.Mosaic);
         var filtered = lights.Where(frame => !planned.Contains(frame.Path)).GroupBy(frame => groupKeys[frame].Slug())
-            .Select(static group => $"{HeadingOf([.. group])} ({group.Key}): {group.Count()} light(s), left out of the stack: {InspectedLight.GroupFilteredOutWords}");
+            .Select(group => $"{HeadingOf([.. group], [.. group], options.Mosaic)} ({group.Key}): {group.Count()} light(s), left out of the stack: {InspectedLight.GroupFilteredOutWords}");
         return new CalibrationInspection(groups.ToImmutable(), [.. leftOut, .. filtered]);
     }
 
@@ -280,8 +280,14 @@ public static class CalibrationInspector
             byType.GetValueOrDefault(FrameType.Dark)?.Count ?? 0, byType.GetValueOrDefault(FrameType.Flat)?.Count ?? 0);
     }
 
-    private static string HeadingOf(List<FrameInfo> lights)
+    // The lights of a group, or those of them that take the same masters.
+    private static string HeadingOf(List<FrameInfo> group, List<FrameInfo> lights, bool mosaic)
     {
+        if (mosaic)
+        {
+            // What all of it has in common is its name and its filter. Exposure, gain and night each part of it says for itself.
+            return CaptureDetection.MosaicDetail(LightGroupKey.InCommon(group.Select(static light => light.Meta.ObjectName)), lights[0].Meta, StackCalibration.NameOf(lights));
+        }
         var nights = lights.Select(static frame => CaptureDetection.NightOf(frame.Meta)).Where(static night => night is not null).Distinct().Count();
         return CaptureDetection.LightsDetail(lights[0].Meta, nights);
     }

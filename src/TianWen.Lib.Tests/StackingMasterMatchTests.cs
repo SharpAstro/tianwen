@@ -7,6 +7,7 @@ using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Imaging.Workbench;
 using Xunit;
 
 namespace TianWen.Lib.Tests
@@ -367,6 +368,44 @@ namespace TianWen.Lib.Tests
             sets.Select(static set => string.Join(" ", set.Frames.Select(static each => each.Path))).Order(StringComparer.Ordinal).ShouldBe(["a.fits b.fits", "c.fits d.fits"]);
             sets.Select(static set => set.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(2, "neither is written over the other");
             StackCalibration.PlanMasters(frames[..2]).ShouldHaveSingleItem().FileName.ShouldBe("master_flat_1s_-5C_nofilter_g121.fits", "a folder of one telescope keeps the names it always had");
+        }
+
+        /// <summary>
+        /// The lights of a mosaic are one group, and each night and camera setting of it takes what a stack of its lights alone would: the dark of its gain and the flat nearest to it in days. The
+        /// Calibrate page tells them one by one, and never says the exposure or the gain of one night for all of them.
+        /// </summary>
+        [Fact]
+        public void EachNightOfAMosaicTakesTheDarkAndTheFlatThatFitIt()
+        {
+            FrameInfo[] frames =
+            [
+                .. Night("Vela SNR panel 1", new(2025, 12, 17, 21, 0, 0, TimeSpan.Zero), gain: 252),
+                .. Night("Vela SNR panel 2", new(2025, 12, 27, 21, 0, 0, TimeSpan.Zero), gain: 121),
+                .. Night("Vela SNR panel 3", new(2026, 1, 1, 21, 0, 0, TimeSpan.Zero), gain: 121),
+                .. Night("Vela SNR panel 4", new(2026, 1, 1, 22, 0, 0, TimeSpan.Zero), gain: 121),
+                .. Two(Frame(FrameType.Dark, 60, -5, gain: 121, when: new(2025, 12, 20, 12, 0, 0, TimeSpan.Zero), path: "dark 121")),
+                .. Two(Frame(FrameType.Dark, 60, -5, gain: 252, when: new(2025, 12, 20, 12, 0, 0, TimeSpan.Zero), path: "dark 252")),
+                // Each run in a folder of its own and as long as it took to fill the sensor half on that day, which is what keeps two runs a week apart two sets.
+                .. FlatRun("December", 1.31, new(2025, 12, 28, 6, 0, 0, TimeSpan.Zero)),
+                .. FlatRun("January", 1, new(2026, 1, 2, 6, 0, 0, TimeSpan.Zero)),
+            ];
+
+            var groups = CalibrationInspector.Inspect(frames, new StackingOptions(string.Empty, string.Empty) { Mosaic = true }).Groups;
+
+            groups.Select(static group => $"{group.Heading}: {group.Lights}, {group.Of(CalibrationRole.Dark).Paths[0]}, flats of {System.IO.Path.GetDirectoryName(group.Of(CalibrationRole.Flat).Paths[0])}").ShouldBe(
+            [
+                "Vela SNR, a mosaic · Ha · 2025-12-17, 60 s, gain 252: 4, dark 252, flats of December",
+                "Vela SNR, a mosaic · Ha · 2025-12-27, 60 s, gain 121: 4, dark 121, flats of December",
+                "Vela SNR, a mosaic · Ha · 2026-01-01, 60 s, gain 121: 8, dark 121, flats of January",
+            ]);
+            groups.Select(static group => group.Slug).Distinct().ShouldHaveSingleItem();
+
+            static IEnumerable<FrameInfo> FlatRun(string folder, double seconds, DateTimeOffset start) => Enumerable.Range(0, 2)
+                .Select(i => Frame(FrameType.Flat, seconds, -5, filter: Ha, when: start.AddMinutes(i), path: $"{folder}/{i}.fits"));
+
+            static IEnumerable<FrameInfo> Night(string panel, DateTimeOffset start, short gain) => Enumerable.Range(0, 4)
+                .Select(i => Frame(FrameType.Light, 60, -5, gain, filter: Ha, when: start.AddMinutes(i), path: $"{panel} {start:MMdd} {i}"))
+                .Select(light => light with { Meta = light.Meta with { ObjectName = panel } });
         }
     }
 }
