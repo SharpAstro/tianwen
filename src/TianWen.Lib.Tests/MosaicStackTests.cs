@@ -158,6 +158,23 @@ public class MosaicStackTests(ITestOutputHelper output)
         log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && line.Contains("no star catalogue"));
     }
 
+    /// <summary>Photos that do not say where they point have no plate solution either, however good the catalogue is. The log says that it was that.</summary>
+    [Fact]
+    public async Task WherePhotosDoNotSayWhereTheyPointTheLogSaysSo()
+    {
+        using var workspace = new TempStackingWorkspace();
+        var sky = await DrawnSky.OfAsync(SensorType.Monochrome, TestContext.Current.CancellationToken);
+        sky.Take(workspace.LightsDir, "Vela", (0, 0), count: 2, saysWhere: false);
+        sky.Take(workspace.LightsDir, "Vela", (0.66, 0), count: 2, saysWhere: false);
+
+        var log = new RecordingLogger(new XunitLogger(output));
+        var result = await StackAsync(workspace, sky.Catalogue, static options => options, log);
+
+        result.FramesMatched.ShouldBe(4);
+        log.Messages.ShouldContain(static line => line.Contains("does not say where it points"));
+        log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && !line.Contains("no star catalogue"));
+    }
+
     /// <summary>What a mosaic cannot be stacked with is refused in words, before a photo is read.</summary>
     [Fact]
     public void WhatAMosaicCannotBeStackedWithIsRefused()
@@ -234,7 +251,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         public static async Task<DrawnSky> OfAsync(SensorType sensor, CancellationToken cancellationToken) => new(sensor, await SharedCatalogDB.InitAsync(cancellationToken));
 
         /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian.</summary>
-        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450)
+        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true)
         {
             var side = Side * _camera.DegreesPerPixel;
             for (var i = 0; i < count; i++)
@@ -246,7 +263,7 @@ public class MosaicStackTests(ITestOutputHelper output)
                     Instrument = "Drawn", ObjectName = name, FrameType = FrameType.Light, SensorType = _sensor,
                     ExposureStartTime = new DateTimeOffset(2026, 3, 14, 11, 0, 0, TimeSpan.Zero).AddMinutes(2 * _taken), ExposureDuration = TimeSpan.FromSeconds(60),
                     PixelSizeX = 3.76f, PixelSizeY = 3.76f, FocalLength = 60, BinX = 1, BinY = 1, CCDTemperature = -5f, Gain = 100, Offset = 25,
-                    TargetRA = pointed.RA, TargetDec = pointed.Dec,
+                    TargetRA = saysWhere ? pointed.RA : double.NaN, TargetDec = saysWhere ? pointed.Dec : double.NaN,
                 };
                 new Image([Draw(light, transparency, background)], BitDepth.Int16, 65535f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(folder, $"light_{_taken++:D3}.fits"));
             }

@@ -271,8 +271,13 @@ public sealed partial class StackingPipeline
     /// <summary>The plate solution of one light; null where there is no catalogue, no hint where it points, or no match.</summary>
     private async Task<WCS?> SolveLightAsync(FrameInfo light, Calibrator calibrator, CancellationToken ct)
     {
-        if (catalogDb is not { } db || !Image.TryReadFitsFile(light.Path, out var raw, out var hint) || hint is null)
+        if (catalogDb is not { } db || !Image.TryReadFitsFile(light.Path, out var raw, out var hint))
         {
+            return null;
+        }
+        if (hint is null)
+        {
+            logger.LogInformation("  [mosaic] {Light} does not say where it points, so no plate solution is looked for", Path.GetFileName(light.Path));
             return null;
         }
         var start = Stopwatch.GetTimestamp();
