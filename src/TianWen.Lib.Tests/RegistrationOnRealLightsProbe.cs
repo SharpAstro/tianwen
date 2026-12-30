@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
+using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Stacking;
@@ -13,7 +14,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Env-gated: how a folder of real lights registers. It says which try places each light and how much of its picture it shares with the reference (#1543), and how far the stars at the edge lie off
-/// theirs by the place that a stack takes, by a shift, a turn and a scale fitted to every star, and by those with a shear.
+/// theirs by the place that a stack takes, by a shift, a turn and a scale fitted to every star, and by those with a shear. And which light shows its stars twice, whether or not it has a place.
 ///
 /// <para>Set <c>TIANWEN_REGISTER_DIR</c> to the lights' folder, and <c>TIANWEN_REGISTER_FRAMES</c> to take only so many of them. The lights are read as they are, with no dark and no flat, so what the
 /// detector takes for a star may differ a little from a stack's.</para>
@@ -44,20 +45,23 @@ public sealed class RegistrationOnRealLightsProbe(ITestOutputHelper output)
             lights.Add(light);
         }
 
-        var reference = lights.MaxBy(static light => FrameRegistration.ReferenceScore(light.Metrics));
+        FrameRegistration.TryPickReference(lights, static light => FrameRegistration.ReferenceScore(light.Metrics), static light => light.Stars, out var reference).ShouldBeTrue();
         output.WriteLine($"{lights.Count} lights, reference {reference.Name}: {reference.Stars.Count} stars, {reference.Width} x {reference.Height}");
         using var loop = await RegisterLoop.CreateAsync(reference.Stars, FrameRegistration.DefaultQuadStars, reference.Width, reference.Height, ct);
         using var referenceStars = new SortedStarList(reference.Stars);
         var outcomes = new List<string>();
         var edges = new List<(float Today, float Turned, float Sheared)>();
+        var twice = 0;
         foreach (var light in lights)
         {
+            var apart = FrameRegistration.TwiceBy(light.Stars);
+            twice += apart is null ? 0 : 1;
             if (light == reference || (light.Width, light.Height) != (reference.Width, reference.Height))
             {
                 continue;
             }
             var attempt = await loop.RegisterAsync(light.Stars, light.Metrics, ct);
-            var outcome = attempt.Skip is RegisterLoop.SkipCause.None ? $"placed by {attempt.QuadStars} stars" : $"left out: {attempt.Skip}";
+            var outcome = (attempt.Skip is RegisterLoop.SkipCause.None ? $"placed by {attempt.QuadStars} stars" : $"left out: {attempt.Skip}") + (apart is null ? "" : ", its stars shown twice");
             outcomes.Add(outcome);
             var place = attempt.Transform ?? attempt.FarOff;
             var edge = "";
@@ -71,13 +75,14 @@ public sealed class RegistrationOnRealLightsProbe(ITestOutputHelper output)
                 }
             }
             output.WriteLine($"{light.Name}: {light.Stars.Count} stars, {outcome}" + (place is { } at
-                ? $", {attempt.InCommon:P0} in common, {at.M31:F0}, {at.M32:F0} px off at {MathF.Atan2(at.M12, at.M11) * 180f / MathF.PI:F1} degrees" : "") + edge);
+                ? $", {attempt.InCommon:P0} in common, {at.M31:F0}, {at.M32:F0} px off at {MathF.Atan2(at.M12, at.M11) * 180f / MathF.PI:F1} degrees" : "") + (apart is { } by ? $"; its stars twice, {by.X:F1}, {by.Y:F1} px apart" : "") + edge);
         }
 
         foreach (var outcome in outcomes.CountBy(static outcome => outcome).OrderByDescending(static each => each.Value))
         {
             output.WriteLine($"{outcome.Value} {outcome.Key}");
         }
+        output.WriteLine($"{twice} of {lights.Count} show their stars twice");
         if (edges.Count > 0)
         {
             static float Middle(IEnumerable<float> values) => values.Order().ElementAt(values.Count() / 2);
