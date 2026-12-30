@@ -854,8 +854,9 @@ else running, before the steps below were made faster:
 | Threads busy | 3.7 and 4.0 | 5.7 | 6.9 | 7.5 | 8.4 | 7.8 |
 | Most memory in use, GB | 4.5 and 4.4 | 4.8 | 4.4 | 4.5 | 4.8 | 5.0 |
 
-The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart. A program that has only four threads
-is the faster for several at once too: 37, 32, 23 and 21 seconds for 1, 2, 3 and 4 of them, with the faster steps, again to the same grades.
+The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart. That holds with the faster steps:
+17.5 and 16.2 seconds for four, 17.4, 16.8 and 17.6 for 6, 8 and 12 of them, and with 12 the processor does nearly half as much again. A program that has only four threads
+is the faster for several at once too: 37, 32, 23 and 21 seconds for 1, 2, 3 and 4 of them, again to the same grades.
 
 **Each of a light's steps goes through every pixel, so what one pixel costs decides** (2026-12-30). On 9 megapixels, one core of a laptop (Snapdragon X):
 
