@@ -435,6 +435,8 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     /// <inheritdoc/>
     public void Dispose()
     {
+        // A wait that timed out leaves the card at work: nothing it uses may be destroyed before it is done.
+        _card.WaitIdle();
         foreach (var turn in _turns)
         {
             if (turn is not null)

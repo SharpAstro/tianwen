@@ -5,13 +5,14 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using Microsoft.Extensions.Logging;
 using TianWen.Lib.Imaging.Stacking;
 using Vortice.Vulkan;
 
 namespace TianWen.Compute;
 
 /// <summary>This computer's graphics cards for the stacker. Nothing is asked of a driver before the first question.</summary>
-internal sealed class GraphicsCards : IGraphicsCards, IDisposable
+internal sealed class GraphicsCards(ILogger<GraphicsCards>? logger = null) : IGraphicsCards, IDisposable
 {
     private readonly Lazy<(VulkanCards? Cards, string? WhyNone)> _found = new(static () => (VulkanCards.Find(out var whyNone), whyNone));
 
@@ -54,9 +55,23 @@ internal sealed class GraphicsCards : IGraphicsCards, IDisposable
             return false;
         }
 
+        if (Choose(found.Cards, device, info => Unfit(found, info), logger, out whyNot) is not { } chosen)
+        {
+            return false;
+        }
+        card = new GraphicsCard(found, chosen);
+        return true;
+    }
+
+    /// <summary>
+    /// The first of <paramref name="cards"/> that <paramref name="device"/> names and <paramref name="unfit"/> has nothing against; null, and why in <paramref name="whyNot"/>, where there is none.
+    /// A card that was passed over for another is said in the log, for the caller hears only which one was taken.
+    /// </summary>
+    internal static CardInfo? Choose(ImmutableArray<CardInfo> cards, ComputeDevice device, Func<CardInfo, string?> unfit, ILogger? logger, out string? whyNot)
+    {
         var reasons = new List<string>();
         // The strongest first: a card with memory of its own before the part of a processor, whatever number either has, and the one with more memory of two alike.
-        foreach (var info in found.Cards.Where(info => IsNamedBy(info, device)).OrderBy(static info => info.Kind switch
+        foreach (var info in cards.Where(info => IsNamedBy(info, device)).OrderBy(static info => info.Kind switch
         {
             VkPhysicalDeviceType.DiscreteGpu => 0,
             VkPhysicalDeviceType.IntegratedGpu => 1,
@@ -65,19 +80,23 @@ internal sealed class GraphicsCards : IGraphicsCards, IDisposable
         }).ThenByDescending(static info => info.Bytes).ThenBy(static info => info.Number))
         {
             // The processor playing a card is slower than the processor: only somebody who names it wants it.
-            var why = info.Kind == VkPhysicalDeviceType.Cpu && device is { Number: null, Name: null } ? "it is played by the processor" : Unfit(found, info);
+            var why = info.Kind == VkPhysicalDeviceType.Cpu && device is { Number: null, Name: null } ? "it is played by the processor" : unfit(info);
             if (why is null)
             {
-                (card, whyNot) = (new GraphicsCard(found, info), null);
-                return true;
+                if (reasons.Count > 0)
+                {
+                    logger?.LogWarning("gpu{Number}, {Name}, is taken; passed over: {Reasons}", info.Number, info.Name, string.Join("; ", reasons));
+                }
+                whyNot = null;
+                return info;
             }
             reasons.Add($"gpu{info.Number}, {info.Name}: {why}");
         }
 
         whyNot = reasons.Count > 0 ? string.Join("; ", reasons)
-            : found.Cards.IsEmpty ? "there is no graphics card"
-            : $"no graphics card is {device}, there {(found.Cards.Length == 1 ? "is" : "are")} {string.Join(" and ", found.Cards.Select(static info => $"gpu{info.Number}, {info.Name}"))}";
-        return false;
+            : cards.IsEmpty ? "there is no graphics card"
+            : $"no graphics card is {device}, there {(cards.Length == 1 ? "is" : "are")} {string.Join(" and ", cards.Select(static info => $"gpu{info.Number}, {info.Name}"))}";
+        return null;
     }
 
     private static bool IsNamedBy(CardInfo card, ComputeDevice device)
@@ -97,8 +116,12 @@ internal sealed class GraphicsCards : IGraphicsCards, IDisposable
 }
 
 /// <summary>One of them, chosen. Opened for each stack and let go of after it.</summary>
-internal sealed class GraphicsCard(VulkanCards cards, CardInfo info) : IGraphicsCard
+internal sealed class GraphicsCard(VulkanCards cards, CardInfo info, Func<Card, int, int, float, IReadOnlyList<DrizzleClip?>, IDrizzleAdder>? make = null) : IGraphicsCard
 {
+    // What makes the adder of an opened card. The card is its own from the call on, and it lets go of it where it throws; a test hands one that does.
+    private readonly Func<Card, int, int, float, IReadOnlyList<DrizzleClip?>, IDrizzleAdder> _make =
+        make ?? (static (card, width, height, halfDrop, clips) => new CardDrizzle(card, width, height, halfDrop, clips));
+
     /// <summary>Which one it is.</summary>
     public int Number => info.Number;
 
@@ -115,9 +138,10 @@ internal sealed class GraphicsCard(VulkanCards cards, CardInfo info) : IGraphics
             var (bytes, largest) = CardDrizzle.Needs(canvasWidth, canvasHeight, clips);
             if (card.HasRoomFor(bytes, largest))
             {
-                var drizzle = new CardDrizzle(card, canvasWidth, canvasHeight, halfDrop, clips);
+                // Handed over before the call, not after it: where it throws it has let go of the card already, and the finally below must not do so again.
+                var handed = card;
                 card = null;
-                return drizzle;
+                return _make(handed, canvasWidth, canvasHeight, halfDrop, clips);
             }
             whyNot = string.Create(CultureInfo.InvariantCulture, $"too little free memory for the {bytes / 1e9:F1} GB this takes");
         }
