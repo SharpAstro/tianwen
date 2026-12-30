@@ -1186,7 +1186,7 @@ change to both.** Both passes of a photo of 4 megapixels, on 12 cores with four 
 | 45 degrees | 88 ms | 30 ms |
 | 180.2 degrees | 52 ms | 22 ms |
 
-What limits it now at small angles is how fast the planes come from memory and go back: 17 of them in the two passes, for every colour.
+What limits it now at small angles is how fast the planes come from memory and go back: for every colour the first pass adds to three of them, and the second reads four and adds to five.
 
 **Several frames are prepared at once, and each of their steps is done once** (2026-12-30). Since the deposit runs on all cores, what comes before it
 is most of a drizzle's time: a frame is loaded and calibrated, and its colours' medians and its own sky are read off it. `DrizzleStrategy` does that for several
