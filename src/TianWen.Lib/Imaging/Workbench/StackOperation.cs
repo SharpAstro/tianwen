@@ -188,9 +188,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// hundred million, can fall to its other side. Version 14 (2026-12-30): a light that its brightest stars did not place is tried again with more of them, and stacked where it shares a third
     /// of its picture with the reference (<see cref="FrameRegistration.MoreQuadStars"/>). Version 15 (2026-12-30): a flat that was shot at another f-number than the lights counts as months further
     /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them. Version 16 (2026-12-31): a frame's own sky is fitted in two steps a block (<see cref="RobustPlane"/>), which
-    /// moves it by about two thousandths of the frame's noise, and last digits with it.</remarks>
+    /// moves it by about two thousandths of the frame's noise, and last digits with it. Version 17 (2026-12-31): past the place where some of the lights end the sky goes on as all of them together
+    /// would have it (<see cref="SkyBends"/>), where it stepped to that of those which are left.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 16, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 17, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,
