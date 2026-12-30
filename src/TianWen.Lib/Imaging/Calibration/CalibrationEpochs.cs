@@ -39,10 +39,11 @@ namespace TianWen.Lib.Imaging.Calibration
         public const int MaxEpochGapDays = 30;
 
         /// <summary>
-        /// Longest pause, in days, within one flat RUN: the flats of one folder that were shot without a longer one. Twilight flats of an
-        /// evening and the next morning are one run, and flats of another night that lie in the same folder are not.
+        /// Longest pause, in days (18 hours), within one flat RUN: the flats of one folder that were shot without a longer one. Twilight
+        /// flats of an evening and the next morning are one run, and those of the next evening are not, though they start a little less
+        /// than a day after the first evening's ended.
         /// </summary>
-        public const double MaxFlatRunGapDays = 1;
+        public const double MaxFlatRunGapDays = 18d / 24;
 
         /// <summary>One epoch: its frames plus the capture-date span they cover.
         /// <paramref name="Start"/>/<paramref name="End"/> are <c>default</c> for the undated

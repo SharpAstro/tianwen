@@ -314,7 +314,7 @@ public static class CalibrationInspector
         else if (choice.Flat >= 0)
         {
             var set = library.Flats[choice.Flat];
-            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, lights.Frames, lightKey, lightFrame), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
+            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, lights.Frames, lightKey, lightFrame), mastersFolder) with { Fix = FlatFix(set, library.Flats, lights.Frames, lightKey) };
         }
         else
         {
@@ -485,9 +485,7 @@ public static class CalibrationInspector
         var telescope = !flat.Train.TrainCompatibleWith(through)
             ? $"through {OpticsWords(flat.Frames[0])}, not the lights' {OpticsWords(lightFrame)}: no flat of their telescope fits, so the stack divides by this one"
             : flat.Train.ProvesOpticsOf(through) ? $"through {OpticsWords(lightFrame)} as the lights" : "telescope not stated on one side, so it is taken to match";
-        var focalRatio = (FocalRatio.Of(flat.Frames[0]), FocalRatio.Of(lightFrame)) is ({ } ofFlat, { } ofLights)
-            ? FocalRatio.Differ(ofFlat, ofLights) ? $"at {FocalRatio.Words(ofFlat)}, the lights at {FocalRatio.Words(ofLights)}: none at theirs is near enough in time" : $"at {FocalRatio.Words(ofLights)} as the lights"
-            : string.Empty;
+        var focalRatio = FocalRatioReason(FocalRatio.Of(flat.Frames[0]), FocalRatio.AmongThem(lights));
         return Compact(
             filter,
             telescope,
@@ -497,13 +495,34 @@ public static class CalibrationInspector
             Made(flat, $"{flat.Frames.Count} frames in {RunsOf(flat)}"));
     }
 
-    private static string FlatFix(MasterSet flat, MasterGroupKey light, FrameInfo lightFrame)
+    // That the f-numbers differ and no more: the flat may have lost by its telescope or its filter cards as well as by its days.
+    private static string FocalRatioReason(double? ofFlat, List<double> ofLights)
     {
+        if (ofLights.Count > 1)
+        {
+            var own = ofFlat is { } number ? $"at {FocalRatio.Words(number)}; " : string.Empty;
+            return $"{own}the lights are at {FocalRatio.Words(ofLights)}, and one flat serves them all";
+        }
+
+        return ofFlat is { } flat && ofLights is [var lights]
+            ? FocalRatio.Differ(flat, lights) ? $"at {FocalRatio.Words(flat)}, the lights at {FocalRatio.Words(lights)}" : $"at {FocalRatio.Words(lights)} as the lights"
+            : string.Empty;
+    }
+
+    private static string FlatFix(MasterSet flat, List<MasterSet> flats, List<FrameInfo> lights, MasterGroupKey light)
+    {
+        var lightFrame = lights[0];
+        var through = CalibrationResolver.CalTrain.OpticalTrain(lightFrame);
         var filter = light.FilterIdentity.Length > 0 ? " for " + FilterWords(lightFrame) : string.Empty;
-        return !flat.Train.TrainCompatibleWith(CalibrationResolver.CalTrain.OpticalTrain(lightFrame))
-            ? $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'."
-            : FocalRatio.Of(lightFrame) is { } ofLights && FocalRatio.Differ(FocalRatio.Of(flat.Frames[0]), ofLights)
-            ? $"Shoot flats{filter} at {FocalRatio.Words(ofLights)} and add them to the capture: at another f-number the lens shades its corners differently."
+        if (!flat.Train.TrainCompatibleWith(through))
+        {
+            return $"Shoot flats{filter} through {OpticsWords(lightFrame)} and add them to the capture: another telescope's dust and vignetting are not the lights'.";
+        }
+
+        // Only where new flats at it would be taken: else the page asks for flats that change nothing.
+        var wanted = StackCalibration.FNumbersToShoot(flats, flat, lights, light);
+        return wanted.Count > 0
+            ? $"Shoot flats{filter} at {FocalRatio.Words(wanted)} and add them to the capture: at another f-number the lens shades its corners differently."
             : string.Empty;
     }
 
