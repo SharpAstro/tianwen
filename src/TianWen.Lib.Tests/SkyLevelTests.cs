@@ -19,6 +19,9 @@ public class SkyLevelTests(ITestOutputHelper output)
     private const float Noise = 14f;
     private static readonly BlockGrid Grid = new(32 * Columns, 32 * Rows, Columns, Rows);
 
+    // How many columns further on a photo lies that was taken after the meridian.
+    private const int Aside = 14;
+
     /// <summary>The skies of frames that nobody scaled to one level lie thousands of counts apart. Of each block for itself, a robust mean gives them other weights here than beside it.</summary>
     [Fact]
     public void FramesWhoseSkiesLieFarApartLeaveNoSteps()
@@ -83,13 +86,11 @@ public class SkyLevelTests(ITestOutputHelper output)
     public void PhotosOfBothSidesOfTheMeridianLeaveNoEdge(int before, int after)
     {
         var random = new Random(28);
-        const int Aside = 14;
         static float Nebula(float x, float y) => 200f * MathF.Exp(-(((x - 0.3f) * (x - 0.3f)) + (y * y)) / 0.05f);
         var frames = Enumerable.Range(0, before + after).Select(i =>
         {
-            var (tilt, own) = (i < before ? 40f : -40f, Slope(random, 6f));
-            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (tilt * x) + (0.5f * tilt * y) + (tilt * ((x * x) + (y * y))) + own(x, y),
-                fromColumn: i < before ? 0 : Aside, upToColumn: i < before ? Columns - Aside : Columns);
+            var (turned, own) = (i >= before, Slope(random, 6f));
+            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (40f * Shading(x, y, turned)) + own(x, y), fromColumn: turned ? Aside : 0, upToColumn: turned ? Columns : Columns - Aside);
         }).ToArray();
 
         var level = BlockSurface.LevelOf(frames, Grid)[0];
@@ -114,18 +115,17 @@ public class SkyLevelTests(ITestOutputHelper output)
     public void AFewPhotosWithoutAPartSayHowTheSkyGoesOn()
     {
         var random = new Random(31);
-        const int Aside = 14, Many = 12, Few = 4;
-        static float Shading(float x, float y) => 400f * (x + (0.5f * y) + (x * x) + (y * y));
+        const int Many = 12, Few = 4;
         var frames = Enumerable.Range(0, Many + Few + 2).Select(i =>
         {
-            var (side, cloud) = (i < Many ? 1f : -1f, i < Many + Few ? (_, _) => 0f : Cloud(random, 3000f));
-            return Frame(random, 10f * i, (x, y) => (side * Shading(x, y)) + cloud(x, y), fromColumn: i < Many ? 0 : Aside, upToColumn: i < Many ? Columns - Aside : Columns);
+            var (turned, cloud) = (i >= Many, i < Many + Few ? (_, _) => 0f : Cloud(random, 3000f));
+            return Frame(random, 10f * i, (x, y) => (400f * Shading(x, y, turned)) + cloud(x, y), fromColumn: turned ? Aside : 0, upToColumn: turned ? Columns : Columns - Aside);
         }).ToArray();
 
         var level = BlockSurface.LevelOf(frames, Grid)[0];
 
         // Column by column off the sky of the many, which goes on where they end.
-        float[] off = [.. Enumerable.Range(0, Columns).Select(column => Enumerable.Range(0, Rows).Average(row => level[(row * Columns) + column] - Shading((column / (float)Columns) - 0.5f, (row / (float)Rows) - 0.5f)))];
+        float[] off = [.. Enumerable.Range(0, Columns).Select(column => Enumerable.Range(0, Rows).Average(row => level[(row * Columns) + column] - (400f * Shading((column / (float)Columns) - 0.5f, (row / (float)Rows) - 0.5f, turned: false))))];
         var all = off[Aside..^Aside].Average();
         var (inside, past) = (off[..^Aside].Max(o => Math.Abs(o - all)), off[^Aside..].Max(o => Math.Abs(o - all)));
         output.WriteLine($"off the sky of the {Many} photos: {inside:F2} counts at the most where they are, {past:F2} where only the {Few} others and two in cloud reach");
@@ -182,7 +182,9 @@ public class SkyLevelTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A block that nothing but cloudy frames reach has the sky they say, and one that no frame reaches its neighbours'.</summary>
+    /// <summary>
+    /// A block that nothing but cloudy frames reach has a sky that they say, set onto the clear frames' where these end, so the clouds make no step there; and one that no frame reaches has its neighbours'.
+    /// </summary>
     [Fact]
     public void ABlockIsNeverWithoutASky()
     {
@@ -193,20 +195,29 @@ public class SkyLevelTests(ITestOutputHelper output)
 
         level.ShouldAllBe(v => float.IsFinite(v));
 
-        // Past the clear frames' reach a block has what the cloudy ones say: each frame less its own middle one, the clear frames' heights being none.
+        // Each cloudy frame less its own middle one, the clear frames' heights being none.
         float[][] cloudy = [.. frames[..8].Select(f => (float[])[.. f[0].Select(v => v - StatisticsHelper.MedianFast([.. f[0].Where(float.IsFinite)]))])];
-        var byClouds = Enumerable.Range(0, Grid.Blocks)
-            .Where(i => i % Columns >= Columns - 10 && i % Columns < Columns - 1)
-            .Select(i => (Said: cloudy.Average(f => f[i]), Given: level[i]))
-            .ToArray();
-        var (said, apart) = (byClouds.Max(b => Math.Abs(b.Said)), byClouds.Max(b => Math.Abs(b.Given - b.Said)));
-        output.WriteLine($"where only clouds reach: they say up to {said:F0} counts, the level lies up to {apart:F1} off that");
-        said.ShouldBeGreaterThan(10f * Noise);
-        apart.ShouldBeLessThan(3f * Noise);
+        const int End = Columns - 10;
+        var bySelf = Enumerable.Range(0, Rows).Average(row => Math.Abs(cloudy.Average(f => f[(row * Columns) + End])));
+        var steps = Enumerable.Range(0, Rows).Average(row => Math.Abs(level[(row * Columns) + End] - level[(row * Columns) + End - 1]));
+        var past = Enumerable.Range(0, Grid.Blocks).Where(static i => i % Columns is >= End and < Columns - 1).Max(i => Math.Abs(level[i]));
+        output.WriteLine($"where the clear frames end the cloudy ones by themselves say {bySelf:F0} counts, the level steps by {steps:F1} and lies up to {past:F1} off the clear sky past it");
+        bySelf.ShouldBeGreaterThan(5f * Noise);
+        steps.ShouldBeLessThan(0.25f * bySelf);
+        past.ShouldBeLessThan(bySelf);
 
         float[][] none = [[.. Enumerable.Repeat(float.NaN, Grid.Blocks)]];
         BlockSurface.LevelOf([none, none], Grid)[0].ShouldAllBe(v => float.IsNaN(v));
         BlockSurface.LevelOf([none, frames[0]], Grid)[0].ShouldAllBe(v => float.IsFinite(v));
+    }
+
+    // What a flat that does not fit leaves of the lens's shading. It lies on the sensor, and after the meridian the camera is turned half round.
+    private static float Shading(float x, float y, bool turned)
+    {
+        const float Shift = Aside / (float)Columns;
+        var (across, down) = (((x + 0.5f - (turned ? Shift : 0f)) / (1f - Shift)) - 0.5f, y);
+        (across, down) = turned ? (-across, -down) : (across, down);
+        return across + (0.5f * down) + (across * across) + (down * down);
     }
 
     private static float[][] Frame(Random random, float height, Func<float, float, float> shape, int upToColumn = Columns, int fromColumn = 0)
