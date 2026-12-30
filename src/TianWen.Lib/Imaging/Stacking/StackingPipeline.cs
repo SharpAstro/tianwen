@@ -560,13 +560,13 @@ public sealed partial class StackingPipeline(
         // Each group's share of the run, weighed by its lights, so a bar over the whole run goes on moving through every group after the first.
         var plannedLights = plan.SubGroups.Sum(static group => group.Frames.Count);
         var lightsBefore = 0;
-        foreach (var (key, slug, frames) in plan.SubGroups)
+        foreach (var group in plan.SubGroups)
         {
             ct.ThrowIfCancellationRequested();
-            var runShare = plannedLights > 0 ? (lightsBefore / (double)plannedLights, frames.Count / (double)plannedLights) : (0.0, 1.0);
-            lightsBefore += frames.Count;
+            var runShare = plannedLights > 0 ? (lightsBefore / (double)plannedLights, group.Frames.Count / (double)plannedLights) : (0.0, 1.0);
+            lightsBefore += group.Frames.Count;
             var result = await ProcessLightGroupAsync(
-                key, slug, frames, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, runShare, ct);
+                group, darkMasters, flatMasters, biasMasters, outputDir, hostTracker, runShare, ct);
             yield return result;
         }
 
@@ -623,9 +623,7 @@ public sealed partial class StackingPipeline(
     }
 
     private async Task<GroupResult> ProcessLightGroupAsync(
-        LightGroupKey key,
-        string slug,
-        List<FrameInfo> lightList,
+        LightSubGroup group,
         List<(MasterSet Set, Image Master)> darkMasters,
         List<(MasterSet Set, Image Master)> flatMasters,
         List<(MasterSet Set, Image Master)> biasMasters,
@@ -642,6 +640,7 @@ public sealed partial class StackingPipeline(
         // slug carries any pier-side / future sub-group suffix on top of
         // key.Slug() -- it's the canonical name for filenames + logs in this
         // method. Tied to a single group, so we capture it once up top.
+        var (key, slug, lightList) = group;
         var calKey = key.CalibrationKey;
         var groupSw = Stopwatch.StartNew();
         // Per-stage wall time with Items AND Pixels (StageTimings, the type the dataset registrar
@@ -658,109 +657,8 @@ public sealed partial class StackingPipeline(
             RefuseTilePipelinedWhereItCannotStack(calKey.SensorType);
         }
 
-        // Calibration path. WITH a dark, bias is deliberately NOT passed: the master dark was built
-        // from raw darks with no bias pre-subtraction, so the bias signal is already baked into it
-        // and subtracting both would remove the pedestal twice. light - dark - flat is complete.
-        //
-        // WITHOUT a dark, the bias has to stand in, because otherwise NOTHING removes the pedestal
-        // and the flat then divides a frame that still carries it. That is not merely a missing
-        // step, it is the wrong ORDER: (signal + pedestal) / flat imprints the flat's inverse shape
-        // onto what should be a constant offset. Measured on a SVBONY SV605CC set whose 30 s lights
-        // have no dark at any temperature -- an 804 ADU pedestal divided by a flat spanning
-        // 0.950-1.019 spreads to 789-846 ADU, a 57 ADU gradient across a frame whose real sky signal
-        // is 948 ADU. Six percent, shaped exactly like inverse vignetting, so it reads as light
-        // pollution and a later gradient correction would happily 'fix' it.
-        //
-        // The CALSTAT read guard (#466), the dataset bake's rule (CalibrationResolver.Choose): a correction
-        // the lights' own software already applied is never applied again. A light that arrives with its
-        // bias or dark already out has no pedestal left for a bias to stand in for.
-        // The whole choice is StackCalibration.ChooseFor's, which Calibrate's inspection asks too.
-        var choice = StackCalibration.ChooseFor(lightList, calKey, SetsOf(darkMasters), SetsOf(flatMasters), SetsOf(biasMasters), options.RequireGainMatch);
-        var (preCalibrated, mixedCalStat) = (choice.PreCalibrated, choice.MixedCalStat);
-        if (preCalibrated != CalibrationApplied.None)
-        {
-            logger.LogInformation("  lights arrive calibrated by their own software (CALSTAT={Letters}): none of that is applied again",
-                PreCalibration.Letters(preCalibrated));
-            if (mixedCalStat)
-            {
-                logger.LogWarning("  the lights' CALSTAT disagree; every correction any of them carries is skipped for all");
-            }
-        }
-        var (dark, darkKey) = Picked(darkMasters, choice.Dark);
-        var (flat, flatKey) = Picked(flatMasters, choice.Flat);
-        var pedestalAlreadyOut = choice.PedestalAlreadyOut;
-        var (bias, biasKey) = Picked(biasMasters, choice.Bias);
-        logger.LogInformation("  dark master: {Dark}", darkKey is null ? "NONE" : darkKey.Slug());
-        // A group that no dark can be subtracted from still has its camera's hot photosites, and another dark of that camera says which they are (#453).
-        var (defectDark, defectDarkKey) = Picked(darkMasters, choice.DefectDark);
-        if (defectDarkKey is not null)
-        {
-            logger.LogInformation("  no dark to subtract; which photosites are hot is read off {Dark}", defectDarkKey.Slug());
-        }
-        // And a photosite can have gone bad between that dark and the lights: one taken after the night knows it.
-        var (acrossDark, acrossDarkKey) = Picked(darkMasters, choice.DefectDarkAcross);
-        if (acrossDarkKey is not null)
-        {
-            logger.LogInformation("  which photosites went bad between the dark and the lights is read off {Dark}", acrossDarkKey.Slug());
-        }
-        Image[] hotDarks = [.. new[] { dark ?? defectDark, acrossDark }.OfType<Image>()];
-        logger.LogInformation("  flat master: {Flat}", flatKey is null ? "NONE" : flatKey.Slug());
-        if (choice.Flat >= 0)
-        {
-            var taken = flatMasters[choice.Flat].Set;
-            logger.LogInformation("  the flat is {File}, shot {Days}{Finished}", taken.FileName,
-                StackCalibration.DaysFrom(taken, lightList) is not { } days ? "on a date the cards do not state"
-                    : days.Farthest - days.Nearest < 1 ? $"{days.Nearest:0.0} days from the lights" : $"{days.Nearest:0.0} to {days.Farthest:0.0} days from the lights, which are of several nights",
-                taken.IsFinished ? $", another program's finished master ({Path.GetFileName(taken.Frames[0].Path)})" : "");
-            // The least bad there is, and by the measure little better than none (CalibrationResolver.FlatRank): a person should know.
-            if (CalibrationResolver.CalTrain.OpticalTrain(lightList[0]) is var through && !taken.Train.TrainCompatibleWith(through))
-            {
-                logger.LogWarning("  no flat of the lights' telescope ({Lights}) is here: they are divided by one of {Flat}, whose dust and shading are not theirs",
-                    through.Describe(), taken.Train.Describe());
-            }
-        }
-        else if (!preCalibrated.HasFlag(CalibrationApplied.Flat) && StackCalibration.FlatsOfOtherFilters(_plannedFlats, calKey) is { Count: > 0 } others)
-        {
-            logger.LogWarning("  no flat for the lights' filter ({Lights}), so they are divided by none: the flats here are for {Flats}, and another filter's dust and shading are not theirs. "
-                + "If that is the same filter under another name, give one side the other's name: tianwen dataset tag-filter --path <folder> --filter <new name> --expect <old name> --overwrite-existing (a dry run until --apply)",
-                calKey.FilterIdentity, string.Join(", ", others.Select(static flat => flat.Key.FilterIdentity)));
-        }
-        if (dark is null && !pedestalAlreadyOut)
-        {
-            logger.LogInformation("  bias master: {Bias} (no dark matched, so the bias carries the pedestal)",
-                biasKey is null ? "NONE" : biasKey.Slug());
-            if (biasKey is null && flat is not null)
-            {
-                logger.LogWarning(
-                    "  no dark AND no bias matched, but a flat did: the flat will divide an "
-                    + "un-pedestal-corrected frame and imprint its inverse shape as a gradient");
-            }
-        }
-        // A camera without a cooler was as warm as the night, and its dark as warm as another: each light says how much of the dark's warmth it has (DarkWarmth).
-        var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f)
-        {
-            Warmth = dark is null ? null : DarkWarmth.Of(dark, lightList[0].Meta.SensorType is SensorType.RGGB),
-        };
-        // The defective photosites the dark knows, whatever the strategy turns out to be. A drizzle leaves them out of its
-        // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.WarpToCanvasAsync, and
-        // TilePipelinedStrategy for its own frames; #453). Never written into the calibrated frame as NaN: a demosaic spreads
-        // it through its kernel, and detection reads the holes as geometry. Until #453 only the drizzle read the mask, on
-        // the ground that a clip across the frames takes a hot photosite out. It cannot where the sky hardly moves between
-        // them: the same photosite lands on the same stars every time, and no frame disagrees.
-        //
-        // The FLAT's defects join it (BadPixelDetection.BuildMaskFromMasters, the one call the dataset registrar
-        // makes too): a photosite far off its own colour's neighbours in the flat is something that was on the
-        // sensor while the flats were taken, and dividing by it writes its inverse into every light.
-        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, flat, options.HotPixelSigma, logger);
-        if (badPixelMask is not null)
-        {
-            logger.LogInformation("  calibration bad-pixel mask (dark + flat): {Count} px flagged at sigma={Sigma:F1}",
-                BadPixelDetection.CountMaskedPixels(badPixelMask), options.HotPixelSigma);
-        }
-        // Read as their neighbours by star detection: a known defect sits at the same sensor position in every sub
-        // and in the reference, so as a "star" it registers a sub at the identity (52 of 154 subs did, on the
-        // SV605CC Sculptor flats' condensation rings).
-        var knownBad = badPixelMask;
+        // What each light goes through: one set of masters for the group, and in a mosaic one for each night and camera setting.
+        var calibration = CalibrationOf(group, darkMasters, flatMasters, biasMasters);
         // The session-derived bad-pixel accumulator (task #22): counts per-sensor-pixel outlier
         // persistence across the lights during the measure pass, so BuildMask (after registration,
         // when the transforms can prove the session moved) can flag the defects the dark never
@@ -917,7 +815,7 @@ public sealed partial class StackingPipeline(
         var demosaicedMeasuredOnRerun = 0;
         var demosaicedReadOnTheLight = 0;
         // As this pass calibrates: what lies on the sensor (Calibrator.Covered) is known only once the lights are registered.
-        var measuringCalibrator = calibrator;
+        var measuringCalibration = calibration;
 
         // What was read of one light's demosaiced offsets (ReadDemosaicedAsync), put with the others'.
         void TakeDemosaiced(FrameInfo light, DemosaicedReading read)
@@ -986,7 +884,7 @@ public sealed partial class StackingPipeline(
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
         // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
         // their own order, so that no result depends on how many are under way or on which is done first.
-        var measuring = new Measuring(calibrator, knownBad, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
+        var measuring = new Measuring(calibration, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
             ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
         // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
@@ -1064,7 +962,7 @@ public sealed partial class StackingPipeline(
             });
         }
         timings.Record(StageNames.Measure, measureStart, lightList.Count, measuredPixels);
-        DarkWarmth.Say(logger, warmths, calibrator.Warmth);
+        calibration.SayHowWarm(logger, lightList, warmths);
         if (greensApart.Count > 0)
         {
             logger.LogInformation(
@@ -1182,7 +1080,7 @@ public sealed partial class StackingPipeline(
             {
                 logger.LogWarning("  [mosaic] {File} is not taken as the reference: a mosaic's canvas lies about its middle panel", Path.GetFileName(reference.Path));
             }
-            (mosaic, var whyNot) = await PlanMosaicAsync(frameCandidates, IsHandOut, calibrator, calKey.Width, calKey.Height, ct);
+            (mosaic, var whyNot) = await PlanMosaicAsync(frameCandidates, IsHandOut, calibration, calKey.Width, calKey.Height, ct);
             timings.Record(StageNames.Register, planStart, 0);
             if (mosaic is null)
             {
@@ -1587,11 +1485,11 @@ public sealed partial class StackingPipeline(
 
         // What lay on the sensor for a part of the run (dew, #2573) has no data in the lights that show it, whichever way they are stacked: every strategy calibrates through this calibrator. A
         // star remover reads whole frames, so its plates are made without, and lose the same places when they are stacked.
-        var forStarRemoval = calibrator;
+        var forStarRemoval = calibration;
         if (SensorDroplets.OnTheSensor(
             [.. matched.Select(m => (darkPatches.GetValueOrDefault(m.Light.Path, DarkPatches.None), m.StarTransform))], referenceRaw.Width, referenceRaw.Height, logger) is { IsEmpty: false } covered)
         {
-            calibrator = calibrator with { Covered = covered };
+            calibration = calibration.WithoutDataAt(covered);
         }
 
         // Per-frame star removal, the comet LAYER (artifact 3 of docs/plans/comet-integration.md).
@@ -1609,7 +1507,7 @@ public sealed partial class StackingPipeline(
         // ALREADY CALIBRATED, and integration is then handed a no-op calibrator. Calibrating twice
         // is the failure this avoids, and it would be silent: bias and dark subtracted twice, flat
         // divided twice, and a master that merely looks a bit wrong.</para>
-        var integrationCalibrator = calibrator;
+        var integrationCalibration = calibration;
         if (options.RemoveStarsPerFrame)
         {
             // Asked of what the per-frame path calls, the parameterless EnhanceAsync, whose backend is Auto.
@@ -1655,7 +1553,7 @@ public sealed partial class StackingPipeline(
                     continue;
                 }
 
-                var calibrated = RawLightDecoder.DecodeCalibrate(new RawLightSource(light.Path, transform), forStarRemoval, nameof(StackingPipeline), intermediates);
+                var calibrated = RawLightDecoder.DecodeCalibrate(new RawLightSource(light.Path, transform), forStarRemoval.For(light), nameof(StackingPipeline), intermediates);
                 Image starless;
                 try
                 {
@@ -1713,7 +1611,7 @@ public sealed partial class StackingPipeline(
             }
             timings.Record(StageNames.Measure, starlessStart, matched.Count, starlessPixels);
             // Everything downstream reads ALREADY-CALIBRATED pixels from here on.
-            integrationCalibrator = new Calibrator(null, null, null) { Covered = calibrator.Covered };
+            integrationCalibration = GroupCalibration.None.WithoutDataAt(calibration.For(reference).Covered);
             logger.LogInformation(
                 "  [starless] {Count} frames in {Dir} ({Reused} reused from an earlier run) in {ElapsedMs} ms; integration calibration disabled",
                 matched.Count, starlessDir, reusedPlates, (long)Stopwatch.GetElapsedTime(starlessStart).TotalMilliseconds);
@@ -1775,41 +1673,42 @@ public sealed partial class StackingPipeline(
         // flag nearly DISJOINT real populations (see BadPixelAccumulator.UnionInto), so preferring
         // either alone discards a measured good. BuildMask refuses with a logged reason otherwise
         // and the dark mask stands alone.
-        BitMatrix[]? nightsMask = null;
+        var shownBy = new Dictionary<int, BitMatrix[]>();
         if (badPixelAccumulators is { } builtAccumulators && nightOf is { } frameNights)
         {
             foreach (var (night, accumulator) in builtAccumulators.OrderBy(static kv => kv.Key))
             {
                 var nightTransforms = matched.Where(m => frameNights.TryGetValue(m.Light, out var n) && n == night).Select(static m => m.Transform).ToList();
                 var context = builtAccumulators.Count > 1 ? $"night {night + 1} of {builtAccumulators.Count}" : null;
-                if (accumulator.BuildMask(nightTransforms, logger, context) is not { } nightMask)
+                if (accumulator.BuildMask(nightTransforms, logger, context) is { } nightMask)
                 {
-                    continue;
-                }
-                if (nightsMask is null)
-                {
-                    nightsMask = nightMask;
-                }
-                else
-                {
-                    BadPixelAccumulator.UnionInto(nightsMask[0], nightMask[0], referenceRaw.Width, referenceRaw.Height);
+                    shownBy[night] = nightMask;
                 }
             }
         }
-        if (nightsMask is { } registrationMask)
+
+        // The photosites that say nothing true of the sky in the lights given: those that the nights they were taken in showed, and those that their masters know.
+        BitMatrix[]? BadPixelsOf(List<MatchedLight> lights)
         {
-            if (badPixelMask is { Length: > 0 } darkMask
-                && (hotDarks.FirstOrDefault() ?? flat) is { } master && master.Width == referenceRaw.Width && master.Height == referenceRaw.Height)
+            var (width, height) = (referenceRaw.Width, referenceRaw.Height);
+            var nights = lights.Select(light => nightOf is not null && nightOf.TryGetValue(light.Light, out var night) ? night : -1).ToHashSet();
+            var shown = UnionOf([.. shownBy.Where(each => nights.Contains(each.Key)).OrderBy(static each => each.Key).Select(static each => each.Value)], width, height);
+            LightCalibration[] masters = [.. calibration.All.Where(each => each.KnownBad is { Length: > 0 } && lights.Exists(light => ReferenceEquals(calibration.OfLight(light.Light), each)))];
+            if (shown is null)
             {
-                var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(
-                    registrationMask[0], darkMask[0], referenceRaw.Width, referenceRaw.Height);
-                logger.LogInformation(
-                    "  bad-pixel masks: {Shared} px shared, {RegOnly} registration-only, {DarkOnly} dark-only; masking their union",
-                    shared, regOnly, darkOnly);
-                BadPixelAccumulator.UnionInto(registrationMask[0], darkMask[0], referenceRaw.Width, referenceRaw.Height);
+                return UnionOf([.. masters.Select(static each => each.KnownBad).OfType<BitMatrix[]>()], width, height);
             }
-            badPixelMask = registrationMask;
+            if (UnionOf([.. masters.Where(each => each.Size == (width, height)).Select(static each => each.KnownBad).OfType<BitMatrix[]>()], width, height) is not { } known)
+            {
+                return shown;
+            }
+            var (shared, regOnly, darkOnly) = BadPixelAccumulator.Overlap(shown[0], known[0], width, height);
+            logger.LogInformation(
+                "  bad-pixel masks: {Shared} px shared, {RegOnly} registration-only, {DarkOnly} dark-only; masking their union",
+                shared, regOnly, darkOnly);
+            return UnionOf([shown, known], width, height);
         }
+        var badPixelMask = BadPixelsOf(matched);
 
         // The reading that waited for the pick, now that a layer debayers. Each light is loaded and calibrated once more as the measure pass did it, the ones left out since
         // among them (how much larger a colour is drawn is said by them all), so that it is that pass's reading to the bit. A second look at every light is the price of a
@@ -1828,7 +1727,7 @@ public sealed partial class StackingPipeline(
             {
                 var raw = await owed.Light.LoadFullAsync(stop);
                 var size = (long)raw.Width * raw.Height;
-                return (owed.Light, Read: await ReadDemosaicedAsync(owed.Light, measuringCalibrator.Apply(raw), owed.Stars, owed.Recorded, stop), Samples: size);
+                return (owed.Light, Read: await ReadDemosaicedAsync(owed.Light, measuringCalibration.For(owed.Light).Apply(raw), owed.Stars, owed.Recorded, stop), Samples: size);
             }, token))
             {
                 pixels += samples;
@@ -1881,7 +1780,9 @@ public sealed partial class StackingPipeline(
             // were calibrated before star removal, so calibrating them again would subtract bias and
             // dark twice and divide by the flat twice; the originals still need the real thing. With
             // no --remove-stars the two are the same object and this is a no-op distinction.
-            var layerCalibrator = useStarless ? integrationCalibrator : calibrator;
+            var layerCalibration = useStarless ? integrationCalibration : calibration;
+            // Of a mosaic only the nights and the masters of the lights that are combined here count, or a dozen nights would take their photosites from each of them.
+            var layerBadPixels = bent is null ? badPixelMask : BadPixelsOf(lights);
             var (canvasShift, outOriginX, outOriginY, outWidth, outHeight) = bent is { Window: var window }
                 ? (Matrix3x2.Identity, window.X, window.Y, window.Width, window.Height)
                 : CanvasGeometry.ComputeUnionCanvas(layerTransforms, referenceRaw.Width, referenceRaw.Height);
@@ -1906,10 +1807,10 @@ public sealed partial class StackingPipeline(
                 var transformOrig = layerTransforms[fi];
                 token.ThrowIfCancellationRequested();
                 var lightRaw = await lightInfo.LoadFullAsync(pooled, token);
-                // integrationCalibrator, NOT calibrator: under --remove-stars these frames are the
+                // integrationCalibration, NOT calibration: under --remove-stars these frames are the
                 // starless plates, already calibrated before star removal. Calibrating again would
                 // subtract bias and dark twice and divide by the flat twice, silently.
-                var calibrated = layerCalibrator.Apply(lightRaw);
+                var calibrated = layerCalibration.For(lights[fi].Light).Apply(lightRaw);
                 // Subtracting the body beats excluding it and takes precedence. The mask throws away
                 // every frame the comet is anywhere near, which is affordable only when the body moves
                 // much further than its coma is wide -- 10P moves 45 px in 3.5 h and masking it is
@@ -1950,7 +1851,7 @@ public sealed partial class StackingPipeline(
                         bodyPixels[fi] = CometMask.Punch(calibrated, centre, cometMask.SourceRadius(srcToRef));
                     }
                 }
-                // Skipped under --remove-stars: integrationCalibrator is a no-op there and these
+                // Skipped under --remove-stars: integrationCalibration is a no-op there and these
                 // frames are the starless plates, which are already on disk.
                 if (!options.RemoveStarsPerFrame)
                 {
@@ -1974,7 +1875,7 @@ public sealed partial class StackingPipeline(
                     // three lines the dataset registrar runs, so the two paths cannot drift here.
                     yield return await FrameRegistration.WarpToCanvasAsync(
                         calibrated, bent?.Places[fi] ?? LightPatches.InOnePiece(calibrated.Width, calibrated.Height, transformOrig * canvasShift),
-                        options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), badPixelMask, token);
+                        options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), layerBadPixels, token);
                 }
             }
 
@@ -2135,7 +2036,8 @@ public sealed partial class StackingPipeline(
                 StatsRect: statsRect,
                 FrameFootprints: frameFootprints,
                 RawLightSources: rawSources,
-                Calibrator: layerCalibrator,
+                // Read by the tile strategies alone, which calibrate a light themselves and take no part in a mosaic: its lights are the only ones with more than one set of masters.
+                Calibrator: layerCalibration.For(reference),
                 DebayerAlgorithm: options.StackDebayerAlg,
                 WarpInterpolation: options.WarpInterpolation,
                 CanvasWidth: outWidth,
@@ -2150,7 +2052,7 @@ public sealed partial class StackingPipeline(
                 // demosaic; the other strategies' frames were repaired by their producer (#453). The
                 // mask is also PROVENANCE, written beside the master, and gating provenance on which
                 // strategy happened to run is how a fact about the sensor goes missing.
-                BadPixelMask: badPixelMask,
+                BadPixelMask: layerBadPixels,
                 Logger: logger)
             {
                 Card = isStreamingDrizzle ? CardForADrizzle() : null,
@@ -2285,7 +2187,7 @@ public sealed partial class StackingPipeline(
         }
 
         // Whether a mosaic is drizzled: all of its panels or none. It is one picture, and what comes after reads one grain and one shape of star off the whole of it.
-        bool DrizzleAllPanels(MosaicPlan plan, IReadOnlyList<(int Number, List<MatchedLight> Lights, LightPatches[] Places, PixelRect Window)> parts)
+        bool DrizzleAllPanels(MosaicPlan plan, IReadOnlyList<MosaicPart> panels)
         {
             if (options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated))
             {
@@ -2293,7 +2195,7 @@ public sealed partial class StackingPipeline(
             }
             var pool = (StrategyPool(options, drizzleMinFrames) ?? IntegrationStrategySelector.DefaultStrategies()).Where(static s => !MosaicExclusions.ContainsKey(s.Kind)).ToArray();
             var (drizzled, whyNot) = (0, "");
-            foreach (var (number, lights, places, window) in parts)
+            foreach (var (number, _, lights, places, window) in panels)
             {
                 var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height,
                     BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height));
@@ -2311,45 +2213,42 @@ public sealed partial class StackingPipeline(
                     whyNot = $"panel {number + 1} ({plan.Panels[number].Name}) is not: {rationale}";
                 }
             }
-            if (drizzled > 0 && drizzled < parts.Count)
+            if (drizzled > 0 && drizzled < panels.Count)
             {
-                logger.LogInformation("  [mosaic] {Count} of {Panels} panels could be drizzled, and {WhyNot}. A mosaic is one picture, so none is", drizzled, parts.Count, whyNot);
+                logger.LogInformation("  [mosaic] {Count} of {Panels} panels could be drizzled, and {WhyNot}. A mosaic is one picture, so none is", drizzled, panels.Count, whyNot);
             }
-            return drizzled == parts.Count;
+            return drizzled == panels.Count;
         }
 
-        // A mosaic: each panel combined in its own window of the canvas, and all of them joined into one picture.
+        // A mosaic: each panel, or each night of it that has the lights for that, combined in its own window of the canvas, and all of them joined into one picture.
         async Task<(string MasterPath, MasterWriteResult Post, long MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateMosaicAsync(MosaicPlan plan, CancellationToken token)
         {
             var canvas = new PixelRect(0, 0, plan.Width, plan.Height);
-            var parts = matched.GroupBy(static light => light.Panel).OrderBy(static part => part.Key)
-                .Select(part => (Number: part.Key, Lights: part.ToList(), Places: part.Select(static light => light.Place).OfType<LightPatches>().ToArray()))
-                .Select(part => (part.Number, part.Lights, part.Places, Window: PixelRect.Intersect(canvas, part.Places.Select(static place => place.Reach).Aggregate(PixelRect.Union)))).ToArray();
-            RefuseMosaicThatDoesNotFit(plan, parts.Select(static part => part.Window), calKey.SensorType == SensorType.Monochrome ? 1 : 3);
+            var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
+            var isDrizzled = DrizzleAllPanels(plan, panels);
+            var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3);
 
-            var isDrizzled = DrizzleAllPanels(plan, parts);
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
-            foreach (var (number, lights, places, window) in parts)
+            foreach (var part in parts)
             {
-                logger.LogInformation("  [mosaic] panel {Panel} ({Name}): {Count} lights, {Width}x{Height} at ({X}, {Y})",
-                    number + 1, plan.Panels[number].Name, lights.Count, window.Width, window.Height, window.X, window.Y);
+                var (lights, places, window) = (part.Lights, part.Places, part.Window);
+                logger.LogInformation("  [mosaic] {Part}: {Count} lights, {Width}x{Height} at ({X}, {Y})", part.Name, lights.Count, window.Width, window.Height, window.X, window.Y);
                 var bent = new BentLights(window, [.. places.Select(place => place.From(window.X, window.Y))], isDrizzled);
                 if (await CombineLayerAsync(lights, [.. bent.Places.Select(static place => place.Whole)], bent, layerMask: null, layerModel: null, useStarless: false, token) is not { } layer)
                 {
                     return null;
                 }
-                stacks.Add((layer, new MosaicJoin.Panel(layer.Result, window.X, window.Y, plan.Panels[number].Stars)));
+                stacks.Add((layer, new MosaicJoin.Panel(layer.Result, window.X, window.Y, plan.Panels[part.Panel].Stars)));
             }
 
-            // The middle one keeps its brightness; where the judges left nothing of it, the one with the most lights does.
-            var numbers = Array.ConvertAll(parts, static part => part.Number);
-            var middle = Array.IndexOf(numbers, plan.Middle) is >= 0 and var found ? found : Array.IndexOf(numbers, parts.MaxBy(static part => part.Lights.Count).Number);
+            // The middle panel keeps its brightness; where the judges left nothing of it, the part with the most lights does.
+            var middle = Array.IndexOf(parts, (parts.Any(part => part.Panel == plan.Middle) ? parts.Where(part => part.Panel == plan.Middle) : parts).MaxBy(static part => part.Lights.Count));
             var joinStart = StageTimings.Start();
             var (picture, fittings) = MosaicJoin.Join([.. stacks.Select(static stack => stack.Panel)], middle, plan.Width, plan.Height, StarRadiusOf(parts.Select(static part => part.Lights)), token);
             timings.Record(StageNames.Integrate, joinStart, 0);
-            SayHowTheyWereJoined(numbers, fittings);
+            SayHowTheyWereJoined(parts, fittings);
             if (plan.Name is { } name)
             {
                 picture = picture with { Master = picture.Master.WithObjectName(name) };
@@ -2573,7 +2472,7 @@ public sealed partial class StackingPipeline(
                             }
                             var rawCore = await CometRawCore.StackAsync(
                                 rawFrames, fit.PxPerHour, reference.Meta, cometOnGrid, model.ChannelCount,
-                                CometRawCore.DefaultRadiusPx, calibrator, logger, ct);
+                                CometRawCore.DefaultRadiusPx, calibration.For(reference), logger, ct);
                             if (rawCore is not null)
                             {
                                 model.SpliceCore(rawCore, innerPx: 12f, featherPx: 6f, logger);

@@ -152,7 +152,8 @@ instead of 181. Every pixel and every grade comes out as before.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
-a panel that is only shifted and turned lies many pixels off at its far edge. The panels come out equally bright, measured on the stars that neighbours share, and fade into each other. Nothing is cropped off, and
+a panel that is only shifted and turned lies many pixels off at its far edge. The panels may be of many nights, with other exposures, gains and temperatures: every night is calibrated with the dark
+and the flat that fit it. They come out equally bright, measured on the stars that neighbours share, and fade into each other. Nothing is cropped off, and
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 

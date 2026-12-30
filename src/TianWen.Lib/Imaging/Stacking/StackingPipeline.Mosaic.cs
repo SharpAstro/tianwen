@@ -63,6 +63,18 @@ public sealed partial class StackingPipeline
     /// <summary>A light of a mosaic: its panel (-1 without one) and its place on the canvas, or why it has none.</summary>
     private readonly record struct MosaicLight(int Panel, LightPatches? Place, FrameFate Fate);
 
+    /// <summary>The lights of a panel that are combined in one stack: all of them, or those of one night and camera setting (<see cref="PartsOf"/>).</summary>
+    /// <param name="Panel">The number of the panel.</param>
+    /// <param name="Name">What the log calls them.</param>
+    /// <param name="Lights">The lights.</param>
+    /// <param name="Places">Where each of them lies on the canvas.</param>
+    /// <param name="Window">The part of the canvas that they reach.</param>
+    private sealed record MosaicPart(int Panel, string Name, List<MatchedLight> Lights, LightPatches[] Places, PixelRect Window);
+
+    // From so many lights on, those of one night and camera setting are combined by themselves where a mosaic is demosaiced: the clip of so many finds a trail in one of them.
+    // Where it is drizzled they are as many as a drizzle needs.
+    private const int LeastOfASet = 30;
+
     // How many lights of panels that hang together are tried until one has a plate solution. One serves for all of them.
     private const int MostSolves = 3;
 
@@ -74,13 +86,13 @@ public sealed partial class StackingPipeline
     /// </summary>
     /// <param name="lights">The group's lights with their stars.</param>
     /// <param name="isLeftOut">Whether a person left a light out, so that no panel is placed by it.</param>
-    /// <param name="calibrator">What a light goes through before a plate solution is looked for on it.</param>
+    /// <param name="calibration">What each light goes through before a plate solution is looked for on it.</param>
     /// <param name="width">The lights' width.</param>
     /// <param name="height">Their height.</param>
     /// <param name="ct">Ends it.</param>
     /// <returns>The plan; or null and why there is none.</returns>
     private async Task<(MosaicPlan? Plan, string WhyNot)> PlanMosaicAsync(
-        IReadOnlyList<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)> lights, Func<FrameInfo, bool> isLeftOut, Calibrator calibrator, int width, int height, CancellationToken ct)
+        IReadOnlyList<(FrameInfo Frame, FrameMetrics Metrics, float Score, StarList Stars)> lights, Func<FrameInfo, bool> isLeftOut, GroupCalibration calibration, int width, int height, CancellationToken ct)
     {
         var start = Stopwatch.GetTimestamp();
         var layout = (await MosaicPanels.FindAsync([.. lights.Select(static light => new MosaicPanels.Light(light.Stars, light.Frame.Meta.ObjectName))], width, height, ct))
@@ -124,7 +136,7 @@ public sealed partial class StackingPipeline
             {
                 foreach (var panel in group.Take(MostSolves))
                 {
-                    if (await SolveLightAsync(lights[panels[panel].First].Frame, calibrator, ct) is not { } solution)
+                    if (await SolveLightAsync(lights[panels[panel].First].Frame, calibration, ct) is not { } solution)
                     {
                         continue;
                     }
@@ -269,7 +281,7 @@ public sealed partial class StackingPipeline
     }
 
     /// <summary>The plate solution of one light; null where there is no catalogue, no hint where it points, or no match.</summary>
-    private async Task<WCS?> SolveLightAsync(FrameInfo light, Calibrator calibrator, CancellationToken ct)
+    private async Task<WCS?> SolveLightAsync(FrameInfo light, GroupCalibration calibration, CancellationToken ct)
     {
         if (catalogDb is not { } db || !Image.TryReadFitsFile(light.Path, out var raw, out var hint))
         {
@@ -284,7 +296,7 @@ public sealed partial class StackingPipeline
         // The caller starts it with the run, so it has usually landed by now.
         await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
         var dim = raw.GetImageDim();
-        var solved = await new CatalogPlateSolver(db, logger).SolveImageAsync(calibrator.Apply(raw), imageDim: dim, searchOrigin: hint, cancellationToken: ct);
+        var solved = await new CatalogPlateSolver(db, logger).SolveImageAsync(calibration.For(light).Apply(raw), imageDim: dim, searchOrigin: hint, cancellationToken: ct);
         logger.LogInformation("  [mosaic] {Light}: {Said} in {ElapsedMs} ms", Path.GetFileName(light.Path),
             solved.Solution is { } wcs ? $"its middle lies at RA={wcs.CenterRA:F4}h Dec={wcs.CenterDec:F4}°, by {solved.MatchedStars} stars" : "no plate solution",
             (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds);
@@ -340,29 +352,122 @@ public sealed partial class StackingPipeline
         return judged with { Kept = kept };
     }
 
-    // The panels' own stacks lie in memory until they are joined, and so does the canvas with its maps: a master, its counts and its errors in three colours, and two maps of one plane.
-    private static void RefuseMosaicThatDoesNotFit(MosaicPlan plan, IEnumerable<PixelRect> windows, int channels)
+    private static MosaicPart PartOf(MosaicPlan plan, int panel, List<MatchedLight> lights, string? whose)
     {
-        var perPixel = ((3L * channels) + 2) * sizeof(float);
-        var panels = windows.Sum(static window => (long)window.Width * window.Height);
-        var needed = ((long)plan.Width * plan.Height * perPixel) + (panels * perPixel);
-        var free = MemoryBudget.Current.FreeBytes;
-        if (needed > free)
+        LightPatches[] places = [.. lights.Select(static light => light.Place).OfType<LightPatches>()];
+        return new MosaicPart(panel, $"panel {panel + 1} ({plan.Panels[panel].Name}{(whose is null ? "" : $": {whose}")})", lights, places,
+            PixelRect.Intersect(new PixelRect(0, 0, plan.Width, plan.Height), places.Select(static place => place.Reach).Aggregate(PixelRect.Union)));
+    }
+
+    /// <summary>A panel's lights, those of each night and camera setting by themselves where they are <paramref name="least"/> or more (<see cref="PartsByTheirSets"/>).</summary>
+    /// <remarks>
+    /// A stack scales each light by its own sky, which is as bright as the Moon, the exposure and the gain make it. So in one stack of two nights a star comes out between what the two say of it, and
+    /// where one of them was framed a little differently the picture changes its brightness along a line. As stacks of their own they are brought to one brightness by their stars, each counts by how
+    /// sure it is, and each fades out towards its edge (<see cref="MosaicJoin"/>).
+    /// </remarks>
+    private static MosaicPart[] PartsOf(MosaicPlan plan, MosaicPart panel, int least)
+    {
+        var numbers = PartsByTheirSets([.. panel.Lights.Select(static light => (LightGrading.NightOf(light.Light.Meta), CameraSetting.Of(light.Light)))], least);
+        return numbers.Distinct().Count() == 1 ? [panel]
+            : [.. panel.Lights.Select((light, i) => (Light: light, Part: numbers[i])).GroupBy(static each => each.Part, static each => each.Light).OrderBy(static part => part.Key)
+                .Select(part => PartOf(plan, panel.Panel, [.. part], StackCalibration.NameOf([.. part.Select(static light => light.Light)])))];
+    }
+
+    /// <summary>
+    /// The part of its panel that each light is combined in, by the set that it is of: each set of <paramref name="least"/> lights or more is a part of its own, the largest one first. The others stay
+    /// together, or go with the largest set where they are fewer than that. All are one part where no set is large enough.
+    /// </summary>
+    internal static int[] PartsByTheirSets<TSet>(IReadOnlyList<TSet> setOf, int least) where TSet : notnull
+    {
+        var sizes = setOf.CountBy(static set => set).OrderByDescending(static set => set.Value).ToArray();
+        if (sizes.Length == 0 || sizes[0].Value < least)
         {
-            // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next, and the frames kept for reuse go in the one after it.
-            for (var twice = 0; twice < 2; twice++)
-            {
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-                GC.WaitForPendingFinalizers();
-            }
-            free = MemoryBudget.Current.FreeBytes;
+            return new int[setOf.Count];
         }
-        if (needed > free)
+        var others = sizes.Where(set => set.Value < least).Sum(static set => set.Value) >= least ? sizes.Length : 0;
+        var partOf = sizes.Select((set, i) => (set.Key, Part: set.Value >= least ? i : others)).ToDictionary(static set => set.Key, static set => set.Part);
+        return [.. setOf.Select(set => partOf[set])];
+    }
+
+    /// <summary>What a camera was set to for a light, as far as it changes how bright its sky and how many its stars come out.</summary>
+    private readonly record struct CameraSetting(TimeSpan Exposure, short Gain, int Offset, string? ReadoutMode)
+    {
+        public static CameraSetting Of(FrameInfo light) => new(light.Meta.ExposureDuration, light.Meta.Gain, light.Meta.Offset, light.Meta.ReadoutMode);
+    }
+
+    /// <summary>
+    /// For each of <paramref name="lights"/> the number of those that it is judged beside: they show the same panel and were exposed alike. A light of half the exposure shows fewer stars than the
+    /// others of its panel, and is none the worse for it.
+    /// </summary>
+    private static int[] JudgedBeside(IEnumerable<(FrameInfo Light, int Panel)> lights)
+    {
+        var numbers = new Dictionary<(int, CameraSetting), int>();
+        return [.. lights.Select(light =>
+        {
+            var beside = (light.Panel, CameraSetting.Of(light.Light));
+            return numbers.TryGetValue(beside, out var number) ? number : numbers[beside] = numbers.Count;
+        })];
+    }
+
+    /// <summary>
+    /// What a mosaic is combined in: its panels, those of several nights or camera settings in parts (<see cref="PartsOf"/>) as long as there is memory for that many stacks. Refuses one that does not
+    /// even fit with its panels undivided.
+    /// </summary>
+    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels)
+    {
+        MosaicPart[] divided = [.. panels.SelectMany(panel => PartsOf(plan, panel, least))];
+        if (divided.Length > panels.Length)
+        {
+            if (Fits(divided, out _, out _))
+            {
+                var ofSeveral = divided.CountBy(static part => part.Panel).Where(static panel => panel.Value > 1).ToArray();
+                logger.LogInformation("  [mosaic] {Count} of {Panels} panels are of several nights or camera settings: they are combined in {Parts} parts, which their stars bring to one brightness",
+                    ofSeveral.Length, panels.Length, ofSeveral.Sum(static panel => panel.Value));
+                return divided;
+            }
+            logger.LogWarning("  [mosaic] some panels are of several nights or camera settings, and there is not the memory to combine those by themselves: each panel is one stack, in which their stars differ a little");
+        }
+        if (!Fits(panels, out var needed, out var free))
         {
             throw new IntegrationRefusedException(FormattableString.Invariant(
                 $"This mosaic is a picture of {plan.Width} by {plan.Height} pixels, and joining its panels takes {needed / 1e9:0.0} GB of memory, of which {free / 1e9:0.0} GB are free here. ")
                 + "Stack fewer panels at once, or stack it on a computer with more memory.");
         }
+        return panels;
+
+        // The parts' own stacks lie in memory until they are joined, and so does the canvas with its maps: a master, its counts and its errors in three colours, and two maps of one plane.
+        bool Fits(MosaicPart[] parts, out long needed, out long free)
+        {
+            var perPixel = ((3L * channels) + 2) * sizeof(float);
+            needed = (((long)plan.Width * plan.Height) + parts.Sum(static part => (long)part.Window.Width * part.Window.Height)) * perPixel;
+            free = MemoryBudget.Current.FreeBytes;
+            if (needed > free)
+            {
+                // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next, and the frames kept for reuse go in the one after it.
+                for (var twice = 0; twice < 2; twice++)
+                {
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                    GC.WaitForPendingFinalizers();
+                }
+                free = MemoryBudget.Current.FreeBytes;
+            }
+            return needed <= free;
+        }
+    }
+
+    // The photosites that any of the masks has; null where there is no mask.
+    private static BitMatrix[]? UnionOf(IReadOnlyList<BitMatrix[]> masks, int width, int height)
+    {
+        if (masks.Count <= 1)
+        {
+            return masks.Count == 0 ? null : masks[0];
+        }
+        var union = new BitMatrix(height, width);
+        foreach (var mask in masks)
+        {
+            BadPixelAccumulator.UnionInto(union, mask[0], width, height);
+        }
+        return [union];
     }
 
     /// <summary>How far from its middle a star's light is counted, px: far enough for the panel with the widest stars.</summary>
@@ -372,12 +477,12 @@ public sealed partial class StackingPipeline
         return widths.Length == 0 ? 3f : widths[widths.Length / 2];
     });
 
-    // What the join did to each panel, so that one that comes out wrong can be looked up.
-    private void SayHowTheyWereJoined(IReadOnlyList<int> numbers, ImmutableArray<ImmutableArray<MosaicJoin.Fitting>> fittings)
+    // What the join did to each part, so that one that comes out wrong can be looked up.
+    private void SayHowTheyWereJoined(IReadOnlyList<MosaicPart> parts, ImmutableArray<ImmutableArray<MosaicJoin.Fitting>> fittings)
     {
-        for (var p = 0; p < numbers.Count; p++)
+        for (var p = 0; p < parts.Count; p++)
         {
-            logger.LogInformation("  [mosaic] panel {Panel}: its colours times {Scales}, and {Heights} added", numbers[p] + 1,
+            logger.LogInformation("  [mosaic] {Part}: its colours times {Scales}, and {Heights} added", parts[p].Name,
                 string.Join(" / ", fittings[p].Select(static each => each.Scale.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture))),
                 string.Join(" / ", fittings[p].Select(static each => (each.Height + 0f).ToString("+0.00000;-0.00000", System.Globalization.CultureInfo.InvariantCulture))));
         }

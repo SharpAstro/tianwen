@@ -81,11 +81,23 @@ them, and both come to the same sums to the bit.
 Each panel is a stack of its own, in its own window of the canvas (`StackingPipeline.Mosaic.cs`): judged by itself, combined by itself, and with its own maps. **All of its panels are
 drizzled or none is**: it is one picture, and what comes after (a deblur, a star remover) reads one grain and one shape of star off the whole of it. So where one panel has too few lights for a drizzle all are
 demosaiced, and the log says which one it was; a drizzle that was asked for is refused then, as an ordinary stack's is. All windows lie on the canvas's own pixels, so nothing is resampled when the panels are put together. What the whole session says stays the whole session's:
-the calibration masters, the photosites that are bad, the dew on the sensor, how much larger the lens draws a colour.
+the dew on the sensor, how much larger the lens draws a colour.
+
+**Every night has its own masters.** The panels of a mosaic are seldom of one night. The one this was built for has 21 of them from thirteen months, two at f/3.2 and the others at f/2.8, one with twice the gain and one with four
+times the exposure. A lens a third of a stop wider leaves the corners darker, so one flat for all of them would be wrong for some, and one dark for all of them as well. So each night and camera setting takes the dark,
+the flat and the bias that an ordinary stack of its lights alone would take (`StackCalibration.ChoicesFor`): the dark by exposure, gain and temperature, the flat by filter, telescope and the days between them. The log
+names them night by night, and the workbench's Calibrate step lists them so. An f-number is not asked for yet: the photos of those two panels say 2.8 like all the others, because the capture program was never told.
+
+**A night of its own is a part of its own.** A stack scales each light by its own sky, which is as bright as the Moon, the exposure and the gain make it. In one stack of a dark night and a moonlit one a star comes out between
+what the two say, and where the second one was framed a little differently the picture changes its brightness along a line. So the lights of a panel are divided by night and camera setting where there are enough of them,
+as many as a drizzle needs (`--drizzle-min-frames`) or 30 for a demosaiced stack, whose clip finds a trail in one of so many. The parts are joined like panels: brought to one brightness by their stars, each counting by how sure it is,
+and fading out towards its own edge. On a drawn sky whose second night has the Moon, three times the starlight and six times the sky, the stars that this night alone shows come out 0.59 times as bright as the others in
+one stack, and 1.005 times as a part (`MosaicStackTests`). Smaller sets stay together, or go with the largest one. Where there is not the memory for that many stacks a panel is one stack, and the log says so.
 
 **A panel lies on its best light** and not on the one that came first, which a night often begins badly with (`MosaicPanels.Layout.OnTheirBest`).
 
-**A light is judged beside those of its own panel.** A count of stars or how patchy a sky is say little about a light when the others show another part of the sky, and a panel had a night of its own. How far off is
+**A light is judged beside those of its own panel that were exposed alike.** A count of stars or how patchy a sky is say little about a light when the others show another part of the sky, and a panel had a night of its own.
+Half the exposure shows fewer stars, and is no worse for it. How far off is
 usual, though, all panels say together (`FrameQualityFilter.Filter`): five lights by themselves cannot, and each number is held against the middle one of the *other* lights of its panel, for one that helps to say what is
 usual looks more usual than it is. On made-up mosaics of seven panels with five lights each the gate leaves out 1.3 % of the good lights this way, 9 % with each panel judged by itself, and 16 % as if all showed one sky,
 a panel with bad air among them. How bright the sky was is the night's, whatever it showed.
@@ -128,7 +140,7 @@ mosaic takes it to lie in the middle of every light.
 One master for the mosaic with its maps, and its canvas's plate solution in the header. Nothing is cropped off: a crop to the largest full rectangle would cut whole panels away. `STACKSEC` names all of it and
 `ALIGNMNT` says `Mosaic`, by which the viewer opens it whole too (`Image.CoverageCropRectangle`). The empty corners have no data. Its manifest says that it is a mosaic's, and no other stack is built from it.
 
-- **Who belongs to it.** `--mosaic` makes one group of the lights that share a camera, a filter and an exposure, whatever object they name, and names it by what those names have in common ("Vela SNR" of "Vela SNR
+- **Who belongs to it.** `--mosaic` makes one group of the lights that share a camera, a frame size and a filter, whatever object they name and whatever exposure, gain and temperature they have, and names it by what those names have in common ("Vela SNR" of "Vela SNR
   panel 1" and "Vela SNR panel 2"; `mosaic` where they have nothing in common).
 - **What is left out, and said:** a light with too few stars; a light that shows its stars twice and lies on no panel; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
   canvas would be mostly empty (six times what the panels cover), which is what two targets in one folder look like.

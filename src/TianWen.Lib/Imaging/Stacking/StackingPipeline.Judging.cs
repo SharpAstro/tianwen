@@ -193,10 +193,10 @@ public sealed partial class StackingPipeline
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
             var guidingArr = new GuidingStats?[matched.Count];
             for (var i = 0; i < matched.Count; i++) guidingArr[i] = matched[i].Light.Meta.Guiding;
-            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr, panels: mosaic ? [.. matched.Select(static light => light.Panel)] : default);
+            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr, panels: mosaic ? JudgedBeside(matched.Select(static light => (light.Light, light.Panel))) : default);
             if (mosaic)
             {
-                logger.LogInformation("  [quality] each light is held against the others of its panel, and how far off is usual is read off all panels together");
+                logger.LogInformation("  [quality] each light is held against the others of its panel that were exposed alike, and how far off is usual is read off all panels together");
             }
             // The lines for a mosaic are those of a panel that is like the middle of all. No panel of it need be, so they are not recorded.
             recordedLimits = mosaic ? null : new ManifestGateLimits

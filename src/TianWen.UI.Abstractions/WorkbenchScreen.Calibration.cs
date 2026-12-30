@@ -99,13 +99,13 @@ public sealed partial class WorkbenchScreen<TSurface>
             return nodes;
         }
 
-        // Each (lights group, role) once, with how many of this group's files it takes.
-        var taken = new Dictionary<(string Slug, CalibrationRole Role), (LightGroupCalibration Group, CalibrationPick Pick, int Files)>();
+        // Each (lights group, role) once, with how many of this group's files it takes. The heading as well: a mosaic's nights share a name and not their masters.
+        var taken = new Dictionary<(string Slug, string Heading, CalibrationRole Role), (LightGroupCalibration Group, CalibrationPick Pick, int Files)>();
         foreach (var file in group.Details)
         {
             foreach (var (lights, pick) in inspection.TakenBy(file.FullPath))
             {
-                var key = (lights.Slug, pick.Role);
+                var key = (lights.Slug, lights.Heading, pick.Role);
                 taken[key] = taken.TryGetValue(key, out var seen) ? (lights, pick, seen.Files + 1) : (lights, pick, 1);
             }
         }

@@ -101,7 +101,8 @@ public sealed record CalibrationPick(
 
 /// <summary>What one lights group takes for calibration, and why.</summary>
 /// <param name="Slug">The group's name as the stack writes its files (<see cref="LightGroupKey.Slug"/>, with the stack's suffixes).</param>
-/// <param name="Heading">The group in one line: <c>M 33 · 60 s · IDAS LPS-D3 · gain 121</c>.</param>
+/// <param name="Heading">The group in one line: <c>M 33 · 60 s · IDAS LPS-D3 · gain 121</c>. A mosaic's nights and camera settings that take masters of their own share the name of the group's files, and
+/// this says which of them it is.</param>
 /// <param name="Lights">How many lights.</param>
 /// <param name="Picks">The four roles, in the order of <see cref="CalibrationRole"/>.</param>
 /// <param name="PreCalibrated">The CALSTAT letters the lights carry (<c>BDF</c>); empty where they carry none.</param>
@@ -252,7 +253,12 @@ public static class CalibrationInspector
             var sub = plan.SubGroups[i];
             // Two groups of one heading (a temperature split, a pier side) are told apart by what parts them: the stack's name.
             var heading = headings.Count(each => each == headings[i]) > 1 ? $"{headings[i]} ({sub.Slug})" : headings[i];
-            groups.Add(GroupOf(sub, heading, library, mastersFolder, options.RequireGainMatch));
+            // Each night and camera setting of a mosaic takes masters of its own, so each is told by itself.
+            var choices = StackCalibration.ChoicesFor(sub, library.Darks, library.Flats, library.Biases, options.RequireGainMatch);
+            foreach (var (batch, choice) in choices)
+            {
+                groups.Add(GroupOf(sub.Slug, batch, choice, choices.Count > 1 ? $"{heading}, the lights of {StackCalibration.NameOf(batch.Frames)}" : heading, library, mastersFolder));
+            }
         }
 
         var leftOut = plan.Ghosts.Select(static ghost =>
@@ -280,13 +286,12 @@ public static class CalibrationInspector
         return CaptureDetection.LightsDetail(lights[0].Meta, nights);
     }
 
-    private static LightGroupCalibration GroupOf(LightSubGroup sub, string heading, Library library, string? mastersFolder, bool requireGainMatch)
+    // The one choice: the stack's own, CALSTAT guard and all.
+    private static LightGroupCalibration GroupOf(string slug, CalibrationBatch lights, GroupCalibrationChoice choice, string heading, Library library, string? mastersFolder)
     {
-        var lightKey = sub.Key.CalibrationKey;
-        var lightFrame = sub.Frames[0];
+        var lightKey = lights.Key;
+        var lightFrame = lights.Frames[0];
         var start = lightFrame.Meta.ExposureStartTime;
-        // The one choice: the stack's own, CALSTAT guard and all.
-        var choice = StackCalibration.ChooseFor(sub.Frames, lightKey, library.Darks, library.Flats, library.Biases, requireGainMatch);
         var applied = choice.PreCalibrated;
 
         var dark = applied.HasFlag(CalibrationApplied.Dark)
@@ -303,7 +308,7 @@ public static class CalibrationInspector
         else if (choice.Flat >= 0)
         {
             var set = library.Flats[choice.Flat];
-            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, sub.Frames, lightKey, lightFrame), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
+            flat = Chosen(CalibrationRole.Flat, library, set, FlatReasons(set, lights.Frames, lightKey, lightFrame), mastersFolder) with { Fix = FlatFix(set, lightKey, lightFrame) };
         }
         else
         {
@@ -348,7 +353,7 @@ public static class CalibrationInspector
         }
 
         return new LightGroupCalibration(
-            sub.Slug, heading, sub.Frames.Count,
+            slug, heading, lights.Frames.Count,
             [dark, flat, pedestal, bias], applied == CalibrationApplied.None ? string.Empty : PreCalibration.Letters(applied), choice.MixedCalStat);
     }
 

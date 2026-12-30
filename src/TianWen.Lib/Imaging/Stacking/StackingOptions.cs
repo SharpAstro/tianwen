@@ -433,7 +433,7 @@ public sealed record StackingOptions(
     /// <summary>
     /// The lights show the panels of a mosaic, and all of them go into one picture (docs/plans/wcs-reprojection.md, "A mosaic is one stack"). Which lights show the same panel is read off their
     /// stars, and one of them is plate-solved, which says where on the sky all the panels lie that hang together. Each panel is judged and combined by itself, on one canvas, and then they are joined.
-    /// The lights' names part no group, and nothing is cropped. OFF by default: a stack then leaves out what shares less than a third of its picture with the reference.
+    /// Neither the lights' names nor their exposure, gain or temperature part a group, for each night takes its own masters, and nothing is cropped. OFF by default: a stack then leaves out what shares less than a third of its picture with the reference.
     /// </summary>
     public bool Mosaic { get; init; }
 

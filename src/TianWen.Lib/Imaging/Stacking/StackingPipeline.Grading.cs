@@ -41,7 +41,7 @@ public sealed partial class StackingPipeline
         if (options.QualityRejectSigma is { } sigma && sigma > 0f && judged.Count >= 4)
         {
             var result = FrameQualityFilter.Filter([.. judged.Select(static m => m.Metrics)], sigma, guiding: [.. judged.Select(static m => m.Frame.Meta.Guiding)],
-                panels: panelOf is null ? default : [.. judged.Select(m => panelOf[m.Frame.Path])]);
+                panels: panelOf is null ? default : JudgedBeside(judged.Select(m => (m.Frame, panelOf[m.Frame.Path]))));
             // The lines for a mosaic are no panel's own, as in the stack.
             limits = panelOf is not null ? null : new ManifestGateLimits
             {

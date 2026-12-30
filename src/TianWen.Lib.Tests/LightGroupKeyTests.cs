@@ -99,18 +99,27 @@ namespace TianWen.Lib.Tests
             keys.Values.Distinct().Count().ShouldBe(2);
         }
 
-        /// <summary>A mosaic's panels are filed under names of their own and go into one picture all the same, cooled apart by a night's drift or not.</summary>
-        [Theory]
-        [InlineData(0.0, 2)]
-        [InlineData(2.0, 1)]
-        public void TheNamesOfAMosaicsPanelsPartNoGroup(double tolerance, int groups)
+        /// <summary>
+        /// A mosaic's panels are filed under names of their own, and one may be taken on another night with another gain, exposure or temperature: they go into one picture all the same, under the key
+        /// of most of them. Another filter or another camera makes another picture.
+        /// </summary>
+        [Fact]
+        public void WhateverItsPanelsAreNamedAndTakenWithAMosaicIsOneGroup()
         {
-            var frames = Frames([12.4f, 12.6f], "Vela SNR panel 1").Concat(Frames([12.4f, 12.6f], "Vela SNR panel 2")).ToList();
+            var most = Frames([12.4f, 12.4f, 12.4f], "Vela SNR panel 1");
+            var other = Light(-5f, "Vela SNR panel 2", "p2.fits");
+            other = other with { Meta = other.Meta with { Gain = 252, Offset = 20, ExposureDuration = TimeSpan.FromSeconds(60) } };
+            var filtered = Light(12.4f, "Vela SNR panel 3", "p3.fits");
+            filtered = filtered with { Meta = filtered.Meta with { Filter = Filter.HydrogenAlpha } };
+            var another = Light(12.4f, "Vela SNR panel 4", "p4.fits");
+            another = another with { Meta = another.Meta with { Instrument = "another camera" } };
 
-            var keys = LightGroupKey.Assign(frames, tolerance, mosaic: true).Values.Distinct().ToArray();
+            var keys = LightGroupKey.Assign([.. most, other, filtered, another], 0.0, mosaic: true);
 
-            keys.Length.ShouldBe(groups);
-            keys.ShouldAllBe(static key => key.Slug().StartsWith("VelaSNR_mosaic_"));
+            keys.Values.ShouldAllBe(static key => key.ObjectName == "Vela SNR_mosaic");
+            keys[other].ShouldBe(keys[most[0]]);
+            keys[other].CalibrationKey.ShouldBe(MasterGroupKey.FromFrame(most[0]));
+            keys.Values.Distinct().Count().ShouldBe(3);
         }
 
         /// <summary>The picture is named by what its panels' names have in common, to a whole word, and by nothing where that says nothing.</summary>

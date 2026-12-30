@@ -49,19 +49,47 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
     /// </remarks>
     /// <param name="lights">All the lights.</param>
     /// <param name="temperatureToleranceC">How far apart two neighbours may be, in degrees; 0 for the rounded degree of each.</param>
-    /// <param name="mosaic">
-    /// Whether the lights are the panels of one mosaic (<see cref="Stacking.StackingOptions.Mosaic"/>). A panel is often filed under a name of its own, so then the
-    /// name parts none of them, and the group is named by what they have in common.
-    /// </param>
+    /// <param name="mosaic">Whether the lights are the panels of one mosaic (<see cref="Stacking.StackingOptions.Mosaic"/>, <see cref="AssignMosaic"/>).</param>
     public static IReadOnlyDictionary<FrameInfo, LightGroupKey> Assign(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC, bool mosaic = false)
+        => mosaic ? AssignMosaic(lights, temperatureToleranceC) : Assign(lights, temperatureToleranceC, FromFrame);
+
+    /// <summary>
+    /// The calibration key of every light whatever it shows, with a run whose temperature drifts by no more than <paramref name="temperatureToleranceC"/> between neighbours under one
+    /// (<see cref="Assign(IReadOnlyList{FrameInfo}, double, bool)"/>): by what a light is calibrated, of a mosaic's too.
+    /// </summary>
+    internal static IReadOnlyDictionary<FrameInfo, MasterGroupKey> CalibrationKeys(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC)
+        => Assign(lights, temperatureToleranceC, static light => new LightGroupKey(MasterGroupKey.FromFrame(light), string.Empty)).ToDictionary(static each => each.Key, static each => each.Value.CalibrationKey);
+
+    /// <summary>
+    /// One group of all lights of one camera, frame size and filter. A panel is often filed under a name of its own, and taken on another night with another gain, exposure or temperature: none of
+    /// that parts it from the others, for each is calibrated by its own masters and brought to its neighbours' brightness. The group is named by what the panels' names have in common, and keyed by
+    /// what most of its lights are.
+    /// </summary>
+    private static Dictionary<FrameInfo, LightGroupKey> AssignMosaic(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC)
     {
-        var ofAll = mosaic ? (InCommon(lights.Select(static light => light.Meta.ObjectName)) is { } name ? $"{name}_mosaic" : "mosaic") : null;
+        var name = InCommon(lights.Select(static light => light.Meta.ObjectName)) is { } common ? $"{common}_mosaic" : "mosaic";
+        var own = CalibrationKeys(lights, temperatureToleranceC);
+        var keys = new Dictionary<FrameInfo, LightGroupKey>(lights.Count);
+        foreach (var mosaic in lights.GroupBy(light => own[light] with { Exposure = TimeSpan.Zero, TemperatureC = null, Gain = -1, Offset = -1, ReadoutMode = null }))
+        {
+            var key = new LightGroupKey(mosaic.CountBy(light => own[light]).MaxBy(static each => each.Value).Key, name);
+            foreach (var light in mosaic)
+            {
+                keys[light] = key;
+            }
+        }
+
+        return keys;
+    }
+
+    private static Dictionary<FrameInfo, LightGroupKey> Assign(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC, Func<FrameInfo, LightGroupKey> keyOf)
+    {
         var keys = new Dictionary<FrameInfo, LightGroupKey>(lights.Count);
         if (!(temperatureToleranceC > 0))
         {
             foreach (var light in lights)
             {
-                keys[light] = KeyOf(light);
+                keys[light] = keyOf(light);
             }
 
             return keys;
@@ -71,7 +99,7 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
         var byBase = new Dictionary<LightGroupKey, List<FrameInfo>>();
         foreach (var light in lights)
         {
-            var exact = KeyOf(light);
+            var exact = keyOf(light);
             var baseKey = exact with { CalibrationKey = exact.CalibrationKey with { TemperatureC = null } };
             if (!byBase.TryGetValue(baseKey, out var list))
             {
@@ -95,8 +123,6 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
         }
 
         return keys;
-
-        LightGroupKey KeyOf(FrameInfo light) => ofAll is null ? FromFrame(light) : FromFrame(light) with { ObjectName = ofAll };
     }
 
     /// <summary>

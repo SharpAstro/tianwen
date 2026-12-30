@@ -85,6 +85,66 @@ public class MosaicStackTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A panel that was gone back to six days later, under the Moon, with another exposure and gain, the lens a stop wider and framed a little differently. Each night is calibrated with its own dark
+    /// and flat, for with the other one's the corners would come out a sixth too dark. And it is combined by itself and brought to the others' brightness by its stars: its own sky says that they are
+    /// half as bright, so in one stack with the first night they would be, along a line, where only the second one reaches.
+    /// </summary>
+    [Fact]
+    public async Task ANightOfItsOwnSettingsFlatAndMoonIsAPartOfTheSamePicture()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await DrawnSky.OfAsync(SensorType.RGGB, ct);
+        var dark = new DrawnSky.Night(new DateTimeOffset(2026, 3, 14, 21, 0, 0, TimeSpan.Zero), Seconds: 60, Gain: 100, Starlight: 1, Sky: 450, Dark: 150, InTheCorners: 0.70);
+        var moonlit = new DrawnSky.Night(new DateTimeOffset(2026, 3, 20, 21, 0, 0, TimeSpan.Zero), Seconds: 120, Gain: 200, Starlight: 3, Sky: 2700, Dark: 300, InTheCorners: 0.55);
+        foreach (var night in new[] { dark, moonlit })
+        {
+            sky.TakeDarksAndFlats(workspace.RootDir, night);
+        }
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 5, night: dark);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 5, night: dark);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.80, 0.12), count: 5, night: moonlit);
+
+        var log = new RecordingLogger(new XunitLogger(output));
+        var result = await StackAsync(workspace, sky.Catalogue, static options => options with
+        {
+            ForcedStrategy = IntegrationStrategyKind.BayerDrizzle, DrizzleOptions = new DrizzleOptions(MinFrameCount: 4), QualityRejectSigma = 0f,
+        }, log);
+
+        result.SkipReason.ShouldBeEmpty();
+        (result.FramesAttempted, result.FramesMatched).ShouldBe((15, 15));
+        log.Messages.ShouldContain(static line => line.Contains("10 lights of 2026-03-14, 60 s, gain 100:"));
+        log.Messages.ShouldContain(static line => line.Contains("5 lights of 2026-03-20, 120 s, gain 200:"));
+        Image.TryReadFitsFile(result.MasterFitsPath.ShouldNotBeNull(), out var master, out var solution).ShouldBeTrue();
+        var stars = sky.MeasuredOn(master.ShouldNotBeNull(), solution.ShouldNotBeNull());
+        var first = sky.BrightnessIn(stars, Ell[0]);
+        // Beyond the first night's edge.
+        var onlyMoonlit = stars.Where(static star => star.X > 1.2 || star.Y > 0.56).Select(static star => star.Brightness).Order().ToArray();
+        output.WriteLine($"{onlyMoonlit.Length} stars that the second night alone shows are {onlyMoonlit[onlyMoonlit.Length / 2] / first:F4} times as bright as the first panel's");
+        onlyMoonlit.Length.ShouldBeGreaterThan(5);
+        (onlyMoonlit[onlyMoonlit.Length / 2] / first).ShouldBeInRange(0.96, 1.04);
+        log.Messages.ShouldContain(static line => line.Contains("1 of 2 panels are of several nights or camera settings: they are combined in 2 parts"));
+        for (var c = 0; c < master.ChannelCount; c++)
+        {
+            var levels = SkyOf(master.GetChannelArray(c));
+            var middle = levels.Order().ElementAt(levels.Length / 2);
+            output.WriteLine($"colour {c}: the sky lies between {levels.Min() / middle:P1} and {levels.Max() / middle:P1} of its middle");
+            levels.ShouldAllBe(level => level > 0.98f * middle && level < 1.03f * middle);
+        }
+    }
+
+    /// <summary>Which part of a panel the photos of a set go into: sets of three letters' photos, three of a kind being enough for a part.</summary>
+    [Theory]
+    [InlineData("aaaa", "0000")] // one set
+    [InlineData("aabb", "0000")] // none is large enough
+    [InlineData("bbbaaaa", "1110000")] // the largest first
+    [InlineData("aaaab", "00000")] // a single one goes with the largest
+    [InlineData("aaaabbbc", "00001110")]
+    [InlineData("aaabcde", "0005555")] // those that are left make a part together
+    public void APanelsSetsAreCombinedByThemselvesWhereTheyAreLargeEnough(string sets, string parts)
+        => string.Concat(StackingPipeline.PartsByTheirSets([.. sets], least: 3)).ShouldBe(parts);
+
+    /// <summary>
     /// What cannot be a part of it is left out, and said: photos of another part of the sky, which would make the picture mostly empty, and a panel of a single photo.
     /// </summary>
     [Fact]
@@ -250,26 +310,69 @@ public class MosaicStackTests(ITestOutputHelper output)
 
         public static async Task<DrawnSky> OfAsync(SensorType sensor, CancellationToken cancellationToken) => new(sensor, await SharedCatalogDB.InitAsync(cancellationToken));
 
+        /// <summary>What a night's photos have in common.</summary>
+        /// <param name="At">When the first one is taken.</param>
+        /// <param name="Seconds">Their exposure.</param>
+        /// <param name="Gain">The camera's gain.</param>
+        /// <param name="Starlight">How many times as bright their stars come out as those of a photo of no night in particular.</param>
+        /// <param name="Sky">The sky, counts.</param>
+        /// <param name="Dark">What the camera adds, counts.</param>
+        /// <param name="InTheCorners">The share of the light that the lens leaves the corners.</param>
+        public sealed record Night(DateTimeOffset At, double Seconds, short Gain, double Starlight, double Sky, double Dark, double InTheCorners)
+        {
+            /// <summary>The share of the light that it leaves a place.</summary>
+            public double Shade(int x, int y)
+            {
+                const double Middle = (Side - 1) / 2.0;
+                return 1 - ((1 - InTheCorners) * (((x - Middle) * (x - Middle)) + ((y - Middle) * (y - Middle))) / (2 * Middle * Middle));
+            }
+        }
+
+        /// <summary>Six darks and six flats of <paramref name="night"/>, in folders of their own under <paramref name="root"/>.</summary>
+        public void TakeDarksAndFlats(string root, Night night)
+        {
+            var meta = MetaOf(night.At.AddHours(-1), night) with { FrameType = FrameType.Dark };
+            var folders = new[] { "DARK", "FLAT" }.Select(kind => Directory.CreateDirectory(Path.Combine(root, kind, $"{night.At:yyyy-MM-dd}")).FullName).ToArray();
+            for (var i = 0; i < 6; i++)
+            {
+                var (dark, flat) = (new float[Side, Side], new float[Side, Side]);
+                for (var y = 0; y < Side; y++)
+                {
+                    for (var x = 0; x < Side; x++)
+                    {
+                        (dark[y, x], flat[y, x]) = (Counted(night.Dark), Counted(night.Shade(x, y) * 30000));
+                    }
+                }
+                Write(dark, meta, folders[0], $"dark_{i}.fits");
+                Write(flat, meta with { FrameType = FrameType.Flat, ExposureDuration = TimeSpan.FromSeconds(1) }, folders[1], $"flat_{i}.fits");
+            }
+        }
+
+        private static void Write(float[,] plane, ImageMeta meta, string folder, string name) => new Image([plane], BitDepth.Int16, 65535f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(folder, name));
+
+        private ImageMeta MetaOf(DateTimeOffset at, Night? night) => new()
+        {
+            Instrument = "Drawn", SensorType = _sensor, ExposureStartTime = at, ExposureDuration = TimeSpan.FromSeconds(night?.Seconds ?? 60),
+            PixelSizeX = 3.76f, PixelSizeY = 3.76f, FocalLength = 60, BinX = 1, BinY = 1, CCDTemperature = -5f, Gain = night?.Gain ?? 100, Offset = 25,
+        };
+
         /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian.</summary>
-        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true)
+        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null)
         {
             var side = Side * _camera.DegreesPerPixel;
             for (var i = 0; i < count; i++)
             {
                 var pointed = _plane.PixelToSky(side * (at.X + Off(0.015)), side * (at.Y + Off(0.015))).ShouldNotBeNull();
                 var light = _camera.Pointed(pointed.RA, pointed.Dec, (i % 3 == 2 ? Math.PI : 0) + Off(0.01), mirrored: false);
-                var meta = new ImageMeta
+                var meta = MetaOf((night?.At ?? new DateTimeOffset(2026, 3, 14, 11, 0, 0, TimeSpan.Zero)).AddMinutes(2 * _taken), night) with
                 {
-                    Instrument = "Drawn", ObjectName = name, FrameType = FrameType.Light, SensorType = _sensor,
-                    ExposureStartTime = new DateTimeOffset(2026, 3, 14, 11, 0, 0, TimeSpan.Zero).AddMinutes(2 * _taken), ExposureDuration = TimeSpan.FromSeconds(60),
-                    PixelSizeX = 3.76f, PixelSizeY = 3.76f, FocalLength = 60, BinX = 1, BinY = 1, CCDTemperature = -5f, Gain = 100, Offset = 25,
-                    TargetRA = saysWhere ? pointed.RA : double.NaN, TargetDec = saysWhere ? pointed.Dec : double.NaN,
+                    ObjectName = name, FrameType = FrameType.Light, TargetRA = saysWhere ? pointed.RA : double.NaN, TargetDec = saysWhere ? pointed.Dec : double.NaN,
                 };
-                new Image([Draw(light, transparency, background)], BitDepth.Int16, 65535f, 0f, 0f, meta).WriteToFitsFile(Path.Combine(folder, $"light_{_taken++:D3}.fits"));
+                Write(Draw(light, transparency * (night?.Starlight ?? 1), night?.Sky ?? background, night), meta, folder, $"light_{_taken++:D3}.fits");
             }
         }
 
-        private float[,] Draw(WCS light, double transparency, double background)
+        private float[,] Draw(WCS light, double transparency, double background, Night? night)
         {
             var plane = new float[Side, Side];
             plane.AsSpan2D().Fill((float)background);
@@ -292,16 +395,22 @@ public class MosaicStackTests(ITestOutputHelper output)
             {
                 for (var x = 0; x < Side; x++)
                 {
-                    // Twelve even numbers make a bell curve, near enough.
-                    var bell = -6.0;
-                    for (var i = 0; i < 12; i++)
-                    {
-                        bell += _random.NextDouble();
-                    }
-                    plane[y, x] = Math.Clamp(MathF.Round(plane[y, x] + (float)(bell * Math.Sqrt(9 + (plane[y, x] / 4)))), 0f, 65535f);
+                    plane[y, x] = Counted(night is null ? plane[y, x] : night.Dark + (night.Shade(x, y) * plane[y, x]));
                 }
             }
             return plane;
+        }
+
+        // What the camera counts of that much light, with its noise.
+        private float Counted(double light)
+        {
+            // Twelve even numbers make a bell curve, near enough.
+            var bell = -6.0;
+            for (var i = 0; i < 12; i++)
+            {
+                bell += _random.NextDouble();
+            }
+            return Math.Clamp(MathF.Round((float)light + (float)(bell * Math.Sqrt(9 + (light / 4)))), 0f, 65535f);
         }
 
         // Some stars are in the catalogue under two numbers.

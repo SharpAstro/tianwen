@@ -164,7 +164,8 @@ internal sealed class StackSubCommand(
         var mosaicOpt = new Option<bool>("--mosaic")
         {
             Description = "The photos show the panels of a mosaic: all of them go into one picture. Which photos show the same panel is read off their stars, "
-                          + "whatever object each of them names, and one plate solution places all the panels that hang together. Each panel is stacked by itself "
+                          + "whatever object each of them names, and one plate solution places all the panels that hang together. They may be of several nights with other "
+                          + "exposures, gains and temperatures: each night is calibrated with the dark and flat that fit it. Each panel is stacked by itself "
                           + "on one canvas of the sky; then they are brought to one brightness and joined. The picture is not cropped.",
         };
         var requireGainMatchOpt = new Option<bool>("--require-gain-match")
