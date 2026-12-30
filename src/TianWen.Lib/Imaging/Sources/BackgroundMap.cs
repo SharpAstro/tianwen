@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Immutable;
+using System.Numerics;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Sources;
@@ -73,6 +75,12 @@ public sealed class BackgroundMap
     private readonly float[] _background;
     private readonly float[] _rms;
 
+    // What of a row is the same for every row: how far each pixel lies between the two columns of cell centres beside it, and the stretches of pixels that have those two in common.
+    private readonly float[] _between;
+    private readonly ImmutableArray<Stretch> _stretches;
+
+    private readonly record struct Stretch(int From, int To, int Left, int Right);
+
     private BackgroundMap(int width, int height, int blockSize, int cellsX, int cellsY, float[] background, float[] rms)
     {
         Width = width;
@@ -82,6 +90,21 @@ public sealed class BackgroundMap
         CellsY = cellsY;
         _background = background;
         _rms = rms;
+        _between = new float[width];
+        var stretches = ImmutableArray.CreateBuilder<Stretch>(cellsX);
+        for (var x = 0; x < width; x++)
+        {
+            (var left, var right, _between[x]) = Along(x, cellsX);
+            if (stretches.Count > 0 && stretches[^1].Left == left)
+            {
+                stretches[^1] = stretches[^1] with { To = x + 1 };
+            }
+            else
+            {
+                stretches.Add(new Stretch(x, x + 1, left, right));
+            }
+        }
+        _stretches = stretches.ToImmutable();
     }
 
     public int Width { get; }
@@ -413,17 +436,18 @@ public sealed class BackgroundMap
         return StatisticsHelper.MedianFast(copy);
     }
 
+    // Cell centres sit at (cell + 0.5) * block; between them bilinear, beyond the outermost centres clamped.
+    private (int Before, int After, float Between) Along(int at, int cells)
+    {
+        var f = (at + 0.5f) / BlockSize - 0.5f;
+        var before = Math.Clamp((int)MathF.Floor(f), 0, cells - 1);
+        return (before, Math.Min(before + 1, cells - 1), Math.Clamp(f - before, 0f, 1f));
+    }
+
     private float Sample(float[] mesh, int x, int y)
     {
-        // Cell centres sit at (cx + 0.5) * block; between them bilinear, beyond the outermost centres clamped.
-        var fx = (x + 0.5f) / BlockSize - 0.5f;
-        var fy = (y + 0.5f) / BlockSize - 0.5f;
-        var cx0 = Math.Clamp((int)MathF.Floor(fx), 0, CellsX - 1);
-        var cy0 = Math.Clamp((int)MathF.Floor(fy), 0, CellsY - 1);
-        var cx1 = Math.Min(cx0 + 1, CellsX - 1);
-        var cy1 = Math.Min(cy0 + 1, CellsY - 1);
-        var tx = Math.Clamp(fx - cx0, 0f, 1f);
-        var ty = Math.Clamp(fy - cy0, 0f, 1f);
+        var (cx0, cx1, tx) = Along(x, CellsX);
+        var (cy0, cy1, ty) = Along(y, CellsY);
         var top = mesh[cy0 * CellsX + cx0] * (1f - tx) + mesh[cy0 * CellsX + cx1] * tx;
         var bottom = mesh[cy1 * CellsX + cx0] * (1f - tx) + mesh[cy1 * CellsX + cx1] * tx;
         return top * (1f - ty) + bottom * ty;
@@ -439,10 +463,41 @@ public sealed class BackgroundMap
         {
             throw new ArgumentException($"row buffers hold {background.Length} and {rms.Length} samples for a {Width} px row");
         }
-        for (var x = 0; x < Width; x++)
+        FillRow(_background, y, background);
+        FillRow(_rms, y, rms);
+    }
+
+    /// <summary>
+    /// One mesh along one row, the pixels of a stretch side by side: <see cref="Sample"/>'s arithmetic, and its values to the bit. The star search asks for every row of every light, and pixel by pixel, each
+    /// finding its four cells again, that took a tenth of the time a stack's lights are measured in (2026-12-30).
+    /// </summary>
+    private void FillRow(float[] mesh, int y, Span<float> destination)
+    {
+        var (cy0, cy1, ty) = Along(y, CellsY);
+        var above = mesh.AsSpan(cy0 * CellsX, CellsX);
+        var below = mesh.AsSpan(cy1 * CellsX, CellsX);
+        foreach (var (from, to, left, right) in _stretches)
         {
-            background[x] = Sample(_background, x, y);
-            rms[x] = Sample(_rms, x, y);
+            var (a, b, c, d) = (above[left], above[right], below[left], below[right]);
+            var x = from;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; x + Vector<float>.Count <= to; x += Vector<float>.Count)
+                {
+                    var tx = new Vector<float>(_between, x);
+                    var rest = Vector<float>.One - tx;
+                    var top = (a * rest) + (b * tx);
+                    var bottom = (c * rest) + (d * tx);
+                    ((top * (1f - ty)) + (bottom * ty)).CopyTo(destination[x..]);
+                }
+            }
+            for (; x < to; x++)
+            {
+                var tx = _between[x];
+                var top = a * (1f - tx) + b * tx;
+                var bottom = c * (1f - tx) + d * tx;
+                destination[x] = top * (1f - ty) + bottom * ty;
+            }
         }
     }
 
@@ -455,11 +510,7 @@ public sealed class BackgroundMap
 
         for (var y = 0; y < Height; y++)
         {
-            var row = destination.Slice(y * Width, Width);
-            for (var x = 0; x < Width; x++)
-            {
-                row[x] = Sample(mesh, x, y);
-            }
+            FillRow(mesh, y, destination.Slice(y * Width, Width));
         }
     }
 }
