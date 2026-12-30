@@ -7,6 +7,7 @@ using Shouldly;
 using TianWen.Compute;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
+using Vortice.Vulkan;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -33,6 +34,21 @@ public sealed class CardDrizzleTests(ITestOutputHelper output)
                 CardCheck.Fails(cards, card).ShouldBeNull(card.Name);
             }
         }
+    }
+
+    /// <summary>Windows lists a card twice, behind its maker's driver and behind Microsoft's: gpu0 and gpu1 are two cards all the same, and one with Microsoft's driver alone is still there.</summary>
+    [Fact]
+    public void ACardIsListedOnce()
+    {
+        CardInfo[] listed =
+        [
+            Card("Fast 9000", throughDirect3D: false), Card("Microsoft Direct3D12 (Fast 9000)", throughDirect3D: true), Card("Small 630", throughDirect3D: false),
+            Card("Microsoft Direct3D12 (Small 630)", throughDirect3D: true), Card("Microsoft Direct3D12 (Without a driver)", throughDirect3D: true),
+        ];
+
+        VulkanCards.EachOnce([.. listed]).Select(static card => (card.Number, card.Name)).ShouldBe([(0, "Fast 9000"), (1, "Small 630"), (2, "Microsoft Direct3D12 (Without a driver)")]);
+
+        static CardInfo Card(string name, bool throughDirect3D) => new(0, name, VkPhysicalDeviceType.DiscreteGpu, 1 << 30, false, null, throughDirect3D, default);
     }
 
     /// <summary>The whole strategy on the card, and the master with its two halves at once, as the dataset bake asks for them: the masters, their coverage, their standard errors and what was left
