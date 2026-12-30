@@ -19,7 +19,6 @@ namespace TianWen.Lib.Tests;
 public class MosaicSkyTests(ITestOutputHelper output)
 {
     private const int Side = 3008;
-    private const double Middle = (Side - 1) / 2.0;
 
     /// <summary>
     /// Seven panels, one in the middle, that share a quarter with it: at 135 mm they lie 4 degrees apart, and by a shift, a turn and a scale a far corner would be 20 pixels off. Then with a lens that
@@ -72,7 +71,7 @@ public class MosaicSkyTests(ITestOutputHelper output)
     [InlineData(true)]
     public void TheCanvasHoldsEveryLightAndLiesAsTheMiddleOne(bool mirrored)
     {
-        var camera = new Camera(135.0, 0.003);
+        var camera = new LensCamera(135.0, 0.003, Side);
         var middle = camera.Pointed(8.58, -45.2, 0.7, mirrored);
         WCS[] lights = [middle, camera.Pointed(8.9, -46.9, 0.71, mirrored), camera.Pointed(8.3, -43.0, 0.7 + Math.PI, mirrored)];
 
@@ -108,57 +107,15 @@ public class MosaicSkyTests(ITestOutputHelper output)
     [Fact]
     public void ThereIsNoCanvasForHalfOfTheSky()
     {
-        var camera = new Camera(135.0, 0.0);
+        var camera = new LensCamera(135.0, 0.0, Side);
 
         MosaicSky.Canvas(camera.Pointed(8.58, -45.2, 0, false), [camera.Pointed(8.58, -45.2, 0, false), camera.Pointed(20.6, 45.0, 0, false)], Side, Side).ShouldBeNull();
-    }
-
-    /// <summary>A lens and a sensor of <see cref="Side"/> pixels of 3.76 um: a place that the lens draws at r from the middle lies at r (1 + bend r^2), r in half sides.</summary>
-    private sealed class Camera(double focalLength, double bend)
-    {
-        public double DegreesPerPixel { get; } = double.RadiansToDegrees(0.00376 / focalLength);
-
-        public WCS Pointed(double ra, double dec, double turned, bool mirrored)
-        {
-            var (sin, cos) = Math.SinCos(turned);
-            var parity = mirrored ? -1 : 1;
-            var wcs = new WCS(ra, dec)
-            {
-                CRPix1 = Middle, CRPix2 = Middle,
-                CD1_1 = -DegreesPerPixel * cos * parity, CD1_2 = DegreesPerPixel * sin, CD2_1 = DegreesPerPixel * sin * parity, CD2_2 = DegreesPerPixel * cos,
-            };
-            if (bend == 0)
-            {
-                return wcs;
-            }
-            var k = bend / (Side * Side / 4.0);
-            var (a, b) = (new double[4, 4], new double[4, 4]);
-            (a[3, 0], a[1, 2], b[0, 3], b[2, 1]) = (k, k, k, k);
-            return wcs with { SipA = a, SipB = b, SipOrder = 3 };
-        }
-
-        /// <summary>Where a light has a place of the sky, to the last digit: the inverse of <see cref="WCS.PixelToSky"/>.</summary>
-        public (double X, double Y)? Drawn(WCS light, double ra, double dec)
-        {
-            if ((light with { SipA = null, SipB = null, SipOrder = 0 }).SkyToPixel(ra, dec) is not { } straight)
-            {
-                return null;
-            }
-            var (u, v) = (straight.X - Middle, straight.Y - Middle);
-            var (x, y) = (u, v);
-            for (var round = 0; round < 30; round++)
-            {
-                var farther = 1 + (bend * ((x * x) + (y * y)) / (Side * Side / 4.0));
-                (x, y) = (u / farther, v / farther);
-            }
-            return (x + Middle, y + Middle);
-        }
     }
 
     /// <summary>A sky full of stars, and lights of panels that lie on it at the given places, in sides of a light.</summary>
     private sealed class Night(double focalLength, double bend, int seed, (double X, double Y)[] panels)
     {
-        private readonly Camera _camera = new(focalLength, bend);
+        private readonly LensCamera _camera = new(focalLength, bend, Side);
         private readonly Random _random = new(seed);
         private readonly List<WCS> _truth = [];
         private readonly List<MosaicPanels.Light> _lights = [];

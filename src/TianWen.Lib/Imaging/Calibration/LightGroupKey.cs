@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using TianWen.Lib.Astrometry.Catalogs;
 
 namespace TianWen.Lib.Imaging.Calibration;
 
@@ -44,14 +47,21 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
     /// <see cref="FromFrame"/> for every frame, so the default path is unchanged; a frame without a
     /// temperature keeps its null and is never merged with one that has one.
     /// </remarks>
-    public static IReadOnlyDictionary<FrameInfo, LightGroupKey> Assign(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC)
+    /// <param name="lights">All the lights.</param>
+    /// <param name="temperatureToleranceC">How far apart two neighbours may be, in degrees; 0 for the rounded degree of each.</param>
+    /// <param name="mosaic">
+    /// Whether the lights are the panels of one mosaic (<see cref="Stacking.StackingOptions.Mosaic"/>). A panel is often filed under a name of its own, so then the
+    /// name parts none of them, and the group is named by what they have in common.
+    /// </param>
+    public static IReadOnlyDictionary<FrameInfo, LightGroupKey> Assign(IReadOnlyList<FrameInfo> lights, double temperatureToleranceC, bool mosaic = false)
     {
+        var ofAll = mosaic ? (InCommon(lights.Select(static light => light.Meta.ObjectName)) is { } name ? $"{name}_mosaic" : "mosaic") : null;
         var keys = new Dictionary<FrameInfo, LightGroupKey>(lights.Count);
         if (!(temperatureToleranceC > 0))
         {
             foreach (var light in lights)
             {
-                keys[light] = FromFrame(light);
+                keys[light] = KeyOf(light);
             }
 
             return keys;
@@ -61,7 +71,7 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
         var byBase = new Dictionary<LightGroupKey, List<FrameInfo>>();
         foreach (var light in lights)
         {
-            var exact = FromFrame(light);
+            var exact = KeyOf(light);
             var baseKey = exact with { CalibrationKey = exact.CalibrationKey with { TemperatureC = null } };
             if (!byBase.TryGetValue(baseKey, out var list))
             {
@@ -85,7 +95,51 @@ public sealed record LightGroupKey(MasterGroupKey CalibrationKey, string ObjectN
         }
 
         return keys;
+
+        LightGroupKey KeyOf(FrameInfo light) => ofAll is null ? FromFrame(light) : FromFrame(light) with { ObjectName = ofAll };
     }
+
+    /// <summary>
+    /// What the names of a mosaic's panels have in common: the one name, or what all of them begin with, up to a whole word and without the word that counts the panels ("Vela SNR" of "Vela SNR
+    /// panel 1" and "Vela SNR panel 2"). Null where that says nothing: fewer than three characters, as for panels that are named after a star each, or no more than a catalogue ("NGC").
+    /// </summary>
+    internal static string? InCommon(IEnumerable<string?> names)
+    {
+        var each = names.Select(static name => name?.Trim() ?? string.Empty).Where(static name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (each.Length < 2)
+        {
+            return each.FirstOrDefault();
+        }
+        var same = each[0].Length;
+        foreach (var name in each)
+        {
+            var length = 0;
+            while (length < Math.Min(same, name.Length) && char.ToUpperInvariant(name[length]) == char.ToUpperInvariant(each[0][length]))
+            {
+                length++;
+            }
+            same = length;
+        }
+        // Not into the middle of a word: what follows is a part of it in one of the names.
+        while (same > 0 && each.Any(name => name.Length > same && char.IsLetterOrDigit(name[same]) && char.IsLetterOrDigit(name[same - 1])))
+        {
+            same--;
+        }
+        var words = each[0][..same].TrimEnd(Between);
+        foreach (var counter in (ReadOnlySpan<string>)["panel", "pane", "tile", "part", "frame", "mosaic"])
+        {
+            if (words.EndsWith(counter, StringComparison.OrdinalIgnoreCase) && words.Length > counter.Length && !char.IsLetterOrDigit(words[^(counter.Length + 1)]))
+            {
+                words = words[..^counter.Length].TrimEnd(Between);
+            }
+        }
+        return words.Length < 3 || Enum.GetValues<Catalog>().Any(NamesNoMoreThan) ? null : words;
+
+        bool NamesNoMoreThan(Catalog catalogue) => words.Equals(catalogue.ToString(), StringComparison.OrdinalIgnoreCase) || words.Equals(catalogue.ToCanonical(), StringComparison.OrdinalIgnoreCase)
+            || words.Equals(catalogue.ToCanonical(CanonicalFormat.Alternative), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly char[] Between = [' ', '_', '-', '.', ',', '(', '#', ':', '/'];
 
     /// <summary>
     /// Filename-safe slug for the group, of the form

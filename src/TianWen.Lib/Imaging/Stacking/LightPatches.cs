@@ -70,6 +70,50 @@ internal sealed class LightPatches
     /// <summary>How many patches there are: one for a light in one piece.</summary>
     public int Count => _patches.Length;
 
+    /// <summary>By how many pixels at most a place on the light lies beside where <see cref="Whole"/> has it; 0 for one in one piece.</summary>
+    public float Bend
+    {
+        get
+        {
+            var (whole, most) = (Whole, 0f);
+            foreach (var patch in _patches)
+            {
+                foreach (var corner in Corners(patch.Part))
+                {
+                    most = Math.Max(most, Vector2.Distance(Vector2.Transform(corner, patch.ToCanvas), Vector2.Transform(corner, whole)));
+                }
+            }
+            return most;
+        }
+    }
+
+    /// <summary>The smallest box of whole pixels of the canvas that holds all of the light.</summary>
+    public PixelRect Reach
+    {
+        get
+        {
+            var (first, last) = (new Vector2(float.PositiveInfinity), new Vector2(float.NegativeInfinity));
+            foreach (var patch in _patches)
+            {
+                foreach (var corner in Corners(patch.Part))
+                {
+                    var at = Vector2.Transform(corner, patch.ToCanvas);
+                    (first, last) = (Vector2.Min(first, at), Vector2.Max(last, at));
+                }
+            }
+            var (left, top) = ((int)MathF.Floor(first.X), (int)MathF.Floor(first.Y));
+            return new PixelRect(left, top, (int)MathF.Ceiling(last.X) - left + 1, (int)MathF.Ceiling(last.Y) - top + 1);
+        }
+    }
+
+    /// <summary>The same light on a canvas that begins at (<paramref name="x"/>, <paramref name="y"/>) of this one, as a window of it does.</summary>
+    public LightPatches From(int x, int y)
+        => new(_side, _columns, _rows, Array.ConvertAll(_patches, patch => patch with { ToCanvas = patch.ToCanvas * Matrix3x2.CreateTranslation(-x, -y) }));
+
+    // A pixel's middle has whole numbers, so a patch reaches half a pixel past its first and its last.
+    private static ReadOnlySpan<Vector2> Corners(PixelRect part)
+        => new Vector2[] { new(part.X - 0.5f, part.Y - 0.5f), new(part.Right - 0.5f, part.Y - 0.5f), new(part.X - 0.5f, part.Bottom - 0.5f), new(part.Right - 0.5f, part.Bottom - 0.5f) };
+
     /// <summary>The patch of the photosite at (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public LightPatch Of(int x, int y) => _patches[((y / _side) * _columns) + (x / _side)];
 

@@ -1188,7 +1188,8 @@ public partial class Image
         }
         if (imageMeta.StackSection is { } stackSection)
         {
-            AddHeaderValueIfHasValue("STACKSEC", FitsSection.Format(stackSection), "reached by every frame, 1-based inclusive");
+            AddHeaderValueIfHasValue("STACKSEC", FitsSection.Format(stackSection),
+                imageMeta.Alignment is { IsMosaic: true } ? "all of the mosaic, 1-based inclusive" : "reached by every frame, 1-based inclusive");
         }
         // Written only when a driver actually counted, so an absent card means "nobody was counting"
         // rather than "frame 0". The SOURCE travels with the number because a GAP in the sequence is

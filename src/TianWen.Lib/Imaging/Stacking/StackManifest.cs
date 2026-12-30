@@ -27,6 +27,8 @@ namespace TianWen.Lib.Imaging.Stacking
         SkippedHandReject,
         // Placed, but it shares less than a third of its picture with the reference (RegisterLoop.SkipCause.TooLittleInCommon).
         SkippedTooLittleInCommon,
+        // The only light that its panel of a mosaic has left, and a stack needs two.
+        SkippedAloneInItsPanel,
     }
 
     /// <summary>What the stack measured on one light (the registration's detection), as a manifest records it. A plain class so the
@@ -196,6 +198,13 @@ namespace TianWen.Lib.Imaging.Stacking
         ManifestGateLimits? GateLimits = null)
     {
         public const int CurrentSchemaVersion = 1;
+
+        /// <summary>
+        /// Whether it is a mosaic's (<see cref="StackingOptions.Mosaic"/>). The lights of one lie bent on its canvas, and a frame's
+        /// <see cref="ManifestFrame.StarTransform"/> says only about where that is, so no stack is built from it. Absent from a manifest that is none.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsMosaic { get; init; }
 
         /// <summary>Sidecar path for a master: <c>master_foo.fits</c> -&gt; <c>master_foo.manifest.json</c>, named as its maps are
         /// (<see cref="IntegrationFitsWriter.SidecarBaseOf"/>).</summary>

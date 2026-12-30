@@ -128,6 +128,47 @@ public class MosaicPanelsTests
         }
     }
 
+    /// <summary>
+    /// A night often begins badly, so a panel is put onto its best light: every light lies where it lay, each panel's others and its neighbours are placed by that light, and it comes first.
+    /// </summary>
+    [Fact]
+    public async Task APanelCanLieOnItsBestLight()
+    {
+        var night = new Night(seed: 10, Ring);
+        night.Take(5, panelAfterPanel: true);
+        var found = await night.FindAsync();
+
+        // The third light of each panel is the best.
+        var layout = found.OnTheirBest(static light => light % 5 == 2 ? 2f : 1f, Side, Side);
+
+        night.ShouldHaveFoundItsPanels(layout);
+        layout.Centre.ShouldBe(found.Centre);
+        layout.Panels.ShouldAllBe(static panel => panel.First % 5 == 2 && panel.Lights.Length == 5 && panel.Lights[0].ToPanel == Matrix3x2.Identity);
+        night.ShouldLieWhereTheyLie(layout);
+        foreach (var panel in layout.Panels)
+        {
+            foreach (var (other, place) in panel.Touching)
+            {
+                night.ShouldLieOn(panel.First, layout.Panels[other].First, place);
+            }
+        }
+    }
+
+    /// <summary>The panels that hang together are one group, the middle one's comes first and begins with it, and what stands alone is a group of its own.</summary>
+    [Fact]
+    public async Task PanelsThatHangTogetherAreOneGroup()
+    {
+        var night = new Night(seed: 11, [(0f, 0f), (0.8f, 0f), (1.6f, 0f), (6f, 0f), (6.8f, 0f), (12f, 0f)]);
+        night.Take(3, panelAfterPanel: true);
+
+        var layout = await night.FindAsync();
+
+        var groups = layout.Groups();
+        groups.Select(group => group.Select(panel => night.PanelOf(layout, panel)).Order().ToArray()).OrderBy(static group => group[0]).ShouldBe([[0, 1, 2], [3, 4], [5]]);
+        groups[0][0].ShouldBe(layout.Centre);
+        groups[0].Length.ShouldBe(3);
+    }
+
     [Fact]
     public async Task ALightOfTooFewStarsIsNotPlaced()
     {
@@ -224,6 +265,17 @@ public class MosaicPanelsTests
                         Vector2.Distance(Vector2.Transform(corner, found), Vector2.Transform(corner, truth)).ShouldBeLessThan(1f, $"light {index} of panel {Truth[index]}");
                     }
                 }
+            }
+        }
+
+        /// <summary>One light's corners on another.</summary>
+        public void ShouldLieOn(int light, int other, Matrix3x2 place)
+        {
+            Matrix3x2.Invert(_toSky[other], out var fromSky).ShouldBeTrue();
+            var truth = _toSky[light] * fromSky;
+            foreach (var corner in (ReadOnlySpan<Vector2>)[Vector2.Zero, new(Side, 0f), new(0f, Side), new(Side, Side)])
+            {
+                Vector2.Distance(Vector2.Transform(corner, place), Vector2.Transform(corner, truth)).ShouldBeLessThan(1f, $"light {light} on {other}");
             }
         }
 

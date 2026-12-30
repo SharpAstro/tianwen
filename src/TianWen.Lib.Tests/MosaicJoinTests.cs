@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.InteropServices;
+using CommunityToolkit.HighPerformance;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -115,6 +115,26 @@ public class MosaicJoinTests(ITestOutputHelper output)
         mosaic.Coverage.ShouldNotBeNull().GetChannelArray(0)[900, 200].ShouldBe(0f);
     }
 
+    /// <summary>
+    /// Where none of its lights reached, a stack that is not drizzled holds nought. That is no dark sky, neither where two panels meet nor in the picture: it comes out as from stacks that say there is
+    /// nothing.
+    /// </summary>
+    [Fact]
+    public void WhereNoLightReachedThereIsNoData()
+    {
+        var (said, nought) = (Joined(float.NaN), Joined(0f));
+
+        for (var c = 0; c < Channels; c++)
+        {
+            nought.Master.GetChannelArray(c).AsSpan().SequenceEqual(said.Master.GetChannelArray(c).AsSpan()).ShouldBeTrue($"channel {c}");
+            // Below the last row that any light of the lower panels reached.
+            float.IsNaN(nought.Master.GetChannelArray(c)[Height - 10, 200]).ShouldBeTrue();
+        }
+
+        static IntegrationResult Joined(float empty)
+            => MosaicJoin.Join(new Sky(6) { Rim = 50, Empty = empty }.Panels(Grid), 1, Width, Height, Sky.StarRadius, TestContext.Current.CancellationToken).Mosaic;
+    }
+
     /// <summary>The number of lights that were at the camera's ceiling is that of all panels together, and a star that was in one of them does not say how bright the panel is.</summary>
     [Fact]
     public void StarsAtTheCeilingAreCountedAndNotAsked()
@@ -151,7 +171,7 @@ public class MosaicJoinTests(ITestOutputHelper output)
         var planes = Image.CreateChannelData(Channels, Height, Width);
         for (var c = 0; c < Channels; c++)
         {
-            MemoryMarshal.CreateSpan(ref planes[c][0, 0], planes[c].Length).Fill(float.NaN);
+            planes[c].AsSpan2D().Fill(float.NaN);
             for (var p = 0; p < panels.Length; p++)
             {
                 var plane = panels[p].Stack.Master.GetChannelArray(c);
@@ -233,6 +253,12 @@ public class MosaicJoinTests(ITestOutputHelper output)
         /// <summary>Whether bright stars are at the camera's ceiling in some lights.</summary>
         public bool Clipped { get; init; }
 
+        /// <summary>How wide a strip at the right and the lower edge of each panel's window none of its lights reaches, px.</summary>
+        public int Rim { get; init; }
+
+        /// <summary>What a stack holds where none of its lights reached.</summary>
+        public float Empty { get; init; } = float.NaN;
+
         public MosaicJoin.Panel[] Panels(PixelRect[] windows) => [.. windows.Select((window, p) => PanelOf(window, p))];
 
         private MosaicJoin.Panel PanelOf(PixelRect window, int number)
@@ -246,9 +272,9 @@ public class MosaicJoinTests(ITestOutputHelper output)
             for (var i = 0; i < lights; i++)
             {
                 var (left, top) = (_random.Next(20), _random.Next(20));
-                for (var y = top; y < window.Height - 20 + top; y++)
+                for (var y = top; y < Math.Min(window.Height - 20 + top, window.Height - Rim); y++)
                 {
-                    for (var x = left; x < window.Width - 20 + left; x++)
+                    for (var x = left; x < Math.Min(window.Width - 20 + left, window.Width - Rim); x++)
                     {
                         counts[y, x]++;
                     }
@@ -264,7 +290,7 @@ public class MosaicJoinTests(ITestOutputHelper output)
                     {
                         if (counts[y, x] == 0f)
                         {
-                            (master[c][y, x], error[c][y, x]) = (float.NaN, float.NaN);
+                            (master[c][y, x], error[c][y, x]) = (Empty, Empty);
                             continue;
                         }
                         var noise = LightNoise / MathF.Sqrt(counts[y, x]);

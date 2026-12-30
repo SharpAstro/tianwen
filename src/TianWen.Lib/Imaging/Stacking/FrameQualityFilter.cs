@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -180,10 +182,15 @@ internal static class FrameQualityFilter
     /// </summary>
     /// <param name="guiding">Each frame's own guiding (<see cref="ImageMeta.Guiding"/>, null when its cards are absent),
     /// indexed as <paramref name="metrics"/>, or empty for a caller with none. An absent entry is unknown: never rejected for guiding.</param>
-    public static FrameQualityFilterResult Filter(ReadOnlySpan<FrameMetrics> metrics, float sigma, float maxRejectFraction = DefaultMaxRejectFraction, ReadOnlySpan<GuidingStats?> guiding = default)
+    /// <param name="panels">Of a mosaic the panel that each frame shows, indexed as <paramref name="metrics"/>; empty for frames of one sky. Another part of the sky has other stars, and a panel had
+    /// a night of its own, so each number is held against the middle one of the others of its panel. How far off is usual is read off all the panels together, for five frames by themselves cannot say
+    /// it. The lines are then those of a panel whose middle is the middle of all. A panel of fewer than four frames is not judged, as a session of so few is not.</param>
+    public static FrameQualityFilterResult Filter(ReadOnlySpan<FrameMetrics> metrics, float sigma, float maxRejectFraction = DefaultMaxRejectFraction, ReadOnlySpan<GuidingStats?> guiding = default,
+        ReadOnlySpan<int> panels = default)
     {
         var n = metrics.Length;
         var reasons = new FrameRejectReason[n];
+        var ofPanels = n > 0 && panels.Length == n;
 
         // A frame the detector found NO stars in is rejected whatever the gate is set to. That is a
         // VALIDITY check rather than a tuning choice -- such a frame cannot be registered and cannot
@@ -204,12 +211,33 @@ internal static class FrameQualityFilter
                 indices[measurable++] = i;
             }
         }
+        var withStars = measurable;
+        if (ofPanels)
+        {
+            measurable = InPanelsLargeEnough(indices.AsSpan(0, measurable), panels);
+        }
 
         if (measurable < MinFramesForFilter || sigma <= 0f)
         {
             // Below 4 measurable frames the MAD estimate is dominated by noise; sigma <= 0 is the
             // documented "off" path. Either way: keep every frame that has stars.
-            return new FrameQualityFilterResult(reasons, measurable, FloorTriggered: false, FrameGateLimits.None);
+            return new FrameQualityFilterResult(reasons, withStars, FloorTriggered: false, FrameGateLimits.None);
+        }
+
+        // What each measurable frame is judged by.
+        var (hfds, eccs, starCounts) = (new float[n], new float[n], new float[n]);
+        for (var j = 0; j < measurable; j++)
+        {
+            var i = indices[j];
+            (hfds[i], eccs[i], starCounts[i]) = (metrics[i].MedianHfd, metrics[i].MedianEllipticity, metrics[i].StarCount);
+        }
+        // Frames that all show one panel are a session.
+        ofPanels = ofPanels && AreOfSeveral(panels, indices.AsSpan(0, measurable));
+        if (ofPanels)
+        {
+            HoldAgainstPanels(hfds, panels, indices.AsSpan(0, measurable));
+            HoldAgainstPanels(eccs, panels, indices.AsSpan(0, measurable));
+            HoldAgainstPanels(starCounts, panels, indices.AsSpan(0, measurable));
         }
 
         // Robust median + MAD per metric, over the measurable frames. Three metrics: HFD and
@@ -221,11 +249,11 @@ internal static class FrameQualityFilter
         // where it was. The scratch buffer is reused because the helper leaves it holding
         // deviations rather than inputs, and each metric refills it.
         Span<float> scratch = measurable <= 256 ? stackalloc float[measurable] : new float[measurable];
-        for (var j = 0; j < measurable; j++) scratch[j] = metrics[indices[j]].MedianHfd;
+        for (var j = 0; j < measurable; j++) scratch[j] = hfds[indices[j]];
         var (hfdMedian, hfdMad) = StatisticsHelper.UpperMedianAndMad(scratch);
-        for (var j = 0; j < measurable; j++) scratch[j] = metrics[indices[j]].MedianEllipticity;
+        for (var j = 0; j < measurable; j++) scratch[j] = eccs[indices[j]];
         var (eccMedian, eccMad) = StatisticsHelper.UpperMedianAndMad(scratch);
-        for (var j = 0; j < measurable; j++) scratch[j] = metrics[indices[j]].StarCount;
+        for (var j = 0; j < measurable; j++) scratch[j] = starCounts[indices[j]];
         var (starMedian, starMad) = StatisticsHelper.UpperMedianAndMad(scratch);
 
         // Per-metric reject threshold. MadToStdDev makes sigma read
@@ -251,12 +279,11 @@ internal static class FrameQualityFilter
             {
                 var usePeak = pass == 0;
                 var count = 0;
+                for (var j = 0; j < measurable; j++) guidingValues[indices[j]] = GuidingValue(guiding[indices[j]], usePeak);
+                if (ofPanels) HoldAgainstPanels(guidingValues, panels, indices.AsSpan(0, measurable));
                 for (var j = 0; j < measurable; j++)
                 {
-                    var i = indices[j];
-                    var x = GuidingValue(guiding[i], usePeak);
-                    guidingValues[i] = x;
-                    if (float.IsFinite(x)) scratch[count++] = x;
+                    if (guidingValues[indices[j]] is var x && float.IsFinite(x)) scratch[count++] = x;
                 }
                 if (count < MinFramesForFilter) continue;
                 (guidingMedian, guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
@@ -275,9 +302,9 @@ internal static class FrameQualityFilter
         {
             var i = indices[j];
             var reason = FrameRejectReason.Kept;
-            if (metrics[i].MedianHfd > hfdThreshold) reason |= FrameRejectReason.HfdTooBroad;
-            if (metrics[i].MedianEllipticity > eccThreshold) reason |= FrameRejectReason.EllipticityTooHigh;
-            if (metrics[i].StarCount < starThreshold) reason |= FrameRejectReason.StarCountTooLow;
+            if (hfds[i] > hfdThreshold) reason |= FrameRejectReason.HfdTooBroad;
+            if (eccs[i] > eccThreshold) reason |= FrameRejectReason.EllipticityTooHigh;
+            if (starCounts[i] < starThreshold) reason |= FrameRejectReason.StarCountTooLow;
             if (float.IsFinite(guidingValues[i]) && guidingValues[i] > guidingThreshold) reason |= FrameRejectReason.GuidingTooPoor;
             reasons[i] = reason;
             if (reason != FrameRejectReason.Kept) flaggedCount++;
@@ -286,11 +313,11 @@ internal static class FrameQualityFilter
             // (all frames identical on that metric) → severity 0; the
             // metric won't trip the threshold anyway so the floor
             // ranking can ignore it.
-            var hfdSigma = hfdMad > 1e-6f ? (metrics[i].MedianHfd - hfdMedian) / (MadToStdDev * hfdMad) : 0f;
-            var eccSigma = eccMad > 1e-6f ? (metrics[i].MedianEllipticity - eccMedian) / (MadToStdDev * eccMad) : 0f;
+            var hfdSigma = hfdMad > 1e-6f ? (hfds[i] - hfdMedian) / (MadToStdDev * hfdMad) : 0f;
+            var eccSigma = eccMad > 1e-6f ? (eccs[i] - eccMedian) / (MadToStdDev * eccMad) : 0f;
             // Star count breach is in the OTHER direction: severity is
             // how many σ BELOW the median we are.
-            var starSigma = starMad > 1e-6f ? (starMedian - metrics[i].StarCount) / (MadToStdDev * starMad) : 0f;
+            var starSigma = starMad > 1e-6f ? (starMedian - starCounts[i]) / (MadToStdDev * starMad) : 0f;
             var guideSigma = float.IsFinite(guidingValues[i]) && guidingMad > 1e-6f ? (guidingValues[i] - guidingMedian) / (MadToStdDev * guidingMad) : 0f;
             severity[i] = MathF.Max(MathF.Max(MathF.Max(hfdSigma, eccSigma), starSigma), guideSigma);
         }
@@ -335,5 +362,94 @@ internal static class FrameQualityFilter
             if (reasons[i] == FrameRejectReason.Kept) keptCount++;
         }
         return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, new FrameGateLimits(hfdThreshold, eccThreshold, starThreshold, guidingThreshold, guidingIsPeak));
+    }
+
+    private static bool AreOfSeveral(ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
+    {
+        foreach (var frame in frames)
+        {
+            if (panels[frame] != panels[frames[0]])
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Moves the frames of panels that have enough of them to the front of the list, in their order, and says how many they are.
+    private static int InPanelsLargeEnough(Span<int> frames, ReadOnlySpan<int> panels)
+    {
+        var sizes = new Dictionary<int, int>();
+        foreach (var frame in frames)
+        {
+            sizes[panels[frame]] = sizes.GetValueOrDefault(panels[frame]) + 1;
+        }
+        var kept = 0;
+        for (var j = 0; j < frames.Length; j++)
+        {
+            if (sizes[panels[frames[j]]] >= MinFramesForFilter)
+            {
+                frames[kept++] = frames[j];
+            }
+        }
+        return kept;
+    }
+
+    /// <summary>
+    /// Gives each value the size it would have if the middle one of the other frames of its panel were the middle one of all. A value that is unknown stays so, and so do all of a panel that states
+    /// too few of them.
+    /// </summary>
+    /// <remarks>
+    /// The other frames, for one that helps to say what is usual looks more usual than it is. Of seven panels with five good frames each the gate drops 10 in 100 where each panel is judged by itself, 7
+    /// where each frame is held against the middle one of all five, and 1 this way, as many as of a session of 35. A frame that is 8 times the usual spread off is found all the same, and one 5 times
+    /// off in 8 of 10 mosaics (made-up numbers on a bell curve).
+    /// </remarks>
+    private static void HoldAgainstPanels(Span<float> values, ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
+    {
+        var known = new List<float>(frames.Length);
+        var ofPanel = new Dictionary<int, List<float>>();
+        foreach (var frame in frames)
+        {
+            if (!ofPanel.TryGetValue(panels[frame], out var own))
+            {
+                ofPanel[panels[frame]] = own = [];
+            }
+            if (float.IsFinite(values[frame]))
+            {
+                own.Add(values[frame]);
+                known.Add(values[frame]);
+            }
+        }
+        if (known.Count == 0)
+        {
+            return;
+        }
+        known.Sort();
+        foreach (var own in ofPanel.Values)
+        {
+            own.Sort();
+        }
+        var middle = known[known.Count / 2];
+        foreach (var frame in frames)
+        {
+            var own = ofPanel[panels[frame]];
+            if (own.Count < MinFramesForFilter)
+            {
+                values[frame] = float.NaN;
+            }
+            else if (float.IsFinite(values[frame]) && MiddleOfTheOthers(own, values[frame]) is not 0f and var others)
+            {
+                values[frame] *= middle / others;
+            }
+        }
+
+        // Of the values in order, one of them left out; between the two in the middle where they are an even number.
+        static float MiddleOfTheOthers(List<float> sorted, float value)
+        {
+            var (without, count) = (sorted.BinarySearch(value), sorted.Count - 1);
+            return (At((count - 1) / 2) + At(count / 2)) / 2f;
+
+            float At(int i) => sorted[i < without ? i : i + 1];
+        }
     }
 }

@@ -561,7 +561,7 @@ internal static class StackCalibration
     /// </summary>
     public static LightGroupPlan PlanLightGroups(IReadOnlyList<FrameInfo> lights, StackingOptions options)
     {
-        var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC);
+        var groupKeys = LightGroupKey.Assign(lights, options.LightGroupTemperatureToleranceC, options.Mosaic);
         var lightGroups = lights.GroupBy(f => groupKeys[f]).ToList();
         var groups = lightGroups.Count;
         var everySlug = lightGroups.Select(g => g.Key.Slug()).ToList();

@@ -37,6 +37,9 @@ public sealed record GradeSettings
     /// <summary>Each side of the meridian is a group of its own.</summary>
     public bool SplitByPierSide { get; set; } = Stack.SplitByPierSide;
 
+    /// <summary>The lights show the panels of a mosaic: they are one group, and each is judged against those that show its panel.</summary>
+    public bool Mosaic { get; set; } = Stack.Mosaic;
+
     /// <summary>Take the lights a capture session named as maybe cloud too.</summary>
     public bool IncludeMaybeCloud { get; set; } = Stack.IncludeMaybeCloud;
 
@@ -71,6 +74,7 @@ public sealed record GradeSettings
         GroupExclude = GroupExclude,
         GroupTemperatureTolerance = GroupTemperatureTolerance,
         SplitByPierSide = SplitByPierSide,
+        Mosaic = Mosaic,
         IncludeMaybeCloud = IncludeMaybeCloud,
         IncludeIntegrations = IncludeIntegrations,
         QualityRejectSigma = QualityRejectSigma,
@@ -207,6 +211,7 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
             new OperationSetting("groupExclude", "Leave out the groups whose name holds this; left out, none.") { Label = "Leave out groups named" },
             new OperationSetting("groupTemperatureTolerance", "How far apart in sensor temperature, in degrees, two lights of one target may be and still be one group.") { Label = "Temperature tolerance (°C)" },
             new OperationSetting("splitByPierSide", "Each side of the meridian is a group of its own.") { Label = "Each side of the meridian apart" },
+            new OperationSetting("mosaic", "The lights show the panels of a mosaic: they are one group, whatever object each of them names, and each is judged against those that show its panel.") { Label = "One picture of a mosaic" },
             new OperationSetting("includeMaybeCloud", "Take the lights a capture session named as maybe cloud too.") { Label = "Take maybe-cloud lights" },
             new OperationSetting("includeIntegrations", "Take the masters of an earlier stack as lights: a mosaic's second stage.") { Label = "Take earlier masters as lights" },
             new OperationSetting("qualityRejectSigma", "How far, in sigma, a light may be worse than its group's typical light before it is left out; 0 leaves none out for quality.") { Label = "Quality cut (sigma)" },

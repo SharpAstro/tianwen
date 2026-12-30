@@ -32,14 +32,18 @@ public sealed partial class StackingPipeline
         var keptByHand = new HashSet<string>(options.KeptByHand.IsDefaultOrEmpty ? [] : options.KeptByHand.Select(FrameReassignment.Normalise), StringComparer.OrdinalIgnoreCase);
         string PlaceOf(FrameInfo light) => FrameReassignment.PlaceOf(options.DataRoot, light.Path) ?? Path.GetFileName(light.Path);
 
+        // A mosaic's lights are held against those of their own panel, as the stack does it (JudgeAsync); a light in no panel is left out there for that, so nothing is said of it here.
+        var panelOf = options.Mosaic ? await PanelsOfAsync(measured, ct) : null;
         // The gate's baseline is every measured light the person did not leave out, as the stack's is every matched light they did not.
-        var judged = measured.Where(m => !handRejected.Contains(PlaceOf(m.Frame))).ToList();
+        var judged = measured.Where(m => !handRejected.Contains(PlaceOf(m.Frame)) && panelOf?.ContainsKey(m.Frame.Path) is not false).ToList();
         var gate = new Dictionary<string, FrameRejectReason>(StringComparer.OrdinalIgnoreCase);
         ManifestGateLimits? limits = null;
         if (options.QualityRejectSigma is { } sigma && sigma > 0f && judged.Count >= 4)
         {
-            var result = FrameQualityFilter.Filter([.. judged.Select(static m => m.Metrics)], sigma, guiding: [.. judged.Select(static m => m.Frame.Meta.Guiding)]);
-            limits = new ManifestGateLimits
+            var result = FrameQualityFilter.Filter([.. judged.Select(static m => m.Metrics)], sigma, guiding: [.. judged.Select(static m => m.Frame.Meta.Guiding)],
+                panels: panelOf is null ? default : [.. judged.Select(m => panelOf[m.Frame.Path])]);
+            // The lines for a mosaic are no panel's own, as in the stack.
+            limits = panelOf is not null ? null : new ManifestGateLimits
             {
                 HfdAbove = result.Limits.HfdAbove,
                 EllipticityAbove = result.Limits.EllipticityAbove,
@@ -61,7 +65,8 @@ public sealed partial class StackingPipeline
             ImmutableArray<LightGradeReference> references = external is null || !options.ClearNightReferences
                 ? []
                 : await LightGradeReferenceStore.LoadAsync(external, ct);
-            cloud = CloudRejection.Rejected(grades.ToImmutable(), references);
+            var toJudge = grades.ToImmutable();
+            cloud = CloudRejection.Rejected(panelOf is null ? toJudge : GradedByPanel(toJudge, panelOf), references);
         }
 
         var byPath = measured.ToDictionary(static m => m.Frame.Path, StringComparer.OrdinalIgnoreCase);

@@ -99,6 +99,37 @@ namespace TianWen.Lib.Tests
             keys.Values.Distinct().Count().ShouldBe(2);
         }
 
+        /// <summary>A mosaic's panels are filed under names of their own and go into one picture all the same, cooled apart by a night's drift or not.</summary>
+        [Theory]
+        [InlineData(0.0, 2)]
+        [InlineData(2.0, 1)]
+        public void TheNamesOfAMosaicsPanelsPartNoGroup(double tolerance, int groups)
+        {
+            var frames = Frames([12.4f, 12.6f], "Vela SNR panel 1").Concat(Frames([12.4f, 12.6f], "Vela SNR panel 2")).ToList();
+
+            var keys = LightGroupKey.Assign(frames, tolerance, mosaic: true).Values.Distinct().ToArray();
+
+            keys.Length.ShouldBe(groups);
+            keys.ShouldAllBe(static key => key.Slug().StartsWith("VelaSNR_mosaic_"));
+        }
+
+        /// <summary>The picture is named by what its panels' names have in common, to a whole word, and by nothing where that says nothing.</summary>
+        [Theory]
+        [InlineData("Vela SNR", "Vela SNR")]
+        [InlineData("Vela SNR", "Vela SNR panel 1", "Vela SNR panel 2", "Vela SNR panel 13")]
+        [InlineData("Vela SNR", "Vela SNR", "vela snr Panel 2")]
+        [InlineData("Vela", "Vela 1", "Vela 2")]
+        [InlineData("M31", "M31_P1x1", "M31_P1x2", "M31_P2x1")]
+        [InlineData("NGC 2237", "NGC 2237 p1", "NGC 2237 p2")]
+        [InlineData(null, "HD 74167", "HD 73882", "HD 72127")]
+        [InlineData(null, "NGC 2237", "NGC 2244")]
+        [InlineData(null, "Sh2-155", "Sh2-157")]
+        [InlineData(null, "Barnard 33", "Barnard 142")]
+        [InlineData(null, "", " ")]
+        [InlineData("Rosette", "", "Rosette")]
+        public void AMosaicIsNamedByWhatItsPanelsHaveInCommon(string? expected, params string[] names)
+            => LightGroupKey.InCommon(names).ShouldBe(expected);
+
         [Fact]
         public void AFrameWithoutATemperatureKeepsItsOwnGroup()
         {

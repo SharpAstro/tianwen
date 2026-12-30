@@ -73,6 +73,11 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
         return right > x && bottom > y ? new PixelRect(x, y, right - x, bottom - y) : Empty;
     }
 
+    /// <summary>The smallest rectangle that holds both; an empty one adds nothing.</summary>
+    public static PixelRect Union(PixelRect a, PixelRect b)
+        => a.IsEmpty ? b : b.IsEmpty ? a
+            : FromLTRB(System.Math.Min(a.X, b.X), System.Math.Min(a.Y, b.Y), System.Math.Max(a.Right, b.Right), System.Math.Max(a.Bottom, b.Bottom));
+
     /// <summary>Whether the two rectangles share at least one pixel.</summary>
     public bool IntersectsWith(PixelRect other)
         => other.X < Right && X < other.Right && other.Y < Bottom && Y < other.Bottom;

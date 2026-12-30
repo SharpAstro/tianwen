@@ -161,6 +161,12 @@ internal sealed class StackSubCommand(
         {
             Description = "Sub-partition each light group by FITS PIERSIDE (pre/post meridian flip) and write separate masters per pier side. Useful for diagnosing drizzle streaks tied to the flip, or for capture setups that don't update BayerOffset post-flip. Filenames pick up _pierE / _pierW / _pierUnknown suffixes.",
         };
+        var mosaicOpt = new Option<bool>("--mosaic")
+        {
+            Description = "The photos show the panels of a mosaic: all of them go into one picture. Which photos show the same panel is read off their stars, "
+                          + "whatever object each of them names, and one plate solution places all the panels that hang together. Each panel is stacked by itself "
+                          + "on one canvas of the sky; then they are brought to one brightness and joined. The picture is not cropped.",
+        };
         var requireGainMatchOpt = new Option<bool>("--require-gain-match")
         {
             Description = "Reject a dark master whose gain is known and differs from the lights (not just " +
@@ -410,7 +416,7 @@ internal sealed class StackSubCommand(
                 snrMinOpt, minStarsOpt, quadStarsOpt,
                 formatOpt, hdrPeakNitsOpt, noPlateSolveOpt,
                 drizzlePixfracOpt, drizzleMinFramesOpt,
-                splitByPierSideOpt, requireGainMatchOpt, hotPixelSigmaOpt,
+                splitByPierSideOpt, mosaicOpt, requireGainMatchOpt, hotPixelSigmaOpt,
                 qualityRejectSigmaOpt, rejectCloudOpt, rejectLowSigmaOpt, rejectHighSigmaOpt,
                 starRemovalModeOpt, saveCalibratedOpt, saveNormalizedOpt,
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
@@ -492,6 +498,7 @@ internal sealed class StackSubCommand(
                 GroupExclude = parseResult.GetValue(groupExcludeOpt) is { Length: > 0 } groupExclude ? groupExclude : null,
                 GroupTemperatureTolerance = parseResult.GetValue(groupTempToleranceOpt),
                 SplitByPierSide = parseResult.GetValue(splitByPierSideOpt),
+                Mosaic = parseResult.GetValue(mosaicOpt),
                 IncludeMaybeCloud = parseResult.GetValue(includeMaybeCloudOpt),
                 IncludeIntegrations = parseResult.GetValue(includeIntegrationsOpt),
                 // The option is never absent (its default is the record's, above), and 0 runs no relative gate.
@@ -583,6 +590,7 @@ internal sealed class StackSubCommand(
                     GroupExclude = settings.GroupExclude,
                     GroupTemperatureTolerance = settings.GroupTemperatureTolerance,
                     SplitByPierSide = settings.SplitByPierSide,
+                    Mosaic = settings.Mosaic,
                     IncludeMaybeCloud = settings.IncludeMaybeCloud,
                     IncludeIntegrations = settings.IncludeIntegrations,
                     QualityRejectSigma = settings.QualityRejectSigma,
@@ -781,6 +789,12 @@ internal sealed class StackSubCommand(
                 return optionsSink(options);
             }
 
+            if (options.MosaicRefusal is { } noMosaic)
+            {
+                consoleHost.WriteError($"--mosaic: {noMosaic}");
+                return 1;
+            }
+
             // A card that was asked for and is not there is a usage error: said before the first frame is read, not minutes later.
             if (options.Device.Kind == ComputeDeviceKind.Card)
             {
@@ -925,7 +939,8 @@ internal sealed class StackSubCommand(
             // --no-plate-solve too. Before, the catalogue's absence was the only switch, and --no-plate-solve --comet
             // derived no rate and skipped every group.
             var cometSolvesReference = options.CometTrack is not null || options.CometDesignation is not null;
-            var handCatalogue = !skipPlateSolve || cometSolvesReference;
+            // And a mosaic is laid on the sky by one of its photos' plate solution.
+            var handCatalogue = !skipPlateSolve || cometSolvesReference || options.Mosaic;
             if (handCatalogue)
             {
                 _ = catalogDb.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);

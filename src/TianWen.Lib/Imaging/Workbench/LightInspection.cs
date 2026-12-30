@@ -176,6 +176,7 @@ public sealed record InspectedLight(
         FrameFate.SkippedTooFewStars => "too few stars",
         FrameFate.SkippedNoQuadFit => "no fit to the reference",
         FrameFate.SkippedTooLittleInCommon => "too little sky in common with the reference",
+        FrameFate.SkippedAloneInItsPanel => "the only light of its panel",
         FrameFate.SkippedCloud => "cloud or twilight",
         null => "no stars found",
         { } other => other.ToString(),
@@ -221,7 +222,8 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         // The lines are drawn over the lights that are graded, not left out by hand and in a group the stack stacks: the stack's gate sees those.
         var judged = files.Where(file => grades.ContainsKey(file.Place) && !rejected.Contains(file.Place) && !Small(file.Place)).ToList();
         var verdicts = CaptureDetection.VerdictsByGroup(files.Where(file => grades.ContainsKey(file.Place)).Select(file => ("group", file.Place, grades[file.Place])));
-        var result = graded is not null || judged.Count == 0 || settings.QualityRejectSigma <= 0f
+        // Of a mosaic each light is held against those of its panel, and which one that is only its stars say, which are not read here: no lines are drawn, and a Grade step or the stack says who goes.
+        var result = graded is not null || judged.Count == 0 || settings.QualityRejectSigma <= 0f || settings.Mosaic
             ? default(FrameQualityFilterResult?)
             : FrameQualityFilter.Filter(
                 [.. judged.Select(file => grades[file.Place].Metrics)], settings.QualityRejectSigma,

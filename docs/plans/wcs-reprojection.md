@@ -76,24 +76,53 @@ centre, and 0.07 px where the lens bends by 0.3 % as well; patches of 256 px 0.0
 Patches are added up in four turns, every second one along the rows and down the columns, so that those of a turn reach no cell in common: the processor takes several at a time, the card all of
 them, and both come to the same sums to the bit.
 
+### Panel by panel
+
+Each panel is a stack of its own, in its own window of the canvas (`StackingPipeline.Mosaic.cs`): judged by itself, combined by whatever suits its number of lights, and with its own maps. A panel with 80
+lights is drizzled beside one with 12 that cannot be. All windows lie on the canvas's own pixels, so nothing is resampled when the panels are put together. What the whole session says stays the whole session's:
+the calibration masters, the photosites that are bad, the dew on the sensor, how much larger the lens draws a colour.
+
+**A panel lies on its best light** and not on the one that came first, which a night often begins badly with (`MosaicPanels.Layout.OnTheirBest`).
+
+**A light is judged beside those of its own panel.** A count of stars or how patchy a sky is say little about a light when the others show another part of the sky, and a panel had a night of its own. How far off is
+usual, though, all panels say together (`FrameQualityFilter.Filter`): five lights by themselves cannot, and each number is held against the middle one of the *other* lights of its panel, for one that helps to say what is
+usual looks more usual than it is. On made-up mosaics of seven panels with five lights each the gate leaves out 1.3 % of the good lights this way, 9 % with each panel judged by itself, and 16 % as if all showed one sky,
+a panel with bad air among them. How bright the sky was is the night's, whatever it showed.
+
 ### Brightness and seams
 
-- **One scale.** A normal stack scales each light by its own sky, which holds where all of them show the same sky. In a mosaic a
-  panel full of nebula would come out darker for it. The scale is that of the stars two lights have in common; between panels that
-  do not touch, that of the catalogue's stars.
-- **Heights** come from the blocks that two panels share (`BlockSurface`, `LocalSky`), solved for all panels together. Today's rule gives each
-  light one height, the middle of its blocks, and says itself that sets of lights sharing under half of their blocks can leave an edge.
-- **A panel fades out towards its edge**, over what it shares with the next one, so that what is left of a difference makes no line.
+A stack scales each of its lights by that light's own sky, colour by colour. So a panel's stack comes in units of its own sky, and one full of nebula is darker than its neighbours for it. `MosaicJoin` puts that right,
+for all panels at once, by least squares:
 
-### Whom a light is judged by
+- **One scale.** A star is as bright in one panel as in the next. Of the stars that two panels show, at least 5 and at most 1,000, the light within 2.5 times a star's width is added up at the very same pixels in
+  both, and the middle one of the ratios says how much brighter one panel comes than the other. A star that touched the ceiling in any light is not asked.
+- **Heights** come from the sky that two panels show, in the canvas's squares of 64 px: a height for each panel and a slope along both sides.
+- Where none of a panel's lights reached there is no data. A stack that is not drizzled holds nought there, and taken for a dark sky that tilted the whole picture by 1 %.
+- The middle panel keeps its brightness and its height. A panel that touches none keeps its brightness, and gets the middle one's height. (The catalogue's stars would say its brightness better. Not done.)
+- **A panel fades out towards its edge**, over 256 px, and counts by how sure it is of a pixel: as many lights as it has there, by what one of them says. So what is left of a difference makes no line, and the
+  picture's standard error stays right where panels meet.
 
-Its own panel. A count of stars or a sky's brightness says little about a light when the others show another part of the sky.
+On made-up panels that came 0.76 to 1.34 times as bright as each other, the scale is right to 0.16 %. The highest step between two neighbouring squares of 20 px is 0.0019 of a sky of 0.5, about its noise, where the
+panels simply laid over each other leave 0.029 to 0.037. The picture is off by what its standard error says, 0.0026 where one panel shows it and 0.0021 where two do (`MosaicJoinTests`).
+
+From files to picture (`MosaicStackTests`): three panels of the real sky in Vela, drawn from the catalogue through a 60 mm lens that bends by 0.2 %, one of them through haze. By the finished picture's own plate solution
+the middle star lies 0.05 px off and 95 % of 195 within 0.16; the stars that only one panel shows are as bright as the others' to 0.6 %, and the sky is as high to 0.7 %, in squares of 40 px. That holds
+whether the lights are drizzled or demosaiced.
 
 ### What comes out
 
-One master for the mosaic, its maps, and a crop to all that any light reached, with what none reached marked as absent. `STACKSEC`
-says "reached by any frame". A mosaic of 128 megapixels takes 15 GB as the drizzle works today; done in pieces, each with the lights that touch it,
-it fits a card too.
+One master for the mosaic with its maps, and its canvas's plate solution in the header. Nothing is cropped off: a crop to the largest full rectangle would cut whole panels away. `STACKSEC` names all of it and
+`ALIGNMNT` says `Mosaic`, by which the viewer opens it whole too (`Image.CoverageCropRectangle`). The empty corners have no data. Its manifest says that it is a mosaic's, and no other stack is built from it.
+
+- **Who belongs to it.** `--mosaic` makes one group of the lights that share a camera, a filter and an exposure, whatever object they name, and names it by what those names have in common ("Vela SNR" of "Vela SNR
+  panel 1" and "Vela SNR panel 2"; `mosaic` where they have nothing in common).
+- **What is left out, and said:** a light with too few stars; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
+  canvas would be mostly empty (six times what the panels cover), which is what two targets in one folder look like.
+- **Without a plate solution** the panels are laid side by side as if the sky were flat, with a warning.
+- A mosaic refuses a comet, starless lights, a split at the meridian and a manifest (`StackingOptions.MosaicRefusal`).
+
+The panels' stacks lie in memory until they are joined: 44 bytes for each of their pixels and as many for each of the canvas's, 0.4 GB for a panel of 9 megapixels. Where that does not fit the stack says so before it begins. In pieces,
+each with the panels that touch it, it would fit any computer (M5).
 
 ### In this order
 
@@ -101,8 +130,8 @@ it fits a card too.
 |---|---|---|
 | M1 | Panels, the centre and the way to each panel, from star lists | made-up mosaics whose places are known: a ring round a centre, a strip, a panel that stands alone |
 | M2 | The panels' plate solutions, the canvas, lights laid down in patches | stars of real lights against their place on the canvas; a normal stack to the bit |
-| M3 | One scale, heights, fading | a real stack cut into panels, against the whole one |
-| M4 | `--mosaic`: which lights belong to it, judging by panel, crop, maps, manifest, the workbench's setting | a made-up mosaic from files to master |
+| M3 | One scale, heights, fading | made-up panels whose sky and stars are known |
+| M4 | `--mosaic`: which lights belong to it, judging by panel, crop, maps, manifest, the workbench's setting | photos of the real sky, drawn from the catalogue through a made-up lens, from files to master (`MosaicStackTests`) |
 | M5 | In pieces, on a card | the same picture as in one piece |
 
 ## P1: multi-frame reprojection onto a shared WCS (mosaic stitching)

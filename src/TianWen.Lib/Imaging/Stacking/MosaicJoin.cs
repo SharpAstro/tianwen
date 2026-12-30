@@ -59,7 +59,7 @@ internal static class MosaicJoin
     /// <summary>
     /// One picture of all <paramref name="panels"/>, in the units of the one with the number <paramref name="middle"/>.
     /// </summary>
-    /// <param name="panels">The panels' stacks, all with the same channels.</param>
+    /// <param name="panels">The panels' stacks, all with the same channels. They are used up: where none of its lights reached, a stack's master is set to no data.</param>
     /// <param name="middle">The panel that keeps its brightness and its height.</param>
     /// <param name="width">The canvas's width.</param>
     /// <param name="height">Its height.</param>
@@ -73,6 +73,10 @@ internal static class MosaicJoin
         if (panels.FirstOrDefault(panel => panel.Stack.Master.ChannelCount != channels) is { } odd)
         {
             throw new ArgumentException($"a panel has {odd.Stack.Master.ChannelCount} channels and the middle one {channels}", nameof(panels));
+        }
+        foreach (var panel in panels)
+        {
+            MarkWhereNoLightReached(panel.Stack);
         }
         var meetings = new List<Meeting>();
         for (var one = 0; one < panels.Count; one++)
@@ -99,6 +103,30 @@ internal static class MosaicJoin
         }
         var mosaic = Blend(panels, middle, width, height, fittings, cancellationToken);
         return (mosaic, [.. fittings.Select(static each => each.ToImmutableArray())]);
+    }
+
+    // A stack that is not drizzled holds nought where none of its lights reached. Taken for a sky, that tilts the panel, and its rim is laid over what its neighbours show there.
+    private static void MarkWhereNoLightReached(IntegrationResult stack)
+    {
+        for (var channel = 0; channel < stack.Master.ChannelCount; channel++)
+        {
+            var plane = stack.Master.GetChannelArray(channel);
+            var counts = stack.Coverage is { } coverage ? coverage.GetChannelArray(Math.Min(channel, coverage.ChannelCount - 1)) : null;
+            ParallelFor.RunBands(plane.GetLength(0), (from, to) =>
+            {
+                for (var y = from; y < to; y++)
+                {
+                    for (var x = 0; x < plane.GetLength(1); x++)
+                    {
+                        // At a light's very edge a pixel can have one colour and not the others, and is counted as a part of a light.
+                        if (counts is null ? plane[y, x] == 0f : counts[y, x] <= 0f || (counts[y, x] < 1f && plane[y, x] == 0f))
+                        {
+                            plane[y, x] = float.NaN;
+                        }
+                    }
+                }
+            });
+        }
     }
 
     /// <summary>Two panels whose windows have a part of the canvas in common.</summary>

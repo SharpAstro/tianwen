@@ -429,5 +429,20 @@ public sealed record StackingOptions(
     /// solves were one switch, the catalogue's presence, so <c>--no-plate-solve --comet</c> could derive no rate.
     /// </summary>
     public bool SolveMaster { get; init; } = true;
+
+    /// <summary>
+    /// The lights show the panels of a mosaic, and all of them go into one picture (docs/plans/wcs-reprojection.md, "A mosaic is one stack"). Which lights show the same panel is read off their
+    /// stars, and one of them is plate-solved, which says where on the sky all the panels lie that hang together. Each panel is judged and combined by itself, on one canvas, and then they are joined.
+    /// The lights' names part no group, and nothing is cropped. OFF by default: a stack then leaves out what shares less than a third of its picture with the reference.
+    /// </summary>
+    public bool Mosaic { get; init; }
+
+    /// <summary>Why a mosaic cannot be stacked with these options, in words; null where it can, and where none is asked for.</summary>
+    public string? MosaicRefusal => !Mosaic ? null
+        : CometRatePxPerHour is not null || CometDesignation is not null || CometTrack is not null ? "a mosaic is laid on the stars, and a comet moves among them: stack one or the other"
+        : RemoveStarsPerFrame ? "a mosaic's panels are joined by the stars they share, so it cannot be stacked from photos whose stars were removed"
+        : SplitByPierSide ? "a mosaic is one picture, so the two sides of the meridian cannot be stacked apart: leave one of the two out"
+        : ManifestPath is { Length: > 0 } ? "a manifest says where the photos of an ordinary stack lie, and a mosaic finds its own places: leave the manifest out"
+        : null;
 }
 

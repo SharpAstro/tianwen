@@ -32,7 +32,7 @@ internal static class MosaicPanels
     internal readonly record struct Placed(int Index, Matrix3x2 ToPanel, float InCommon);
 
     /// <summary>Lights that show about the same sky, and the panel's place.</summary>
-    /// <param name="Lights">All of them in the order they came; the others lie on the first.</param>
+    /// <param name="Lights">All of them, and the others lie on the first: that is the one that came first, or after <see cref="Layout.OnTheirBest"/> the best.</param>
     /// <param name="ToCentre">From the pixels of the panel's first light to those of the middle panel's; null where no panel that has a place touches it.</param>
     /// <param name="Through">The panel it has its place from: the middle one, or one that lies nearer to it. Its own number for the middle one, and -1 without a place.</param>
     /// <param name="Touching">The panels that share a part of its picture, and where the pixels of its first light lie on those of theirs.</param>
@@ -47,7 +47,65 @@ internal static class MosaicPanels
     /// <param name="Centre">The number of the middle one; -1 where there are no panels at all.</param>
     /// <param name="TooFewStars">The lights that have too few stars to be placed.</param>
     /// <param name="Matches">How many times two lights' stars were held against each other.</param>
-    internal sealed record Layout(ImmutableArray<Panel> Panels, int Centre, ImmutableArray<int> TooFewStars, int Matches);
+    internal sealed record Layout(ImmutableArray<Panel> Panels, int Centre, ImmutableArray<int> TooFewStars, int Matches)
+    {
+        /// <summary>
+        /// The same panels, each lying on the light with the highest <paramref name="score"/> instead of the one that came first, which a night often begins badly with: the others' places, and the
+        /// neighbours', are read off its stars from here on.
+        /// </summary>
+        /// <param name="score">How good a light is, by its number.</param>
+        /// <param name="width">The lights' width.</param>
+        /// <param name="height">Their height.</param>
+        public Layout OnTheirBest(Func<int, float> score, int width, int height)
+        {
+            // From the best light's pixels to those of the first, and back. A place that a registration found has an inverse.
+            var best = Panels.Select(panel => panel.Lights.MaxBy(light => Matrix3x2.Invert(light.ToPanel, out _) ? score(light.Index) : float.NegativeInfinity)).ToArray();
+            var back = Array.ConvertAll(best, static light => Matrix3x2.Invert(light.ToPanel, out var inverse) ? inverse : Matrix3x2.Identity);
+            return this with { Panels = [.. Panels.Select(On)] };
+
+            Panel On(Panel panel, int number)
+            {
+                var (mine, toFirst) = (best[number].Index, best[number].ToPanel);
+                return new Panel(
+                    [new Placed(mine, Matrix3x2.Identity, 1f), .. panel.Lights.Where(light => light.Index != mine).Select(light => Put(light.Index, light.ToPanel * back[number]))],
+                    panel.ToCentre is { } toCentre ? toFirst * toCentre * back[Centre] : null,
+                    panel.Through,
+                    [.. panel.Touching.Select(other => (other.Panel, toFirst * other.Place * back[other.Panel]))]);
+            }
+
+            Placed Put(int index, Matrix3x2 place) => new(index, place, CanvasGeometry.ShareInCommon(place, width, height));
+        }
+
+        /// <summary>The panels that hang together, the middle one's first and then those that stand alone, each group beginning with the panel that most others touch.</summary>
+        public ImmutableArray<ImmutableArray<int>> Groups()
+        {
+            var groups = ImmutableArray.CreateBuilder<ImmutableArray<int>>();
+            var taken = new bool[Panels.Length];
+            foreach (var start in Enumerable.Range(0, Panels.Length).OrderBy(panel => panel == Centre ? 0 : 1).ThenByDescending(panel => Panels[panel].Touching.Length))
+            {
+                if (taken[start])
+                {
+                    continue;
+                }
+                taken[start] = true;
+                var group = new List<int> { start };
+                // Outwards, step by step.
+                for (var next = 0; next < group.Count; next++)
+                {
+                    foreach (var (other, _) in Panels[group[next]].Touching)
+                    {
+                        if (!taken[other])
+                        {
+                            taken[other] = true;
+                            group.Add(other);
+                        }
+                    }
+                }
+                groups.Add([.. group]);
+            }
+            return groups.ToImmutable();
+        }
+    }
 
     // A light that shares this much of its picture with a panel's first one shows that panel. Neighbours in a mosaic share a tenth to a third, and what a night's dithering and a flip of the mount
     // leave in common is far more.

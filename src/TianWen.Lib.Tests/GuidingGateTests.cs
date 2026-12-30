@@ -1,3 +1,4 @@
+using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -32,6 +33,41 @@ public class GuidingGateTests
         var g = new GuidingStats?[n];
         for (var i = 0; i < n; i++) g[i] = Guided(i);
         return g;
+    }
+
+    /// <summary>In a mosaic a panel whose night was windy is not thrown out for it, and in it, as in any other, the light that was guided worse than the rest of its panel is.</summary>
+    [Fact]
+    public void AWindyNightDoesNotCostAMosaicItsPanel()
+    {
+        var metrics = Metrics(30);
+        var panels = new int[30];
+        var guiding = new GuidingStats?[30];
+        for (var i = 0; i < 30; i++)
+        {
+            panels[i] = i / 6;
+            // The last panel's night was three times as rough as the others'.
+            guiding[i] = Guided(i) is var calm && panels[i] == 4 ? calm with { RmsTotal = 3f * calm.RmsTotal, Peak = 3f * calm.Peak } : calm;
+        }
+        guiding[26] = new GuidingStats(5f, 4f, 4f, Peak: 12f, SampleCount: 40);
+        FrameQualityFilter.Filter(metrics, Sigma, guiding: guiding).Reasons[24..].ShouldAllBe(static reason => reason == FrameRejectReason.GuidingTooPoor, "premise: as one sky the panel goes");
+
+        var reasons = FrameQualityFilter.Filter(metrics, Sigma, guiding: guiding, panels: panels).Reasons;
+
+        reasons.Index().Where(static each => each.Item != FrameRejectReason.Kept).ShouldBe([(26, FrameRejectReason.GuidingTooPoor)]);
+    }
+
+    /// <summary>A panel that states no guiding is not judged by it, whatever the others were guided like.</summary>
+    [Fact]
+    public void AnUnguidedPanelIsNotJudgedByItsGuiding()
+    {
+        var guiding = new GuidingStats?[18];
+        for (var i = 0; i < 12; i++) guiding[i] = Guided(i);
+        guiding[13] = new GuidingStats(9f, 9f, 9f, Peak: 30f, SampleCount: 40);
+
+        var result = FrameQualityFilter.Filter(Metrics(18), Sigma, guiding: guiding, panels: [.. Enumerable.Range(0, 18).Select(static i => i / 6)]);
+
+        result.KeptCount.ShouldBe(18);
+        result.Limits.GuidingDrawn.ShouldBeTrue();
     }
 
     [Fact]

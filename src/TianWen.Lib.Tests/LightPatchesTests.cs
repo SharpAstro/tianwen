@@ -55,6 +55,35 @@ public class LightPatchesTests
     public void ALightThatTheCanvasCannotShowHasNoPlace()
         => LightPatches.Bent(256, 256, static (x, y) => x < 128 ? (x, y) : null).ShouldBeNull();
 
+    /// <summary>How far a light is bent, which box of the canvas it lies in, and where it lies in a window of that canvas: what a panel's own stack is laid out by.</summary>
+    [Fact]
+    public void ABentLightSaysHowFarItReaches()
+    {
+        var toCanvas = FlatOnFlat(135.0, 3.8, 0.003);
+        var patches = LightPatches.Bent(Side, Side, toCanvas).ShouldNotBeNull();
+
+        var (least, most) = (new Vector2(float.MaxValue), new Vector2(float.MinValue));
+        var bend = 0f;
+        foreach (var (x, y) in from i in Enumerable.Range(0, 48) from corner in new[] { (i * 64.0, -0.5), (i * 64.0, Side - 0.5), (-0.5, i * 64.0), (Side - 0.5, i * 64.0), (Side - 0.5, Side - 0.5) } select corner)
+        {
+            var at = toCanvas(x, y).ShouldNotBeNull();
+            var there = new Vector2((float)at.X, (float)at.Y);
+            (least, most) = (Vector2.Min(least, there), Vector2.Max(most, there));
+            bend = Math.Max(bend, Vector2.Distance(there, Vector2.Transform(new Vector2((float)x, (float)y), patches.Whole)));
+        }
+        patches.Bend.ShouldBeInRange(bend - 0.2f, bend + 0.2f);
+        var reach = patches.Reach;
+        ((float)reach.X).ShouldBeInRange(least.X - 1.2f, least.X + 0.2f);
+        ((float)reach.Y).ShouldBeInRange(least.Y - 1.2f, least.Y + 0.2f);
+        ((float)reach.Right).ShouldBeInRange(most.X + 0.8f, most.X + 2.2f);
+        ((float)reach.Bottom).ShouldBeInRange(most.Y + 0.8f, most.Y + 2.2f);
+
+        var window = patches.From(reach.X, reach.Y);
+        window.Reach.ShouldBe(new PixelRect(0, 0, reach.Width, reach.Height));
+        window.Count.ShouldBe(patches.Count);
+        LightPatches.InOnePiece(Side, Side, patches.Whole).Bend.ShouldBe(0f);
+    }
+
     /// <summary>Whatever is asked for a photosite, or for a place on the canvas, the patch that says it is the one it lies in; beside the light it is the nearest.</summary>
     [Fact]
     public void APatchIsFoundByWhatLiesInIt()
