@@ -1190,7 +1190,7 @@ out over the owner's archive: another flat than the night's own on 23 of the 51 
   (`StackCalibration.DaysFrom`: the days are averaged by their square roots, since a plain mean puts a flat that lies between two
   nights level with one of theirs). The log and the Calibrate page say how far it lies from the others.
 - **Two telescopes' flats never share a master**: the telescope and focal length are part of what a flat set is (`CalTrain`), as in the bake.
-- **Two nights' flats never share a master** (2026-12-30, `CalibrationEpochs.MaxFlatRunGapDays`; the bake's too). A run is the flats of one folder without a pause of more than a day, whatever their exposures, and
+- **Two nights' flats never share a master** (2026-12-30, `CalibrationEpochs.MaxFlatRunGapDays`; the bake's too). A run is the flats of one folder without a pause of more than 18 hours (an evening and the next morning are one run, two evenings are two), whatever their exposures, and
   the lights take the nearest run whole, because dust moves from night to night. Until then two nights within 30 days stayed apart only where their exposures differed: the archive holds runs of 4.46 s and 4.48 s, and two
   of one exposure would have been blended. Darks, dark flats and bias frames are one library however many nights and folders they took.
 - **The f-number of a flat** (2026-12-30, `FocalRatio`; the bake's too). A lens shades its corners by how far it is stopped down. Of a Samyang 135 mm with a 3 nm filter the corners stand 1.1 % lower against the middle in green at
