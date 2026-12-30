@@ -4,7 +4,9 @@ using System;
 using TianWen.Lib.Geometry;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -85,6 +87,51 @@ public class DisplayRasterExportTests
         finally
         {
             File.Delete(path);
+        }
+    }
+
+    /// <summary>
+    /// A stack's preview and a planetary stack's are written as this export writes its PNG: no alpha plane, and compressed in pieces side by side. Of a frame of 9 megapixels one
+    /// thread compressed one plane too many, for longer than the rest of the preview took.
+    /// </summary>
+    [Fact]
+    public async Task TheStackersPreviewsAreWrittenAsTheExportIs()
+    {
+        const int W = 700, H = 500; // large enough for all the pieces
+        var ct = TestContext.Current.CancellationToken;
+        var random = new Random(4);
+        var planes = new float[3][,];
+        for (var c = 0; c < planes.Length; c++)
+        {
+            planes[c] = new float[H, W];
+            for (var y = 0; y < H; y++)
+            {
+                for (var x = 0; x < W; x++)
+                {
+                    planes[c][y, x] = 0.01f + (0.002f * random.NextSingle()) + ((x + (c * y)) % 97 == 0 ? 0.5f : 0f);
+                }
+            }
+        }
+        var image = new Image(planes, BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: new ImageMeta { Instrument = "synth", SensorType = SensorType.Color });
+        using var folders = new TempFolders();
+        var folder = FitsFixture.CreateTempDir(folders, "previews");
+        var renderer = new MasterPreviewRenderer(catalogDb: null, NullLogger.Instance);
+
+        var preview = Path.Combine(folder, "stack.png");
+        var render = await renderer.RenderAsync(image, image.ImageMeta, wcs: null, statsSource: null, preview, whiteBalanceOverride: (1f, 1f, 1f), ct: ct);
+        var planetary = Path.Combine(folder, "planet.png");
+        await renderer.RenderPlanetaryAsync(image, planetary, ct: ct);
+
+        IsWrittenAsTheExportIs(preview, rgba => image.RenderStretchedRgba16(render.Uniforms, rgba, curvesMidpoint: 0.25f));
+        IsWrittenAsTheExportIs(planetary, rgba => image.RenderStretchedRgba16(image.ComputePlanetaryStretchUniforms(0.005, 0.999, 0.75), rgba));
+
+        static void IsWrittenAsTheExportIs(string path, Action<ushort[]> draw)
+        {
+            var rgba = new ushort[W * H * 4];
+            draw(rgba);
+            var bytes = File.ReadAllBytes(path);
+            PngReader.Decode(bytes).ColorType.ShouldBe(2, path);
+            bytes.AsSpan().SequenceEqual(PngWriter.EncodeRgba16(rgba, W, H, DisplayRasterExport.Png16Options(CicpChunk.Srgb))).ShouldBeTrue(path);
         }
     }
 
