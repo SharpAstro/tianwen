@@ -492,6 +492,8 @@ Full rules: `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.m
   must not share `Image` instances across tests. **Eviction is not release**; every read goes
   through `Planes`; a reload-backed frame is awaited with `AstroImageDocument.EnsurePlanesAsync` off the render thread.
 - **Every histogram goes through `Image.Traverse`**; parallel row bands through `Image.TraverseInBands` only.
+- **A loop over pixels uses no fused multiply-add** (`MathF.FusedMultiplyAdd`, `Vector.FusedMultiplyAdd`): a released x64 program calls a function for each value, which no
+  build made here shows.
 - A demosaic the viewer offers has its own branch in `image.frag`; resolve `DebayerAlgorithm.Auto` first; every gradient
   compares two samples of the same colour; a tap past the edge mirrors.
 - A driver's frame is in ADU that agree with `BitDepth` and `MaxADU`. **`Image.MaxValue` is the peak observed, not

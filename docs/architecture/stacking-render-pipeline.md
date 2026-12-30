@@ -1071,7 +1071,7 @@ undersampled star or a 2 px point source got its red and blue peaks displaced an
 inflated: on M83's stars the AHD master read R/G 2.82 to 3.06 against 2.05 to 2.15 on the Bayer-drizzle
 master (the issue's stars table). `DebayerAHDAsync` now divides R and B by their gain to
 green (the median of each colour's own photosites, one pair per frame, whole-frame so every
-`DebayerRegionIntoAsync` strip agrees) into a scratch mosaic, runs the four phases unchanged, and
+`DebayerRegionIntoAsync` strip agrees) in the working rows of each tile (`AhdTiles`), runs the four phases unchanged, and
 multiplies R and B back on write, so a flat field's level is unchanged. A gain outside [0.25, 4] against
 green (a near-zero sky, a line-selective filter) stays at unity, and the debayer says so at Debug naming the
 colour, once per frame (`TilePipelinedStrategy` hands it `IntegrationJob.Logger`), so a frame that skipped
@@ -1079,6 +1079,10 @@ the equalisation can be told from one that had it. Pinned by `DebayerAhdGainEqua
 a compact star's colour ratio is 3.5 percent at FWHM 2.2 and 3 at 2.0: AHD's own phase 3 and 4 take about 3
 percent off a star only two photosites wide, with no cast at all, and #2053 owns that fix and the tightening
 of the bound back to 3 percent.
+
+**The demosaic and the warp of a photo take a thirteenth and a quarter of the time** (2026-12-31; `image-pipeline.md`, "The AHD demosaic in tiles, and the Lanczos-3 warp
+many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk. What is
+left there is mostly the outliers' rejection, a column of the stack at a time, and the photos written to the disk between.
 
 **Output contract is by data type -- do not regress it:** **Linear (canonical)** is FITS, full-frame
 `master_<slug>.fits` AND cropped `_autocrop.fits` (`--output-format exr` mirrors both; full-frame linear

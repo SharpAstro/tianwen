@@ -269,6 +269,67 @@ Loops still spelled `[y, x]` after this pass, by site count: `Stacking/CometMode
 cost). Convert one per measured commit; the import decoders (`Image.Import.cs`) are I/O-bound and not
 worth touching.
 
+## The AHD demosaic in tiles, and the Lanczos-3 warp many pixels at a time (2026-12-31)
+
+A stack that is not drizzled (fewer than 60 colour photos, a mono camera, the training bake) turns every colour photo into a picture by AHD and lays every photo on the
+stack's grid by Lanczos-3. Both went one value at a time: the demosaic through seven planes of the frame's size that it filled one after another, the warp with twelve
+sines for each pixel of each plane. `AhdTiles` and `LanczosRow` take the same steps for as many pixels at once as the processor has lanes.
+
+3008 x 3008 px on the arm64 laptop, built here; in brackets the processor's time of all cores:
+
+| | Before | Now |
+|---|---|---|
+| AHD | 358 ms (3,453) | 27 ms (188) |
+| The warp of three planes, turned by 0.2 degrees | 368 ms (3,406) | 83 ms (422) |
+| The same, turned by half a turn | 381 ms (3,500) | 54 ms (344) |
+| The same by `Lanczos3Rooted` | 2,010 ms (6,984) | 684 ms (3,594) |
+
+**The demosaic's three savings**, none of which changes a value:
+
+- Only a photosite without green is voted on. One of green gets its red and blue from the same neighbours whichever way was asked, so both answers are one, and two of
+  them never tell the ways apart either. That leaves 18 comparisons for two pixels of 48.
+- Two photosites ask each other the same thing, so what they are to each other is worked out once and counted for both.
+- A row is kept as two halves, the photosites with green and those without, so all that stand side by side in a register are treated alike.
+
+A tile of 96 rows and 512 columns keeps the few rows round the one it is at, some hundred kilobytes that stay near the processor.
+
+**The warp's weights are looked up, and they are the very ones.** A place is a float, so past pixel 256 what it lies past a whole pixel is a multiple of 1/32768: there are
+no more answers than that. Neighbours in the row read neighbours in the photo, so one load serves four of them. A pixel that reads one without data, or that lies near
+the photo's edge, is left to `Image.Lanczos3Value`, one by one.
+
+### A loop over pixels uses no fused multiply-add
+
+`MathF.FusedMultiplyAdd` and `Vector.FusedMultiplyAdd` are one instruction only where a program may count on AVX2. A build made here finds out at run time that it may. A
+released x64 program is made for processors without it too, and calls a function for **each value**: 13.9 ns where a product and a sum take 0.29. So the AHD of 1800 x 1800 px
+took 129 ms in a build and 1,234 ms in a released program, which no timing of a build showed. Written as a product and a sum it is as fast in either.
+
+1800 x 1800 px, made ahead of time for any x64 processor and run by the laptop's x64 emulation:
+
+| | Before | Now |
+|---|---|---|
+| AHD | 1,234 ms | 12 ms |
+| VNG | 51 ms | 12 ms |
+| The warp of three planes, turned by 0.2 degrees | 145 ms | 42 ms |
+| The same, turned by half a turn | 148 ms | 34 ms |
+| The same by `Lanczos3Rooted` | 965 ms | 414 ms |
+| The same, bilinear | 328 ms | 21 ms |
+
+`Vector.MultiplyAddEstimate` is the one to use where the last digit may differ by processor. What is left in a loop over pixels is the stretch's curve
+(`Image.MidtonesTransferFunction`, two for each value).
+
+### What the pictures show of it
+
+- **AHD:** the luma that decides between two ways is a plain sum now, so some ties fall the other way: 469 of a real photo's 9 million pixels differ, typically by a ninth
+  of its noise. `DebayerRegressionTests` has a new fingerprint for that reason.
+- **Beside photosites without data** red and blue go by the neighbours that have some. With one photosite in 300 without data, red lost 32,754 of 1,080,000 pixels and
+  loses 17,330 now, as many as green; round ten droplets 6,087 and 5,533.
+- **The warp:** nothing. Every kernel gives the same value to the bit.
+
+A stack that is not drizzled is another in its last digits for the first, so the step versions of the stacks and the bake's recipe went up by one.
+
+**Pinned by** `AhdTilesTests` against `AhdByTheBook`, the same steps one value at a time, at every Bayer phase, for twelve sizes and several parts of each, with and without holes;
+`LanczosRowTests` against `Image.Lanczos3Value`; `DebayerRegressionTests` for a real photo's fingerprint.
+
 ## GPU Debayer & Stretch
 
 The fragment shader handles all image processing in a single pass per pixel:

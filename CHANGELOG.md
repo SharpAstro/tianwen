@@ -157,6 +157,11 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
+**A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
+itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
+The released x64 programs were slower still at the first, by about ten times, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
+different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
 a panel that is only shifted and turned lies many pixels off at its far edge. The panels may be of many nights, with other exposures, gains and temperatures: every night is calibrated with the dark
