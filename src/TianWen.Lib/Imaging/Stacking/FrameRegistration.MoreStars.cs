@@ -12,7 +12,7 @@ public static partial class FrameRegistration
     /// <remarks>
     /// A shape is known again only where all four of its stars are among the brightest of both frames. Where two frames share a fifth of their sky, few of the hundred brightest
     /// are the same ones. Measured on 11,200 made-up pairs (a quarter of the faint stars missed by one of the two, a tenth false): of frames with 1,200 stars that share 30 % of
-    /// their picture 86 in a hundred are placed by the first try and all of them by the third, at 20 % 55 and 98. Not from the start, since the fainter stars are the ones that
+    /// their picture 89 in a hundred are placed by the first try and all of them by the third, at 20 % 55 and 97. Not from the start, since the fainter stars are the ones that
     /// differ from frame to frame: <see cref="DefaultQuadStars"/> has the night on which 500 of them placed nothing. Only a frame that was left out until then gets here.
     /// </remarks>
     internal static readonly ImmutableArray<int> MoreQuadStars = [300, 1000];
@@ -23,9 +23,10 @@ public static partial class FrameRegistration
     // Two stars are the same one where they lie this near to each other once the frame is placed: the finest fit leaves some tenths of a pixel.
     private const float MetWithinPx = 2f;
 
-    // A right placement meets most of the stars both frames have in common; a wrong one met four at most in 11,200 pairs, and as many as chance gives in a dense field.
+    // Of the stars that lie on both frames most meet where the frame is placed rightly: 64 in a hundred or more of each of 7,565 such made-up pairs, 57 to 98 of a real night's subs. Placed
+    // wrongly, under 8 met in 30 of 31, and 2 in a hundred in the other. The limit lies low, since a warm sensor or a lens that bends the corners leaves fewer to meet.
+    private const float LeastShareMet = 0.2f;
     private const int LeastStarsMet = 8;
-    private const double TimesChance = 3.0;
 
     // One camera took both frames.
     private const float ScaleOffAtMost = 0.01f;
@@ -37,8 +38,21 @@ public static partial class FrameRegistration
     internal static bool KeepsItsSize(Matrix3x2 place) => ScaleOf(place) is > 0.2f and < 5f;
 
     /// <summary>
-    /// The place that a match of a further try leads to, fitted until no more stars meet, or null where the stars do not bear it out. With more stars the shapes are more alike, so
-    /// what was found is held against every star of the frame: the scale must be the camera's, and more of them must meet one of the reference's than chance could bring about.
+    /// Whether a match of the first try is right as it is: enough stars meet once it is fitted, and to fit it again brings in no more to speak of. Of 8,358 made-up pairs that the first
+    /// try placed 60 came out 12 to 210 px off, by the loosest tolerance of the shapes: by a handful of stars that no other star agreed with, or by those at one end of the frame.
+    /// </summary>
+    internal static bool IsBorneOut(SortedStarList light, SortedStarList reference, Matrix3x2 match, int width, int height)
+    {
+        var fit = RegistrationRefiner.RefineRigid(light, reference, match);
+        var met = RegistrationRefiner.CountMet(light, reference, fit.Refined, MetWithinPx);
+        var again = RegistrationRefiner.CountMet(light, reference, RegistrationRefiner.RefineRigid(light, reference, fit.Refined).Refined, MetWithinPx);
+        // As long as a round brings in many more stars, what it started from was right at one end of the frame only.
+        return 4 * met <= 5 * fit.MatchedCount && 4 * again <= 5 * met && EnoughMeet(light, reference, fit.Refined, met, width, height);
+    }
+
+    /// <summary>
+    /// The place that a match of a further try leads to, or one of the first that is not borne out: fitted until no more stars meet, and null where they do not bear that out either. With more
+    /// stars the shapes are more alike, so what was found is held against every star of the frame: the scale must be the camera's, and enough of them must meet one of the reference's.
     /// </summary>
     /// <param name="light">The frame's stars.</param>
     /// <param name="reference">The reference's.</param>
@@ -59,22 +73,27 @@ public static partial class FrameRegistration
             }
             (place, met) = (closer, more);
         }
-        if (MathF.Abs(ScaleOf(place) - 1f) > ScaleOffAtMost)
-        {
-            return null;
-        }
+        return MathF.Abs(ScaleOf(place) - 1f) <= ScaleOffAtMost && EnoughMeet(light, reference, place, met, width, height) ? place : null;
+    }
 
-        var onTheReference = 0;
-        foreach (var star in light)
+    // Of the frame that has fewer stars where the two overlap: one of them may have been taken through haze.
+    private static bool EnoughMeet(SortedStarList light, SortedStarList reference, Matrix3x2 place, int met, int width, int height)
+        => met >= LeastStarsMet && Matrix3x2.Invert(place, out var back)
+            && met >= LeastShareMet * Math.Min(CountOn(light, place, width, height), CountOn(reference, back, width, height));
+
+    // How many of the stars lie on the other frame, by the way there.
+    private static int CountOn(SortedStarList stars, Matrix3x2 toTheOther, int width, int height)
+    {
+        var on = 0;
+        foreach (var star in stars)
         {
-            var at = Vector2.Transform(new Vector2(star.XCentroid, star.YCentroid), place);
+            var at = Vector2.Transform(new Vector2(star.XCentroid, star.YCentroid), toTheOther);
             if (at.X >= 0f && at.Y >= 0f && at.X < width && at.Y < height)
             {
-                onTheReference++;
+                on++;
             }
         }
-        var chanceOfOne = 1.0 - Math.Exp(-reference.Count * Math.PI * MetWithinPx * MetWithinPx / ((double)width * height));
-        return met >= Math.Max(LeastStarsMet, TimesChance * chanceOfOne * onTheReference) ? place : null;
+        return on;
     }
 
     private static float ScaleOf(Matrix3x2 place) => MathF.Sqrt(MathF.Abs(place.GetDeterminant()));

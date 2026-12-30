@@ -135,8 +135,8 @@ namespace TianWen.Lib.Imaging.Stacking
 
         /// <summary>
         /// Registers one frame's detected stars against the reference. A frame that the brightest stars do not place is tried again with more of them
-        /// (<see cref="FrameRegistration.MoreQuadStars"/>): it may share so little sky with the reference that its brightest stars are others. A frame placed by the first try
-        /// keeps exactly the transform it had before there were further ones.
+        /// (<see cref="FrameRegistration.MoreQuadStars"/>): it may share so little sky with the reference that its brightest stars are others. A frame whose first match its stars bear
+        /// out (<see cref="FrameRegistration.IsBorneOut"/>) keeps exactly the transform it had before there were further tries.
         /// </summary>
         public async Task<Attempt> RegisterAsync(StarList stars, FrameMetrics metrics, CancellationToken cancellationToken = default)
         {
@@ -154,9 +154,9 @@ namespace TianWen.Lib.Imaging.Stacking
             _censusQuads.Add(lightQuads.Count);
             var quadStars = _quadStars;
             var (solution, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, quadStars);
-            if (solution is { } first && !FrameRegistration.KeepsItsSize(first))
+            if (solution is { } first && !FrameRegistration.IsBorneOut(lightSorted, _referenceSorted, first, _width, _height))
             {
-                (solution, quadTolerance, matchRmsPx) = (null, float.NaN, float.NaN);
+                solution = FrameRegistration.KeepsItsSize(first) ? FrameRegistration.Confirm(lightSorted, _referenceSorted, first, _width, _height) : null;
             }
             foreach (var more in FrameRegistration.MoreQuadStars)
             {

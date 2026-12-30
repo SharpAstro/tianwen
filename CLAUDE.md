@@ -315,6 +315,8 @@ the planetary stacker.
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
   star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
   A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
+- **A light that its brightest stars do not place is tried again with more of them and stacked where it shares a third of its picture with the reference; every place is held against
+  all of its stars** (`FrameRegistration.MoreQuadStars`, `LeastInCommon`, `IsBorneOut`, `Confirm`; #1543).
 - **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; above 0.4 a mosaic is not
   drizzled unasked, for a masked photosite would leave a hole.
 - **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates

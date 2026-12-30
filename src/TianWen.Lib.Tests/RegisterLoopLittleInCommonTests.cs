@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Shouldly;
@@ -65,6 +66,8 @@ public class RegisterLoopLittleInCommonTests
         after?.Invoke(loop);
         return attempt;
     }
+
+    private static float Between(Random random, float from, float to) => from + ((to - from) * random.NextSingle());
 
     private static float FarthestOff(Matrix3x2 place, Matrix3x2 truth)
     {
@@ -132,6 +135,62 @@ public class RegisterLoopLittleInCommonTests
         }
     }
 
+    /// <summary>
+    /// A photo and its reference as a night of few stars gives them: a quarter of the faint ones missed in each, a tenth of what is found no star. Returned is how far off the photo is placed, at the
+    /// worst corner of it; null where it is not placed.
+    /// </summary>
+    internal static async Task<float?> PlaceAsync(int seed, int stars, float share)
+    {
+        var random = new Random(seed);
+        var place = PlaceOf(share, (seed % 3) switch { 0 => 0.01f, 1 => MathF.PI, _ => random.NextSingle() * MathF.Tau });
+        Matrix3x2.Invert(place, out var toFrame).ShouldBeTrue();
+        var sky = new (Vector2 At, float Flux)[9 * stars];
+        for (var i = 0; i < sky.Length; i++)
+        {
+            sky[i] = (new Vector2(Between(random, -Side, 2 * Side), Between(random, -Side, 2 * Side)), 200f / MathF.Pow(1f - random.NextSingle(), 1f / 1.1f));
+        }
+        StarList Found(Matrix3x2 toPixels)
+        {
+            var found = new ConcurrentBag<ImagedStar>();
+            foreach (var (at, flux) in sky)
+            {
+                var pixel = Vector2.Transform(at, toPixels) + new Vector2(Between(random, -0.3f, 0.3f), Between(random, -0.3f, 0.3f));
+                if (pixel.X >= 0f && pixel.Y >= 0f && pixel.X < Side && pixel.Y < Side && (flux >= 600f || random.Next(4) > 0))
+                {
+                    found.Add(new ImagedStar(2f, 2f, 20f, flux * Between(random, 0.85f, 1.15f), pixel.X, pixel.Y, 0.1f));
+                }
+            }
+            for (var i = 0; i < stars / 10; i++)
+            {
+                found.Add(new ImagedStar(2f, 2f, 20f, Between(random, 200f, 800f), Between(random, 0f, Side), Between(random, 0f, Side), 0.1f));
+            }
+            return new StarList(found);
+        }
+        using var loop = await RegisterLoop.CreateAsync(Found(Matrix3x2.Identity), FrameRegistration.DefaultQuadStars, Side, Side, TestContext.Current.CancellationToken);
+        var frame = Found(toFrame);
+        var attempt = await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken);
+        return (attempt.Transform ?? attempt.FarOff) is { } its ? FarthestOff(its, place) : null;
+    }
+
+    /// <summary>
+    /// The first try placed about one in a hundred such photos 12 to 210 px off, on the word of a handful of stars or of those at one end of the photo. These are some of them, and none is now:
+    /// each is found again where it lies, or left out.
+    /// </summary>
+    [Theory]
+    [InlineData(150, 0.3f, new[] { 344, 408, 582, 1252, 3232 })]
+    [InlineData(150, 0.5f, new[] { 311, 713, 1120, 2165, 2830 })]
+    [InlineData(400, 0.15f, new[] { 554, 1932, 3748 })]
+    [InlineData(400, 0.3f, new[] { 470, 560, 1016, 3572 })]
+    public async Task APhotoThatAHandfulOfStarsPlaceWronglyIsNot(int stars, float share, int[] pairs)
+    {
+        foreach (var pair in pairs)
+        {
+            if (await PlaceAsync(pair, stars, share) is { } off)
+            {
+                off.ShouldBeLessThan(5f, $"pair {pair}");
+            }
+        }
+    }
     [Theory]
     [InlineData(1f, 1f, true)]
     [InlineData(1f, -1f, true)] // a mirrored one keeps its size
