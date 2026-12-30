@@ -51,10 +51,11 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-12-22, #2284): a master that states no balance has one measured, where the step refused it; a triple
     /// given for a master whose balance is in its pixels already is no longer multiplied on top; the input's coverage and saturation
-    /// go with the result.</remarks>
+    /// go with the result. Version 3 (2026-12-31): a star is matched with the catalogue by its true distance
+    /// (<see cref="ColorCalibration.Tycho2ColorCalibration.MatchStars"/>), which moves a measured balance by up to 0.001.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 2,
+        Version: 3,
         Title: "White balance (SPCC)",
         Verb: "image white-balance",
         OperationOutputKind.Stored,
