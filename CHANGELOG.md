@@ -130,9 +130,9 @@ colour picture twice, and threw both away. The stars are found on the raw photo,
 40 real photos takes a fifth less processor time, one of 80 drizzled photos a quarter less, and every pixel comes out as before. `--grade-only` reads no colours any
 more, since it places no photo. `--centroid-debayer` has changed nothing for a long time but how long a stack took; it is still taken, and no longer listed.
 
-**A stack measures several photos at the same time.** One photo by itself keeps only a few of a computer's threads busy. With 16 threads, four at once now, 80 photos
-of 9 megapixels are measured in 56 seconds instead of 100. A smaller computer, or one that is short of memory, takes fewer at once, and the log says how many. A
-drizzled stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
+**A stack measures several photos at the same time.** One photo by itself keeps only a few of a computer's threads busy. With 16 threads, four at once now, 80
+photos of 9 megapixels are measured in 56 seconds instead of 100. A computer that is short of memory takes fewer at once, and the log says how many. A drizzled
+stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
 
 **Drizzled photos are combined in less time** (#3046). Before a photo is added to the stack it is loaded and calibrated, and its brightness and its own sky are
 read. That went one photo after another, and some of it twice. Several photos are prepared at the same time now, each step is done once, and the sky, the slowest of
@@ -143,6 +143,12 @@ all 218 million values. For who extends the library: `IntegrationJob.RawBayerFra
 `cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
 out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
 the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
+
+**A stack needs a fraction of the time and less than half the memory** (#3048). Before photos are combined each one is measured: calibrated, asked for its bad
+pixels, its sky and its stars found. Each of these steps goes through all of its pixels; the slowest work on many of them at once now and are four to thirty
+times as fast. A photo's memory goes on to the next photo, and the finished picture, its maps and the cropped one are written side by side while the preview is
+made. A computer with four threads measures four photos at once now, where it took one: with a graphics card it stacks 80 photos of 9 megapixels in 63 seconds
+instead of 181. Every pixel and every grade comes out as before.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
