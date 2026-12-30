@@ -11,7 +11,7 @@ struct FrameWords
     public int Width, Height, CanvasW, CanvasH, Columns, Rows;
     public float PerPixelX, PerPixelY, HalfP, Reach, LowSigma, HighSigma;
     public uint Colours;
-    public int FirstRow, Unused;
+    public int FirstRow, Nothing;
 }
 
 /// <summary>A graphics card with no window: buffers, two compute programs, and frames sent one after the other with a few under way.</summary>

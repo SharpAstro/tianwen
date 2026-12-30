@@ -109,6 +109,8 @@ void Steps()
     foreach (var (name, n) in guesses.OrderBy(g => g.Key, StringComparer.Ordinal)) { Console.WriteLine($"  the card's bits, {name}: {n} of {N}"); }
 }
 
+static bool Is(string name) => Environment.GetEnvironmentVariable(name) == "1";
+
 FrameWords Words(int i)
 {
     var m = To(i); Matrix3x2.Invert(m, out var back);
@@ -122,13 +124,15 @@ FrameWords Words(int i)
 
 uint[] Compile(string name)
 {
-    var dir = AppContext.BaseDirectory; var source = "#version 450\n" + File.ReadAllText(Path.Combine(dir, "common.glsl")).Replace("int colourOf", math + "\nint colourOf") + File.ReadAllText(Path.Combine(dir, name));
+    var dir = AppContext.BaseDirectory; var source = "#version 450\n" + (Is("APART") ? "#define APART\n" : "") + File.ReadAllText(Path.Combine(dir, "common.glsl")).Replace("int colourOf", math + "\nint colourOf") + File.ReadAllText(Path.Combine(dir, name));
     if (Environment.GetEnvironmentVariable("PLANT") == "1") { var was = source; source = source.Replace("float p = across + down + offset;", "float p = across + (down + offset);"); Console.WriteLine($"{name}: planted, the same three numbers added in another order: {was != source}"); }
     using var compiler = new Compiler();
     var result = compiler.Compile(source, name, new CompilerOptions { TargetEnv = TargetEnvironmentVersion.Vulkan_1_1, ShaderStage = ShaderKind.ComputeShader });
     if (result.Status != CompilationStatus.Success) { File.WriteAllText(Path.Combine(dir, name + ".failed.glsl"), source); throw new InvalidOperationException(result.ErrorMessage); }
     var words = ToShader.WithoutMerging(MemoryMarshal.Cast<byte, uint>(result.Bytecode).ToArray(), out var marked);
-    if (Environment.GetEnvironmentVariable("MAY_MERGE") == "1") { Console.WriteLine($"{name}: the card may merge"); return MemoryMarshal.Cast<byte, uint>(result.Bytecode).ToArray(); }
+    if (Is("MAY_MERGE")) { words = MemoryMarshal.Cast<byte, uint>(result.Bytecode).ToArray(); }
+    Console.WriteLine($"{name}: {(Is("MAY_MERGE") ? "not marked" : "marked")}, {(Is("NO_RTE") ? "no rounding asked for" : "rounding asked for")}, products {(Is("APART") ? "kept apart" : "as they are")}");
+    if (Is("NO_RTE")) { return words; }
     Console.WriteLine($"{name}: {words.Length * 4} bytes, {marked} float operations marked as not to be merged");
     return Rounding.ToNearest(words);
 }

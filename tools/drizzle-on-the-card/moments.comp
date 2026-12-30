@@ -27,10 +27,10 @@ void main() {
             int c = colourOf(place);
             precise float v = levelled(value, f.subtract[place], f.multiply[place], skyAt(place, px, py));
             precise float area = dx * dy;
-            precise float weighted = v * area;
+            precise float weighted = product(v, area);
             total[c].x += weighted;
             total[c].y += area;
-            total[c].z += v * weighted;
+            total[c].z += product(v, weighted);
             touched[c] = true;
         }
     }

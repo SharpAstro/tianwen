@@ -29,7 +29,7 @@ void main() {
             all++;
             if (!keeps(v, area, sums[from], sums[from + 1], sums[from + 2], slope[plane], f.lowSigma, f.highSigma, 4.0, 2.0)) { out_++; continue; }
             int to = 2 * plane;
-            kept[to] += v * area;
+            kept[to] += product(v, area);
             kept[to + 1] += area;
         }
     }

@@ -18,8 +18,15 @@ layout(push_constant) uniform Frame {
     float perPixelX, perPixelY, halfP, reach;
     float lowSigma, highSigma;
     uint colours;                           // two bits for each place
-    int firstRow, unused;
+    int firstRow, nothing;
 } f;
+
+// A product that is rounded before anything is added to it, whatever a driver would like to merge: it passes through an integer operation with a 0 that the driver cannot know to be one.
+#ifdef APART
+float product(float a, float b) { return uintBitsToFloat(floatBitsToUint(a * b) ^ uint(f.nothing)); }
+#else
+float product(float a, float b) { return a * b; }
+#endif
 
 int colourOf(int place) { return int((f.colours >> (2 * place)) & 3u); }
 
