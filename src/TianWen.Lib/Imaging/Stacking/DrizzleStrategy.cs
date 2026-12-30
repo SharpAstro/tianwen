@@ -450,7 +450,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         }
         return results.MoveToImmutable();
 
-        DrizzleFrame Added(RawBayerFrame frame, int index) => new(frame.RawCfa, levels[index], frame.TransformToCanvas, PatternOf(frame), frame.ColourShifts);
+        DrizzleFrame Added(RawBayerFrame frame, int index) => new(frame.RawCfa, levels[index], frame.Place, PatternOf(frame), frame.ColourShifts);
 
         // One frame loaded, and what the first pass reads off it: how its colours come onto the stack's level, and its own sky
         // place by place. It looks at no other frame, so several are read at once.
@@ -473,7 +473,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             // That is the sky of the whole frame. What it did in one place of it (a gradient that turned, haze) would still
             // reach the rows this frame feeds and not the next ones, so each place is levelled by its own (LocalSky).
             return new FrameRead(frame, whole, options.LevelsLocalSky
-                ? LocalSky.Read(frame.RawCfa, whole, pattern, frame.TransformToCanvas, frame.ColourShifts, canvasW, canvasH)
+                ? LocalSky.Read(frame.RawCfa, whole, pattern, frame.Place, frame.ColourShifts, canvasW, canvasH)
                 : null);
         }
 

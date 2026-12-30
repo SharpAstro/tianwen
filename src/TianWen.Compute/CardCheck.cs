@@ -57,8 +57,8 @@ internal static class CardCheck
         }
     }
 
-    /// <summary>Frames with all that a real one has: a sky that slopes, noise, stars and photosites that are far off, some without a value and some masked; each turned and moved, one right round,
-    /// and in every other one red and blue beside green.</summary>
+    /// <summary>Frames with all that a real one has: a sky that slopes, noise, stars and photosites that are far off, some without a value and some masked; each turned and moved, one right round
+    /// and one bent, and in every other one red and blue beside green.</summary>
     internal static (DrizzleFrame Frame, BitMatrix Bad)[] Make()
     {
         int[,] pattern = { { 0, 1 }, { 1, 2 } };
@@ -84,10 +84,19 @@ internal static class CardCheck
             var middle = new Vector2(Width / 2f, Height / 2f);
             var map = Matrix3x2.CreateRotation((f == 2 ? MathF.PI : 0f) + (0.013f * (f - 2)), middle) * Matrix3x2.CreateTranslation(8.3f + (0.37f * f), 7.1f - (0.21f * f));
             var shifts = (f & 1) == 0 ? default : new ChannelShifts(new Vector2(0.7f, -0.4f), default, new Vector2(-1.3f, 0.6f), new Vector3(0.0004f, 0f, -0.0003f), middle);
-            var sky = LocalSky.Of(LocalSky.Read(raw, whole, pattern, map, shifts, CanvasWidth, CanvasHeight), steep);
-            frames[f] = (new DrizzleFrame(raw, new OntoTheLevel(whole, sky), map, pattern, shifts), bad);
+            var place = f == 3 && LightPatches.Bent(Width, Height, (x, y) => Bent(x, y, map), side: 32) is { } patches ? patches : LightPatches.InOnePiece(Width, Height, map);
+            var sky = LocalSky.Of(LocalSky.Read(raw, whole, pattern, place, shifts, CanvasWidth, CanvasHeight), steep);
+            frames[f] = (new DrizzleFrame(raw, new OntoTheLevel(whole, sky), place, pattern, shifts), bad);
         }
         return frames;
+
+        // Its corners two pixels farther out than the rest of it says.
+        static (double X, double Y)? Bent(double x, double y, Matrix3x2 map)
+        {
+            var from = new Vector2((float)x - (Width / 2f), (float)y - (Height / 2f));
+            var at = Vector2.Transform(new Vector2(Width / 2f, Height / 2f) + (from * (1f + (0.024f * from.LengthSquared() / ((Width * Width / 4f) + (Height * Height / 4f))))), map);
+            return (at.X, at.Y);
+        }
     }
 
     /// <summary>How many numbers of <paramref name="a"/> and <paramref name="b"/> are not the same to the bit.</summary>

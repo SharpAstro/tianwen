@@ -64,7 +64,7 @@ public class LocalSkyTests(ITestOutputHelper output)
         var shifts = shifted ? new ChannelShifts(new(0.8f, -0.4f), default, new(-1.3f, 0.6f), new(0.002f, 0f, -0.003f), new(Width / 2f, Height / 2f)) : ChannelShifts.None;
         const int canvasWidth = 263, canvasHeight = 238;
 
-        var read = LocalSky.Read(new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, default), CfaLevel.Unchanged, Pattern, toCanvas, shifts, canvasWidth, canvasHeight);
+        var read = LocalSky.Read(new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, default), CfaLevel.Unchanged, Pattern, LightPatches.InOnePiece(plane.GetLength(1), plane.GetLength(0), toCanvas), shifts, canvasWidth, canvasHeight);
 
         var (blocks, worst) = (0, 0.0);
         var deltas = ChannelDeltas.For(shifts, toCanvas);
@@ -127,5 +127,5 @@ public class LocalSkyTests(ITestOutputHelper output)
     }
 
     private static LocalSky.Readings Read(float[,] plane)
-        => LocalSky.Read(new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, default), CfaLevel.Unchanged, Pattern, Matrix3x2.Identity, ChannelShifts.None, Width, Height);
+        => LocalSky.Read(new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, default), CfaLevel.Unchanged, Pattern, LightPatches.InOnePiece(plane.GetLength(1), plane.GetLength(0), Matrix3x2.Identity), ChannelShifts.None, Width, Height);
 }

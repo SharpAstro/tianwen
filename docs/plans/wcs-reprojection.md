@@ -43,7 +43,7 @@ lights were held against every other one.
 3. **The rest** is placed through a neighbour that has a place, the one it shares most with first, and by its plate solution
    where no neighbour has one: a panel may stand alone.
 
-So 1,000 lights in 20 panels take about 1,190 matches of a few milliseconds each, and 20 plate solutions.
+So 1,000 lights in 20 panels take about 1,190 matches of a few milliseconds each, and one plate solution (`MosaicPanels`).
 
 ### The exact place needs the sky
 
@@ -59,13 +59,22 @@ where the two overlap):
 | 400 mm | 1.3 degrees | 20 % | 2 px |
 | 800 mm | 0.65 degrees | 20 % | 0.5 px |
 
-So a panel's reference light is plate solved whether or not a neighbour places it. Its solution holds the lens's own
-bend as well (SIP), which is what registration has no model for (#454). The canvas is flat about the middle of the central panel (TAN), with
-that panel's scale and turn, so its plate solution is known before the first light is added.
+So the middle panel's first light is plate solved, and a panel's that stands alone. The solution holds the lens's own
+bend as well (SIP), which is what registration has no model for (#454). **One serves for all that touch:** the sky is a sphere and one lens drew
+every light, so a light's own solution follows from the stars that it has in common with a light whose solution is known (`MosaicSky.Solve`). A panel is only
+turned and scaled for it, for the strip where two meet would say more than that badly; a panel's further lights share most of their picture with its first and
+may be squeezed as well, as the air does low over the horizon. In the end each panel is placed on all that it touches, over and over, until they agree.
+
+On made-up mosaics whose places are known, stars 0.2 px off at most, the farthest corner of any light lies 0.10 px off in a ring of seven panels at 135 mm with a
+lens that bends by 0.3 %, and 0.14 px in a grid of twenty at 200 mm (`MosaicSkyTests`).
+
+The canvas is flat about the middle of the central panel (TAN), with that panel's scale and turn, so its plate solution is known before the first light is added.
 
 **A light is laid down in patches**, each with a shift, a turn, a scale and a shear of its own, so the drizzle keeps its
 arithmetic, on the processor and on a card. Patches of 128 px leave the worst pixel 0.02 px off at 135 mm and 7.6 degrees from the
-centre, and 0.07 px where the lens bends by 0.3 % as well; patches of 256 px 0.07 and 0.27. A normal stack is one patch, and stays the same to the bit.
+centre, and 0.07 px where the lens bends by 0.3 % as well; patches of 256 px 0.07 and 0.27. A normal stack is one patch, and stays the same to the bit (`LightPatches`).
+Patches are added up in four turns, every second one along the rows and down the columns, so that those of a turn reach no cell in common: the processor takes several at a time, the card all of
+them, and both come to the same sums to the bit.
 
 ### Brightness and seams
 

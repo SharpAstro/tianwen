@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using TianWen.Lib;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using Vortice.Vulkan;
@@ -137,9 +138,11 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         var raw = frame.Raw;
         var sky = frame.Level.Sky?.Surface;
         var blocks = sky is null ? 0 : (int)(sky.Blocks.X * sky.Blocks.Y);
-        // What a frame's memory holds, one after the other: its words, its sky, a mask for each share, its photosites.
-        const ulong SkyFrom = 256;
-        var badFrom = Aligned(SkyFrom + ((ulong)blocks * CfaLevel.Places * sizeof(float)));
+        // What a frame's memory holds, one after the other: the words of each of its patches, its sky, a mask for each share, its photosites.
+        const ulong WordsOfAPatch = 256;
+        var turns = frame.Place.Turns;
+        var skyFrom = WordsOfAPatch * (ulong)turns.Sum(static patches => patches.Length);
+        var badFrom = Aligned(skyFrom + ((ulong)blocks * CfaLevel.Places * sizeof(float)));
         var badWords = (raw.Width + 63) / 64;
         var badBytes = Aligned((ulong)badWords * (ulong)raw.Height * sizeof(ulong));
         var rawFrom = badFrom + (badBytes * (ulong)shares.Count);
@@ -160,10 +163,14 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
             _frame = _card.OnTheCard(bytes);
         }
 
-        turn.Frame.Span<FrameWords>(0, 1)[0] = Words(frame, sky, badWords * 2);
+        var number = 0ul;
+        foreach (var patch in turns.SelectMany(static patches => patches))
+        {
+            turn.Frame.Span<FrameWords>(WordsOfAPatch * number++, 1)[0] = Words(frame, patch, sky, badWords * 2);
+        }
         for (var place = 0; place < CfaLevel.Places && sky is not null; place++)
         {
-            sky.Of(place).CopyTo(turn.Frame.Span<float>(SkyFrom + ((ulong)(place * blocks) * sizeof(float)), blocks));
+            sky.Of(place).CopyTo(turn.Frame.Span<float>(skyFrom + ((ulong)(place * blocks) * sizeof(float)), blocks));
         }
         for (var i = 0; i < shares.Count; i++)
         {
@@ -185,30 +192,46 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
                 turn.HasCounted = true;
             }
         }
-        for (var i = 0; i < shares.Count; i++)
+        var ofTurn = 0ul;
+        foreach (var patches in turns)
         {
-            var (number, into, leftOut) = shares[i];
-            var target = _targets[number];
-            var clip = target.Clip ?? default;
-            var words = new ShareWords
+            // What the patches of the turn before added has to be there: some of their cells are reached again.
+            if (ofTurn > 0)
             {
-                Frame = _frame.Address, Raw = _frame.Address + rawFrom, Sky = _frame.Address + SkyFrom, Bad = _frame.Address + badFrom + (badBytes * (ulong)i),
-                Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Counts = _counts.Address + ((ulong)number * 2 * sizeof(uint)),
-                LowSigma = clip.LowSigma, HighSigma = clip.HighSigma, MinOthers = clip.MinOtherWeight, SlopeScale = clip.SlopeScale,
-                HasBad = leftOut is null ? 0 : 1,
-            };
-            var program = into switch
-            {
-                DrizzleSums.Everything => _everything,
-                DrizzleSums.Moments when target.Clip is not null => _moments,
-                DrizzleSums.Clipped when target.Moments is not null => _clipped,
-                _ => throw new InvalidOperationException($"Drizzle target {number} has nothing to go into {into} by."),
-            };
-            for (var row = 0; row < _height; row += RowsAtOnce)
-            {
-                words.FirstRow = row;
-                _card.Run(turn.Work, program, words, (uint)(_width + 63) / 64, (uint)Math.Min(RowsAtOnce, _height - row));
+                _card.Barrier(turn.Work);
             }
+            for (var i = 0; i < shares.Count; i++)
+            {
+                var (at, into, leftOut) = shares[i];
+                var target = _targets[at];
+                var clip = target.Clip ?? default;
+                var words = new ShareWords
+                {
+                    Raw = _frame.Address + rawFrom, Sky = _frame.Address + skyFrom, Bad = _frame.Address + badFrom + (badBytes * (ulong)i),
+                    Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Counts = _counts.Address + ((ulong)at * 2 * sizeof(uint)),
+                    LowSigma = clip.LowSigma, HighSigma = clip.HighSigma, MinOthers = clip.MinOtherWeight, SlopeScale = clip.SlopeScale,
+                    HasBad = leftOut is null ? 0 : 1,
+                };
+                var program = into switch
+                {
+                    DrizzleSums.Everything => _everything,
+                    DrizzleSums.Moments when target.Clip is not null => _moments,
+                    DrizzleSums.Clipped when target.Moments is not null => _clipped,
+                    _ => throw new InvalidOperationException($"Drizzle target {at} has nothing to go into {into} by."),
+                };
+                for (var p = 0; p < patches.Length; p++)
+                {
+                    words.Frame = _frame.Address + (WordsOfAPatch * (ofTurn + (ulong)p));
+                    var reached = Reached(patches[p], frame.Shifts);
+                    words.FirstColumn = reached.X;
+                    for (var row = reached.Y; row < reached.Bottom && reached.Width > 0; row += RowsAtOnce)
+                    {
+                        words.FirstRow = row;
+                        _card.Run(turn.Work, program, words, (uint)(reached.Width + 63) / 64, (uint)Math.Min(RowsAtOnce, reached.Bottom - row));
+                    }
+                }
+            }
+            ofTurn += (ulong)patches.Length;
         }
         if (turn.HasCounted)
         {
@@ -233,13 +256,32 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         });
     }
 
-    private FrameWords Words(in DrizzleFrame frame, BlockSurface? sky, int badWordsPerRow)
+    /// <summary>The part of the canvas outside of which nothing of <paramref name="patch"/> lands.</summary>
+    private PixelRect Reached(in LightPatch patch, ChannelShifts shifts)
     {
-        var map = frame.ToCanvas;
+        var (part, map) = patch;
+        var (least, most) = (new Vector2(float.MaxValue), new Vector2(float.MinValue));
+        foreach (var corner in (ReadOnlySpan<Vector2>)[new(part.Left, part.Top), new(part.Right, part.Top), new(part.Left, part.Bottom), new(part.Right, part.Bottom)])
+        {
+            var at = Vector2.Transform(corner, map);
+            (least, most) = (Vector2.Min(least, at), Vector2.Max(most, at));
+        }
+        // A drop is a cell wide at most, and a colour's lies its shift away, which is in the frame's pixels: twice all of that, for what is left out here is missing from the picture.
+        var perPixel = MathF.Max(1f, MathF.Max(new Vector2(map.M11, map.M12).Length(), new Vector2(map.M21, map.M22).Length()));
+        var around = new Vector2(2f + (2f * shifts.MaxLength * perPixel));
+        var (first, end) = (Vector2.Clamp(least - around, Vector2.Zero, new Vector2(_width, _height)), Vector2.Clamp(most + around, Vector2.Zero, new Vector2(_width, _height)));
+        var (left, top) = ((int)first.X, (int)first.Y);
+        return new PixelRect(left, top, (int)MathF.Ceiling(end.X) - left, (int)MathF.Ceiling(end.Y) - top);
+    }
+
+    private FrameWords Words(in DrizzleFrame frame, in LightPatch patch, BlockSurface? sky, int badWordsPerRow)
+    {
+        var (part, map) = patch;
         var words = new FrameWords
         {
             PerX = new Vector2(map.M11, map.M12), PerY = new Vector2(map.M21, map.M22), Offset = map.Translation,
             Size = new Vector2(frame.Raw.Width, frame.Raw.Height), Canvas = new Vector2(_width, _height),
+            First = new Vector2(part.Left, part.Top), Last = new Vector2(part.Right - 1, part.Bottom - 1),
             Blocks = sky?.Blocks ?? Vector2.One, BlocksPerPixel = sky?.BlocksPerPixel ?? Vector2.Zero, HasSky = sky is null ? 0 : 1,
             HalfDrop = _halfDrop, BadWordsPerRow = badWordsPerRow,
         };
@@ -480,7 +522,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     [StructLayout(LayoutKind.Sequential)]
     private struct FrameWords
     {
-        public Vector2 PerX, PerY, Offset, Size, Canvas, Blocks, BlocksPerPixel;
+        public Vector2 PerX, PerY, Offset, Size, Canvas, First, Last, Blocks, BlocksPerPixel;
         public Three<Vector2> Delta, BackX, BackY, Back0;
         public Vector2 Reach;
         public Three<float> Less;
@@ -497,6 +539,6 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     {
         public ulong Frame, Raw, Sky, Bad, Sums, Guide, Kept, Counts;
         public float LowSigma, HighSigma, MinOthers, SlopeScale;
-        public int FirstRow, HasBad;
+        public int FirstColumn, FirstRow, HasBad;
     }
 }

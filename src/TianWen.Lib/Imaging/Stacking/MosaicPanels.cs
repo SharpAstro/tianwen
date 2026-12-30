@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,7 +35,8 @@ internal static class MosaicPanels
     /// <param name="Lights">All of them in the order they came; the others lie on the first.</param>
     /// <param name="ToCentre">From the pixels of the panel's first light to those of the middle panel's; null where no panel that has a place touches it.</param>
     /// <param name="Through">The panel it has its place from: the middle one, or one that lies nearer to it. Its own number for the middle one, and -1 without a place.</param>
-    internal sealed record Panel(ImmutableArray<Placed> Lights, Matrix3x2? ToCentre, int Through)
+    /// <param name="Touching">The panels that share a part of its picture, and where the pixels of its first light lie on those of theirs.</param>
+    internal sealed record Panel(ImmutableArray<Placed> Lights, Matrix3x2? ToCentre, int Through, ImmutableArray<(int Panel, Matrix3x2 Place)> Touching)
     {
         /// <summary>The light that the others lie on.</summary>
         public int First => Lights[0].Index;
@@ -278,7 +280,7 @@ internal static class MosaicPanels
         var panels = ImmutableArray.CreateBuilder<Panel>(found.Count);
         for (var p = 0; p < found.Count; p++)
         {
-            panels.Add(new Panel([.. found[p].Lights], toCentre[p], through[p]));
+            panels.Add(new Panel([.. found[p].Lights], toCentre[p], through[p], [.. found[p].Touches.OrderBy(static touch => touch.Key).Select(static touch => (touch.Key, touch.Value.Place))]));
         }
         return panels.MoveToImmutable();
     }

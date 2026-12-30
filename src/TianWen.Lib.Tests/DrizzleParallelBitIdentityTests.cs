@@ -282,8 +282,8 @@ public class DrizzleParallelBitIdentityTests
             DrizzleKernel.IterateAndAccumulateMomentsParallel(levelled[f], t, pattern, HalfP, before, cw, ch, mask, true, shifts);
 
             var whole = normalised ? CfaLevel.Normalised(stats, Target, pattern) : CfaLevel.OnReference(stats, reference, pattern);
-            levels.Add(new OntoTheLevel(whole, LocalSky.Of(LocalSky.Read(raw, whole, pattern, t, shifts, cw, ch), steepNow)));
-            DrizzleKernel.IterateAndAccumulateMomentsParallel(raw, levels[f], t, pattern, HalfP, now, cw, ch, mask, true, shifts);
+            levels.Add(new OntoTheLevel(whole, LocalSky.Of(LocalSky.Read(raw, whole, pattern, LightPatches.InOnePiece(W, H, t), shifts, cw, ch), steepNow)));
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, now, cw, ch, mask, true, shifts);
         }
         ShouldBeBitIdentical(now.Sum, before.Sum, "sum");
         ShouldBeBitIdentical(now.Weight, before.Weight, "weight");
@@ -299,9 +299,9 @@ public class DrizzleParallelBitIdentityTests
             var t = TransformFor(transform, f);
             var pattern = SensorType.RGGB.GetBayerPatternMatrix(bayerX, bayerY);
             var was = DrizzleKernel.IterateAndDepositClippedParallel(levelled[f], t, pattern, HalfP, before, clip, flux, weight, cw, ch, mask, true, null, shifts);
-            DrizzleKernel.IterateAndDepositClippedParallel(raw, levels[f], t, pattern, HalfP, now, clip, fluxNow, weightNow, cw, ch, mask, true, null, shifts).ShouldBe(was);
+            DrizzleKernel.IterateAndDepositClippedParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, now, clip, fluxNow, weightNow, cw, ch, mask, true, null, shifts).ShouldBe(was);
             DrizzleKernel.IterateAndDepositParallel(levelled[f], t, pattern, HalfP, plain, plainWeight, cw, ch, mask, true, shifts);
-            DrizzleKernel.IterateAndDepositParallel(raw, levels[f], t, pattern, HalfP, plainNow, plainWeightNow, cw, ch, mask, true, shifts);
+            DrizzleKernel.IterateAndDepositParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, plainNow, plainWeightNow, cw, ch, mask, true, shifts);
         }
         ShouldBeBitIdentical(fluxNow, flux, "clipped flux");
         ShouldBeBitIdentical(weightNow, weight, "clipped weight");

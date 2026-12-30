@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Shouldly;
@@ -62,6 +63,15 @@ public sealed class CardDrizzleTests(ITestOutputHelper output)
         var info = cards.Cards.FirstOrDefault(static card => card.WhyNot is null) ?? Skipped<CardInfo>("no card here can compute");
         var (width, height) = DrizzleParallelBitIdentityTests.CanvasFor("rotation", Frames);
         var frames = Enumerable.Range(0, Frames).Select(static f => new RawBayerFrame(DrizzleParallelBitIdentityTests.Frame(f), DrizzleParallelBitIdentityTests.TransformFor("rotation", f))).ToList();
+        // Every third one bent, as in a mosaic: it goes to the card patch by patch.
+        for (var f = 0; f < Frames; f += 3)
+        {
+            var (raw, toCanvas) = (frames[f].RawCfa, frames[f].TransformToCanvas);
+            frames[f] = frames[f] with
+            {
+                Bent = LightPatches.Bent(raw.Width, raw.Height, (x, y) => Vector2.Transform(new Vector2((float)(x + (1e-5 * x * y)), (float)(y - (8e-6 * x * x))), toCanvas) is var at ? (at.X, at.Y) : null, side: 32),
+            };
+        }
         var all = Enumerable.Range(0, Frames).ToImmutableArray();
         DrizzleSubset[] subsets =
         [
