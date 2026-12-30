@@ -49,18 +49,50 @@ public partial class Image
             return TianWen.Lib.Imaging.SkySurface.Unknown;
         }
 
+        var tileCount = tilesX * tilesY;
+        using var medians = ArrayPoolHelper.Rent<double>(tileCount);
+        using var us = ArrayPoolHelper.Rent<double>(tileCount);
+        using var vs = ArrayPoolHelper.Rent<double>(tileCount);
+        var t = SkyTiles(channel, medians.AsSpan(0, tileCount), us.AsSpan(0, tileCount), vs.AsSpan(0, tileCount));
+        if (t < 6)
+        {
+            return TianWen.Lib.Imaging.SkySurface.Unknown;
+        }
+
+        var coefficients = FitQuadraticSurface(us.AsSpan(0, t), vs.AsSpan(0, t), medians.AsSpan(0, t));
+        using var residuals = ArrayPoolHelper.Rent<float>(t);
+        for (var i = 0; i < t; i++)
+        {
+            residuals[i] = (float)(medians[i] - QuadraticAt(coefficients, us[i], vs[i]));
+        }
+        var patchiness = MedianAbsoluteDeviation(residuals.AsSpan(0, t));
+        // u and v span one frame width and height, so b and c are the change per frame; the surface rises along (b, c).
+        var gradient = Math.Sqrt(coefficients[1] * coefficients[1] + coefficients[2] * coefficients[2]);
+        var angle = gradient > 0 ? Math.Atan2(coefficients[2], coefficients[1]) * 180.0 / Math.PI : double.NaN;
+        return new SkySurface((float)coefficients[0], (float)gradient, (float)angle, patchiness);
+    }
+
+    /// <summary>
+    /// The median of each <see cref="SkyPatchinessTile"/>-pixel tile of a plane, and where its centre lies in a picture that reaches from -0.5 to 0.5 across and down. A tile without a number is left out.
+    /// </summary>
+    /// <param name="channel">The plane.</param>
+    /// <param name="medians">Takes the medians, each of a quarter of the tile's pixels.</param>
+    /// <param name="us">Takes where the centres lie across.</param>
+    /// <param name="vs">Takes where they lie down.</param>
+    /// <returns>How many tiles there are.</returns>
+    internal int SkyTiles(int channel, Span<double> medians, Span<double> us, Span<double> vs)
+    {
+        var (_, width, height) = Shape;
+        var tilesX = width / SkyPatchinessTile;
+        var tilesY = height / SkyPatchinessTile;
         // One green phase of a mosaic (its first start, which is red's row), every other pixel of a plain plane: either way a
         // tile is read at a step of two, a quarter of its pixels, which is plenty for a median.
         var (row0, col0) = IsCfaMosaic ? GreenPhase() : (0, 0);
         var data = Planes[channel].Data;
-        var tileCount = tilesX * tilesY;
         var perTile = (SkyPatchinessTile / 2) * (SkyPatchinessTile / 2);
         using var rented = ArrayPoolHelper.Rent<float>(2 * perTile);
         var samples = rented.AsSpan(0, perTile);
         var scratch = rented.AsSpan(perTile, perTile);
-        using var medians = ArrayPoolHelper.Rent<double>(tileCount);
-        using var us = ArrayPoolHelper.Rent<double>(tileCount);
-        using var vs = ArrayPoolHelper.Rent<double>(tileCount);
 
         var t = 0;
         // Where the next tile's median is looked for first: at the last one's, within so much of it.
@@ -113,22 +145,7 @@ public partial class Image
                 t++;
             }
         }
-        if (t < 6)
-        {
-            return TianWen.Lib.Imaging.SkySurface.Unknown;
-        }
-
-        var coefficients = FitQuadraticSurface(us.AsSpan(0, t), vs.AsSpan(0, t), medians.AsSpan(0, t));
-        using var residuals = ArrayPoolHelper.Rent<float>(t);
-        for (var i = 0; i < t; i++)
-        {
-            residuals[i] = (float)(medians[i] - QuadraticAt(coefficients, us[i], vs[i]));
-        }
-        var patchiness = MedianAbsoluteDeviation(residuals.AsSpan(0, t));
-        // u and v span one frame width and height, so b and c are the change per frame; the surface rises along (b, c).
-        var gradient = Math.Sqrt(coefficients[1] * coefficients[1] + coefficients[2] * coefficients[2]);
-        var angle = gradient > 0 ? Math.Atan2(coefficients[2], coefficients[1]) * 180.0 / Math.PI : double.NaN;
-        return new SkySurface((float)coefficients[0], (float)gradient, (float)angle, patchiness);
+        return t;
 
         (int Row, int Col) GreenPhase()
         {

@@ -61,8 +61,8 @@ internal static class SensorDroplets
     private const float Under = 0.88f, LeastUnder = 0.5f, Noises = 8f;
 
     // What is there without a patch: the darkest sky of the light (what this part of it lies under, once each quad is a mean over nine by nine or so), or where that is more what a tenth of its surroundings, of so many quads, lies under.
-    private const double DarkestPart = 0.01, DarkestTenth = 0.1;
-    private const int CalmReach = 3, Every = 3, RoundQuads = 32;
+    internal const double DarkestPart = 0.01, DarkestTenth = 0.1;
+    internal const int CalmReach = 3, Every = 3, RoundQuads = 32;
     private const float FromBlockToBlock = 0.5f;
 
     // How dark a patch is, its darkest quads say, so many of them: the ring of a small droplet is one quad wide, and lost in a mean of nine.
@@ -511,7 +511,7 @@ internal static class SensorDroplets
     }
 
     // What a hundredth of the light lies under, once it is calm: a droplet is far too small to be that, and a single dark photosite far too narrow.
-    private static float DarkestSky(ReadOnlySpan<float> quads, int columns, int rows)
+    internal static float DarkestSky(ReadOnlySpan<float> quads, int columns, int rows)
     {
         using var some = ScratchMemory.Rent<float>(((columns / Every) + 1) * ((rows / Every) + 1));
         var count = 0;
@@ -531,7 +531,7 @@ internal static class SensorDroplets
     }
 
     // What a tenth of each block of the light lies under. A star's light is over it, and what is narrower than a third of a block leaves it as it is.
-    private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows, float noise)
+    internal static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows, float noise)
     {
         const int step = 2;
         var grid = BlockGrid.For(columns, rows, RoundQuads);

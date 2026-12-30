@@ -1174,7 +1174,7 @@ public partial class Image
     /// <param name="yc">The same down the plane.</param>
     /// <param name="radius">How many steps it reaches to every side.</param>
     /// <param name="samples">Takes them, row by row.</param>
-    private static void SampleSquare(ReadOnlySpan<float> plane, int width, int height, float xc, float yc, int radius, Span<float> samples)
+    internal static void SampleSquare(ReadOnlySpan<float> plane, int width, int height, float xc, float yc, int radius, Span<float> samples)
     {
         var side = (2 * radius) + 1;
         if (TrySampleSquare(plane, width, height, xc, yc, radius, samples))
@@ -1268,7 +1268,7 @@ public partial class Image
     /// star. Taking the last bin above half maximum measures the outer width, which is what FWHM
     /// means for such a profile.</para>
     /// </remarks>
-    private static float HalfMaxDiameter(ReadOnlySpan<float> profileFlux, ReadOnlySpan<float> profileWeight, float halfMax, int rAperture)
+    internal static float HalfMaxDiameter(ReadOnlySpan<float> profileFlux, ReadOnlySpan<float> profileWeight, float halfMax, int rAperture)
     {
         var last = -1;
         for (var k = 0; k <= rAperture; k++)

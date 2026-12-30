@@ -8,7 +8,8 @@ namespace TianWen.Lib.Stat;
 public static partial class StatisticsHelper
 {
     // From so many values on it is worth asking a sample of them first; and they are looked through in blocks of so many, before each of which there has to be room for all of it.
-    private const int FewestToSample = 1024, PickBlock = 512;
+    internal const int FewestToSample = 1024;
+    private const int PickBlock = 512;
 
     /// <summary>
     /// The value of rank <paramref name="k"/> among many, and the one before it, without moving any of them: a small sample in its order says between which two it lies, one way through them all
@@ -24,7 +25,7 @@ public static partial class StatisticsHelper
     /// <param name="before">The one of rank <paramref name="k"/> - 1.</param>
     /// <param name="at">The one of rank <paramref name="k"/>.</param>
     /// <returns>False where they are few, one of them is no number, or the sample misled: then it has to be looked for otherwise.</returns>
-    private static bool TryOfMany(ReadOnlySpan<float> values, int k, out float before, out float at)
+    internal static bool TryOfMany(ReadOnlySpan<float> values, int k, out float before, out float at)
     {
         (before, at) = (float.NaN, float.NaN);
         var n = values.Length;

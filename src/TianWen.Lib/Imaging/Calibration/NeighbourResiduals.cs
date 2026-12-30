@@ -418,7 +418,7 @@ internal readonly ref struct ResidualRow
     /// <summary>Which are no finite number.</summary>
     public Span<ulong> None { get; }
 
-    /// <summary>How far off the furthest of each word is; may be anything where one is no finite number.</summary>
+    /// <summary>How far off the furthest of each word is; infinite where one is no finite number, for what the greatest of some values and a NaN is depends on the processor.</summary>
     public Span<float> Peaks { get; }
 
     /// <summary>Puts the marks and the peaks to the residuals, once those are there.</summary>
@@ -466,7 +466,7 @@ internal readonly ref struct ResidualRow
             Over[word] = over;
             Lit[word] = lit;
             None[word] = none;
-            Peaks[word] = peak;
+            Peaks[word] = none == 0 ? peak : float.PositiveInfinity;
         }
     }
 }

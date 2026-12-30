@@ -50,7 +50,10 @@ internal sealed class DarkWarmth
     /// <param name="Over">What it has over its neighbours in the dark.</param>
     /// <param name="Class">Its class.</param>
     /// <param name="IsWhole">Whether all eight photosites of its own colour beside it are there and do not stand out in the dark.</param>
-    private readonly record struct Asked(int At, float Over, byte Class, bool IsWhole);
+    internal readonly record struct Asked(int At, float Over, byte Class, bool IsWhole);
+
+    /// <summary>Those that are asked, in the order of the picture.</summary>
+    internal ImmutableArray<Asked> AskedOnes => _asked;
 
     // Those that are asked lie in the order of the picture, whatever their class: a light is gone through once for all of them.
     private DarkWarmth(int step, float spread, float[,] over, BitMatrix standsOut, ImmutableArray<Asked> asked, ImmutableArray<int> ofClass, ImmutableArray<float> middles, int count, float middle)
@@ -245,7 +248,7 @@ internal sealed class DarkWarmth
 
     // What each photosite that is asked for has over its neighbours in the light, and beside it in the dark, class by class from its first place on. The light is gone through once, for those of one class
     // lie hundreds of photosites apart and would bring every row from memory again; and those whose neighbours all count, which most do, are taken eight at a time.
-    private void ReadOverNeighbours(float[,] plane, float full, float scale, ReadOnlySpan<int> first, Span<int> counts, Span<float> has, Span<float> inTheDark)
+    internal void ReadOverNeighbours(float[,] plane, float full, float scale, ReadOnlySpan<int> first, Span<int> counts, Span<float> has, Span<float> inTheDark)
     {
         if (plane.GetLength(0) != _over.GetLength(0) || plane.GetLength(1) != _over.GetLength(1))
         {
@@ -261,7 +264,7 @@ internal sealed class DarkWarmth
         {
             if (!_asked[i].IsWhole || !Vector128.IsHardwareAccelerated)
             {
-                over[i] = Over(_asked[i].At);
+                over[i] = OverNeighbours(plane, _asked[i].At);
                 continue;
             }
             together[waiting++] = i;
@@ -285,12 +288,12 @@ internal sealed class DarkWarmth
             var plain = (~Vector256.Equals(sum - sum, Vector256<float>.Zero)).ExtractMostSignificantBits();
             for (var k = 0; k < together.Length; k++)
             {
-                over[together[k]] = ((plain >> k) & 1) == 0 ? eight[k] : Over(_asked[together[k]].At);
+                over[together[k]] = ((plain >> k) & 1) == 0 ? eight[k] : OverNeighbours(plane, _asked[together[k]].At);
             }
         }
         foreach (var i in together[..waiting])
         {
-            over[i] = Over(_asked[i].At);
+            over[i] = OverNeighbours(plane, _asked[i].At);
         }
 
         counts.Clear();
@@ -304,12 +307,13 @@ internal sealed class DarkWarmth
             }
         }
 
-        float Over(int at) => plane[at / width, at % width] - LevelBeside(plane, _standsOut, _step, at / width, at % width);
-
         Vector256<float> Beside(ReadOnlySpan<float> values, ReadOnlySpan<int> eight, int off) => Vector256.Create(
             values[_asked[eight[0]].At + off], values[_asked[eight[1]].At + off], values[_asked[eight[2]].At + off], values[_asked[eight[3]].At + off],
             values[_asked[eight[4]].At + off], values[_asked[eight[5]].At + off], values[_asked[eight[6]].At + off], values[_asked[eight[7]].At + off]);
     }
+
+    /// <summary>What one photosite of a light has over the middle one of those of its own colour beside it that do not stand out in the dark; NaN where fewer than three are left.</summary>
+    internal float OverNeighbours(float[,] plane, int at) => plane[at / plane.GetLength(1), at % plane.GetLength(1)] - LevelBeside(plane, _standsOut, _step, at / plane.GetLength(1), at % plane.GetLength(1));
 
     /// <summary>A row of the light less that of the dark, with no more of the dark's unevenness than the light has: nothing under zero, as the plain subtraction has it.</summary>
     /// <param name="y">Which row.</param>

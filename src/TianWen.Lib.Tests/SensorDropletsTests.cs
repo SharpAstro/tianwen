@@ -5,6 +5,7 @@ using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Stacking;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -25,6 +26,50 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     // Three pointings, the last on the other side of the pier; and how much of a droplet each light still shows.
     private static readonly Matrix3x2[] Night = [.. Enumerable.Range(0, 12).Select(static i => i < 5 ? Matrix3x2.Identity : i < 9 ? Matrix3x2.CreateTranslation(31f, -44f) : Matrix3x2.CreateRotation(MathF.PI, new Vector2(Size / 2f)))];
     private static readonly float[] Fading = [1f, 1f, 1f, 1f, 1f, 0.9f, 0.7f, 0.5f, 0.3f, 0.12f, 0f, 0f];
+
+    /// <summary>
+    /// How dark a light's sky is anywhere, and round each place, is looked for near the last one's and in rows that are blurred as they are read: it is what sorting the values of the whole says.
+    /// </summary>
+    [Theory]
+    [InlineData(300, 210)]
+    [InlineData(97, 64)]
+    [InlineData(65, 33)]
+    public void TheDarkestSkyIsThatOfTheSortedValues(int columns, int rows)
+    {
+        var random = new Random(9);
+        var quads = new float[columns * rows];
+        for (var i = 0; i < quads.Length; i++)
+        {
+            // A sky with a slope and a dark corner, and stars.
+            var (x, y) = (i % columns, i / columns);
+            quads[i] = 1000f + (0.4f * x) - (x < 40 && y < 30 ? 150f : 0f) + (Noise * (random.NextSingle() + random.NextSingle() - 1f)) + (random.Next(200) == 0 ? 5000f : 0f);
+        }
+
+        float[] calm = [.. quads];
+        BoxBlur.Thrice(calm, columns, rows, SensorDroplets.CalmReach);
+        float[] some = [.. from y in Enumerable.Range(0, rows)
+                           from x in Enumerable.Range(0, columns)
+                           where y % SensorDroplets.Every == 0 && x % SensorDroplets.Every == 0 && y >= SensorDroplets.Every && x >= SensorDroplets.Every && y < rows - SensorDroplets.Every && x < columns - SensorDroplets.Every
+                           orderby calm[(y * columns) + x]
+                           select calm[(y * columns) + x]];
+        SensorDroplets.DarkestSky(quads, columns, rows).ShouldBe(some[(int)(SensorDroplets.DarkestPart * (some.Length - 1))]);
+
+        var grid = BlockGrid.For(columns, rows, SensorDroplets.RoundQuads);
+        // Whatever noise the caller states: it says how far round the last block's value the next one's is looked for.
+        foreach (var noise in new[] { Noise / 3f, 1e-3f, 1e6f, 0f })
+        {
+            var round = SensorDroplets.DarkestRoundAbout(quads, columns, rows, noise).Of(0);
+            for (var block = 0; block < grid.Blocks; block++)
+            {
+                float[] its = [.. from y in Enumerable.Range(0, rows)
+                                  from x in Enumerable.Range(0, columns)
+                                  where y % 2 == 0 && x % 2 == 0 && grid.BlockOf(x, y) == block
+                                  orderby quads[(y * columns) + x]
+                                  select quads[(y * columns) + x]];
+                round[block].ShouldBe(its[(int)(SensorDroplets.DarkestTenth * (its.Length - 1))], $"block {block} of {grid.Blocks}, for a noise of {noise}");
+            }
+        }
+    }
 
     /// <summary>The quads and their means are worked out many at a time, and are to the bit what they are one by one: at the edges, beside photosites without a value, in photos of any width.</summary>
     [Theory]

@@ -52,6 +52,71 @@ public class SkySurfaceTests
         image.SkySurface(0).Patchiness.ShouldBe(image.SkyPatchiness(0));
     }
 
+    /// <summary>
+    /// A tile is read many pixels at a time and its median looked for near the last tile's. Whatever the tiles hold, a gap, a sky of its own, nothing at all, each one's is that of every other pixel of every
+    /// other row in their order: of a mosaic the greens beside the reds.
+    /// </summary>
+    [Theory]
+    [InlineData(SensorType.Monochrome, 0)]
+    [InlineData(SensorType.RGGB, 1)]
+    public void ATilesMedianIsThatOfItsPixelsInOrder(SensorType sensor, int firstColumn)
+    {
+        const int width = 333, height = 270, tile = Image.SkyPatchinessTile;
+        var random = new Random(12);
+        var plane = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var (across, down) = (x / tile, y / tile);
+                // Every tile a little brighter than the last, one in seven a sky of its own, one all of one value, and one without a number.
+                plane[y, x] = (across, down) switch
+                {
+                    (3, 2) => float.NaN,
+                    (4, 1) => 700f,
+                    _ => 1000f + (3f * across) + (7f * down) + (((down * 5) + across) % 7 == 0 ? 400f : 0f) + (40f * (random.NextSingle() + random.NextSingle() - 1f)) + (90f * ((x + y) % 2)),
+                };
+                if ((across, down) != (3, 2) && random.Next(60) == 0)
+                {
+                    plane[y, x] = random.Next(4) switch { 0 => float.PositiveInfinity, 1 => float.NegativeInfinity, 2 => float.NaN, _ => 30_000f };
+                }
+            }
+        }
+        var image = new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta { SensorType = sensor });
+        var (medians, us, vs) = (new double[20], new double[20], new double[20]);
+
+        var count = image.SkyTiles(0, medians, us, vs);
+
+        var t = 0;
+        for (var down = 0; down < height / tile; down++)
+        {
+            for (var across = 0; across < width / tile; across++)
+            {
+                var its = new System.Collections.Generic.List<float>();
+                for (var y = down * tile; y < (down + 1) * tile; y += 2)
+                {
+                    for (var x = (across * tile) + firstColumn; x < (across + 1) * tile; x += 2)
+                    {
+                        if (float.IsFinite(plane[y, x]))
+                        {
+                            its.Add(plane[y, x]);
+                        }
+                    }
+                }
+                if (its.Count == 0)
+                {
+                    continue;
+                }
+                its.Sort();
+                medians[t].ShouldBe(its[its.Count / 2], $"tile ({across}, {down})");
+                (us[t], vs[t]).ShouldBe((((across + 0.5) / (width / tile)) - 0.5, ((down + 0.5) / (height / tile)) - 0.5));
+                t++;
+            }
+        }
+        count.ShouldBe(t);
+        t.ShouldBe((width / tile * (height / tile)) - 1, "all but the one without a number");
+    }
+
     [Fact]
     public void AFrameTooSmallToFitHasNoSurface()
     {

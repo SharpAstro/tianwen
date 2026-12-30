@@ -371,7 +371,7 @@ public static partial class StatisticsHelper
         => TryNear(values, k, near, reach, scratch, out _, out var at) ? at : NthSmallest(values, k);
 
     // The one of a rank and the one before it, where both of them lie within reach, or where the first look says that they do.
-    private static bool TryNear(ReadOnlySpan<float> values, int k, float near, float reach, Span<float> scratch, out float before, out float at)
+    internal static bool TryNear(ReadOnlySpan<float> values, int k, float near, float reach, Span<float> scratch, out float before, out float at)
     {
         // From so few values between the limits nobody can tell how close they lie, and from so far off it is another matter how they lie there.
         const int Few = 16;

@@ -640,7 +640,7 @@ namespace TianWen.Lib.Imaging.Calibration
         // Where the grain starts to grow and by how much of its dark sky's variance per unit of light, the residuals in the order of their light: the brighter half in parts of
         // a tenth of the frame down to a 500th, each part's variance and light against the dark half's, a least-squares line through that point; each part counts by its photosites
         // over its own variance squared, which is how well it knows its variance. No growth where the sample is too small to say.
-        private static (float DarkLevel, float PerLevel) GrowthWithLight(Span<float> itsOff, Span<float> itsLight, Span<float> scratch)
+        internal static (float DarkLevel, float PerLevel) GrowthWithLight(Span<float> itsOff, Span<float> itsLight, Span<float> scratch)
         {
             const int LeastInAPart = 30;
             ReadOnlySpan<double> parts = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.998, 1.0];
@@ -690,7 +690,7 @@ namespace TianWen.Lib.Imaging.Calibration
 
         // The median absolute deviation, from the smallest non-zero ones' middle where quantized data can collapse it to exactly 0 (see BadPixelDetection's identical
         // fallback). 0 where there is none.
-        private static float SpreadOf(ReadOnlySpan<float> residuals, Span<float> scratch)
+        internal static float SpreadOf(ReadOnlySpan<float> residuals, Span<float> scratch)
         {
             if (residuals.IsEmpty)
             {
