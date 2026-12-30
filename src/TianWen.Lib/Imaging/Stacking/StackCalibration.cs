@@ -362,12 +362,14 @@ internal static class StackCalibration
     /// square of the mean square root of the days: for one night that is the days themselves, and over several the flat of one of them goes
     /// before a flat that lies between two and is neither's, which a plain mean puts level with it.
     /// </summary>
-    public static FlatDays? DaysFrom(MasterSet flat, IReadOnlyList<FrameInfo> lights)
+    public static FlatDays? DaysFrom(MasterSet flat, IReadOnlyList<FrameInfo> lights) => DaysFrom(flat.Set.Start, flat.Set.End, lights);
+
+    private static FlatDays? DaysFrom(DateTimeOffset start, DateTimeOffset end, IReadOnlyList<FrameInfo> lights)
     {
         var (nearest, farthest, roots, dated) = (double.PositiveInfinity, 0.0, 0.0, 0);
         foreach (var light in lights)
         {
-            if (CalibrationResolver.DaysFromSpan(flat.Set.Start, flat.Set.End, light.Meta.ExposureStartTime) is { } days)
+            if (CalibrationResolver.DaysFromSpan(start, end, light.Meta.ExposureStartTime) is { } days)
             {
                 (nearest, farthest, roots, dated) = (Math.Min(nearest, days), Math.Max(farthest, days), roots + Math.Sqrt(days), dated + 1);
             }
@@ -388,7 +390,9 @@ internal static class StackCalibration
     public static int BestFlat(IReadOnlyList<MasterSet> flats, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
     {
         var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
-        var lightRatio = FocalRatio.Of(lights[0]);
+        // Of all of them, as the days are: a group can hold two f-numbers, and its flat does not depend on which light the list starts with.
+        var lightRatios = lights.Select(static light => FocalRatio.Of(light)).ToArray();
+
         var best = -1;
         var bestRank = default(CalibrationResolver.FlatRank);
         for (var i = 0; i < flats.Count; i++)
@@ -400,7 +404,8 @@ internal static class StackCalibration
             }
 
             var days = DaysFrom(flat, lights)?.Ranked;
-            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished, FocalRatio.Differ(FocalRatio.Of(flat.Frames[0]), lightRatio));
+            var share = ShareAtAnother(FocalRatio.Of(flat.Frames[0]), lightRatios);
+            var rank = CalibrationResolver.RankFlat(flat.Key, flat.Train, days, lightKey, lightTrain, flat.IsFinished, share);
             var order = best < 0 ? -1 : rank.CompareTo(bestRank);
             if (order < 0 || (order == 0 && string.CompareOrdinal(flat.Key.Slug(), flats[best].Key.Slug()) < 0))
             {
@@ -410,6 +415,54 @@ internal static class StackCalibration
 
         return best;
     }
+
+    /// <summary>
+    /// The f-numbers of <paramref name="lights"/> that flats shot anew, with one of their nights, would be taken at instead of <paramref name="taken"/>:
+    /// what Calibrate asks for. New flats carry the cards of the capture's flats at that f-number that lie no further from the lights than
+    /// <paramref name="taken"/> does, to a day, else those of <paramref name="taken"/>: an older set says nothing of what the flat program writes now. They rank as
+    /// any flat does (<see cref="CalibrationResolver.RankFlat"/>). Only the f-numbers where new ones would rank best are answered, so none where the
+    /// best would be at the f-number of <paramref name="taken"/>.
+    /// </summary>
+    internal static List<double> FNumbersToShoot(IReadOnlyList<MasterSet> flats, MasterSet taken, IReadOnlyList<FrameInfo> lights, MasterGroupKey lightKey)
+    {
+        var lightTrain = CalibrationResolver.CalTrain.OpticalTrain(lights[0]);
+        var lightRatios = lights.Select(static light => FocalRatio.Of(light)).ToArray();
+        var ofTaken = FocalRatio.Of(taken.Frames[0]);
+        var takenDays = DaysFrom(taken, lights)?.Ranked;
+        var takenRank = CalibrationResolver.RankFlat(taken.Key, taken.Train, takenDays, lightKey, lightTrain, taken.IsFinished, ShareAtAnother(ofTaken, lightRatios));
+
+        // What the flat program writes now: a set further from the lights than the one taken is of an earlier day of it.
+        var asRecent = flats.Where(flat => takenDays is not { } days || DaysFrom(flat, lights)?.Ranked <= days + 1).ToList();
+
+        // Shot with a night of the lights, whichever lies nearest to all of them.
+        double? fresh = null;
+        foreach (var night in lights.Select(static light => light.Meta.ExposureStartTime).DistinctBy(static start => start.UtcDateTime.Date))
+        {
+            if (DaysFrom(night, night, lights)?.Ranked is { } days && (fresh is null || days < fresh))
+            {
+                fresh = days;
+            }
+        }
+
+        var anew = FocalRatio.AmongThem(lights).Select(number =>
+        {
+            var share = ShareAtAnother(number, lightRatios);
+            var rank = asRecent
+                .Where(flat => LiesOn(flat, lightKey) && !CalibrationResolver.StatesAnotherFilter(flat.Key, lightKey) && flat.Train.TrainCompatibleWith(lightTrain)
+                    && FocalRatio.Of(flat.Frames[0]) is { } own && !FocalRatio.Differ(own, number))
+                .DefaultIfEmpty(taken)
+                .Min(flat => CalibrationResolver.RankFlat(flat.Key, flat.Train, fresh, lightKey, lightTrain, finished: false, share));
+            return (Number: number, Rank: rank);
+        }).ToList();
+
+        return [.. anew
+            .Where(one => FocalRatio.Differ(ofTaken, one.Number) && one.Rank.CompareTo(takenRank) < 0 && one.Rank.CompareTo(anew.Min(static other => other.Rank)) <= 0)
+            .Select(static one => one.Number)];
+    }
+
+    // The share of the lights, 0 to 1, taken at another f-number than a flat at this one.
+    private static double ShareAtAnother(double? ofFlat, double?[] lightRatios)
+        => (double)lightRatios.Count(ratio => FocalRatio.Differ(ofFlat, ratio)) / lightRatios.Length;
 
     // A flat of the lights' camera and frame size: it can be divided into them photosite by photosite.
     private static bool LiesOn(MasterSet flat, MasterGroupKey lightKey)
