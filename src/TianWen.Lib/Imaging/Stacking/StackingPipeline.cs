@@ -893,6 +893,8 @@ public sealed partial class StackingPipeline(
         // Each light's data digest, taken once when a manifest is in play (the offsets lookup below and the transform lookup after
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
+        // And the digest of its own data, taken as it was measured, by which this run's manifest names it.
+        var dataDigests = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var colourFromManifest = 0;
         // What is darker on each light than its darkest sky, which the registered lights together tell to be on the sensor or in the sky (SensorDroplets, #2573).
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
@@ -925,6 +927,10 @@ public sealed partial class StackingPipeline(
             if (lightDigests is not null && measured.Digest is { } digest)
             {
                 lightDigests[lf.Path] = digest;
+            }
+            if (measured.DataDigest is { } dataDigest)
+            {
+                dataDigests[lf.Path] = dataDigest;
             }
             if (colourShifts is not null && demosaicedShifts is not null)
             {
@@ -2579,12 +2585,13 @@ public sealed partial class StackingPipeline(
         {
             var writtenManifestPath = StackManifest.PathFor(masterPath);
             var digestStart = StageTimings.Start();
-            // Digest in parallel: this is a second full read of every frame (~3 GB for 135 subs) and
-            // it is pure I/O plus SHA-256, so it scales with cores rather than adding a serial tail.
+            // The measure pass took them, each while its light's file was still in memory. What it could not read is read here, a full
+            // read of the frame, in parallel.
             var digests = new string[manifestFates.Count];
             Parallel.For(0, manifestFates.Count, new ParallelOptions { CancellationToken = ct }, i =>
             {
-                digests[i] = StackManifest.DigestData(manifestFates[i].Frame.Path);
+                var path = manifestFates[i].Frame.Path;
+                digests[i] = dataDigests.TryGetValue(path, out var taken) ? taken : StackManifest.DigestData(path);
             });
             var manifestEntries = new ManifestFrame[manifestFates.Count];
             for (var i = 0; i < manifestFates.Count; i++)
