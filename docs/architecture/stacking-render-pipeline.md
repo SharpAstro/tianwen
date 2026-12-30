@@ -997,6 +997,10 @@ it, and only these are sorted by; where the median proves to lie elsewhere, all 
 order. So what it remembers from block to block says how soon a fit is done and never what it comes to, and the sky is the plain loop's to the bit (`RobustPlaneTests`, which holds
 that loop).
 
+**A mosaic's three medians are counted, not sorted** (`MosaicMedians`): a float's bits are a whole number in the order of the floats, so one way through the photosites counts them by its first
+18 bits, which says where each colour's middle lies to a five hundredth of its value, and a second way counts the few that lie there by the rest. One thread does it in a quarter of the time that
+three took to sort one colour each, and the medians are `MedianFast`'s to the bit (`MosaicMediansTests`).
+
 The tile strategy still writes a levelled plane, for it reads a cached frame once for every strip, and the two are held together to the byte. Pinned by
 `FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime` (the last frame of each four is ready first, and it alone has a steep patch) and
 `AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore`.
