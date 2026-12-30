@@ -46,14 +46,14 @@ public class RobustPlaneTests
     public void TheMedianLookedForNearby_IsTheMedianWhereverItIsLookedFor()
     {
         var random = new Random(4);
-        for (var n = 1; n < 130; n++)
+        foreach (var n in Enumerable.Range(1, 129).Concat([290, 291, 292, 1003]))
         {
             // Whole numbers from few, so many are equal, and some of them the median.
             float[] values = [.. Enumerable.Range(0, n).Select(_ => n % 3 == 0 ? random.Next(9) : (float)random.NextDouble() * 9f)];
             var median = StatisticsHelper.MedianFast([.. values]);
             foreach (var near in new[] { median, median + 0.4f, median - 0.4f, 0f, 9f, -100f, float.NaN })
             {
-                foreach (var reach in new[] { 0f, 0.5f, 3f, 200f, float.NaN })
+                foreach (var reach in new[] { 0f, 0.05f, 0.5f, 3f, 200f, float.PositiveInfinity, float.NaN })
                 {
                     StatisticsHelper.MedianNear([.. values], near, reach, new float[n]).ShouldBe(median, $"{n} values, looked for {reach} to either side of {near}");
                 }

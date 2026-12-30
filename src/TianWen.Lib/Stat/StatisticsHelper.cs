@@ -2,6 +2,7 @@
 using System.Numerics;
 using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
 namespace TianWen.Lib.Stat;
@@ -328,9 +329,11 @@ public static class StatisticsHelper
 
     /// <summary>
     /// <see cref="MedianFast(Span{float})"/> to the bit, sooner where the median lies within <paramref name="reach"/> of <paramref name="near"/>: one way through the values counts those
-    /// below that and picks out those in it, a tenth of them say, and only these are sorted by. Where the middle ranks prove not to be among them, or either number is NaN, it is
-    /// <see cref="MedianFast(Span{float})"/> itself, so what the caller expects never decides what comes out.
+    /// below that and picks out those in it, a tenth of them say, and the middle one is looked for among these only. Where the middle ranks prove not to be among them, or either number is
+    /// NaN, it is <see cref="MedianFast(Span{float})"/> itself, so what the caller expects never decides what comes out.
     /// </summary>
+    /// <remarks>No branch depends on a value but the last of each round: a processor that guesses which of a few hundred values lie near the median is wrong for nearly all of those that
+    /// do, and that was most of the time. The picked ones are put together four at a time by a table, and the middle one is found by counting (<see cref="OfRank"/>).</remarks>
     /// <param name="values">The values, none of them NaN; may come back in another order.</param>
     /// <param name="near">About where the median lies.</param>
     /// <param name="reach">How far from there to look.</param>
@@ -338,17 +341,21 @@ public static class StatisticsHelper
     internal static float MedianNear(Span<float> values, float near, float reach, Span<float> scratch)
     {
         var (from, to) = (near - reach, near + reach);
-        var (low, high) = (Vector256.Create(from), Vector256.Create(to));
-        int below = 0, inside = 0, i = 0;
-        for (; i <= values.Length - Vector256<float>.Count; i += Vector256<float>.Count)
+        var (low, high) = (Vector128.Create(from), Vector128.Create(to));
+        ref var picked = ref MemoryMarshal.GetReference(scratch[..values.Length]);
+        ref var together = ref MemoryMarshal.GetReference(Together);
+        var under = Vector128<int>.Zero;
+        int inside = 0, i = 0;
+        for (; i <= values.Length - Vector128<float>.Count; i += Vector128<float>.Count)
         {
-            var eight = Vector256.Create<float>(values[i..]);
-            below += BitOperations.PopCount(Vector256.LessThan(eight, low).ExtractMostSignificantBits());
-            for (var hits = (Vector256.GreaterThanOrEqual(eight, low) & Vector256.LessThanOrEqual(eight, high)).ExtractMostSignificantBits(); hits != 0; hits &= hits - 1)
-            {
-                scratch[inside++] = values[i + BitOperations.TrailingZeroCount(hits)];
-            }
+            var four = Vector128.Create<float>(values[i..]);
+            under -= Vector128.LessThan(four, low).AsInt32();
+            var hits = (Vector128.GreaterThanOrEqual(four, low) & Vector128.LessThanOrEqual(four, high)).ExtractMostSignificantBits();
+            // All four are written, and the next four over those that were not picked.
+            Vector128.ShuffleNative(four.AsByte(), Vector128.LoadUnsafe(ref together, hits * 16)).AsSingle().StoreUnsafe(ref picked, (nuint)inside);
+            inside += BitOperations.PopCount(hits);
         }
+        var below = Vector128.Sum(under);
         for (; i < values.Length; i++)
         {
             if (values[i] < from)
@@ -361,29 +368,102 @@ public static class StatisticsHelper
             }
         }
 
-        // The upper of the two middle ranks among those picked out, and the lower one before it.
+        // The upper of the two middle ranks among those picked out.
         var middle = (values.Length / 2) - below;
-        if (middle < 1 || middle >= inside)
+        return middle < 1 || middle >= inside ? MedianFast(values) : OfRank(scratch[..inside], middle, (values.Length & 1) == 0, from, to);
+    }
+
+    /// <summary>
+    /// The value that so many of <paramref name="some"/> lie under, or halfway between it and the one before it: a limit is moved until <paramref name="rank"/> of them lie under it, each time to
+    /// where that many would if they lay evenly. Two or three rounds do for the few that are left of a block's photosites.
+    /// </summary>
+    /// <param name="some">The values, none of them NaN.</param>
+    /// <param name="rank">How many lie under the one that is asked for; 1 at the least.</param>
+    /// <param name="withTheOneBefore">Whether the mean of the two is asked for.</param>
+    /// <param name="from">No value lies under this.</param>
+    /// <param name="to">And none over this.</param>
+    private static float OfRank(ReadOnlySpan<float> some, int rank, bool withTheOneBefore, float from, float to)
+    {
+        var (lowest, highest) = (Vector256.Create(float.NegativeInfinity), Vector256.Create(float.PositiveInfinity));
+        // The last few with nothing beside them, over every limit.
+        Span<float> last = stackalloc float[Vector256<float>.Count];
+        last.Fill(float.PositiveInfinity);
+        var eights = MemoryMarshal.Cast<float, Vector256<float>>(some);
+        some[(eights.Length * Vector256<float>.Count)..].CopyTo(last);
+        var rest = Vector256.Create<float>(last);
+
+        // The limit lies from the one to the other, about so many values lie under each, and with every round they come closer together.
+        var (lowAt, highAt, lowCount, highCount) = (from, to, 0, some.Length);
+        while (true)
         {
-            return MedianFast(values);
-        }
-        var picked = scratch[..inside];
-        QuickSelect(picked, middle);
-        var upper = picked[middle];
-        if ((values.Length & 1) == 1)
-        {
-            return upper;
-        }
-        var lower = picked[0];
-        foreach (var value in picked[1..middle])
-        {
-            if (value > lower)
+            var limit = Math.Clamp(lowAt + ((highAt - lowAt) * (rank - lowCount + 0.5f) / (highCount - lowCount + 1)), lowAt, highAt);
+            var bar = Vector256.Create(limit);
+            var isUnder = Vector256.LessThan(rest, bar);
+            var count = -isUnder.AsInt32();
+            var under = Vector256.ConditionalSelect(isUnder, rest, lowest);
+            var over = Vector256.ConditionalSelect(isUnder, highest, rest);
+            foreach (var eight in eights)
             {
-                lower = value;
+                isUnder = Vector256.LessThan(eight, bar);
+                count -= isUnder.AsInt32();
+                under = Vector256.MaxNative(under, Vector256.ConditionalSelect(isUnder, eight, lowest));
+                over = Vector256.MinNative(over, Vector256.ConditionalSelect(isUnder, highest, eight));
+            }
+            var number = Vector256.Sum(count);
+            if (number == rank)
+            {
+                return withTheOneBefore ? (Most(under) + Least(over)) * 0.5f : Least(over);
+            }
+            // One more under it at the least, with all that are like that one; or one fewer.
+            var next = number < rank ? Least(over) : Most(under);
+            if (number < rank)
+            {
+                (lowAt, lowCount) = (MathF.BitIncrement(next), number + 1);
+            }
+            else
+            {
+                (highAt, highCount) = (next, number - 1);
+            }
+            if (lowAt > highAt)
+            {
+                // Those between the two are all alike, and both ranks are among them.
+                return next;
             }
         }
-        return (lower + upper) * 0.5f;
+
+        static float Most(Vector256<float> eight)
+        {
+            var four = Vector128.MaxNative(eight.GetLower(), eight.GetUpper());
+            return MathF.Max(MathF.Max(four[0], four[1]), MathF.Max(four[2], four[3]));
+        }
+
+        static float Least(Vector256<float> eight)
+        {
+            var four = Vector128.MinNative(eight.GetLower(), eight.GetUpper());
+            return MathF.Min(MathF.Min(four[0], four[1]), MathF.Min(four[2], four[3]));
+        }
     }
+
+    // For each of the 16 ways that four values can be asked for or not, where the bytes of those that are come from, one value after the other; what follows them is not read.
+    private static ReadOnlySpan<byte> Together =>
+    [
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0, 0, 0, 0,
+        8, 9, 10, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 8, 9, 10, 11, 0, 0, 0, 0, 0, 0, 0, 0,
+        4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 0, 0, 0,
+        12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0,
+        4, 5, 6, 7, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 0, 0, 0, 0,
+        8, 9, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0,
+        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0, 0, 0, 0,
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    ];
 
     /// <summary>
     /// <see cref="MedianAndMad(Span{float})"/> to the bit, and the values are still there after it: looked for near <paramref name="median"/> and <paramref name="mad"/>
