@@ -166,6 +166,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         Path.GetFileName(result.MasterFitsPath.ShouldNotBeNull()).ShouldStartWith("master_mosaic_");
         log.Messages.ShouldContain(static line => line.Contains("lie so far from the others"));
         log.Messages.ShouldContain(static line => line.Contains("(HD 72127) is left out: a stack needs two lights"));
+        log.Messages.Count(static line => line.Contains("SKIP (no place in the mosaic: ") && line.Contains(" stars did not match any panel of the mosaic")).ShouldBe(2);
         var fates = (await StackManifest.TryReadAsync(StackManifest.PathFor(result.MasterFitsPath), ct)).ShouldNotBeNull().Frames.CountBy(static frame => frame.Fate).ToDictionary();
         fates.ShouldBe(new Dictionary<FrameFate, int> { [FrameFate.Matched] = 6, [FrameFate.SkippedAloneInItsPanel] = 1, [FrameFate.SkippedNoQuadFit] = 2 }, ignoreOrder: true);
     }

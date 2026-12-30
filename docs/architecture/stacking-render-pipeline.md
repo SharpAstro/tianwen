@@ -157,7 +157,8 @@ one of the two, a tenth of the stars false) so many were placed, by the first tr
   the workbench's Align, a dataset's pairs of nights). They were left where the shapes put them. Of 9,000 made-up pairs with 60
   to 500 stars that placed 7,012, 215 of them more than a pixel off at their worst corner, 55 more than five, one 3,178. Fitted
   to all of their stars 6,989 are placed, 22 of them more than a pixel off and none more than 1.4, and with 500 stars the middle
-  one lies 0.08 to 0.12 px off instead of 0.13 to 0.18. A master of another scale finds no match at all, as ever: the matcher
+  one lies 0.08 to 0.12 px off instead of 0.13 to 0.18. Those figures are of that sweep of 9,000, which is not in the tree. The pairs a test holds are others
+  (`MasterAlignmentTests.AMasterLiesWhereAllOfItsStarsSay`: 700 of them, 600 with 150 stars), and the worst of its 150-star ones are 2.24 and 1.73 px off. A master of another scale finds no match at all, as ever: the matcher
   compares the longest side of a shape in pixels.
 
 Pinned by `RegisterLoopLittleInCommonTests`, which has pairs that the first try alone misplaced, by
