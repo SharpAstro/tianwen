@@ -7,6 +7,8 @@
 // The card gives the processor's sums TO THE BIT, and that only because every operation here is exactly rounded on both: adding, subtracting, multiplying, floor, ceil, min, max and comparing. A
 // division or a root is not on a graphics card, so there is none.
 //
+// DrizzleLanes.cs says the same once more, for many photosites at once on the processor. A change here is a change there.
+//
 // product(a, b) is a * b, rounded before anything is added to it. A graphics card works out a * b + c with one rounding instead of two where its driver sees them, which is another last digit, and
 // NVIDIA's does so even where the shader forbids it. So EVERY PRODUCT THAT SOMETHING IS ADDED TO OR TAKEN FROM IS WRITTEN AS product(a, b), here and in the shaders around it.
 using System.Runtime.CompilerServices;
