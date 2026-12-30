@@ -385,6 +385,26 @@ public static class StatisticsHelper
         return (lower + upper) * 0.5f;
     }
 
+    /// <summary>
+    /// <see cref="MedianAndMad(Span{float})"/> to the bit, and the values are still there after it: looked for near <paramref name="median"/> and <paramref name="mad"/>
+    /// (<see cref="MedianNear"/>), <paramref name="reach"/> robust sigmas to either side. NaN for either, where nobody knows.
+    /// </summary>
+    /// <param name="values">The values, none of them NaN; may come back in another order.</param>
+    /// <param name="median">About where their median lies.</param>
+    /// <param name="mad">About how far from it half of them lie.</param>
+    /// <param name="reach">How far from there to look.</param>
+    /// <param name="scratch">At least twice as long as <paramref name="values"/>; overwritten.</param>
+    internal static (float Median, float Mad) MedianAndMadNear(Span<float> values, float median, float mad, float reach, Span<float> scratch)
+    {
+        var deviations = scratch[..values.Length];
+        var picked = scratch.Slice(values.Length, values.Length);
+        median = MedianNear(values, median, reach * MAD_TO_SD * mad, picked);
+        values.CopyTo(deviations);
+        AbsoluteDeviationsInPlace(deviations, median);
+        // The deviations lie closer together than the values do, two of them for each one.
+        return (median, MedianNear(deviations, mad, 0.6f * reach * mad, picked));
+    }
+
     /// <summary>The robust sigma of values that lie <paramref name="deviations"/> from their median, half of them within <paramref name="mad"/> (<see cref="RobustSigma"/>).</summary>
     private static double SigmaOf(ReadOnlySpan<float> deviations, float mad)
     {
