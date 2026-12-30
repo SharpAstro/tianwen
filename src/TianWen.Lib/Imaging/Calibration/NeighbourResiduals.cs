@@ -131,50 +131,51 @@ internal static class NeighbourResiduals
     /// <summary>
     /// The votes of a row's photosites, from <paramref name="step"/> in from either end: for an outlier that stands ALONE among the residuals beside it (<see cref="BadPixelAccumulator.Beside"/>).
     /// </summary>
-    /// <param name="z">The residuals of the frame, row by row.</param>
-    /// <param name="width">How many a row has.</param>
-    /// <param name="y">The row, neither the first nor the last.</param>
+    /// <param name="above">The residuals of the row above.</param>
+    /// <param name="here">Those of the row itself.</param>
+    /// <param name="below">Those of the row below.</param>
     /// <param name="step">How far apart photosites of one subplane lie.</param>
     /// <param name="bars">The bar of each block of <see cref="BadPixelAccumulator.GrainBlock"/> columns.</param>
     /// <param name="even">Of the photosites in even columns, the grain's own bar and what a strong outlier lies off at the least.</param>
     /// <param name="odd">The same of those in odd columns.</param>
     /// <param name="strong">Takes the strong votes, a bit a photosite.</param>
     /// <param name="weak">Takes the weak ones.</param>
-    public static void VotesOfRow(ReadOnlySpan<float> z, int width, int y, int step, ReadOnlySpan<float> bars, (float Bar, float Delta) even, (float Bar, float Delta) odd, Span<ulong> strong, Span<ulong> weak)
+    public static void VotesOfRow(
+        ReadOnlySpan<float> above, ReadOnlySpan<float> here, ReadOnlySpan<float> below, int step, ReadOnlySpan<float> bars, (float Bar, float Delta) even, (float Bar, float Delta) odd, Span<ulong> strong, Span<ulong> weak)
     {
-        var row = y * width;
-        var end = width - step;
+        var end = here.Length - step;
         var x = step;
         if (Vector128.IsHardwareAccelerated)
         {
             // Eight from a multiple of eight on, for so they are of one block, and of one word of the votes.
             for (; x < end && x % Vector256<float>.Count != 0; x++)
             {
-                VoteOf(z, width, row, x, bars[x / BadPixelAccumulator.GrainBlock], (x & 1) == 0 ? even : odd, strong, weak);
+                VoteOf(above, here, below, x, bars[x / BadPixelAccumulator.GrainBlock], (x & 1) == 0 ? even : odd, strong, weak);
             }
             var ownBar = InTurn(even.Bar, odd.Bar);
             var delta = InTurn(even.Delta, odd.Delta);
-            ref var first = ref MemoryMarshal.GetReference(z);
+            ref var a = ref MemoryMarshal.GetReference(above);
+            ref var h = ref MemoryMarshal.GetReference(here);
+            ref var b = ref MemoryMarshal.GetReference(below);
             for (; x + Vector256<float>.Count <= end; x += Vector256<float>.Count)
             {
-                var at = (nuint)(row + x);
+                var at = (nuint)x;
                 var bar = Vector256.Create(bars[x / BadPixelAccumulator.GrainBlock]);
-                var off = Vector256.Abs(Vector256.LoadUnsafe(ref first, at));
+                var off = Vector256.Abs(Vector256.LoadUnsafe(ref h, at));
                 var standsOut = Vector256.GreaterThan(off, bar);
                 if (standsOut == Vector256<float>.Zero)
                 {
                     continue;
                 }
                 var missing = Vector256<float>.Zero;
-                var (above, below) = (at - (nuint)width, at + (nuint)width);
-                var n0 = Number(Vector256.LoadUnsafe(ref first, above - 1), ref missing);
-                var n1 = Number(Vector256.LoadUnsafe(ref first, above), ref missing);
-                var n2 = Number(Vector256.LoadUnsafe(ref first, above + 1), ref missing);
-                var n3 = Number(Vector256.LoadUnsafe(ref first, at - 1), ref missing);
-                var n4 = Number(Vector256.LoadUnsafe(ref first, at + 1), ref missing);
-                var n5 = Number(Vector256.LoadUnsafe(ref first, below - 1), ref missing);
-                var n6 = Number(Vector256.LoadUnsafe(ref first, below), ref missing);
-                var n7 = Number(Vector256.LoadUnsafe(ref first, below + 1), ref missing);
+                var n0 = Number(Vector256.LoadUnsafe(ref a, at - 1), ref missing);
+                var n1 = Number(Vector256.LoadUnsafe(ref a, at), ref missing);
+                var n2 = Number(Vector256.LoadUnsafe(ref a, at + 1), ref missing);
+                var n3 = Number(Vector256.LoadUnsafe(ref h, at - 1), ref missing);
+                var n4 = Number(Vector256.LoadUnsafe(ref h, at + 1), ref missing);
+                var n5 = Number(Vector256.LoadUnsafe(ref b, at - 1), ref missing);
+                var n6 = Number(Vector256.LoadUnsafe(ref b, at), ref missing);
+                var n7 = Number(Vector256.LoadUnsafe(ref b, at + 1), ref missing);
                 var besideOff = MiddleOf(Vector256.Abs(n0), Vector256.Abs(n1), Vector256.Abs(n2), Vector256.Abs(n3), Vector256.Abs(n4), Vector256.Abs(n5), Vector256.Abs(n6), Vector256.Abs(n7));
                 var alone = standsOut & Vector256.LessThanOrEqual(besideOff, Vector256.MaxNative(bar, Vector256.Create(BadPixelAccumulator.LitShare) * off));
                 if (alone == Vector256<float>.Zero)
@@ -190,7 +191,7 @@ internal static class NeighbourResiduals
         }
         for (; x < end; x++)
         {
-            VoteOf(z, width, row, x, bars[x / BadPixelAccumulator.GrainBlock], (x & 1) == 0 ? even : odd, strong, weak);
+            VoteOf(above, here, below, x, bars[x / BadPixelAccumulator.GrainBlock], (x & 1) == 0 ? even : odd, strong, weak);
         }
 
         // A neighbour that has no residual counts as one of 0, and is remembered.
@@ -204,14 +205,15 @@ internal static class NeighbourResiduals
     }
 
     /// <summary>One photosite's votes, by sorting what stands beside it.</summary>
-    internal static void VoteOf(ReadOnlySpan<float> z, int width, int row, int x, float bar, (float Bar, float Delta) own, Span<ulong> strong, Span<ulong> weak)
+    internal static void VoteOf(
+        ReadOnlySpan<float> above, ReadOnlySpan<float> here, ReadOnlySpan<float> below, int x, float bar, (float Bar, float Delta) own, Span<ulong> strong, Span<ulong> weak)
     {
-        var off = MathF.Abs(z[row + x]);
+        var off = MathF.Abs(here[x]);
         if (!(off > bar))
         {
             return;
         }
-        var beside = BadPixelAccumulator.Beside(z, row + x, width, stackalloc float[8]);
+        var beside = BadPixelAccumulator.Beside(above, here, below, x, stackalloc float[8]);
         if (beside.Off > MathF.Max(bar, BadPixelAccumulator.LitShare * off))
         {
             return;

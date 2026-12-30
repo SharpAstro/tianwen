@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Stat;
@@ -158,17 +159,17 @@ namespace TianWen.Lib.Imaging.Calibration
         /// </remarks>
         internal const int GrainBlock = 32;
 
-        private const float GrainCounts = 1.3f;
+        internal const float GrainCounts = 1.3f;
 
         // A block whose middle residual lies off by no more than this has a grain of no more than 0.99 times GrainCounts.
-        private const float QuietOff = 0.99f * GrainCounts / (GaussianFactor * WeakOutlierSigma);
+        internal const float QuietOff = 0.99f * GrainCounts / (GaussianFactor * WeakOutlierSigma);
 
         /// <summary>Stride (in subplane units) of the sample the per-subplane MAD is estimated
         /// from, mirroring <see cref="BadPixelDetection"/>'s strided estimation.</summary>
         private const int StatStride = 8;
 
         /// <summary>Conventional MAD-to-Gaussian-sigma factor (see <see cref="BadPixelDetection"/>).</summary>
-        private const float GaussianFactor = 1.4826f;
+        internal const float GaussianFactor = 1.4826f;
 
         private readonly float _outlierSigma = outlierSigma;
         private ushort[]? _counts;
@@ -259,108 +260,25 @@ namespace TianWen.Lib.Imaging.Calibration
             // of the scene) and share nothing but the sensor.
             var deltas = new float[step * step];
             var grains = new SubplaneGrain[step * step];
-            for (var sy = 0; sy < step; sy++)
+            ParallelFor.Run(grains.Length, subplane =>
             {
-                for (var sx = 0; sx < step; sx++)
-                {
-                    var mad = SubplaneStridedMad(data, sx, sy, step, w, h);
-                    var grain = SubplaneStridedGrain(data, sx, sy, step, w, h);
-                    if (!(mad > 0f) || !(grain.Bar > 0f))
-                    {
-                        // No usable noise scale on some subplane (uniform synthetic input); a
-                        // frame we cannot judge must not vote.
-                        return new BadPixelVotes(w, h, Outliers: null);
-                    }
-                    deltas[sy * step + sx] = outlierSigma * GaussianFactor * mad;
-                    grains[sy * step + sx] = grain;
-                }
+                var (sy, sx) = (subplane / step, subplane % step);
+                deltas[subplane] = outlierSigma * GaussianFactor * SubplaneStridedMad(data, sx, sy, step, w, h);
+                grains[subplane] = SubplaneStridedGrain(data, sx, sy, step, w, h);
+            });
+            if (Array.Exists(deltas, static delta => !(delta > 0f)) || Array.Exists(grains, static grain => !(grain.Bar > 0f)))
+            {
+                // No usable noise scale on some subplane (uniform synthetic input); a
+                // frame we cannot judge must not vote.
+                return new BadPixelVotes(w, h, Outliers: null);
             }
 
             var strong = new BitMatrix(h, w);
             var weak = new BitMatrix(h, w);
             // Each pixel's residual from its same-subplane neighbours' median, in units of its subplane's weak bar at that
-            // light (so past 1 is a weak outlier), kept for the second pass, which reads a pixel's IMMEDIATE neighbours.
-            using var residuals = ScratchMemory.Rent<float>(w * h);
-            residuals.AsSpan().Fill(float.NaN);
-            // Each row of the votes has words of its own, so the per-row writes never race. The border of
-            // `step` px has no full neighbourhood and never votes (and so is never flagged).
-            Parallel.For(step, h - step, y =>
-            {
-                var rowSub = (y % step) * step;
-                if (NeighbourResiduals.OfRow(Row(y - step), Row(y), Row(y + step), step, grains[rowSub], grains[rowSub + step - 1], residuals.AsSpan().Slice(y * w, w)))
-                {
-                    // A non-finite pixel is unusable by definition and counts as an outlier.
-                    var row = Row(y);
-                    for (var x = step; x < w - step; x++)
-                    {
-                        if (!float.IsFinite(row[x]))
-                        {
-                            strong[y, x] = true;
-                            weak[y, x] = true;
-                        }
-                    }
-                }
-            });
-            // Second pass, with each bar raised by the grain round the photosite (GrainBlock): an outlier votes where it stands ALONE in this
-            // frame (see Beside), a strong one for both.
-            var raised = GrainOverTheFrames(residuals, w, h);
-            var across = (w + GrainBlock - 1) / GrainBlock;
-            Parallel.For(step, h - step, y =>
-            {
-                var (even, odd) = ((y % step) * step, ((y % step) * step) + step - 1);
-                NeighbourResiduals.VotesOfRow(residuals.AsSpan(), w, y, step, raised.AsSpan(y / GrainBlock * across, across),
-                    (grains[even].Bar, deltas[even]), (grains[odd].Bar, deltas[odd]), strong.RowWords(y), weak.RowWords(y));
-            });
+            // light (so past 1 is a weak outlier), and then the votes, which read a pixel's IMMEDIATE neighbours.
+            new VotingBands(data, step, grains, deltas, strong, weak).Cast();
             return new BadPixelVotes(w, h, (strong, weak));
-
-            ReadOnlySpan<float> Row(int y) => MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], w);
-        }
-
-        // By block of the frame, how many times the frame's own the grain is, of the block and of those round it the greatest; 1 where it is about the frame's. The
-        // residuals are in weak bars, so dark sky's middle one stands at 1 / (1.4826 * WeakOutlierSigma), on every lattice of a mosaic alike.
-        private static float[] GrainOverTheFrames(ScratchMemory<float> residuals, int w, int h)
-        {
-            var (across, down) = ((w + GrainBlock - 1) / GrainBlock, (h + GrainBlock - 1) / GrainBlock);
-            var own = new float[across * down];
-            Parallel.For(0, down, by =>
-            {
-                ReadOnlySpan<float> z = residuals.AsSpan();
-                Span<float> some = stackalloc float[GrainBlock * GrainBlock];
-                for (var bx = 0; bx < across; bx++)
-                {
-                    // Nearly every block is as quiet as the frame, and a count says so: where more than half of its residuals lie under a bar just below the one that
-                    // counts, their middle one does too, and how far below makes no difference.
-                    var (count, quiet) = (0, 0);
-                    for (var y = by * GrainBlock; y < Math.Min(h, (by + 1) * GrainBlock); y++)
-                    {
-                        foreach (var v in z.Slice((y * w) + (bx * GrainBlock), Math.Min(w - (bx * GrainBlock), GrainBlock)))
-                        {
-                            var off = MathF.Abs(v);
-                            some[count] = off;
-                            count += off < float.PositiveInfinity ? 1 : 0;
-                            quiet += off <= QuietOff ? 1 : 0;
-                        }
-                    }
-                    own[(by * across) + bx] = count == 0 || quiet > count / 2 ? 0f : StatisticsHelper.MedianFast(some[..count]) * GaussianFactor * WeakOutlierSigma;
-                }
-            });
-            var raised = new float[own.Length];
-            for (var by = 0; by < down; by++)
-            {
-                for (var bx = 0; bx < across; bx++)
-                {
-                    var most = 0f;
-                    for (var y = Math.Max(0, by - 1); y <= Math.Min(down - 1, by + 1); y++)
-                    {
-                        for (var x = Math.Max(0, bx - 1); x <= Math.Min(across - 1, bx + 1); x++)
-                        {
-                            most = MathF.Max(most, own[(y * across) + x]);
-                        }
-                    }
-                    raised[(by * across) + bx] = most > GrainCounts ? most : 1f;
-                }
-            }
-            return raised;
         }
 
         /// <summary>
@@ -389,16 +307,16 @@ namespace TianWen.Lib.Imaging.Calibration
         /// neighbours that lie far off both ways, so their middle one says nothing, and passed the weak vote's guard too. The two maps of that night and of Orion's in two clumps (2022-12-03) held 8,424 and
         /// 4,506 photosites, 4,942 and 768 of them known to the night's own dark; with bars that grow with the grain and this guard they hold 4,290 and 762, and the dark knows 4,236 and 744 of them.</para>
         /// </remarks>
-        internal static (float Middle, float Off) Beside(ReadOnlySpan<float> z, int index, int w, Span<float> n)
+        internal static (float Middle, float Off) Beside(ReadOnlySpan<float> above, ReadOnlySpan<float> here, ReadOnlySpan<float> below, int x, Span<float> n)
         {
-            n[0] = z[index - w - 1];
-            n[1] = z[index - w];
-            n[2] = z[index - w + 1];
-            n[3] = z[index - 1];
-            n[4] = z[index + 1];
-            n[5] = z[index + w - 1];
-            n[6] = z[index + w];
-            n[7] = z[index + w + 1];
+            n[0] = above[x - 1];
+            n[1] = above[x];
+            n[2] = above[x + 1];
+            n[3] = here[x - 1];
+            n[4] = here[x + 1];
+            n[5] = below[x - 1];
+            n[6] = below[x];
+            n[7] = below[x + 1];
             var middle = 0f;
             foreach (ref var v in n)
             {
@@ -623,45 +541,21 @@ namespace TianWen.Lib.Imaging.Calibration
         /// </summary>
         private static float SubplaneStridedMad(float[,] data, int sx, int sy, int step, int w, int h)
         {
-            var strideY = step * StatStride;
-            var strideX = step * StatStride;
-            var capacity = ((h - sy + strideY - 1) / strideY) * ((w - sx + strideX - 1) / strideX);
-            var sample = new float[capacity];
+            var stride = step * StatStride;
+            var capacity = ((h - sy + stride - 1) / stride) * ((w - sx + stride - 1) / stride);
+            using var rented = ArrayPoolHelper.Rent<float>(2 * capacity);
+            var sample = rented.AsSpan(0, capacity);
             var n = 0;
-            for (var y = sy; y < h; y += strideY)
+            for (var y = sy; y < h; y += stride)
             {
-                for (var x = sx; x < w; x += strideX)
+                var row = MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], w);
+                for (var x = sx; x < w; x += stride)
                 {
-                    var v = data[y, x];
-                    if (float.IsFinite(v))
-                    {
-                        sample[n++] = v;
-                    }
+                    sample[n] = row[x];
+                    n += float.IsFinite(row[x]) ? 1 : 0;
                 }
             }
-            if (n == 0)
-            {
-                return 0f;
-            }
-            var median = StatisticsHelper.NthSmallest(sample.AsSpan(0, n), n / 2);
-            for (var i = 0; i < n; i++)
-            {
-                sample[i] = MathF.Abs(sample[i] - median);
-            }
-            var mad = StatisticsHelper.NthSmallest(sample.AsSpan(0, n), n / 2);
-            if (mad > 0f)
-            {
-                return mad;
-            }
-            Array.Sort(sample, 0, n);
-            // Quantized data can collapse the MAD to exactly 0 (see BadPixelDetection's identical
-            // fallback); anchor to the median of the non-zero deviation tail instead.
-            var firstNonZero = 0;
-            while (firstNonZero < n && sample[firstNonZero] <= 0f)
-            {
-                firstNonZero++;
-            }
-            return firstNonZero >= n ? 0f : sample[firstNonZero + (n - firstNonZero) / 2];
+            return SpreadOf(sample[..n], rented.AsSpan(capacity, capacity));
         }
 
         /// <summary>
@@ -672,63 +566,106 @@ namespace TianWen.Lib.Imaging.Calibration
         /// </summary>
         private static SubplaneGrain SubplaneStridedGrain(float[,] data, int sx, int sy, int step, int w, int h)
         {
-            var strideY = step * StatStride;
-            var strideX = step * StatStride;
+            var stride = step * StatStride;
             var y0 = sy + step;
             var x0 = sx + step;
             if (y0 >= h - step || x0 >= w - step)
             {
                 return default;
             }
-            var capacity = ((h - step - y0 + strideY - 1) / strideY) * ((w - step - x0 + strideX - 1) / strideX);
-            var off = new float[capacity];
-            var light = new float[capacity];
+            var capacity = ((h - step - y0 + stride - 1) / stride) * ((w - step - x0 + stride - 1) / stride);
+            using var rented = ArrayPoolHelper.Rent<float>(3 * capacity);
+            var off = rented.AsSpan(0, capacity);
+            var light = rented.AsSpan(capacity, capacity);
+            var scratch = rented.AsSpan(2 * capacity, capacity);
             var count = 0;
             Span<float> n = stackalloc float[8];
-            for (var y = y0; y < h - step; y += strideY)
+            for (var y = y0; y < h - step; y += stride)
             {
-                for (var x = x0; x < w - step; x += strideX)
+                var above = Row(y - step);
+                var here = Row(y);
+                var below = Row(y + step);
+                for (var x = x0; x < w - step;)
                 {
-                    n[0] = data[y - step, x - step];
-                    n[1] = data[y - step, x];
-                    n[2] = data[y - step, x + step];
-                    n[3] = data[y, x - step];
-                    n[4] = data[y, x + step];
-                    n[5] = data[y + step, x - step];
-                    n[6] = data[y + step, x];
-                    n[7] = data[y + step, x + step];
+                    if (Vector128.IsHardwareAccelerated && x + (7 * stride) < w - step)
+                    {
+                        var v = Eight(here, x);
+                        var (n0, n1, n2) = (Eight(above, x - step), Eight(above, x), Eight(above, x + step));
+                        var (n3, n4) = (Eight(here, x - step), Eight(here, x + step));
+                        var (n5, n6, n7) = (Eight(below, x - step), Eight(below, x), Eight(below, x + step));
+                        // The sum of the nine is a finite number unless one of them is not, and less itself it is 0 then.
+                        var sum = v + n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7;
+                        if (sum - sum == Vector256<float>.Zero)
+                        {
+                            var levels = NeighbourResiduals.MiddleOf(n0, n1, n2, n3, n4, n5, n6, n7);
+                            (v - levels).CopyTo(off[count..]);
+                            levels.CopyTo(light[count..]);
+                            (count, x) = (count + Vector256<float>.Count, x + (Vector256<float>.Count * stride));
+                            continue;
+                        }
+                    }
+                    n[0] = above[x - step];
+                    n[1] = above[x];
+                    n[2] = above[x + step];
+                    n[3] = here[x - step];
+                    n[4] = here[x + step];
+                    n[5] = below[x - step];
+                    n[6] = below[x];
+                    n[7] = below[x + step];
                     n.Sort();
                     var level = 0.5f * (n[3] + n[4]);
-                    if (float.IsFinite(data[y, x] - level))
+                    if (float.IsFinite(here[x] - level))
                     {
-                        (off[count], light[count++]) = (data[y, x] - level, level);
+                        (off[count], light[count++]) = (here[x] - level, level);
                     }
+                    x += stride;
                 }
             }
             if (count == 0)
             {
                 return default;
             }
-            var residuals = off.AsSpan(0, count);
-            light.AsSpan(0, count).Sort(residuals);   // by the light, each residual with its own
-            var (darkLevel, perLevel) = GrowthWithLight(residuals, light.AsSpan(0, count));
-            return new SubplaneGrain(WeakOutlierSigma * GaussianFactor * SpreadOf(residuals), darkLevel, perLevel);
+            off = off[..count];
+            light = light[..count];
+            var bar = WeakOutlierSigma * GaussianFactor * SpreadOf(off, scratch);
+            var (darkLevel, perLevel) = GrowthWithLight(off, light, scratch);
+            return new SubplaneGrain(bar, darkLevel, perLevel);
+
+            ReadOnlySpan<float> Row(int y) => MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], w);
+
+            Vector256<float> Eight(ReadOnlySpan<float> row, int x) => Vector256.Create(
+                row[x], row[x + stride], row[x + (2 * stride)], row[x + (3 * stride)], row[x + (4 * stride)], row[x + (5 * stride)], row[x + (6 * stride)], row[x + (7 * stride)]);
         }
 
         // Where the grain starts to grow and by how much of its dark sky's variance per unit of light, the residuals in the order of their light: the brighter half in parts of
         // a tenth of the frame down to a 500th, each part's variance and light against the dark half's, a least-squares line through that point; each part counts by its photosites
         // over its own variance squared, which is how well it knows its variance. No growth where the sample is too small to say.
-        private static (float DarkLevel, float PerLevel) GrowthWithLight(ReadOnlySpan<float> off, ReadOnlySpan<float> light)
+        private static (float DarkLevel, float PerLevel) GrowthWithLight(Span<float> itsOff, Span<float> itsLight, Span<float> scratch)
         {
             const int LeastInAPart = 30;
             ReadOnlySpan<double> parts = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99, 0.995, 0.998, 1.0];
-            var half = off.Length / 2;
+            var half = itsOff.Length / 2;
             if (half < LeastInAPart)
             {
                 return (0f, 0f);
             }
+            using var rented = ArrayPoolHelper.Rent<float>(2 * itsOff.Length);
+            var off = rented.AsSpan(0, itsOff.Length);
+            var light = rented.AsSpan(itsOff.Length, itsOff.Length);
+            StatisticsHelper.InOrder(itsLight, itsOff, light, off);
+            foreach (var part in parts)
+            {
+                // Whole numbers have many of one light, and where a part ends among those, which of them it still holds is as the plain sort puts them.
+                if ((int)(part * light.Length) is var end && end < light.Length && light[end - 1] == light[end])
+                {
+                    itsLight.Sort(itsOff);
+                    off = itsOff;
+                    light = itsLight;
+                    break;
+                }
+            }
             var darkLevel = light[half / 2];
-            var dark = SpreadOf(off[..half]);
+            var dark = SpreadOf(off[..half], scratch);
             if (!(dark > 0f))
             {
                 return (darkLevel, 0f);
@@ -741,7 +678,7 @@ namespace TianWen.Lib.Imaging.Calibration
                 {
                     continue;
                 }
-                var spread = SpreadOf(off[from..to]) / dark;
+                var spread = SpreadOf(off[from..to], scratch) / dark;
                 var variance = Math.Max(spread * spread, 1e-6);
                 var above = (double)light[(from + to) / 2] - darkLevel;
                 var weight = (to - from) / (variance * variance);
@@ -751,21 +688,27 @@ namespace TianWen.Lib.Imaging.Calibration
             return (darkLevel, square > 0 ? (float)Math.Max(0.0, along / square) : 0f);
         }
 
-        // The median absolute deviation of residuals, from the smallest non-zero ones' middle where quantized data puts it at 0 (see SubplaneStridedMad). Works on a copy.
-        private static float SpreadOf(ReadOnlySpan<float> residuals)
+        // The median absolute deviation, from the smallest non-zero ones' middle where quantized data can collapse it to exactly 0 (see BadPixelDetection's identical
+        // fallback). 0 where there is none.
+        private static float SpreadOf(ReadOnlySpan<float> residuals, Span<float> scratch)
         {
-            var sample = residuals.ToArray();
-            var median = StatisticsHelper.NthSmallest(sample, sample.Length / 2);
-            for (var i = 0; i < sample.Length; i++)
+            if (residuals.IsEmpty)
             {
-                sample[i] = MathF.Abs(sample[i] - median);
+                return 0f;
             }
-            if (StatisticsHelper.NthSmallest(sample, sample.Length / 2) is > 0f and var mad)
+            var sample = scratch[..residuals.Length];
+            residuals.CopyTo(sample);
+            if (StatisticsHelper.UpperMedianAndMad(sample).Mad is > 0f and var mad)
             {
                 return mad;
             }
-            var above = Array.FindAll(sample, static v => v > 0f);
-            return above.Length == 0 ? 0f : StatisticsHelper.NthSmallest(above, above.Length / 2);
+            var above = 0;
+            foreach (var value in sample)
+            {
+                sample[above] = value;
+                above += value > 0f ? 1 : 0;
+            }
+            return above == 0 ? 0f : StatisticsHelper.NthSmallest(sample[..above], above / 2);
         }
     }
 
