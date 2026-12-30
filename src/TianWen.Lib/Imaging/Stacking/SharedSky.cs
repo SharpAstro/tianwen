@@ -77,12 +77,12 @@ internal static class SharedSky
             {
                 return;
             }
-            var (left, slope) = (over.LeftOf(f, null, part), over.SlopeOf(f, part));
-            if (slope is not null && over.LeftOf(f, slope, part) is var less && less < 0.5 * left)
+            var (rest, slope) = (over.LeftOf(f, null, part), over.SlopeOf(f, part));
+            if (slope is not null && over.LeftOf(f, slope, part) is var less && less < 0.5 * rest)
             {
-                (slopes[f], left) = (slope, less);
+                (slopes[f], rest) = (slope, less);
             }
-            counts[f] = WithoutAPart * (left > ordinary ? ordinary / left * (ordinary / left) : 1.0);
+            counts[f] = WithoutAPart * (rest > ordinary ? ordinary / rest * (ordinary / rest) : 1.0);
         });
 
         // For every block that not all of them read the nearest that they did, and for each of those what lies about it.
