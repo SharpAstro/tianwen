@@ -26,7 +26,7 @@ void main() {
             int place = ((y & 1) << 1) | (x & 1);
             int c = colourOf(place);
             precise float v = levelled(value, f.subtract[place], f.multiply[place], skyAt(place, px, py));
-            precise float area = dx * dy;
+            precise float area = product(dx, dy);
             precise float weighted = product(v, area);
             total[c].x += weighted;
             total[c].y += area;

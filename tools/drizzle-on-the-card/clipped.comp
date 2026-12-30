@@ -23,7 +23,7 @@ void main() {
             int place = ((y & 1) << 1) | (x & 1);
             int c = colourOf(place);
             float v = levelled(value, f.subtract[place], f.multiply[place], skyAt(place, px, py));
-            float area = dx * dy;
+            float area = product(dx, dy);
             int plane = c * f.canvasW * f.canvasH + cell;
             int from = 3 * plane;
             all++;
