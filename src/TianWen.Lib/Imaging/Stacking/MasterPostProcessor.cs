@@ -250,84 +250,69 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
 
         // 2) Write the master FITS with WCS baked into the headers, and beside it the defect mask
         //    this integration applied, which nothing kept before. The autocrop FITS and its maps are written at the same time.
-        var cropFitsPath = WithSuffix(masterPath, "_autocrop");
-        Exception? cropFailure = null;
-        ParallelFor.Run(croppedResult is null ? 1 : 2, i =>
+        //    A preview reads the master in memory and changes nothing of it, so the files are written beside it. An enhance takes the
+        //    memory for itself, and hours on some computers: they are on the disk before it starts.
+        var writing = WriteFilesAsync(masterPath, result, solvedWcs, croppedResult, croppedWcs, autocropRect, strategy, alignment, badPixelMask);
+        if (enhance)
         {
-            if (i == 0)
-            {
-                IntegrationFitsWriter.Write(masterPath, result, solvedWcs, strategy, alignment: alignment, badPixelMask: badPixelMask, logger: logger);
-            }
-            else if (croppedResult is { } cropped)
-            {
-                try
-                {
-                    IntegrationFitsWriter.Write(cropFitsPath, cropped, croppedWcs, strategy, alignment: alignment?.ForCrop(autocropRect.X, autocropRect.Y), logger: logger);
-                }
-                catch (Exception ex)
-                {
-                    // The master itself is what the run is for, and it stands without its crop.
-                    cropFailure = ex;
-                }
-            }
-        });
-        logger.LogInformation("  wrote {Path}{Wcs}", masterPath, solvedWcs is null ? "" : " (WCS embedded)");
-        if (cropFailure is not null)
-        {
-            logger.LogWarning("  [autocrop] failed: {Type}: {Msg}", cropFailure.GetType().Name, cropFailure.Message);
-        }
-        else if (croppedResult is not null)
-        {
-            logger.LogInformation("  wrote {Path} (crop {W}x{H})", cropFitsPath, autocropRect.Width, autocropRect.Height);
+            await writing;
         }
 
-        // The preview PNG, the Ultra HDR JPEG, and the --split-plates TIFFs are display-side
-        // outputs that all need ONE SPCC + bg-neut solve (MasterPreviewRenderer). Build it once
-        // when any is requested. croppedWcs (autocrop CRPIX shifted by the crop origin) is
-        // shared by the autocrop FITS write, the preview, and the plates.
-        var renderPreviewPng = (outputs & MasterRenderOutputs.PreviewPng) != 0;
-        var emitUltraHdr = (outputs & MasterRenderOutputs.UltraHdr) != 0;
-        var renderer = (renderPreviewPng || emitUltraHdr || splitPlates) ? new MasterPreviewRenderer(catalogDb, logger) : null;
-        // The saturation count of THIS run (the stacker's, in memory, cropped as the master is): SPCC's clip gate reads it.
-        // Never reloaded from disk, where a sidecar of an earlier run could linger. Absent, the peak gate stands alone.
-        var saturationMap = master.ChannelCount >= 3
-            ? (croppedResult is not null ? croppedResult.Saturation : result.Saturation)
-            : null;
-        if (saturationMap is not null)
-        {
-            logger.LogInformation("  [SPCC] saturation map found beside the master; stars touching a saturated pixel are dropped");
-        }
         PreviewRender? render = null;
-
-        // 2.5) AI enhancement: the canonical program (BlurX-first, split or whole-frame) on the master ->
-        //      _sharpened.fits (+ _sharpened_autocrop.fits). The raw masters are never
-        //      overwritten. ONE white balance is solved, on the LINEAR master before the
-        //      enhance (SPCC, then deblur, gradient, stars, denoise; measured, not PixInsight's:
-        //      docs/architecture/stacking-render-pipeline.md), and a
-        //      broadband SPCC fit is multiplied into the pixels the enhance sees. That one
-        //      balance renders the preview PNG AND the --split-plates stars / starless TIFFs.
         EnhanceOutcome? enhanced = null;
-        if (enhance && sharpenPipeline is not null)
+        try
         {
-            enhanced = await EnhanceAndWriteAsync(
-                result, masterPath, solvedWcs, croppedWcs, strategy,
-                croppedResult, autocropRect, enhanceBlend, splitPlates, enhanceOptions,
-                refMeta, renderer, outputs, previewBoost, ultraHdrPeakNits, inheritedWhiteBalance, alignment, saturationMap, ct);
-            render = enhanced.Value.Render;
-        }
-        else if (enhance && sharpenPipeline is null)
-        {
-            logger.LogWarning("  [enhance] requested but SharpenPipeline not registered; skipping");
-        }
+            // The preview PNG, the Ultra HDR JPEG, and the --split-plates TIFFs are display-side
+            // outputs that all need ONE SPCC + bg-neut solve (MasterPreviewRenderer). Build it once
+            // when any is requested. croppedWcs (autocrop CRPIX shifted by the crop origin) is
+            // shared by the autocrop FITS write, the preview, and the plates.
+            var renderPreviewPng = (outputs & MasterRenderOutputs.PreviewPng) != 0;
+            var emitUltraHdr = (outputs & MasterRenderOutputs.UltraHdr) != 0;
+            var renderer = (renderPreviewPng || emitUltraHdr || splitPlates) ? new MasterPreviewRenderer(catalogDb, logger) : null;
+            // The saturation count of THIS run (the stacker's, in memory, cropped as the master is): SPCC's clip gate reads it.
+            // Never reloaded from disk, where a sidecar of an earlier run could linger. Absent, the peak gate stands alone.
+            var saturationMap = master.ChannelCount >= 3
+                ? (croppedResult is not null ? croppedResult.Saturation : result.Saturation)
+                : null;
+            if (saturationMap is not null)
+            {
+                logger.LogInformation("  [SPCC] saturation map found beside the master; stars touching a saturated pixel are dropped");
+            }
 
-        // 3) Raw-master preview PNG -- only when NOT enhancing (the enhance path renders
-        //      its own preview from the enhanced master's SPCC solve above). The raw master
-        //      is its own stats source here (no gradient correction available pre-enhance).
-        if (!enhance && (renderPreviewPng || emitUltraHdr) && renderer is not null)
+            // 2.5) AI enhancement: the canonical program (BlurX-first, split or whole-frame) on the master ->
+            //      _sharpened.fits (+ _sharpened_autocrop.fits). The raw masters are never
+            //      overwritten. ONE white balance is solved, on the LINEAR master before the
+            //      enhance (SPCC, then deblur, gradient, stars, denoise; measured, not PixInsight's:
+            //      docs/architecture/stacking-render-pipeline.md), and a
+            //      broadband SPCC fit is multiplied into the pixels the enhance sees. That one
+            //      balance renders the preview PNG AND the --split-plates stars / starless TIFFs.
+            if (enhance && sharpenPipeline is not null)
+            {
+                enhanced = await EnhanceAndWriteAsync(
+                    result, masterPath, solvedWcs, croppedWcs, strategy,
+                    croppedResult, autocropRect, enhanceBlend, splitPlates, enhanceOptions,
+                    refMeta, renderer, outputs, previewBoost, ultraHdrPeakNits, inheritedWhiteBalance, alignment, saturationMap, ct);
+                render = enhanced.Value.Render;
+            }
+            else if (enhance && sharpenPipeline is null)
+            {
+                logger.LogWarning("  [enhance] requested but SharpenPipeline not registered; skipping");
+            }
+
+            // 3) Raw-master preview PNG -- only when NOT enhancing (the enhance path renders
+            //      its own preview from the enhanced master's SPCC solve above). The raw master
+            //      is its own stats source here (no gradient correction available pre-enhance).
+            if (!enhance && (renderPreviewPng || emitUltraHdr) && renderer is not null)
+            {
+                render = await RenderPreviewAsync(
+                    renderer, master, croppedResult?.Master, refMeta, solvedWcs, croppedWcs,
+                    masterPath, autocropRect, previewBoost, outputs, ultraHdrPeakNits, inheritedWhiteBalance, saturationMap, ct);
+            }
+        }
+        finally
         {
-            render = await RenderPreviewAsync(
-                renderer, master, croppedResult?.Master, refMeta, solvedWcs, croppedWcs,
-                masterPath, autocropRect, previewBoost, outputs, ultraHdrPeakNits, inheritedWhiteBalance, saturationMap, ct);
+            // The master is what the run is for: it is on the disk, whole, whatever becomes of its preview.
+            await writing;
         }
 
         // 4) Stamp the colour calibration onto every linear master this run produced.
@@ -367,6 +352,37 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         logger.LogInformation("  [post] total {Ms} ms", sw.ElapsedMilliseconds);
         return new MasterWriteResult(result, solvedWcs, enhanced?.Spcc ?? render?.Spcc);
     }
+
+    /// <summary>
+    /// Writes the linear master and its autocrop, each with its maps, all of them side by side. The master's failure is the run's; the autocrop's is said, and the
+    /// master stands without it.
+    /// </summary>
+    private Task WriteFilesAsync(
+        string masterPath, IntegrationResult master, WCS? wcs, IntegrationResult? cropped, WCS? croppedWcs, PixelRect autocropRect,
+        IntegrationStrategyKind strategy, AlignmentProvenance? alignment, BitMatrix[]? badPixelMask) => Task.Run(() =>
+        {
+            ParallelFor.Run(cropped is null ? 1 : 2, i =>
+            {
+                if (i == 0)
+                {
+                    IntegrationFitsWriter.Write(masterPath, master, wcs, strategy, alignment: alignment, badPixelMask: badPixelMask, logger: logger);
+                    logger.LogInformation("  wrote {Path}{Wcs}", masterPath, wcs is null ? "" : " (WCS embedded)");
+                }
+                else if (cropped is not null)
+                {
+                    try
+                    {
+                        var cropFitsPath = WithSuffix(masterPath, "_autocrop");
+                        IntegrationFitsWriter.Write(cropFitsPath, cropped, croppedWcs, strategy, alignment: alignment?.ForCrop(autocropRect.X, autocropRect.Y), logger: logger);
+                        logger.LogInformation("  wrote {Path} (crop {W}x{H})", cropFitsPath, autocropRect.Width, autocropRect.Height);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning("  [autocrop] failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
+                    }
+                }
+            });
+        }, CancellationToken.None);
 
     /// <summary>What <see cref="EnhanceAndWriteAsync"/> did with the colour: the white balance solved on the linear
     /// master (<paramref name="Linear"/>), the one multiplied into the enhanced pixels (<paramref name="Applied"/>, null
