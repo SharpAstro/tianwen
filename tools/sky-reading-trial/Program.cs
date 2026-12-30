@@ -7,7 +7,7 @@ for (var s = 0; s < 4000; s++) { var (sx, sy, a, r) = (rng.Next(W), rng.Next(H),
 for (var i = 0; i < 300; i++) { plane[rng.Next(plane.Length)] = float.NaN; }
 var level = new Level([480f, 478f, 481f, 479f], [0.5f / 520f, 0.5f / 522f, 0.5f / 519f, 0.5f / 521f]); var toCanvas = Matrix3x2.CreateRotation(0.0035f, new Vector2(W / 2f, H / 2f)) * Matrix3x2.CreateTranslation(Margin + 1.37f, Margin + 0.23f);
 var deltas = new Deltas(new(0.31f, -0.22f), Vector2.Zero, new(-0.27f, 0.18f)); int[] colours = [0, 1, 1, 2]; var grid = Grid.For(cw, ch, 32); var scale = MathF.Sqrt(MathF.Abs(toCanvas.GetDeterminant())); var enough = grid.ColumnWidth * grid.RowHeight / (scale * scale) / 16f;
-Console.WriteLine($"{grid.Columns} x {grid.Rows} blocks, one thread, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, Vector256 in hardware: {System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated}");
+Console.WriteLine(Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER")); Console.WriteLine($"{grid.Columns} x {grid.Rows} blocks, one thread, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, Vector256 in hardware: {System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated}");
 var (old, fresh) = (Run(new Samples()), Run(new Faster())); (old, fresh) = (Run(new Samples()), Run(new Faster()));
 long same = 0, all = 0; for (var i = 0; i < old.Values.Length; i++) { all++; if (BitConverter.SingleToInt32Bits(old.Values[i]) == BitConverter.SingleToInt32Bits(fresh.Values[i])) { same++; } }
 Console.WriteLine($"the same to the bit: {same} of {all}");

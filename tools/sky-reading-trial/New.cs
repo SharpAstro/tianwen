@@ -20,7 +20,7 @@ sealed class Faster : Samples
     {
         var values = _values[place].AsSpan(0, n); var weights = _weights[place].AsSpan(0, n); var at = _at[place].AsSpan(0, n); var off = _scratch.AsSpan(0, n);
         var lap = Lap(5, 0); values.CopyTo(off);
-        var (median, mad, sigma) = SigmaNear(off, _median[place], _mad[place], 0.5f);
+        var (median, mad, sigma) = SigmaNear(off, _median[place], _mad[place], First);
         (_median[place], _mad[place]) = (median, mad); lap = Lap(0, lap);
         var (height, slopeX, slopeY) = ((double)median, 0d, 0d);
         if (!(sigma > 0)) { return ((float)height, (float)sigma); }
@@ -56,12 +56,38 @@ sealed class Faster : Samples
             var (bx, by) = determinant > 1e-6 * sw * sw ? (((cxv * cyy) - (cyv * cxy)) / determinant, ((cyv * cxx) - (cxv * cxy)) / determinant) : (0d, 0d);
             height += (sv - (bx * x) - (by * y)) / sw; slopeX += bx; slopeY += by;
             Residuals(v, dx, dy, height, slopeX, slopeY, r, off); lap = Lap(1, lap);
-            (near, mad, sigma) = SigmaNear(off, step == 0 ? 0f : near, mad, step == 0 ? 0.35f : 0.15f); lap = Lap(4, lap);
+            (near, mad, sigma) = SigmaNear(off, step == 0 ? 0f : near, mad, Reach[step]); lap = Lap(4, lap);
         }
         return ((float)height, (float)sigma);
     }
 
     private double[] _share = [];
+    private static readonly bool Wide = Environment.GetEnvironmentVariable("WIDE") == "1", Careful = Environment.GetEnvironmentVariable("CAREFUL") == "1";
+    private static readonly float First = Wide ? 0.5f : 0.3f; private static readonly float[] Reach = Wide ? [0.35f, 0.15f, 0.15f, 0.15f, 0.15f] : [0.3f, 0.12f, 0.08f, 0.06f, 0.06f];
+
+    public override void Gather(float[] plane, int rawWidth, int rawHeight, Level level, int[] colours, Matrix3x2 toCanvas, Deltas deltas, Grid grid, int column, int row, float scale, int halo)
+    {
+        if (Careful) { base.Gather(plane, rawWidth, rawHeight, level, colours, toCanvas, deltas, grid, column, row, scale, halo); return; }
+        Array.Clear(_count); Array.Clear(_weight); Array.Clear(_sumX); Array.Clear(_sumY);
+        var (left, right) = ((column * grid.ColumnWidth) - 0.5f, ((column + 1) * grid.ColumnWidth) - 0.5f);
+        var (top, bottom) = ((row * grid.RowHeight) - 0.5f, ((row + 1) * grid.RowHeight) - 0.5f);
+        var (x0, y0) = ((int)MathF.Floor(left), (int)MathF.Floor(top));
+        var source = Old.Project(new Rect(x0, y0, (int)MathF.Ceiling(right) - x0, (int)MathF.Ceiling(bottom) - y0), toCanvas, rawWidth, rawHeight, halo);
+        Room(((source.Width / 2) + 1) * ((source.Height / 2) + 1));
+        var reach = scale; var perCell = 1f / (4f * reach * reach);
+        for (var y = source.Y; y < source.Bottom; y++)
+        {
+            var line = plane.AsSpan(y * rawWidth, rawWidth);
+            for (var x = source.X; x < source.Right; x++)
+            {
+                var v = line[x]; var place = Old.PlaceOf(x, y); var p = deltas.Place(colours[place], Vector2.Transform(new Vector2(x, y), toCanvas));
+                var across = float.MinNative(p.X + reach, right) - float.MaxNative(p.X - reach, left); var down = float.MinNative(p.Y + reach, bottom) - float.MaxNative(p.Y - reach, top);
+                if (float.IsNaN(v) || across <= 0f || down <= 0f) { continue; }
+                var weight = across * down * perCell; var at = _count[place]++;
+                _values[place][at] = level.Of(v, place); _weights[place][at] = weight; _at[place][at] = p; _weight[place] += weight; _sumX[place] += (double)weight * p.X; _sumY[place] += (double)weight * p.Y;
+            }
+        }
+    }
     private Span<double> _shares(int n) { if (_share.Length < n + 4) { _share = new double[_off.Length]; } return _share.AsSpan(0, (n + 3) & ~3); }
 
     /// <summary>How far each value stands off the plane, as a double and as a float.</summary>
