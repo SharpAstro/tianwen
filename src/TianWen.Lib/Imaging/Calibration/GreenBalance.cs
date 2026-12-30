@@ -136,8 +136,8 @@ internal static class GreenBalance
         apart = MathF.Abs(step) / noise;
 
         var (width, height) = (mosaic.Width, mosaic.Height);
-        float[][,] levelled = [inPlace ? mosaic.GetChannelArray(0) : mosaic.GetChannelArray(0).Copy()];
-        var plane = MemoryMarshal.CreateSpan(ref levelled[0][0, 0], levelled[0].Length);
+        var levelled = inPlace ? mosaic.GetChannelArray(0) : mosaic.GetChannelArray(0).Copy();
+        var plane = MemoryMarshal.CreateSpan(ref levelled[0, 0], levelled.Length);
         Span<(int Row, int Col)> starts = stackalloc (int Row, int Col)[2];
         mosaic.CfaPhaseStarts(CfaChannel.Green, starts);
         foreach (var (row, col) in starts)
@@ -153,7 +153,11 @@ internal static class GreenBalance
                 }
             }
         }
-        var result = new Image(levelled, BitDepth.Float32, mosaic.MaxValue, 0f, mosaic.Pedestal, mosaic.ImageMeta, mosaic.SamplesAreUnitReferred);
+        if (inPlace)
+        {
+            return mosaic.HandOver(BitDepth.Float32, minValue: 0f);
+        }
+        var result = new Image([levelled], BitDepth.Float32, mosaic.MaxValue, 0f, mosaic.Pedestal, mosaic.ImageMeta, mosaic.SamplesAreUnitReferred);
         mosaic.Release();
         return result;
     }

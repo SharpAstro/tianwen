@@ -190,12 +190,14 @@ public sealed record Calibrator(
         // for a pooled or camera-owned input it is the handback that makes unconditional pooling
         // possible upstream.
         var result = light;
+        // A light of the pool's planes is nobody's but this call's now, so its successors are the pool's too and what can be done in place is done in the light's own.
+        var pooled = light.IsPooled;
 
         if (Bias is { } bias)
         {
             // Bias subtraction with no pedestal: bias is small (~camera
             // electronic offset), shouldn't drive pixels negative.
-            var next = result.Subtract(bias);
+            var next = result.Subtract(bias, addedPedestal: 0f, pooled);
             result.Release();
             result = next;
         }
@@ -213,7 +215,7 @@ public sealed record Calibrator(
             // Pedestal applied here, on the deeper subtract. Subtract clamps
             // to >= 0 after adding the pedestal so the dark-pedestal trick
             // takes effect at the right time.
-            var next = result.Subtract(dark, addedPedestal: Pedestal);
+            var next = result.Subtract(dark, addedPedestal: Pedestal, pooled);
             var scale = ScalesDark ? DarkScale : 1f;
             if (Warmth?.ReadOn(result, scale) is { } has)
             {
@@ -224,10 +226,10 @@ public sealed record Calibrator(
             result = next;
         }
 
-        // A picture that a step above has made is nobody else's, so what follows works in it. Only the light itself is left as it came: who gave it may still read it.
+        // A picture that a step above has made is nobody else's, so what follows works in it. Only a light that is not the pool's is left as it came: who gave it may still read it.
         if (Flat is { } flat)
         {
-            if (ReferenceEquals(result, light))
+            if (!pooled && ReferenceEquals(result, light))
             {
                 var next = result.Divide(flat, epsilon: FlatEpsilon);
                 result.Release();
@@ -239,8 +241,8 @@ public sealed record Calibrator(
             }
         }
 
-        var level = GreenBalance.Level(result, out greensApart, inPlace: !ReferenceEquals(result, light));
-        var without = SensorDroplets.Without(level, Covered, inPlace: !ReferenceEquals(level, light));
+        var level = GreenBalance.Level(result, out greensApart, inPlace: pooled || !ReferenceEquals(result, light));
+        var without = SensorDroplets.Without(level, Covered, inPlace: pooled || !ReferenceEquals(level, light));
         if (!ReferenceEquals(without, level))
         {
             level.Release();

@@ -110,7 +110,8 @@ public sealed partial class StackingPipeline
     /// </summary>
     private async Task<LightReading> MeasureLightAsync(FrameInfo light, Measuring setup, CancellationToken cancellationToken)
     {
-        var raw = await light.LoadFullAsync(cancellationToken);
+        // Its planes are the pool's and go back at the end, so the next light is read into them.
+        var raw = await light.LoadFullAsync(pooled: true, cancellationToken);
         var pixels = (long)raw.Width * raw.Height;
         // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
         // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
@@ -128,8 +129,7 @@ public sealed partial class StackingPipeline
         // interpolated RED plane, and measured on a real session its top-K detections could not
         // produce even 20 mutual matches between consecutive subs where the mono route
         // reproduced at 92%.
-        var (stars, masked) = await FrameRegistration.FindStarsAsync(
-            calibrated, options.SnrMin, options.MinStars, knownBad: setup.KnownBad, cancellationToken: cancellationToken);
+        // Known defects read as their neighbours for it, in the photo itself, which has them again afterwards.
         // The colours are read on the CALIBRATED MOSAIC, before any demosaic pulls red and blue toward green
         // (Image.ChannelOffsets: a 0.28 px red shift reads 0.22 px on an AHD frame), with the stars detection just found:
         // no second detection pass. A mono frame has no colours to read; a colour frame with too few stars reads
@@ -144,7 +144,18 @@ public sealed partial class StackingPipeline
             digest = FrameProvenance.SourceDigestOf(light.Path);
             offsetsFrom = setup.ReadsColours && entryOf(light, digest) is { } entry && entry.TryGetColourShifts(out _, out _) ? entry : null;
         }
+        StarList stars;
         ChannelOffsetsResult? mosaic = null;
+        using (var hidden = BadPixelDetection.Hide(calibrated, setup.KnownBad))
+        {
+            (stars, _) = await FrameRegistration.FindStarsAsync(hidden.Image, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
+            if (offsetsFrom is null && setup.ReadsColours && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3))
+            {
+                // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
+                // otherwise pull its colour's centroid.
+                mosaic = hidden.Image.ChannelOffsets(stars);
+            }
+        }
         DemosaicedReading? demosaiced = null;
         if (offsetsFrom is not null)
         {
@@ -153,15 +164,9 @@ public sealed partial class StackingPipeline
                 demosaiced = await ReadDemosaicedAsync(light, calibrated, stars, offsetsFrom, cancellationToken);
             }
         }
-        else if (setup.ReadsColours && (calibrated.IsCfaMosaic || calibrated.ChannelCount == 3))
+        else if (setup.ReadsDemosaiced && mosaic is { IsMeasured: true })
         {
-            // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
-            // otherwise pull its colour's centroid.
-            mosaic = masked.ChannelOffsets(stars);
-            if (setup.ReadsDemosaiced && mosaic.IsMeasured)
-            {
-                demosaiced = await ReadDemosaicedAsync(light, calibrated, stars, recorded: null, cancellationToken);
-            }
+            demosaiced = await ReadDemosaicedAsync(light, calibrated, stars, recorded: null, cancellationToken);
         }
         // Patchiness within the run stays the calibrated frame's: the flat divides out vignetting a raw frame's surface fit
         // cannot absorb, which halves the frame-to-frame noise the local tests read (2026-09-10: 51-62 % of the raw
@@ -170,6 +175,7 @@ public sealed partial class StackingPipeline
         var grade = setup.Grades && LightGrading.Grade(calibrated, stars) is { } read
             ? read with { SkyLevel = float.IsFinite(read.SkyLevel) ? rawSky : read.SkyLevel, ReferencePatchiness = rawPatchiness }
             : (LightGrade?)null;
+        calibrated.Release();
         return new LightReading(light, stars, FrameRegistration.MetricsFrom(stars))
         {
             Pixels = pixels,

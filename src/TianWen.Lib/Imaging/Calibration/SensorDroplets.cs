@@ -173,7 +173,7 @@ internal static class SensorDroplets
     /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
     /// <param name="light">The light.</param>
     /// <param name="places">What lay on the sensor.</param>
-    /// <param name="inPlace">Whether the light's plane loses the data itself, for one that nobody else reads.</param>
+    /// <param name="inPlace">Whether the light's plane loses the data itself, for one that nobody else reads: then the same instance either way.</param>
     public static Image Without(Image light, ImmutableArray<SensorPlace> places, bool inPlace = false)
     {
         if (light.ChannelCount != 1 || places.IsDefaultOrEmpty)
@@ -200,7 +200,7 @@ internal static class SensorDroplets
                 }
             }
         }
-        return new Image([plane], light.BitDepth, light.MaxValue, light.MinValue, light.Pedestal, light.ImageMeta);
+        return inPlace ? light : new Image([plane], light.BitDepth, light.MaxValue, light.MinValue, light.Pedestal, light.ImageMeta);
     }
 
     /// <summary>The registered lights of a run and what each has that is dark.</summary>
@@ -399,21 +399,23 @@ internal static class SensorDroplets
     {
         const int every = 8;
         var plane = light.GetChannelArray(0);
+        using var scratch = ScratchMemory.Rent<float>(((light.Width / every) + 1) * ((light.Height / every) + 1));
+        var some = scratch.AsSpan();
         var levels = new float[Quad * Quad];
         for (var k = 0; k < levels.Length; k++)
         {
-            var some = new List<float>((((light.Width / every) + 1) * ((light.Height / every) + 1)));
+            var count = 0;
             for (var y = k / Quad; y < light.Height; y += every)
             {
                 for (var x = k % Quad; x < light.Width; x += every)
                 {
                     if (float.IsFinite(plane[y, x]))
                     {
-                        some.Add(plane[y, x]);
+                        some[count++] = plane[y, x];
                     }
                 }
             }
-            levels[k] = some.Count > 0 ? StatisticsHelper.MedianFast(some.ToArray()) : 0f;
+            levels[k] = count > 0 ? StatisticsHelper.MedianFast(some[..count]) : 0f;
         }
         return levels;
     }
@@ -514,52 +516,62 @@ internal static class SensorDroplets
         using var scratch = ScratchMemory.Rent<float>(columns * rows);
         quads.CopyTo(calm.AsSpan());
         BoxBlur.Thrice(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
-        var some = new List<float>(((columns / Every) + 1) * ((rows / Every) + 1));
+        // The blur is done with its working memory, which holds them all.
+        var (some, count) = (scratch.AsSpan(), 0);
         for (var y = Every; y < rows - Every; y += Every)
         {
             for (var x = Every; x < columns - Every; x += Every)
             {
-                some.Add(calm.AsSpan()[(y * columns) + x]);
+                some[count++] = calm.AsSpan()[(y * columns) + x];
             }
         }
-        return some.Count > 0 ? StatisticsHelper.PercentileFast(some.ToArray(), DarkestPart) : 0f;
+        return count > 0 ? StatisticsHelper.PercentileFast(some[..count], DarkestPart) : 0f;
     }
 
     // What a tenth of each block of the light lies under. A star's light is over it, and what is narrower than a third of a block leaves it as it is.
     private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows)
     {
+        const int step = 2;
         var grid = BlockGrid.For(columns, rows, RoundQuads);
-        var some = new List<float>[grid.Blocks];
-        for (var i = 0; i < some.Length; i++)
-        {
-            some[i] = new List<float>(RoundQuads * RoundQuads);
-        }
         int[] columnOf = [.. Enumerable.Range(0, columns).Select(x => grid.BlockOf(x, 0))];
-        for (var y = 0; y < rows; y += 2)
+        int[] rowOf = [.. Enumerable.Range(0, rows).Select(y => grid.BlockOf(0, y))];
+        // As many as any block has, one block after the other.
+        var most = MostOf(columnOf) * MostOf(rowOf);
+        using var some = ScratchMemory.Rent<float>(grid.Blocks * most);
+        var (values, counts) = (some.AsSpan(), new int[grid.Blocks]);
+        for (var y = 0; y < rows; y += step)
         {
-            var row = grid.BlockOf(0, y);
-            for (var x = 0; x < columns; x += 2)
+            for (var x = 0; x < columns; x += step)
             {
-                some[row + columnOf[x]].Add(means[(y * columns) + x]);
+                var block = rowOf[y] + columnOf[x];
+                values[(block * most) + counts[block]++] = means[(y * columns) + x];
             }
         }
-        return new BlockSurface([[.. some.Select(static b => StatisticsHelper.PercentileFast(b.ToArray(), DarkestTenth))]], grid);
+        var darkest = new float[grid.Blocks];
+        for (var i = 0; i < darkest.Length; i++)
+        {
+            darkest[i] = StatisticsHelper.PercentileFast(values.Slice(i * most, counts[i]), DarkestTenth);
+        }
+        return new BlockSurface([darkest], grid);
+
+        static int MostOf(int[] blocks) => blocks.Where(static (_, at) => at % step == 0).CountBy(static block => block).Max(static each => each.Value);
     }
 
     // The noise of the means, by how far one lies from the middle of two others that share no quad with it: a slope of the sky is none.
     private static float NoiseOf(ReadOnlySpan<float> means, int columns, int rows, int every)
     {
         const int apart = 3;
-        var steps = new List<float>(((columns / every) + 1) * ((rows / every) + 1));
+        using var scratch = ScratchMemory.Rent<float>(((columns / every) + 1) * ((rows / every) + 1));
+        var (steps, count) = (scratch.AsSpan(), 0);
         for (var y = 1; y < rows - 1; y += every)
         {
             for (var x = apart + 1; x + apart < columns - 1; x += every)
             {
                 var at = (y * columns) + x;
-                steps.Add(MathF.Abs(means[at + apart] - (2f * means[at]) + means[at - apart]));
+                steps[count++] = MathF.Abs(means[at + apart] - (2f * means[at]) + means[at - apart]);
             }
         }
-        return steps.Count > 0 ? 1.4826f * StatisticsHelper.MedianFast(steps.ToArray()) / MathF.Sqrt(6f) : float.PositiveInfinity;
+        return count > 0 ? 1.4826f * StatisticsHelper.MedianFast(steps[..count]) / MathF.Sqrt(6f) : float.PositiveInfinity;
     }
 
     // What hangs together under a level, in the means or in the quads themselves. What reaches the light's edge is a strip that saw no sky or a shadow of the optics, and what is very wide is no droplet.

@@ -88,12 +88,15 @@ public partial class Image
     /// <returns>A new <see cref="Image"/> at <see cref="BitDepth.Float32"/>.
     /// Shares <see cref="ImageMeta"/> with the left operand.</returns>
     /// <exception cref="ArgumentException">Shapes mismatch.</exception>
-    public Image Subtract(Image other, float addedPedestal = 0f)
+    public Image Subtract(Image other, float addedPedestal = 0f) => Subtract(other, addedPedestal, pooled: false);
+
+    /// <summary>As <see cref="Subtract(Image, float)"/>. With <paramref name="pooled"/> the new picture's planes are the pool's (convention 3), and its owner releases it.</summary>
+    internal Image Subtract(Image other, float addedPedestal, bool pooled)
     {
         ValidateSameShape(other);
         Span<float> perChannel = stackalloc float[ChannelCount];
         perChannel.Fill(addedPedestal);
-        return Subtract(other, perChannel);
+        return Subtract(other, perChannel, pooled);
     }
 
     /// <summary>
@@ -117,7 +120,9 @@ public partial class Image
     /// <param name="other">Right-hand operand. Must match this image's shape.</param>
     /// <param name="addedPedestals">One constant per channel, added per pixel after subtraction.</param>
     /// <exception cref="ArgumentException">Shapes mismatch, or the wrong number of pedestals.</exception>
-    public Image Subtract(Image other, ReadOnlySpan<float> addedPedestals)
+    public Image Subtract(Image other, ReadOnlySpan<float> addedPedestals) => Subtract(other, addedPedestals, pooled: false);
+
+    private Image Subtract(Image other, ReadOnlySpan<float> addedPedestals, bool pooled)
     {
         ValidateSameShape(other);
         if (addedPedestals.Length != ChannelCount)
@@ -127,7 +132,7 @@ public partial class Image
                 nameof(addedPedestals));
         }
 
-        var dst = CreateChannelData(ChannelCount, Height, Width);
+        var dst = pooled ? RentPlanes(ChannelCount, Height, Width) : CreateChannelData(ChannelCount, Height, Width);
         var pedestalSum = 0f;
         for (var c = 0; c < ChannelCount; c++)
         {
@@ -137,8 +142,10 @@ public partial class Image
             SubtractClampVec(lhs, rhs, addedPedestals[c], output);
             pedestalSum += addedPedestals[c];
         }
-        return new Image(dst, BitDepth.Float32, MaxValue, 0f,
-            pedestal + pedestalSum / ChannelCount, imageMeta);
+        var pedestals = pedestal + pedestalSum / ChannelCount;
+        return pooled
+            ? OfRented(dst, BitDepth.Float32, MaxValue, 0f, pedestals, imageMeta)
+            : new Image(dst, BitDepth.Float32, MaxValue, 0f, pedestals, imageMeta);
     }
 
     /// <summary>
