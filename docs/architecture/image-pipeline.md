@@ -708,11 +708,14 @@ Five things deliberately mutate `data[c]` or its planes in place, and any new mu
 follows the same `Adopt*` naming, never a neutral `CreateFrom*`: `ScaleFloatValuesToUnitInPlace`,
 `Normalizer.ApplyCfaInPlace`, `Calibrator.Apply` (the one deliberate exception to "ownership transfer
 is visible in the name", pinned by `CalibratorOwnershipTests`; the first step that makes a picture makes the only one, and the
-flat (`Image.DivideInPlace`), the greens and what lay on the sensor work in it, while the light itself and the masters are
-never written, `GreenBalanceTests`), `AstroImageDocument.AdoptImageAsync`,
+flat (`Image.DivideInPlace`), the greens and what lay on the sensor work in it, while the masters are never written, nor is the
+light itself unless its planes are the pool's (`Image.IsPooled`), `GreenBalanceTests`, `PooledFramesTests`), `AstroImageDocument.AdoptImageAsync`,
 and plane RESIDENCY (`TryEvictFloatPlanes`/`Image.ResidentPlanes()`), the one that is NOT opt-in,
 costs +8.7% to +20.3% on bilinear resample loops if resolved per-sample instead of once per operation,
-and is pinned by `ImagePlaneResidencyConcurrencyTests`.
+and is pinned by `ImagePlaneResidencyConcurrencyTests`. A step that borrows a frame may write into it where it puts every value
+back before anybody else reads one: `BadPixelDetection.Hide` lets the known defects read as their neighbours while the stars are
+looked for. It reads them through an `Image` of its own over the same planes, since an `Image` remembers its star list and its
+colours' levels.
 
 **Eviction is NOT release**: `Release()` spends ownership, `TryEvictFloatPlanes` is reversible and
 the image stays usable, and the two words being one apart is the likely way to write an inverted

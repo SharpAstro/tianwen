@@ -829,9 +829,9 @@ halves for it: what one light votes (`BadPixelAccumulator.VotesOf`, the work) an
 of a strategy is taken the same way. **What is added to the pass goes into `MeasureLightAsync` where it is about one light, and into the loop where it is about
 the run, never into both.**
 
-How many at once (`LightsAtOnce`): one for every four threads of the computer, no more than fit into half of its free memory, since each one under way holds
+How many at once (`LightsAtOnce`): one for each thread of the computer, no more than fit into half of its free memory, since each one under way holds
 its picture several times over, and never more than four. The log says the number. Measured by grading 80 lights of 9 megapixels on 16 threads, with nothing
-else running:
+else running, before the steps below were made faster:
 
 | At once | 1 | 2 | 3 | 4 | 6 | 8 |
 |---|---|---|---|---|---|---|
@@ -839,7 +839,8 @@ else running:
 | Threads busy | 3.7 and 4.0 | 5.7 | 6.9 | 7.5 | 8.4 | 7.8 |
 | Most memory in use, GB | 4.5 and 4.4 | 4.8 | 4.4 | 4.5 | 4.8 | 5.0 |
 
-The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart.
+The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart. A program that has only four threads
+is the faster for several at once too: 37, 32, 23 and 21 seconds for 1, 2, 3 and 4 of them, with the faster steps, again to the same grades.
 
 **Each of a light's steps goes through every pixel, so what one pixel costs decides** (2026-12-30). On 9 megapixels, one core of a laptop (Snapdragon X):
 

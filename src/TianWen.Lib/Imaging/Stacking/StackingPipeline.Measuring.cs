@@ -88,7 +88,8 @@ public sealed partial class StackingPipeline
     /// </summary>
     /// <remarks>
     /// Each one under way holds its picture several times over, so there are never more than fit into half of the memory that is free. It changes no result, only the time:
-    /// what adds up over the lights is added in the lights' order. More than four at once gained nothing on 16 threads (docs/architecture/stacking-render-pipeline.md has the times).
+    /// what adds up over the lights is added in the lights' order. A computer of four threads is the faster for four at once too, and more than four gained nothing on 16
+    /// (docs/architecture/stacking-render-pipeline.md has the times).
     /// </remarks>
     /// <param name="width">The lights' width.</param>
     /// <param name="height">The lights' height.</param>
@@ -97,10 +98,9 @@ public sealed partial class StackingPipeline
     internal static int LightsAtOnce(int width, int height, int processors, long freeBytes)
     {
         var byMemory = freeBytes / 2 / Math.Max(1L, (long)width * height * sizeof(float) * PlanesPerLight);
-        return (int)Math.Clamp(Math.Min(processors / ThreadsPerLight, byMemory), 1, MostLightsAtOnce);
+        return (int)Math.Clamp(Math.Min(processors, byMemory), 1, MostLightsAtOnce);
     }
 
-    private const int ThreadsPerLight = 4;
     private const int PlanesPerLight = 8;
     private const int MostLightsAtOnce = 4;
 
