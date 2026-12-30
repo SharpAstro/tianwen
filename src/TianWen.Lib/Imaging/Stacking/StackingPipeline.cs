@@ -2210,10 +2210,16 @@ public sealed partial class StackingPipeline(
             return (masterPath, postResult, blanked, intResult, canvasShift, reachedRect, strategyKind);
         }
 
+        float InOnePlaceOf(IReadOnlyList<LightPatches> places)
+            => BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height);
+
+        // Whether a person said what combines a mosaic's lights, and it is something that can.
+        bool StatesAMosaicStrategy() => options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated);
+
         // Whether a mosaic is drizzled: all of its panels or none. It is one picture, and what comes after reads one grain and one shape of star off the whole of it.
         bool DrizzleAllPanels(MosaicPlan plan, IReadOnlyList<MosaicPart> panels)
         {
-            if (options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated))
+            if (StatesAMosaicStrategy())
             {
                 return options.StatesADrizzle;
             }
@@ -2221,8 +2227,7 @@ public sealed partial class StackingPipeline(
             var (drizzled, whyNot) = (0, "");
             foreach (var (number, _, lights, places, window) in panels)
             {
-                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height,
-                    BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height));
+                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, InOnePlaceOf(places));
                 if (!IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var pick, out _, pool: pool))
                 {
                     return false;
@@ -2252,7 +2257,9 @@ public sealed partial class StackingPipeline(
             var canvas = new PixelRect(0, 0, plan.Width, plan.Height);
             var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
             var isDrizzled = DrizzleAllPanels(plan, panels);
-            var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3);
+            // A drizzle that was asked for is not refused for lights that lie in one place, and one that the stack chose is.
+            var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3,
+                isDrizzled && !StatesAMosaicStrategy() ? part => InOnePlaceOf(part.Places) : null);
 
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
             foreach (var part in parts)
