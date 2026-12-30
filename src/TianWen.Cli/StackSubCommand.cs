@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -978,6 +980,8 @@ internal sealed class StackSubCommand(
 
             var groupCount = 0;
             var integratedCount = 0;
+            var notEnhanced = new List<NotEnhancedMaster>();
+            var isRefused = false;
             try
             {
                 await foreach (var result in pipeline.RunAsync(ct))
@@ -990,6 +994,7 @@ internal sealed class StackSubCommand(
                         continue;
                     }
                     integratedCount++;
+                    notEnhanced.AddRange(result.NotEnhanced);
                     if (result.CompositeFitsPath is { } compositePath)
                     {
                         // The finished picture of a comet run is neither of the two layers, so name it.
@@ -1099,12 +1104,27 @@ internal sealed class StackSubCommand(
             catch (IntegrationRefusedException ex)
             {
                 consoleHost.WriteError($"[stack] {ex.Message}");
-                return 1;
+                isRefused = true;
             }
 
-            consoleHost.WriteScrollable($"[stack] done: {integratedCount} integrated / {groupCount} groups");
-            return 0;
+            if (!isRefused)
+            {
+                consoleHost.WriteScrollable($"[stack] done: {integratedCount} integrated / {groupCount} groups");
+            }
+            // Last of all, for it is what the run was asked for and did not do: said only as it happens, it goes by long before the end.
+            foreach (var line in notEnhanced.SelectMany(NotEnhanced))
+            {
+                consoleHost.WriteError($"[stack] {line}");
+            }
+            return isRefused || notEnhanced.Count > 0 ? 1 : 0;
         });
         return stackCommand;
     }
+
+    /// <summary>What a run says at its end of a master that it wrote and could not enhance: why, and what can be done.</summary>
+    private static string[] NotEnhanced(NotEnhancedMaster master) =>
+    [
+        $"NOT ENHANCED: {Path.GetFileName(master.MasterFitsPath)}: {master.Why}",
+        $"The stack itself is whole. To enhance it by itself: tianwen image sharpen \"{master.MasterFitsPath}\"",
+    ];
 }
