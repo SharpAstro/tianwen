@@ -1243,6 +1243,12 @@ or two contributions at the canvas's edge, which have no noise to speak of and m
 kept and left out, most within a ten-thousandth, and fell to its other side; they lie singly over the picture, and none moved by more than its own noise. Held against sums in double, the old test and the new are
 wrong equally often (`DrizzleMathTests`).
 
+**On two kinds of processors a stack differs in its last digits.** The sums are the same, but a frame's place comes from its stars by .NET's `Matrix3x2` and `Vector2`, which multiply and add in one
+step where the processor can (FMA), and that rounds otherwise. Of 80 photos stacked on one computer with AVX and without it (2026-12-31) the calibration masters and the defect map are the same files,
+the frames' places differ by about a millionth of a pixel, and a pixel of the master by a hundred-thousandth of its grain, one in a thousand by some four ten-thousandths or more, and a few by up to
+1.3 grains, where a contribution fell to the other side of the clip's line. A program published for any processor is made without AVX, so its stack is another file than that of a plain build on the
+same computer. Two files that differ tell of a change in the code only where the same kind of program made both.
+
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
 (`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
 failure mode and the `ScanSummary` reporting: the architecture doc above.
