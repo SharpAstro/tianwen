@@ -133,6 +133,41 @@ public class SkyLevelTests(ITestOutputHelper output)
         past.ShouldBeLessThan(0.3f * Noise);
     }
 
+    /// <summary>
+    /// A strip that all photos share tells little of how one bends far off it, and what is wrong there grows with the distance. So a bend is followed a little way and held: the level never lies further off what the photos
+    /// say that reach a place than the two lots lie apart within the strip. Where hardly anything is shared none is followed at all.
+    /// </summary>
+    [Theory]
+    [InlineData(30)]
+    [InlineData(8)]
+    public void ABendIsNotFollowedFarPastWhatAllPhotosShare(int shared)
+    {
+        var random = new Random(77);
+        var reach = (Columns + shared) / 2;
+        var frames = Enumerable.Range(0, 16).Select(i =>
+        {
+            var tilt = i < 8 ? 40f : -40f;
+            return Frame(random, 10f * i, (x, y) => tilt * (x + (2f * x * MathF.Abs(x)) + (0.5f * y)), fromColumn: i < 8 ? 0 : Columns - reach, upToColumn: i < 8 ? reach : Columns);
+        }).ToArray();
+
+        var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        // Column by column, each lot less its height over the strip.
+        float[][] lots = [ColumnsOf(frames[..8]), ColumnsOf(frames[8..])];
+        var strip = (Columns - reach)..reach;
+        lots = [.. lots.Select(lot => (float[])[.. lot.Select(v => v - lot[strip].Average())])];
+        var off = Enumerable.Range(0, Columns).Select(column => Enumerable.Range(0, Rows).Average(row => level[(row * Columns) + column])).ToArray();
+        off = [.. off.Select(v => v - off[strip].Average())];
+        var apart = Enumerable.Range(strip.Start.Value, shared).Max(column => Math.Abs(lots[0][column] - lots[1][column]));
+        var past = Enumerable.Range(0, Columns).Where(column => column < strip.Start.Value || column >= strip.End.Value).Max(column => Math.Abs(off[column] - (column < reach ? lots[0] : lots[1])[column]));
+        output.WriteLine($"{shared} columns shared: the lots lie up to {apart:F1} counts apart in them, the level past them up to {past:F1} off what the photos say there");
+        past.ShouldBeLessThan(apart);
+    }
+
+    // The mean of the frames that reach it, column by column; NaN where none does.
+    private static float[] ColumnsOf(float[][][] frames)
+        => [.. Enumerable.Range(0, Columns).Select(column => Enumerable.Range(0, Rows).Average(row => frames.Average(f => f[0][(row * Columns) + column])))];
+
     // How much higher the level lies past a column than before it, by a line through the ten columns on either side.
     private static double JumpAt(float[] level, int column)
     {
