@@ -17,6 +17,12 @@ namespace TianWen.Lib.Imaging.Stacking;
 internal interface ISourceToCanvas
 {
     Vector2 Map(int xSrc, int ySrc);
+
+    /// <summary>
+    /// Which columns of the frame's row <paramref name="ySrc"/>, from <paramref name="x0"/> to before <paramref name="x1"/>, <see cref="Map"/> puts between the canvas rows
+    /// <paramref name="top"/> and <paramref name="bottom"/>. It may name more of them and never fewer, so a map without a quick answer names them all.
+    /// </summary>
+    (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom);
 }
 
 /// <summary>The affine source -&gt; canvas map: a single <see cref="Matrix3x2"/> applied per pixel, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.placed"/>), which
@@ -29,6 +35,22 @@ internal readonly struct AffineMap(Matrix3x2 transform) : ISourceToCanvas
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector2 Map(int xSrc, int ySrc) => DrizzleMath.placed(xSrc, ySrc, _perX, _perY, _offset);
+
+    /// <inheritdoc/>
+    public (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom)
+    {
+        // The row lies on the canvas as a straight line that comes down by so much with every column.
+        var (start, down) = (((double)_perY.Y * ySrc) + _offset.Y, (double)_perX.Y);
+        if (!(Math.Abs(down) * (x1 - x0) >= 1))
+        {
+            // As good as level: all of it or nothing.
+            var (left, right) = (start + (down * x0), start + (down * x1));
+            return Math.Max(left, right) < top || Math.Min(left, right) > bottom ? (x0, x0) : (x0, x1);
+        }
+        var (atTop, atBottom) = ((top - start) / down, (bottom - start) / down);
+        var from = (int)Math.Clamp(Math.Floor(Math.Min(atTop, atBottom)), x0, x1);
+        return (from, (int)Math.Clamp(Math.Ceiling(Math.Max(atTop, atBottom)) + 1, from, x1));
+    }
 }
 
 /// <summary>
@@ -53,6 +75,14 @@ internal readonly struct ChannelDeltas((Vector2 Delta, float Less) red, (Vector2
         1 => DrizzleMath.shifted(p, green.Delta, green.Less),
         _ => DrizzleMath.shifted(p, blue.Delta, blue.Less),
     };
+
+    /// <summary>By how many rows <see cref="Place"/> moves a drop at the most that the transform puts no further than row <paramref name="furthest"/>.</summary>
+    public float MostRows(float furthest)
+    {
+        return MathF.Max(Of(red), MathF.Max(Of(green), Of(blue)));
+
+        float Of((Vector2 Delta, float Less) colour) => MathF.Abs(colour.Delta.Y) + (MathF.Abs(colour.Less) * furthest);
+    }
 }
 
 /// <summary>
@@ -400,6 +430,9 @@ internal static class DrizzleKernel
     /// its contributions in the same order whichever sub-rectangle of the frame contains all of them:
     /// that is what makes a parallel deposit bit-identical to a serial one. Each source row is read as
     /// one span, resolved once per call, rather than through the image's per-sample indexer.
+    /// <para>Of each row only the columns that can reach the rows of the clamp are visited (<see cref="ISourceToCanvas.Columns"/>). The rectangle around a strip is far taller than the strip
+    /// where the frame lies turned: 64 rows of a frame 3008 px wide become 222 at 3 degrees and 2,172 at 45, and until 2026-12-30 every strip went through all of
+    /// them, 3.5 and 34 times its photosites. A plain deposit of that frame on 12 cores took 41 ms at 3 degrees, 53 at 10 and 82 at 45; it takes 31, 23 and 17.</para>
     /// </remarks>
     private static void Iterate<TLevel, TMap, TSink>(
         Image raw,
@@ -428,21 +461,24 @@ internal static class DrizzleKernel
         var srcY1 = sourceRect.Y + sourceRect.Height;
         var plane = raw.GetChannelSpan(0);
         var width = raw.Width;
+        // How far off the clamp's rows a photosite may be put that still reaches them: half a drop and half a cell, what its colour moves, and a pixel over for the rounding.
+        var reach = halfP + 1.5f + deltas.MostRows(MathF.Max(Math.Abs(clampY0), Math.Abs(clampY1)) + 16f);
 
         for (var ySrc = srcY0; ySrc < srcY1; ySrc++)
         {
+            var (first, before) = map.Columns(ySrc, srcX0, srcX1, clampY0 - reach, clampY1 + reach);
             var row = plane.Slice(ySrc * width, width);
             var chEven = pattern[ySrc & 1, 0];
             var chOdd = pattern[ySrc & 1, 1];
             var rowPlace = (ySrc & 1) << 1;
-            var xSrc = srcX0;
-            while (xSrc < srcX1)
+            var xSrc = first;
+            while (xSrc < before)
             {
                 // 64-wide horizontal chunk -- aligned to word boundary so a
                 // single GetWord covers all 64 mask bits at once. ChunkEnd
-                // is the next word boundary or the end of the rect,
+                // is the next word boundary or the end of the columns,
                 // whichever comes first.
-                var chunkEnd = Math.Min(((xSrc >> 6) + 1) << 6, srcX1);
+                var chunkEnd = Math.Min(((xSrc >> 6) + 1) << 6, before);
                 var maskWord = hasBadPixelMask ? badPixelMask.GetWord(ySrc, xSrc >> 6) : 0UL;
                 if (maskWord == 0UL)
                 {

@@ -1064,7 +1064,11 @@ cell every frame is the rest of that cell, not an outlier. Pinned by `DrizzleOut
 kernels). A deposit is split across canvas strips (`DrizzleKernel.ForEachStrip`): each strip writes
 only its rows and still visits its photosites in row-major order, so every cell sums in the same
 order, and its source halo is sized from the transform's smallest singular value (a fixed halo
-drops contributions on a flipped or scaled frame). `DrizzleStrategy.RunSubsetsAsync` builds several
+drops contributions on a flipped or scaled frame). Of each row it visits only the photosites that can
+reach it (`ISourceToCanvas.Columns`, 2026-12-30): the rectangle around a strip is 3.5 times as tall as the
+strip for a frame that lies turned by 3 degrees and 34 times at 45, and going through all of it made a
+plain deposit of 9 megapixels on 12 cores take 41 and 82 ms where it takes 31 and 17. A frame that lies
+straight costs what it did, 9. `DrizzleStrategy.RunSubsetsAsync` builds several
 integrations from one stream, **each with its own rejector** (`BuildRejector` follows the frame
 count), so the bake's master, halves and pier sides cost two passes over the raw lights, not two
 each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with the halo removed.

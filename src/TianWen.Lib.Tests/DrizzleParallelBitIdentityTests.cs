@@ -7,6 +7,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using CommunityToolkit.HighPerformance;
 using Shouldly;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
@@ -33,7 +34,7 @@ public class DrizzleParallelBitIdentityTests
     private const int H = 157;
     private const float HalfP = 0.5f;
 
-    public static TheoryData<string> Transforms => ["shift", "rotation", "flip", "half", "double"];
+    public static TheoryData<string> Transforms => ["shift", "rotation", "turned", "quarter", "flip", "half", "double"];
 
     internal static Matrix3x2 TransformFor(string name, int frame)
     {
@@ -43,6 +44,8 @@ public class DrizzleParallelBitIdentityTests
         {
             "shift" => Matrix3x2.CreateTranslation(5.3f, 3.7f) * dither,
             "rotation" => Matrix3x2.CreateRotation(0.0071f, centre) * Matrix3x2.CreateTranslation(6f, 6f) * dither,
+            "turned" => Matrix3x2.CreateRotation(0.3f, centre) * Matrix3x2.CreateTranslation(6f, 6f) * dither,
+            "quarter" => Matrix3x2.CreateRotation((MathF.PI / 2f) - 0.02f, centre) * Matrix3x2.CreateTranslation(6f, 30f) * dither,
             "flip" => Matrix3x2.CreateRotation(MathF.PI + 0.003f, centre) * Matrix3x2.CreateTranslation(6f, 6f) * dither,
             "half" => Matrix3x2.CreateScale(0.5f) * Matrix3x2.CreateTranslation(4f, 4f) * dither,
             "double" => Matrix3x2.CreateScale(2f) * Matrix3x2.CreateTranslation(4f, 4f) * dither,
@@ -125,6 +128,58 @@ public class DrizzleParallelBitIdentityTests
         ShouldBeBitIdentical(parallel.Item1, serial.Item1, "flux");
         ShouldBeBitIdentical(parallel.Item2, serial.Item2, "weight");
         serial.Item2.Sum(p => p.Cast<float>().Sum()).ShouldBeGreaterThan(0f, "the fixture deposits something");
+    }
+
+    /// <summary>
+    /// A strip looks at the photosites that can reach it, however the frame lies on the canvas. It went through the whole rectangle around them, which is far taller than the strip where a frame lies
+    /// turned: a frame 3008 px wide that lies turned by 3 degrees was gone through 3.5 times. And it leaves out none that count.
+    /// </summary>
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(0.4f)]
+    [InlineData(3f)]
+    [InlineData(45f)]
+    [InlineData(90f)]
+    [InlineData(183f)]
+    public void AStripLooksAtThePhotositesThatCanReachIt(float degrees)
+    {
+        const int Size = 400;
+        var plane = new float[Size, Size];
+        plane.AsSpan2D().Fill(100f);
+        var raw = new Image([plane], BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f, imageMeta: new ImageMeta { SensorType = SensorType.RGGB });
+        var map = new AffineMap(Matrix3x2.CreateRotation(degrees * MathF.PI / 180f, new Vector2(Size / 2f, Size / 2f)));
+        long looked = 0, all = 0;
+
+        for (var y0 = 0; y0 < Size; y0 += DrizzleKernel.ParallelStripRows)
+        {
+            var y1 = Math.Min(Size, y0 + DrizzleKernel.ParallelStripRows);
+            var (few, every) = ((Planes(y1 - y0, Size), Planes(y1 - y0, Size)), (Planes(y1 - y0, Size), Planes(y1 - y0, Size)));
+            looked += Looked(map, everyColumn: false, few.Item1, few.Item2);
+            all += Looked(map, everyColumn: true, every.Item1, every.Item2);
+            ShouldBeBitIdentical(few.Item1, every.Item1, $"flux of the strip from row {y0}");
+            ShouldBeBitIdentical(few.Item2, every.Item2, $"weight of the strip from row {y0}");
+
+            long Looked(AffineMap way, bool everyColumn, float[][,] flux, float[][,] weight)
+            {
+                var count = new long[1];
+                DrizzleKernel.IterateAndDeposit(raw, new Counted(way, everyColumn, count), Pattern, HalfP, flux, weight, 0, Size, y0, y1, new PixelRect(0, 0, Size, Size), default, false);
+                return count[0];
+            }
+        }
+
+        all.ShouldBe(7L * Size * Size, "seven strips, and each looks at the whole frame");
+        looked.ShouldBeLessThan((long)(1.12 * Size * Size), "each photosite once, and those on the seams twice");
+    }
+
+    private readonly struct Counted(AffineMap map, bool everyColumn, long[] looked) : ISourceToCanvas
+    {
+        public Vector2 Map(int xSrc, int ySrc)
+        {
+            looked[0]++;
+            return map.Map(xSrc, ySrc);
+        }
+
+        public (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom) => everyColumn ? (x0, x1) : map.Columns(ySrc, x0, x1, top, bottom);
     }
 
     // A colour that the lens draws larger (#2916) lands up to 4 px from where the transform puts it here, so a strip's photosites lie further out.
