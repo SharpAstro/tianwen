@@ -201,7 +201,12 @@ internal static class MosaicMedians
                 }
                 if (before + here > upper)
                 {
-                    return new(lowerBin, bin, beforeLower, upper - before, isOne, At((uint)lowerBin << RestBits), At(((uint)bin << RestBits) | (Rest - 1)));
+                    // Beside an infinity in its bin lie NaNs alone, so the bin of -inf begins at one and that of +inf ends at one. No sample is told
+                    // to lie beyond a NaN, so the infinity stands for that end.
+                    var from = At((uint)lowerBin << RestBits);
+                    var to = At(((uint)bin << RestBits) | (Rest - 1));
+                    return new(lowerBin, bin, beforeLower, upper - before, isOne,
+                        float.IsNaN(from) ? float.NegativeInfinity : from, float.IsNaN(to) ? float.PositiveInfinity : to);
                 }
                 before += here;
             }
