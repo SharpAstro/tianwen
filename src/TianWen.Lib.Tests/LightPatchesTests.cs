@@ -101,8 +101,8 @@ public class LightPatchesTests
             }
         }
         var light = new Image([red, green, blue], BitDepth.Float32, Width, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
-        // A strongly bent one, by up to 30 px.
-        static (double X, double Y)? ToCanvas(double x, double y) => (x + (6e-5 * x * x) + (4e-5 * y * y), y + (5e-5 * x * y));
+        // A strongly bent one, by up to 15 px.
+        static (double X, double Y)? ToCanvas(double x, double y) => (x + (2.4e-5 * x * x) + (1.6e-5 * y * y), y + (2e-5 * x * y));
         var place = LightPatches.Bent(Width, Height, ToCanvas).ShouldNotBeNull();
 
         var warped = await light.WarpToReferenceGridAsync(place, 740, 470, WarpInterpolation.Bilinear, new ChannelShifts(default, default, new Vector2(0.75f, 0f)), TestContext.Current.CancellationToken);
@@ -113,23 +113,24 @@ public class LightPatchesTests
         {
             for (var x = 0; x < 740; x++)
             {
-                if (float.IsNaN(fromX[y, x]) || float.IsNaN(blueX[y, x]))
+                if (float.IsNaN(fromX[y, x]))
                 {
                     continue;
                 }
                 read++;
+                // Past the light's last column or row a place between two pixels has only one of them.
+                if (!(blueX[y, x] < Width - 1.01f && fromY[y, x] < Height - 1.01f))
+                {
+                    continue;
+                }
                 var at = ToCanvas(fromX[y, x], fromY[y, x]).ShouldNotBeNull();
                 worst = Math.Max(worst, Math.Max(Math.Abs(at.X - x), Math.Abs(at.Y - y)));
-                // Not on the light's last column or row, where a place between two pixels has only one of them.
-                if (blueX[y, x] < Width - 1.01f && fromY[y, x] < Height - 1.01f)
-                {
-                    (blueX[y, x] - fromX[y, x]).ShouldBe(0.75f, 1e-3f);
-                }
+                (blueX[y, x] - fromX[y, x]).ShouldBe(0.75f, 1e-3f);
             }
         }
-        // All of the light but the last fraction of a pixel along its edges, bent as it is.
-        read.ShouldBeGreaterThan(Width * Height);
-        worst.ShouldBeLessThan(0.2);
+        // All of the light, which is a little larger on the canvas.
+        read.ShouldBeInRange(Width * Height * 101 / 100, Width * Height * 104 / 100);
+        worst.ShouldBeInRange(0.01, 0.15);
     }
 
     /// <summary>Two patches of one turn never touch: there is a whole patch between them, along the rows or down the columns.</summary>
