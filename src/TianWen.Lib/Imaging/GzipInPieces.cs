@@ -13,7 +13,7 @@ namespace TianWen.Lib.Imaging;
 /// <para>Compressing a map beside a master goes at some 23 MB a second on one thread. The two maps of a mosaic of 77 megapixels are 0.9 GB.</para>
 /// <para>Each piece is deflated by itself and then flushed to a whole byte, WITHOUT the mark that ends the data, so the pieces follow each other as the blocks of one deflate stream; an empty last block
 /// ends it. RFC 1952 would allow a member of its own for each, but then a reader has to know that it must go on after the first.</para>
-/// <para>A piece cannot refer back to what lies before it, which costs a thousandth of the size. The data is cut by its place alone, so a file is the same whatever the number of threads.</para>
+/// <para>A piece cannot refer back to what lies before it, which makes a map a hundred-thousandth larger. The data is cut by its place alone, so a file is the same whatever the number of threads.</para>
 /// </remarks>
 internal sealed class GzipInPieces : Stream
 {

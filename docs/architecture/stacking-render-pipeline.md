@@ -516,6 +516,37 @@ reconstruction).
 
 ---
 
+### What comes after the last photo is little work (2026-12-31)
+
+Of the 72 s that 243 photos of 9 megapixels took on a desktop with a graphics card, 7 s went by after the last one was added up, most of
+it on one thread while the others stood still. Before and after, on one laptop, for a master of 3058 x 3083 in three colours (113 MB):
+
+| Step | Before | Now | What it is now |
+|---|---|---|---|
+| The balance's four cards, a file | 4.2 to 4.9 s | 0.4 to 5 ms | written where the header stands (`FitsHeaderEditor.StampOwnAsync`) |
+| The preview's PNG | 2.5 s, 63 MB | 0.5 s, 55 MB | in eight pieces, without the alpha plane that said nothing (`DisplayRasterExport.Png16Options`) |
+| A map of 57 MB, gzipped | 1.6 s | 0.28 s | in pieces of 1 MB, eight at once (`GzipInPieces`) |
+| The balance's stars found in the catalogue (3,716) | 860 ms | 96 ms | each star of the catalogue looked up once (`NeighboursOf`) |
+| A photo's digest for the manifest | a second read of every photo | 4 ms a photo | taken as the photo is measured, while its file is still in memory |
+
+- **A file of the run's own is stamped in place, any other never.** `FitsHeaderEditor` amends the archive's photos, so it writes a new file,
+  compares every byte of the data with the old one and only then puts it in the old one's place. It did so for each of the balance's four
+  cards, in the master and again in its autocrop, on files that this very run had written. `StampOwnAsync` puts all cards in at once, over the
+  old header where that keeps its length, and goes the careful way where it does not. It is for a file that nobody else has seen yet: a computer that stops in the middle of
+  it leaves a header half written.
+- **A gzip in pieces is one ordinary gzip file** (one member, one deflate stream): each piece is flushed to a whole byte without the mark that
+  ends the data. GNU gzip and Python's read it whole, as does a reader that stops after the first member. The data is cut by its place alone, so
+  the file is the same whatever the number of threads, and it is a hundred-thousandth larger.
+- **The manifest names each photo by the digest of its data.** They were taken when all else was done, and by then a slow disk had to give every
+  photo once more. A photo whose file could not be read at that moment is read at the end as before (`OnceTheLightsAreCombined_NothingReadsThemAgain`
+  takes the photos away after the combining).
+
+At the other end, `CelestialObjectDB.InitDBAsync` loads on the thread pool. The catalogue's files are embedded, so nothing that its load awaits
+has to be waited for, and an async method like that runs to its end on the thread that calls it: a stack that meant to load the catalogue beside
+the scan stood still for a third of a second, and so would a window (`StartingTheLoadDoesNotHoldUpWhoeverStartsIt`).
+
+---
+
 ## 3. Enhance + render: `EnhanceAndWriteAsync`
 
 This is where the order is enforced: **one** SPCC white balance solved on the LINEAR
@@ -1066,7 +1097,8 @@ One rule, `IntegrationFitsWriter.MapStorage`, for coverage, rejection and bad pi
 numbers that fit keep unit steps (a coverage COUNT stays that count, 8-bit to 255 frames), anything
 else spreads its own observed range over 16 bits through `BSCALE`, and the file is written `.fits.gz`.
 **The order is the whole point** -- a real 3072x3060x3 float32 coverage map is 112.8 MB and gzips to
-94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). Write
+94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). The gzip is made in
+pieces, several at once (`GzipInPieces`, section 2, "What comes after the last photo is little work"). Write
 through `WriteCoverageMap` / `WriteRejectionMap` / `WriteBadPixelMap`, address a sidecar by its
 LOGICAL path and resolve it with `ExistingSidecarPath` (older stores hold the uncompressed form), and
 ask `IsMapSidecarPath` before treating a `.fits` in a master folder as a master. Its name, and a manifest's, starts with

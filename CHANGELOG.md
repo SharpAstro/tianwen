@@ -151,7 +151,10 @@ made. A computer with four threads measures four photos at once now, where it to
 instead of 181. Measuring a photo is twice as fast again since: whether a pixel is a bad one is counted for 64 of them at once, a middle value is looked for where a small
 sample says it lies, and what is needed again stays near the processor. Every pixel and every grade comes out as before. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
 of its dark it has in it, not three times, and its own sky is found in two steps instead of five, which moves the finished picture by less than a hundredth of its noise. Without
-a graphics card, each photo is added up in a third to three fifths of the time.
+a graphics card, each photo is added up in a third to three fifths of the time. What comes after the last photo no longer
+waits for one thread: the colour balance is written where the header stands and not by copying the file for each of its four
+numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest. For a master
+of 113 MB that was 10 seconds and more on a laptop and is about one.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens

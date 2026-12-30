@@ -239,7 +239,8 @@ Two design points worth keeping:
 - **The stamp is an APPEND, not a card in `IntegrationFitsWriter`.** The white balance does not exist
   when the FITS is written -- SPCC is solved inside `MasterPreviewRenderer`, by which point the file is
   on disk. Appending with `FitsHeaderEditor` costs milliseconds; reordering the write around the render
-  would be a real refactor for nothing.
+  would be a real refactor for nothing. (Not so until 2026-12-31: each of the four cards copied the whole file and compared
+  it, 4 to 5 s for a master of 113 MB. `FitsHeaderEditor.StampOwnAsync` writes them where the header stands.)
 - **Only the white balance is inherited.** Background neutralisation stays per-plate, solved from a
   plate's own pixels, because grafting one plate's bg-neut onto another whose background differs
   double-corrects it into a cast -- the regression `--split-plates` already learned. The measured sky
