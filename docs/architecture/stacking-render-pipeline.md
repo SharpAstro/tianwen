@@ -1089,6 +1089,17 @@ The tile strategy still writes a levelled plane, for it reads a cached frame onc
 `FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime` (the last frame of each four is ready first, and it alone has a steep patch) and
 `AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore`.
 
+### A mosaic is one stack (2026-12-30)
+
+`--mosaic` (`StackingOptions.Mosaic`, `StackingPipeline.Mosaic.cs`) makes one picture of all the lights that share a camera, a filter and an exposure, whatever object they name. Where they lie, what is done panel
+by panel and what comes out is in [wcs-reprojection.md](../plans/wcs-reprojection.md), "A mosaic is one stack". What it changes in this pipeline:
+
+- **`RunAsync` plans before it registers** (`PlanMosaicAsync`): the lights' places come from their stars and one plate solution, and there is no register loop.
+- **A light's place is `LightPatches`, not one matrix.** `MatchedLight.Transform` says about where all of it lies, for what only wants to know that (which photosites move, how far a footprint reaches).
+- **A layer is combined and written in two halves** (`CombineLayerAsync`, `WriteLayerAsync`), so a mosaic combines each panel by itself in its window of the canvas, joins them (`MosaicJoin`) and writes once.
+- **The judges look at a light beside its own panel** (`JudgeAsync`, `FrameQualityFilter.Filter(panels:)`, `GradedByPanel`).
+- **Its master is not cropped**, by the stack or by the viewer: `ALIGNMNT` says `Mosaic` and `STACKSEC` names all of it.
+
 ### A drizzle on a graphics card (2026-12-30)
 
 `DrizzleStrategy` hands every frame to an `IDrizzleAdder`: the processor (`ProcessorDrizzle`, `DrizzleKernel` on all cores) or a graphics card in its place (`CardDrizzle`, in the project

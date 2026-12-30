@@ -25,7 +25,7 @@ linear (SIP zeroed) -- straight lines stay straight, with no dependency on any o
 
 ## A mosaic is one stack (`tianwen stack --mosaic`)
 
-Decided by the owner on 2026-12-30: a normal stack stays as it is, cropped to what every light reaches, and `--mosaic`
+Part of #507. Decided by the owner on 2026-12-30: a normal stack stays as it is, cropped to what every light reaches, and `--mosaic`
 takes in all lights and is cropped to the whole picture. This is P1 below in the stacker's own terms: the lights go
 straight onto one canvas, as in a stack, and no panel is stacked and resampled first.
 
@@ -121,8 +121,8 @@ One master for the mosaic with its maps, and its canvas's plate solution in the 
 - **Without a plate solution** the panels are laid side by side as if the sky were flat, with a warning.
 - A mosaic refuses a comet, starless lights, a split at the meridian and a manifest (`StackingOptions.MosaicRefusal`).
 
-The panels' stacks lie in memory until they are joined: 44 bytes for each of their pixels and as many for each of the canvas's, 0.4 GB for a panel of 9 megapixels. Where that does not fit the stack says so before it begins. In pieces,
-each with the panels that touch it, it would fit any computer (M5).
+The panels' stacks lie in memory until they are joined: 44 bytes for each of their pixels and as many for each of the canvas's, 0.4 GB for a panel of 9 megapixels and 14 GB for a mosaic of 20 that share a
+quarter with each neighbour. Where that does not fit the stack says so before it begins.
 
 ### In this order
 
@@ -132,7 +132,9 @@ each with the panels that touch it, it would fit any computer (M5).
 | M2 | The panels' plate solutions, the canvas, lights laid down in patches | stars of real lights against their place on the canvas; a normal stack to the bit |
 | M3 | One scale, heights, fading | made-up panels whose sky and stars are known |
 | M4 | `--mosaic`: which lights belong to it, judging by panel, crop, maps, manifest, the workbench's setting | photos of the real sky, drawn from the catalogue through a made-up lens, from files to master (`MosaicStackTests`) |
-| M5 | In pieces, on a card | the same picture as in one piece |
+| M5 | The panels' stacks on disk until they are joined, so that memory for one of them and for the picture is enough | the same picture |
+
+M1 to M4 are built (2026-12-30). A panel is drizzled on a graphics card as any stack is, which M2 taught the card, so what M5 leaves is memory alone.
 
 ## P1: multi-frame reprojection onto a shared WCS (mosaic stitching)
 
