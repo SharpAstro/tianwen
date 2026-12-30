@@ -145,7 +145,7 @@ internal sealed class LocalSky
 
     /// <summary>The sky at <paramref name="at"/> on the canvas, for the photosites at <paramref name="place"/> of the pattern: what one that lands there is deposited less of.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public float At(int place, Vector2 at) => _sky.At(place, at.X, at.Y);
+    public float At(int place, Vector2 at) => _sky.At(place, at);
 
     /// <summary><paramref name="raw"/> less this sky, written into its own plane. <b>Consumes</b> it, as
     /// <see cref="Normalizer.OffsetCfaToReferenceInPlace"/> does: for a caller that owns the frame, keeps only the result and reads it more than once. One that deposits it
@@ -154,13 +154,15 @@ internal sealed class LocalSky
     {
         var plane = raw.GetChannelArray(0);
         var width = plane.GetLength(1);
+        // Where the deposit will put them, to the bit: the sky is read there.
+        var map = new AffineMap(_toCanvas);
         Parallel.For(0, plane.GetLength(0), y =>
         {
             var row = MemoryMarshal.CreateSpan(ref plane[y, 0], width);
             for (var x = 0; x < width; x++)
             {
                 var place = PlaceOf(x, y);
-                row[x] -= At(place, _deltas.Place(_colours[place], Vector2.Transform(new Vector2(x, y), _toCanvas)));
+                row[x] -= At(place, _deltas.Place(_colours[place], map.Map(x, y)));
             }
         });
         return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);

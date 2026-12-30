@@ -19,11 +19,16 @@ internal interface ISourceToCanvas
     Vector2 Map(int xSrc, int ySrc);
 }
 
-/// <summary>The affine source -&gt; canvas map: a single <see cref="Matrix3x2"/> applied per pixel.</summary>
+/// <summary>The affine source -&gt; canvas map: a single <see cref="Matrix3x2"/> applied per pixel, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.placed"/>), which
+/// <see cref="Vector2.Transform(Vector2, Matrix3x2)"/> is not: it adds with one rounding where the processor can.</summary>
 internal readonly struct AffineMap(Matrix3x2 transform) : ISourceToCanvas
 {
+    private readonly Vector2 _perX = new(transform.M11, transform.M12);
+    private readonly Vector2 _perY = new(transform.M21, transform.M22);
+    private readonly Vector2 _offset = transform.Translation;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Vector2 Map(int xSrc, int ySrc) => Vector2.Transform(new Vector2(xSrc, ySrc), transform);
+    public Vector2 Map(int xSrc, int ySrc) => DrizzleMath.placed(xSrc, ySrc, _perX, _perY, _offset);
 }
 
 /// <summary>
@@ -41,9 +46,9 @@ internal readonly struct ChannelDeltas((Vector2 Delta, float Less) red, (Vector2
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector2 Place(int channel, Vector2 p) => channel switch
     {
-        0 => p + (red.Delta - (p * red.Less)),
-        1 => p + (green.Delta - (p * green.Less)),
-        _ => p + (blue.Delta - (p * blue.Less)),
+        0 => DrizzleMath.shifted(p, red.Delta, red.Less),
+        1 => DrizzleMath.shifted(p, green.Delta, green.Less),
+        _ => DrizzleMath.shifted(p, blue.Delta, blue.Less),
     };
 }
 
@@ -473,26 +478,22 @@ internal static class DrizzleKernel
         // i.e. floor(xLo + 0.5) <= i <= ceil(xHi - 0.5).
         // Clamp to the [xStart, xEnd) x [yStart, yEnd) accumulator range
         // (full canvas for the streaming drizzle, strip-local for tiled).
-        var x0 = Math.Max(xStart, (int)MathF.Floor(xLo + 0.5f));
-        var x1 = Math.Min(xEnd - 1, (int)MathF.Ceiling(xHi - 0.5f));
-        var y0 = Math.Max(clampY0, (int)MathF.Floor(yLo + 0.5f));
-        var y1 = Math.Min(clampY1 - 1, (int)MathF.Ceiling(yHi - 0.5f));
+        var x0 = Math.Max(xStart, DrizzleMath.firstCell(xLo));
+        var x1 = Math.Min(xEnd - 1, DrizzleMath.lastCell(xHi));
+        var y0 = Math.Max(clampY0, DrizzleMath.firstCell(yLo));
+        var y1 = Math.Min(clampY1 - 1, DrizzleMath.lastCell(yHi));
         if (x1 < x0 || y1 < y0) return;
         var v = level.Of(value, place, p);
 
         for (var yc = y0; yc <= y1; yc++)
         {
             var localY = yc - yStart;
-            var cellYLo = yc - 0.5f;
-            var cellYHi = yc + 0.5f;
-            var dy = MathF.Min(yHi, cellYHi) - MathF.Max(yLo, cellYLo);
+            var dy = DrizzleMath.covered(yLo, yHi, yc);
             if (dy <= 0f) continue;
             for (var xc = x0; xc <= x1; xc++)
             {
                 var localX = xc - xStart;
-                var cellXLo = xc - 0.5f;
-                var cellXHi = xc + 0.5f;
-                var dx = MathF.Min(xHi, cellXHi) - MathF.Max(xLo, cellXLo);
+                var dx = DrizzleMath.covered(xLo, xHi, xc);
                 if (dx <= 0f) continue;
                 sink.Add(ch, localY, localX, v, dx * dy);
             }

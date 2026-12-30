@@ -86,7 +86,7 @@ internal readonly struct ClippedSink(
 /// </summary>
 /// <remarks>
 /// <para><b>Centred, so a float holds it.</b> A bake deposits ADU-sized values, whose squares are the difference of two
-/// numbers near 1e7 where the variance is near 1e2 (the reason <see cref="DrizzleClip.Keeps"/> works in double).
+/// numbers near 1e7 where the variance is near 1e2, which a float holds to a part in ten thousand: enough to judge a sample by, too little for an error.
 /// Deviations from a mean already in hand are small, so their squares accumulate in float without cancelling, and so do
 /// the deviations themselves (<see cref="CentredSums"/>), the cross term the formula also needs.</para>
 /// <para><b>What the sky did during the night is not in it</b>, though interleaved halves cancel it and a scatter read about nothing
@@ -383,6 +383,9 @@ internal sealed class DrizzleMoments
 /// the session (<see cref="From"/>), so a drizzled master and a debayered one reject at the same
 /// sigma. A cell whose other samples weigh less than <see cref="MinOtherWeight"/> is not judged at
 /// all: two or three samples have no spread worth testing against.</para>
+/// <para><b>The test itself is <see cref="DrizzleMath.keeps"/></b>, in float and without a division or a root, so that a graphics card can repeat it to the bit. It was in double, with both,
+/// until December 2026, which made it slower and no better: the sums that either reads are floats, and held against sums in double both are wrong equally often
+/// (<c>DrizzleMathTests</c>).</para>
 /// </remarks>
 internal readonly record struct DrizzleClip(
     float LowSigma,
@@ -419,29 +422,5 @@ internal readonly record struct DrizzleClip(
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Keeps(float value, float area, float sum, float weight, float squares, float slope)
-    {
-        // In double: a raw-ADU sky of a few thousand squares to 1e7 per sample, and the variance is
-        // the difference of two such numbers.
-        var otherWeight = (double)weight - area;
-        if (otherWeight < MinOtherWeight)
-        {
-            return true;
-        }
-
-        var otherSum = sum - (double)value * area;
-        var otherSquares = squares - (double)value * value * area;
-        var mean = otherSum / otherWeight;
-        var variance = otherSquares / otherWeight - mean * mean;
-        if (variance <= 0d)
-        {
-            // Every other sample identical (a saturated core, a synthetic flat): nothing to measure
-            // a deviation against, so keep rather than reject on a zero spread.
-            return true;
-        }
-
-        var sd = Math.Sqrt(variance);
-        var deviation = value - mean;
-        var allowance = (double)SlopeScale * slope;
-        return deviation <= HighSigma * sd + allowance && -deviation <= LowSigma * sd + allowance;
-    }
+        => DrizzleMath.keeps(value, area, sum, weight, squares, slope, LowSigma, HighSigma, MinOtherWeight, SlopeScale);
 }

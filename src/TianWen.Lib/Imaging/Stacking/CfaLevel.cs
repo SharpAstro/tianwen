@@ -42,6 +42,10 @@ internal sealed class CfaLevel
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place) => (value - _subtract[place]) * _multiply[place];
 
+    /// <summary>The same less the frame's own <paramref name="sky"/> there, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.levelled"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float Of(float value, int place, float sky) => DrizzleMath.levelled(value, _subtract[place], _multiply[place], sky);
+
     /// <summary><paramref name="raw"/> on the stack's level, in a plane of its own; itself where nothing changes.</summary>
     public Image Applied(Image raw)
     {
