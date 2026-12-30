@@ -35,6 +35,8 @@ for (var i = 0; i < 3 * cells; i++)
 }
 Console.WriteLine($"processor, shared against today's arithmetic: {shared.Rejected} against {today.Rejected} left out of {today.Judged}; cells that kept others: {other} of {3 * cells}; off by more than a tenth of the pixel's noise: {far}, the most {worst:F3}");
 
+if (Is("SPOTS")) { Spots(); return; }
+
 // ---- the card
 using var card = new Card();
 Console.WriteLine($"card: {card.Name}; rounds to the nearest on request: {card.RoundsToNearest}; push constants {card.PushBytes} bytes; largest buffer {card.LargestBuffer / 1e6:F0} MB");
@@ -107,6 +109,43 @@ void Steps()
     }
     for (var k = 0; k < 17; k++) { Console.WriteLine($"{names[k],-14} the same {same[k],8} of {N}; the first to differ {first[k],8} times"); }
     foreach (var (name, n) in guesses.OrderBy(g => g.Key, StringComparer.Ordinal)) { Console.WriteLine($"  the card's bits, {name}: {n} of {N}"); }
+}
+
+// The values that move by more than a tenth of their noise: do they lie together or alone, and how near the line between kept and left out is the contribution that decides?
+void Spots()
+{
+    var slopes = Slopes(today.Sums); var spots = new List<(double Moved, int C, int X, int Y, double Before, double After, double Noise, double KeptBefore, double KeptAfter, double OffTheLine, int Contributions)>();
+    for (var i = 0; i < 3 * cells; i++)
+    {
+        double kb = today.Kept[2 * i + 1], ka = shared.Kept[2 * i + 1]; if (!(kb > 0) || !(ka > 0)) { continue; }
+        double b = today.Kept[2 * i] / kb, a = shared.Kept[2 * i] / ka, n = today.Sums[3 * i + 1], m = today.Sums[3 * i] / n, sd = Math.Sqrt(Math.Max(0, today.Sums[3 * i + 2] / n - m * m) / n);
+        if (!(sd > 0) || Math.Abs(a - b) / sd <= 0.1) { continue; }
+        int c = i / cells, at = i % cells, xc = at % cw, yc = at / cw; double nearest = double.PositiveInfinity; var many = 0;
+        for (var frame = 0; frame < count; frame++)
+        {
+            var words = Words(frame); var map = To(frame); float[] mul = [words.Multiply.X, words.Multiply.Y, words.Multiply.Z, words.Multiply.W]; var middle = Vector2.Transform(new Vector2(xc, yc), new Matrix3x2(words.IXX, words.IYX, words.IXY, words.IYY, words.IX0, words.IY0));
+            for (var y = Math.Max(0, (int)middle.Y - 3); y <= Math.Min(h - 1, (int)middle.Y + 3); y++)
+            {
+                for (var x = Math.Max(0, (int)middle.X - 3); x <= Math.Min(w - 1, (int)middle.X + 3); x++)
+                {
+                    var place = ((y & 1) << 1) | (x & 1); var where = y * w + x; if (colours[place] != c || (bad[where >> 5] >> (where & 31) & 1u) != 0) { continue; }
+                    var p = Vector2.Transform(new Vector2(x, y), map); float dy = covered(p.Y - HalfP, p.Y + HalfP, yc), dx = covered(p.X - HalfP, p.X + HalfP, xc); if (dx <= 0f || dy <= 0f) { continue; }
+                    double v = levelled(frames[frame][where], 480f, mul[place], SkyToday(skies[frame], place, p.X, p.Y)), area = dx * dy, others = n - area, sum = today.Sums[3 * i] - v * area, mean = sum / others, spread = Math.Sqrt(Math.Max(0, (today.Sums[3 * i + 2] - v * v * area) / others - mean * mean));
+                    many++; var off = v - mean; var line = (off > 0 ? High : Low) * spread + 2.0 * slopes[i]; nearest = Math.Min(nearest, Math.Abs(Math.Abs(off) / line - 1));
+                }
+            }
+        }
+        spots.Add((Math.Abs(a - b) / sd, c, xc, yc, b, a, sd, kb, ka, nearest, many));
+    }
+    spots.Sort((s, o) => o.Moved.CompareTo(s.Moved));
+    var alone = spots.Count(s => !spots.Any(o => o.C == s.C && (o.X != s.X || o.Y != s.Y) && Math.Abs(o.X - s.X) <= 8 && Math.Abs(o.Y - s.Y) <= 8));
+    Console.WriteLine($"{spots.Count} values moved by more than a tenth of their noise; {alone} of them have no other of their colour within 8 pixels");
+    // A cell of one contribution, or of two alike, has no noise of its own but a rounding's rest, so what it moved by is said as it is.
+    var few = spots.Where(s => s.Contributions <= 2 || s.Noise < 1e-6).ToList(); spots.RemoveAll(few.Contains);
+    Console.WriteLine($"{few.Count} of them are cells of one or two contributions, with no noise to speak of: the most that one of them moved is {(few.Count == 0 ? 0 : few.Max(s => Math.Abs(s.Before - s.After))):E1}, on a scale where the sky's noise in one photo is about {(spots.Count == 0 ? 0 : spots.Average(s => s.Noise * Math.Sqrt(s.Contributions))):F3}");
+    Console.WriteLine($"{spots.Count} others; the most that one of them moved is {(spots.Count == 0 ? 0 : spots.Max(s => s.Moved)):F2} times its noise");
+    foreach (var limit in new[] { 1e-7, 1e-6, 1e-5, 1e-4, 1e-3 }) { Console.WriteLine($"  the deciding contribution lies within {limit:E0} of the line: {spots.Count(s => s.OffTheLine <= limit)}"); }
+    foreach (var s in spots.Take(12)) { Console.WriteLine($"  colour {s.C} at {s.X},{s.Y}: {s.Before:F5} becomes {s.After:F5}, noise {s.Noise:F5}, {s.Moved:F2} times; weight kept {s.KeptBefore:F2} and {s.KeptAfter:F2} of {s.Contributions} contributions; off the line by {s.OffTheLine:E1}"); }
 }
 
 static bool Is(string name) => Environment.GetEnvironmentVariable(name) == "1";
