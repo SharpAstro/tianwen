@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 apps=(TianWen.Cli TianWen.UI.FitsViewer TianWen.UI.Gui TianWen.Server)
 case "$1" in win-*) apps+=(TianWen.AscomHost TianWen.Shell.Thumbnails) ;; esac
 for app in "${apps[@]}"; do
-  told="$(grep -h -e '^--instruction-set' "src/$app/obj/Release/net10.0/$1/native/"*.ilc.rsp || true)"
+  # net10.0, and net10.0-windows for the two that only Windows has.
+  told="$(grep -h -e '^--instruction-set' "src/$app/obj/Release/"net10.0*"/$1/native/"*.ilc.rsp || true)"
   echo "$app: ${told:-nothing}"
   [ "$told" = "--instruction-set:x86-64-v2" ] || { echo "::error::$app is not made for x86-64-v2: the compiler was told ${told:-nothing}"; exit 1; }
 done
