@@ -72,6 +72,54 @@ public class SkyLevelTests(ITestOutputHelper output)
         Math.Abs(edge).ShouldBeLessThan(0.1f * Noise);
     }
 
+    /// <summary>
+    /// A mount that turned over at the meridian points a little beside where it did, and what the flat leaves of the lens's shading lies the other way round on the sky. Where only the photos of the one side reach, the
+    /// level is nevertheless the sky that all of them have together, tilted and curved as it is in the middle, and there is no edge where the others end. Where every photo reaches it is their mean, as ever.
+    /// </summary>
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(14, 2)]
+    [InlineData(2, 14)]
+    public void PhotosOfBothSidesOfTheMeridianLeaveNoEdge(int before, int after)
+    {
+        var random = new Random(28);
+        const int Aside = 14;
+        static float Nebula(float x, float y) => 200f * MathF.Exp(-(((x - 0.3f) * (x - 0.3f)) + (y * y)) / 0.05f);
+        var frames = Enumerable.Range(0, before + after).Select(i =>
+        {
+            var (tilt, own) = (i < before ? 40f : -40f, Slope(random, 6f));
+            return Frame(random, 10f * i, (x, y) => Nebula(x, y) + (tilt * x) + (0.5f * tilt * y) + (tilt * ((x * x) + (y * y))) + own(x, y),
+                fromColumn: i < before ? 0 : Aside, upToColumn: i < before ? Columns - Aside : Columns);
+        }).ToArray();
+
+        var level = BlockSurface.LevelOf(frames, Grid)[0];
+
+        // Less what lies in the sky the level is smooth: what the photos' own skies come to where all of them reach, going on past where some of them end.
+        float[] smooth = [.. level.Select((v, i) => v - Nebula(((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f))];
+        var (first, second) = (JumpAt(smooth, Columns - Aside), JumpAt(smooth, Aside));
+        output.WriteLine($"{before} photos before the meridian and {after} after it: the level jumps by {first:F2} counts where the first end and by {second:F2} where the others do");
+        Math.Abs(first).ShouldBeLessThan(0.15f * Noise);
+        Math.Abs(second).ShouldBeLessThan(0.15f * Noise);
+
+        var mean = PlainMeanOf(frames);
+        float[] off = [.. Enumerable.Range(0, Grid.Blocks).Where(static i => i % Columns is >= Aside and < Columns - Aside).Select(i => level[i] - mean[i])];
+        (off.Max() - off.Min()).ShouldBeLessThan(0.01f, "where every photo reaches it is their mean, but for its height");
+    }
+
+    // How much higher the level lies past a column than before it, by a line through the ten columns on either side.
+    private static double JumpAt(float[] level, int column)
+    {
+        return Reaching(column, 1) - Reaching(column - 1, -1);
+
+        double Reaching(int from, int step)
+        {
+            var means = Enumerable.Range(0, 10).Select(i => Enumerable.Range(0, Rows).Average(row => (double)level[(row * Columns) + from + (step * i)])).ToArray();
+            var slope = Enumerable.Range(0, 10).Sum(i => (i - 4.5) * means[i]) / 82.5;
+            // Half a column before the first of them.
+            return means.Average() - (5.0 * slope);
+        }
+    }
+
     /// <summary>A block that nothing but cloudy frames reach has the sky they say, and one that no frame reaches its neighbours'.</summary>
     [Fact]
     public void ABlockIsNeverWithoutASky()
@@ -99,13 +147,13 @@ public class SkyLevelTests(ITestOutputHelper output)
         BlockSurface.LevelOf([none, frames[0]], Grid)[0].ShouldAllBe(v => float.IsFinite(v));
     }
 
-    private static float[][] Frame(Random random, float height, Func<float, float, float> shape, int upToColumn = Columns)
+    private static float[][] Frame(Random random, float height, Func<float, float, float> shape, int upToColumn = Columns, int fromColumn = 0)
     {
         var blocks = new float[Grid.Blocks];
         for (var i = 0; i < blocks.Length; i++)
         {
             var (x, y) = (((i % Columns) / (float)Columns) - 0.5f, ((i / Columns) / (float)Rows) - 0.5f);
-            blocks[i] = i % Columns < upToColumn ? height + shape(x, y) + (Noise * Gauss(random)) : float.NaN;
+            blocks[i] = i % Columns >= fromColumn && i % Columns < upToColumn ? height + shape(x, y) + (Noise * Gauss(random)) : float.NaN;
         }
         return [blocks];
     }
