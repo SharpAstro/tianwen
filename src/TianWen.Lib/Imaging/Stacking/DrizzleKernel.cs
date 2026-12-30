@@ -17,6 +17,16 @@ namespace TianWen.Lib.Imaging.Stacking;
 internal interface ISourceToCanvas
 {
     Vector2 Map(int xSrc, int ySrc);
+
+    /// <summary>
+    /// Which columns of the frame's row <paramref name="ySrc"/>, from <paramref name="x0"/> to before <paramref name="x1"/>, <see cref="Map"/> puts between the canvas rows
+    /// <paramref name="top"/> and <paramref name="bottom"/>. It may name more of them and never fewer, so a map without a quick answer names them all.
+    /// </summary>
+    (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom);
+
+    /// <summary>The transform, where <see cref="Map"/> is one: then photosites may be placed as many at once as the processor has lanes (<see cref="DrizzleLanes"/>). Null where each has a way of
+    /// its own.</summary>
+    Matrix3x2? Transform { get; }
 }
 
 /// <summary>The affine source -&gt; canvas map: a single <see cref="Matrix3x2"/> applied per pixel, by the arithmetic that a graphics card can repeat (<see cref="DrizzleMath.placed"/>), which
@@ -27,8 +37,27 @@ internal readonly struct AffineMap(Matrix3x2 transform) : ISourceToCanvas
     private readonly Vector2 _perY = new(transform.M21, transform.M22);
     private readonly Vector2 _offset = transform.Translation;
 
+    /// <inheritdoc/>
+    public Matrix3x2? Transform => transform;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Vector2 Map(int xSrc, int ySrc) => DrizzleMath.placed(xSrc, ySrc, _perX, _perY, _offset);
+
+    /// <inheritdoc/>
+    public (int From, int Before) Columns(int ySrc, int x0, int x1, float top, float bottom)
+    {
+        // The row lies on the canvas as a straight line that comes down by so much with every column.
+        var (start, down) = (((double)_perY.Y * ySrc) + _offset.Y, (double)_perX.Y);
+        if (!(Math.Abs(down) * (x1 - x0) >= 1))
+        {
+            // As good as level: all of it or nothing.
+            var (left, right) = (start + (down * x0), start + (down * x1));
+            return Math.Max(left, right) < top || Math.Min(left, right) > bottom ? (x0, x0) : (x0, x1);
+        }
+        var (atTop, atBottom) = ((top - start) / down, (bottom - start) / down);
+        var from = (int)Math.Clamp(Math.Floor(Math.Min(atTop, atBottom)), x0, x1);
+        return (from, (int)Math.Clamp(Math.Ceiling(Math.Max(atTop, atBottom)) + 1, from, x1));
+    }
 }
 
 /// <summary>
@@ -53,6 +82,14 @@ internal readonly struct ChannelDeltas((Vector2 Delta, float Less) red, (Vector2
         1 => DrizzleMath.shifted(p, green.Delta, green.Less),
         _ => DrizzleMath.shifted(p, blue.Delta, blue.Less),
     };
+
+    /// <summary>By how many rows <see cref="Place"/> moves a drop at the most that the transform puts no further than row <paramref name="furthest"/>.</summary>
+    public float MostRows(float furthest)
+    {
+        return MathF.Max(Of(red), MathF.Max(Of(green), Of(blue)));
+
+        float Of((Vector2 Delta, float Less) colour) => MathF.Abs(colour.Delta.Y) + (MathF.Abs(colour.Less) * furthest);
+    }
 }
 
 /// <summary>
@@ -124,8 +161,8 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         ChannelShifts shifts = default)
-        => Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
-            xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+            xStart, xEnd, yStart, yStart, yEnd), flux, weight);
 
     /// <summary>
     /// Generic over the source -&gt; canvas <paramref name="map"/> so the planetary AP-mesh path can
@@ -149,8 +186,7 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask)
         where TMap : struct, ISourceToCanvas
-        => Iterate(raw, default(AlreadyLevel), map, pattern, halfP, new FluxWeightSink(flux, weight),
-            xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, default);
+        => Deposit(new Part<AlreadyLevel, TMap>(raw, default, map, default, pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask, xStart, xEnd, yStart, yStart, yEnd), flux, weight);
 
     /// <summary>
     /// The statistics pass of a REJECTING drizzle: deposits exactly as <see cref="IterateAndDeposit(Image, Matrix3x2, int[,], float, float[][,], float[][,], int, int, int, int, PixelRect, BitMatrix, bool)"/>
@@ -171,8 +207,8 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         ChannelShifts shifts = default)
-        => Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
-            xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+            xStart, xEnd, yStart, yStart, yEnd), moments);
 
     /// <summary>
     /// The deposit pass of a REJECTING drizzle: every sample is tested, per cell it lands in, against
@@ -199,34 +235,55 @@ internal static class DrizzleKernel
         bool hasBadPixelMask,
         DrizzleScatter? scatter = null,
         ChannelShifts shifts = default)
-    {
-        var counts = new long[2];
-        Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP,
-            new ClippedSink(moments, clip, flux, weight, counts, scatter),
-            xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
-        return (counts[0], counts[1]);
-    }
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+            xStart, xEnd, yStart, yStart, yEnd), moments, clip, flux, weight, scatter);
 
-    private static void Iterate<TLevel, TMap, TSink>(
-        Image raw,
-        TLevel level,
-        TMap map,
-        int[,] pattern,
-        float halfP,
-        TSink sink,
-        int xStart,
-        int xEnd,
-        int yStart,
-        int yEnd,
-        PixelRect sourceRect,
-        BitMatrix badPixelMask,
-        bool hasBadPixelMask,
-        ChannelDeltas deltas)
+    /// <summary>
+    /// A part of a frame on its way to the canvas: the photosites of <paramref name="Source"/>, on the level that <paramref name="Level"/> puts them on, where <paramref name="Map"/> and
+    /// <paramref name="Deltas"/> put them. The accumulators' origin is (<paramref name="XStart"/>, <paramref name="YStart"/>); cells are written only in rows
+    /// [<paramref name="ClampY0"/>, <paramref name="ClampY1"/>), which is the whole accumulator for a serial deposit and one worker's strip for a parallel one (<see cref="ForEachStrip"/>).
+    /// </summary>
+    internal readonly record struct Part<TLevel, TMap>(
+        Image Raw, TLevel Level, TMap Map, ChannelDeltas Deltas, int[,] Pattern, float HalfP, PixelRect Source, BitMatrix BadPixelMask, bool HasBadPixelMask,
+        int XStart, int XEnd, int YStart, int ClampY0, int ClampY1)
+        where TLevel : struct, IDropLevel
+        where TMap : struct, ISourceToCanvas;
+
+    /// <summary>The plain deposit of a part of a frame, colour after colour.</summary>
+    internal static void Deposit<TLevel, TMap>(in Part<TLevel, TMap> part, float[][,] flux, float[][,] weight)
         where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
-        where TSink : struct, IDropSink
-        => Iterate(raw, level, map, pattern, halfP, sink, xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, deltas,
-            clampY0: yStart, clampY1: yEnd);
+    {
+        for (var c = 0; c < flux.Length; c++)
+        {
+            Iterate(part, c, new FluxWeightSink(flux, weight, c));
+        }
+    }
+
+    /// <summary>The same for the statistics pass.</summary>
+    internal static void Deposit<TLevel, TMap>(in Part<TLevel, TMap> part, DrizzleMoments moments)
+        where TLevel : struct, IDropLevel
+        where TMap : struct, ISourceToCanvas
+    {
+        for (var c = 0; c < moments.Sum.Length; c++)
+        {
+            Iterate(part, c, new MomentsSink(moments, c));
+        }
+    }
+
+    /// <summary>The same for the clipped deposit, with how many contributions it left out and how many there were.</summary>
+    internal static (long Rejected, long Total) Deposit<TLevel, TMap>(
+        in Part<TLevel, TMap> part, DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, DrizzleScatter? scatter)
+        where TLevel : struct, IDropLevel
+        where TMap : struct, ISourceToCanvas
+    {
+        Span<long> counts = [0, 0];
+        for (var c = 0; c < flux.Length; c++)
+        {
+            Iterate(part, c, new ClippedSink(moments, clip, flux, weight, counts, scatter, c));
+        }
+        return (counts[0], counts[1]);
+    }
 
     /// <summary>Canvas rows one worker owns in a parallel deposit (<see cref="ForEachStrip"/>). Small
     /// enough that a 3,000-row canvas splits into about fifty strips for sixteen cores, large enough that
@@ -252,8 +309,7 @@ internal static class DrizzleKernel
         where TLevel : struct, IDropLevel
     {
         ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
-            Iterate(raw, level, map, pattern, halfP, new FluxWeightSink(flux, weight),
-                0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
+            Deposit(new Part<TLevel, AffineMap>(raw, level, map, deltas, pattern, halfP, source, badPixelMask, hasBadPixelMask, 0, canvasW, 0, y0, y1), flux, weight));
     }
 
     /// <summary>The statistics pass of a rejecting drizzle, in parallel strips; bit-identical to
@@ -272,8 +328,7 @@ internal static class DrizzleKernel
         where TLevel : struct, IDropLevel
     {
         ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
-            Iterate(raw, level, map, pattern, halfP, new MomentsSink(moments),
-                0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
+            Deposit(new Part<TLevel, AffineMap>(raw, level, map, deltas, pattern, halfP, source, badPixelMask, hasBadPixelMask, 0, canvasW, 0, y0, y1), moments));
     }
 
     /// <summary>The clipped deposit of a rejecting drizzle, in parallel strips; bit-identical to
@@ -296,12 +351,10 @@ internal static class DrizzleKernel
         ForEachPart(raw, patches, canvasW, canvasH, shifts, (map, deltas, y0, y1, source) =>
         {
             // Per part: a counter shared between workers would be a race, not a count.
-            var counts = new long[2];
-            Iterate(raw, level, map, pattern, halfP,
-                new ClippedSink(moments, clip, flux, weight, counts, scatter),
-                0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1);
-            Interlocked.Add(ref rejected, counts[0]);
-            Interlocked.Add(ref total, counts[1]);
+            var (left, judged) = Deposit(new Part<TLevel, AffineMap>(raw, level, map, deltas, pattern, halfP, source, badPixelMask, hasBadPixelMask, 0, canvasW, 0, y0, y1),
+                moments, clip, flux, weight, scatter);
+            Interlocked.Add(ref rejected, left);
+            Interlocked.Add(ref total, judged);
         });
         return (rejected, total);
     }
@@ -390,83 +443,83 @@ internal static class DrizzleKernel
     }
 
     /// <summary>
-    /// The deposit loop. The accumulators' origin is (<paramref name="xStart"/>, <paramref name="yStart"/>);
-    /// cells are written only in rows [<paramref name="clampY0"/>, <paramref name="clampY1"/>), which is the
-    /// whole accumulator for a serial deposit and one worker's strip for a parallel one
-    /// (<see cref="ForEachStrip"/>).
+    /// The deposit loop, for ONE colour of <paramref name="part"/>.
     /// </summary>
     /// <remarks>
-    /// Source pixels are visited row-major over <paramref name="sourceRect"/>, so any one cell receives
+    /// Source pixels are visited row-major over the part, so any one cell receives
     /// its contributions in the same order whichever sub-rectangle of the frame contains all of them:
     /// that is what makes a parallel deposit bit-identical to a serial one. Each source row is read as
     /// one span, resolved once per call, rather than through the image's per-sample indexer.
+    /// <para>Of each row only the columns that can reach the rows of the clamp are visited (<see cref="ISourceToCanvas.Columns"/>). The rectangle around a strip is far taller than the strip
+    /// where the frame lies turned: 64 rows of a frame 3008 px wide become 222 at 3 degrees and 2,172 at 45, and until 2026-12-30 every strip went through all of
+    /// them, 3.5 and 34 times its photosites.</para>
+    /// <para><b>One colour at a time</b>, for each has planes of its own: the order in which a cell gets its contributions is still the frame's. A row of a mosaic holds two colours, and a clipped
+    /// deposit reaches into nine planes for each, eighteen places in memory that move on together: more than a processor follows, and more than its own cache holds.</para>
+    /// <para><b>And as many photosites at once as the processor has lanes</b> where their drops lie side by side (<see cref="DepositLanes"/>), which is nearly everywhere in a frame that lies
+    /// straight on the canvas, or upside down as after a meridian flip.</para>
     /// </remarks>
-    private static void Iterate<TLevel, TMap, TSink>(
-        Image raw,
-        TLevel level,
-        TMap map,
-        int[,] pattern,
-        float halfP,
-        TSink sink,
-        int xStart,
-        int xEnd,
-        int yStart,
-        int yEnd,
-        PixelRect sourceRect,
-        BitMatrix badPixelMask,
-        bool hasBadPixelMask,
-        ChannelDeltas deltas,
-        int clampY0,
-        int clampY1)
+    private static void Iterate<TLevel, TMap, TSink>(in Part<TLevel, TMap> part, int channel, TSink sink)
         where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
-        where TSink : struct, IDropSink
+        where TSink : struct, IDropSink, allows ref struct
     {
+        var (raw, level, map, deltas, pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask, xStart, xEnd, yStart, clampY0, clampY1) = part;
+        if (xEnd - xStart > sink.Width)
+        {
+            throw new ArgumentException($"The canvas's columns {xStart} to {xEnd} do not fit into planes {sink.Width} cells wide.", nameof(part));
+        }
         var srcX0 = sourceRect.X;
         var srcX1 = sourceRect.X + sourceRect.Width;
         var srcY0 = sourceRect.Y;
         var srcY1 = sourceRect.Y + sourceRect.Height;
         var plane = raw.GetChannelSpan(0);
         var width = raw.Width;
+        // How far off the clamp's rows a photosite may be put that still reaches them: half a drop and half a cell, what its colour moves, and a pixel over for the rounding.
+        var reach = halfP + 1.5f + deltas.MostRows(MathF.Max(Math.Abs(clampY0), Math.Abs(clampY1)) + 16f);
+        var colour = deltas[channel];
+        var lanes = map.Transform is { } transform && LanePlacing.Suits(transform) ? new LanePlacing(transform, colour) : default;
 
         for (var ySrc = srcY0; ySrc < srcY1; ySrc++)
         {
+            var (even, odd) = (pattern[ySrc & 1, 0] == channel, pattern[ySrc & 1, 1] == channel);
+            if (!even && !odd) continue;
+            // A colour of a mosaic stands in every second column of its rows; a frame without a mosaic is all one colour.
+            var step = even && odd ? 1 : 2;
+            var (xSrc, before) = map.Columns(ySrc, srcX0, srcX1, clampY0 - reach, clampY1 + reach);
+            if (step == 2 && (xSrc & 1) != (odd ? 1 : 0)) xSrc++;
             var row = plane.Slice(ySrc * width, width);
-            var chEven = pattern[ySrc & 1, 0];
-            var chOdd = pattern[ySrc & 1, 1];
             var rowPlace = (ySrc & 1) << 1;
-            var xSrc = srcX0;
-            while (xSrc < srcX1)
+            // From the first of those that the lanes take at once to the last.
+            var columns = lanes.Suitable && step == 2 ? DrizzleLanes.Columns - 1 : int.MaxValue;
+            var down = lanes.Suitable ? lanes.Down(ySrc) : default;
+            while (xSrc < before)
             {
                 // 64-wide horizontal chunk -- aligned to word boundary so a
                 // single GetWord covers all 64 mask bits at once. ChunkEnd
-                // is the next word boundary or the end of the rect,
+                // is the next word boundary or the end of the columns,
                 // whichever comes first.
-                var chunkEnd = Math.Min(((xSrc >> 6) + 1) << 6, srcX1);
+                var chunkEnd = Math.Min(((xSrc >> 6) + 1) << 6, before);
                 var maskWord = hasBadPixelMask ? badPixelMask.GetWord(ySrc, xSrc >> 6) : 0UL;
-                if (maskWord == 0UL)
+                // How far the photosites go one by one: to where the lanes may try again.
+                var single = xSrc;
+                while (xSrc < chunkEnd)
                 {
-                    // Fast path: no per-pixel mask check needed.
-                    for (; xSrc < chunkEnd; xSrc++)
+                    if (xSrc >= single && columns <= chunkEnd - xSrc)
                     {
-                        var v = row[xSrc];
-                        if (float.IsNaN(v)) continue;
-                        DepositOne(v, level, rowPlace | (xSrc & 1), (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
-                            xStart, xEnd, yStart, clampY0, clampY1);
+                        if (((maskWord >> (xSrc & 63)) & LanePlacing.EverySecondColumn) == 0UL
+                            && DepositLanes(row.Slice(xSrc, columns), xSrc, down, lanes, level, rowPlace | (xSrc & 1), halfP, sink, xStart, xEnd, yStart, clampY0, clampY1))
+                        {
+                            xSrc += DrizzleLanes.Columns;
+                            continue;
+                        }
+                        single = xSrc + DrizzleLanes.Columns;
                     }
-                }
-                else
-                {
-                    // Slow path: bit-test each pixel against the already-
-                    // loaded mask word.
-                    for (; xSrc < chunkEnd; xSrc++)
+                    var v = row[xSrc];
+                    if ((maskWord & (1UL << (xSrc & 63))) == 0UL && !float.IsNaN(v))
                     {
-                        if ((maskWord & (1UL << (xSrc & 63))) != 0UL) continue;
-                        var v = row[xSrc];
-                        if (float.IsNaN(v)) continue;
-                        DepositOne(v, level, rowPlace | (xSrc & 1), (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
-                            xStart, xEnd, yStart, clampY0, clampY1);
+                        DepositOne(v, level, rowPlace | (xSrc & 1), colour, xSrc, ySrc, map, halfP, sink, xStart, xEnd, yStart, clampY0, clampY1);
                     }
+                    xSrc += step;
                 }
             }
         }
@@ -485,15 +538,15 @@ internal static class DrizzleKernel
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void DepositOne<TLevel, TMap, TSink>(
-        float value, TLevel level, int place, int ch, int xSrc, int ySrc,
-        TMap map, ChannelDeltas deltas, float halfP,
+        float value, TLevel level, int place, (Vector2 Delta, float Less) colour, int xSrc, int ySrc,
+        TMap map, float halfP,
         TSink sink,
         int xStart, int xEnd, int yStart, int clampY0, int clampY1)
         where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
-        where TSink : struct, IDropSink
+        where TSink : struct, IDropSink, allows ref struct
     {
-        var p = deltas.Place(ch, map.Map(xSrc, ySrc));
+        var p = DrizzleMath.shifted(map.Map(xSrc, ySrc), colour.Delta, colour.Less);
         var xLo = p.X - halfP;
         var xHi = p.X + halfP;
         var yLo = p.Y - halfP;
@@ -513,17 +566,110 @@ internal static class DrizzleKernel
 
         for (var yc = y0; yc <= y1; yc++)
         {
-            var localY = yc - yStart;
             var dy = DrizzleMath.covered(yLo, yHi, yc);
             if (dy <= 0f) continue;
+            var first = ((yc - yStart) * sink.Width) - xStart;
             for (var xc = x0; xc <= x1; xc++)
             {
-                var localX = xc - xStart;
                 var dx = DrizzleMath.covered(xLo, xHi, xc);
                 if (dx <= 0f) continue;
-                sink.Add(ch, localY, localX, v, dx * dy);
+                sink.Add(first + xc, v, dx * dy);
             }
         }
+    }
+
+    /// <summary>
+    /// <see cref="DepositOne"/> for as many photosites of one colour in one row as the processor has lanes: every second value of <paramref name="columns"/>, the first in column
+    /// <paramref name="xSrc"/>. <b>Only where their drops lie side by side</b>: each reaches at most two cells of a row and the next one's begin two cells further on, so together they reach twice as
+    /// many cells in a row as there are lanes, and each cell has one of them. Where that is not so it says no and has done nothing, and they go one by one: at the canvas's edge, where a rounding
+    /// falls the other way, at a photosite without a value.
+    /// </summary>
+    /// <remarks>The sums are the same to the bit: each cell gets from the same photosite what it got, by the same operations (<see cref="DrizzleLanes"/>), and none gets two of these.</remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool DepositLanes<TLevel, TSink>(
+        ReadOnlySpan<float> columns, int xSrc, Vector2 down, in LanePlacing placing, TLevel level, int place, float halfP,
+        TSink sink,
+        int xStart, int xEnd, int yStart, int clampY0, int clampY1)
+        where TLevel : struct, IDropLevel
+        where TSink : struct, IDropSink, allows ref struct
+    {
+        var values = EverySecond.Lanes(ref MemoryMarshal.GetReference(columns));
+        if (!Vector.EqualsAll(values, values)) return false;
+        var (x, y) = placing.Place(xSrc, down);
+        var half = new Vector<float>(halfP);
+        var (xLo, xHi, yLo, yHi) = (x - half, x + half, y - half, y + half);
+
+        var left = DrizzleLanes.FirstCell(xLo);
+        var right = left + Vector<float>.One;
+        var x0 = left.ToScalar();
+        if (!Vector.EqualsAll(left, new Vector<float>(x0) + DrizzleLanes.EverySecondOne) || Vector.GreaterThanAny(DrizzleLanes.LastCell(xHi), right)) return false;
+        if (x0 < xStart || x0 + (2 * Vector<float>.Count) > xEnd) return false;
+
+        // They lie on a straight line, so the first or the last of them is the highest, and the other the lowest; but for a rounding, which is asked for.
+        var (top, bottom) = (DrizzleLanes.FirstCell(yLo), DrizzleLanes.LastCell(yHi));
+        var highest = MathF.Min(top.ToScalar(), top.GetElement(Vector<float>.Count - 1));
+        var lowest = MathF.Max(bottom.ToScalar(), bottom.GetElement(Vector<float>.Count - 1));
+        if (Vector.LessThanAny(top, new Vector<float>(highest)) || Vector.GreaterThanAny(bottom, new Vector<float>(lowest))) return false;
+        var y0 = Math.Max(clampY0, (int)highest);
+        var y1 = Math.Min(clampY1 - 1, (int)lowest);
+        if (y1 < y0) return true;
+        if (!level.TryOf(placing.Turned(values), place, x, y, out var v)) return false;
+
+        var (inLeft, inRight) = (DrizzleLanes.Covered(xLo, xHi, left), DrizzleLanes.Covered(xLo, xHi, right));
+        var (hasLeft, hasRight) = (DrizzleLanes.Over(inLeft, Vector<float>.Zero), DrizzleLanes.Over(inRight, Vector<float>.Zero));
+        var (v1, v2) = EverySecond.InTurn(v, v);
+        for (var yc = y0; yc <= y1; yc++)
+        {
+            var row = new Vector<float>(yc);
+            var dy = DrizzleLanes.Covered(yLo, yHi, row);
+            // One by one, a photosite never asks about a row before its first or after its last, though by a rounding its drop may cover a sliver of it.
+            var has = DrizzleLanes.Over(dy, Vector<float>.Zero) & DrizzleLanes.NotOver(top, row) & DrizzleLanes.NotOver(row, bottom);
+            if (DrizzleLanes.Nowhere(has)) continue;
+            var (area1, area2) = EverySecond.InTurn(inLeft * dy, inRight * dy);
+            var (touched1, touched2) = EverySecond.InTurn(has & hasLeft, has & hasRight);
+            var first = ((yc - yStart) * sink.Width) + (int)x0 - xStart;
+            sink.Add(first, v1, area1, touched1);
+            sink.Add(first + Vector<float>.Count, v2, area2, touched2);
+        }
+        return true;
+    }
+
+    /// <summary>Where a transform puts as many photosites of one colour in one row as the processor has lanes, always from left to right on the canvas.</summary>
+    private readonly struct LanePlacing(Matrix3x2 transform, (Vector2 Delta, float Less) colour)
+    {
+        private readonly Vector2 _perX = new(transform.M11, transform.M12);
+        private readonly Vector2 _perY = new(transform.M21, transform.M22);
+        private readonly Vector2 _offset = transform.Translation;
+        private readonly Vector<float> _steps = transform.M11 < 0f ? new Vector<float>(DrizzleLanes.Columns - 2f) - DrizzleLanes.EverySecondOne : DrizzleLanes.EverySecondOne;
+
+        /// <summary>A bit for each photosite that they take, from the first one's.</summary>
+        public static ulong EverySecondColumn => 0x5555_5555_5555_5555UL >> (64 - DrizzleLanes.Columns);
+
+        /// <summary>Whether there is a transform that suits.</summary>
+        public bool Suitable { get; } = true;
+
+        /// <summary>
+        /// Whether <paramref name="transform"/> leaves neighbours nearly as far apart on the canvas as they are in the frame, and in nearly one row. Any other one's drops seldom lie side by side,
+        /// and asking them costs more than it saves.
+        /// </summary>
+        public static bool Suits(Matrix3x2 transform)
+            => DrizzleLanes.AreThere && MathF.Abs(MathF.Abs(transform.M11) - 1f) <= 0.02f && MathF.Abs(transform.M12) * DrizzleLanes.Columns <= 3f;
+
+        /// <summary>What the row <paramref name="ySrc"/> adds to the place of all its photosites.</summary>
+        public Vector2 Down(int ySrc) => ShaderWords.product(_perY, ySrc);
+
+        /// <summary>Where they land, the first of them in the column <paramref name="xSrc"/>.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public (Vector<float> X, Vector<float> Y) Place(int xSrc, Vector2 down)
+        {
+            var x = new Vector<float>(xSrc) + _steps;
+            return (DrizzleLanes.Shifted(DrizzleLanes.Placed(x, _perX.X, down.X, _offset.X), colour.Delta.X, colour.Less),
+                DrizzleLanes.Shifted(DrizzleLanes.Placed(x, _perX.Y, down.Y, _offset.Y), colour.Delta.Y, colour.Less));
+        }
+
+        /// <summary>Their <paramref name="values"/> in that order.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector<float> Turned(Vector<float> values) => _perX.X < 0f ? EverySecond.Backwards(values) : values;
     }
 
     /// <summary>

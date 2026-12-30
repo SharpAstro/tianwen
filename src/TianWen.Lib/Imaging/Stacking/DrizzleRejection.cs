@@ -7,73 +7,172 @@ using System.Threading.Tasks;
 namespace TianWen.Lib.Imaging.Stacking;
 
 /// <summary>
-/// Where the drizzle deposit loop puts one (sample, cell) contribution. A struct so the JIT
+/// Where the drizzle deposit loop puts the contributions of ONE colour. A struct so the JIT
 /// specialises <see cref="DrizzleKernel"/>'s loop per sink with no virtual call per deposit.
 /// </summary>
+/// <remarks>
+/// A colour's planes are all as wide as each other, so one number says a cell in every one of them. Each is held as one span: a two-dimensional array works its index out again and checks it twice
+/// for every plane, and a clipped deposit reads or writes nine.
+/// </remarks>
 internal interface IDropSink
 {
-    void Add(int channel, int localY, int localX, float value, float area);
+    /// <summary>How many cells a row of the planes has.</summary>
+    int Width { get; }
+
+    /// <summary>Adds <paramref name="value"/> over <paramref name="area"/> to <paramref name="cell"/>, counted row by row from the planes' first.</summary>
+    void Add(int cell, float value, float area);
+
+    /// <summary>The same for as many cells side by side as there are lanes, from <paramref name="cell"/> on, to those that are <paramref name="touched"/>.</summary>
+    void Add(int cell, Vector<float> value, Vector<float> area, Vector<float> touched);
+}
+
+/// <summary>The cells of a plane one after the other, row by row, and as many of them at once as there are lanes.</summary>
+internal static class PlaneCells
+{
+    /// <summary>All of <paramref name="plane"/> from its row <paramref name="firstRow"/> on. Every plane of a sink goes through here, so that none is of another width.</summary>
+    public static Span<float> Of(float[,] plane, int width, int firstRow = 0) => plane.GetLength(1) == width
+        ? MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length)[(firstRow * width)..]
+        : throw new ArgumentException($"A plane of a drizzle is {plane.GetLength(1)} cells wide, and the others of its colour {width}.", nameof(plane));
+
+    /// <summary>As many cells as there are lanes, from <paramref name="cell"/> on.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<float> From(ReadOnlySpan<float> cells, int cell) => Vector.LoadUnsafe(ref MemoryMarshal.GetReference(cells.Slice(cell, Vector<float>.Count)));
+
+    /// <summary>Adds <paramref name="more"/> to them.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Add(Span<float> cells, int cell, Vector<float> more)
+    {
+        ref var first = ref MemoryMarshal.GetReference(cells.Slice(cell, Vector<float>.Count));
+        (Vector.LoadUnsafe(ref first) + more).StoreUnsafe(ref first);
+    }
 }
 
 /// <summary>The plain drizzle deposit: flux += value x area, weight += area.</summary>
-internal readonly struct FluxWeightSink(float[][,] flux, float[][,] weight) : IDropSink
+internal readonly ref struct FluxWeightSink(float[][,] flux, float[][,] weight, int channel) : IDropSink
 {
+    private readonly Span<float> _flux = PlaneCells.Of(flux[channel], flux[channel].GetLength(1));
+    private readonly Span<float> _weight = PlaneCells.Of(weight[channel], flux[channel].GetLength(1));
+
+    /// <inheritdoc/>
+    public int Width { get; } = flux[channel].GetLength(1);
+
+    /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Add(int channel, int localY, int localX, float value, float area)
+    public void Add(int cell, float value, float area)
     {
-        flux[channel][localY, localX] += value * area;
-        weight[channel][localY, localX] += area;
+        _flux[cell] += value * area;
+        _weight[cell] += area;
+    }
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Add(int cell, Vector<float> value, Vector<float> area, Vector<float> touched)
+    {
+        PlaneCells.Add(_flux, cell, value * area & touched);
+        PlaneCells.Add(_weight, cell, area & touched);
     }
 }
 
 /// <summary>The statistics pass: the plain deposit plus the area-weighted sum of squares.</summary>
-internal readonly struct MomentsSink(DrizzleMoments moments) : IDropSink
+internal readonly ref struct MomentsSink(DrizzleMoments moments, int channel) : IDropSink
 {
+    private readonly Span<float> _sum = PlaneCells.Of(moments.Sum[channel], moments.Width);
+    private readonly Span<float> _weight = PlaneCells.Of(moments.Weight[channel], moments.Width);
+    private readonly Span<float> _squares = PlaneCells.Of(moments.Squares[channel], moments.Width);
+
+    /// <inheritdoc/>
+    public int Width { get; } = moments.Width;
+
+    /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Add(int channel, int localY, int localX, float value, float area)
+    public void Add(int cell, float value, float area)
     {
         var weighted = value * area;
-        moments.Sum[channel][localY, localX] += weighted;
-        moments.Weight[channel][localY, localX] += area;
-        moments.Squares[channel][localY, localX] += value * weighted;
+        _sum[cell] += weighted;
+        _weight[cell] += area;
+        _squares[cell] += value * weighted;
+    }
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Add(int cell, Vector<float> value, Vector<float> area, Vector<float> touched)
+    {
+        var weighted = value * area;
+        PlaneCells.Add(_sum, cell, weighted & touched);
+        PlaneCells.Add(_weight, cell, area & touched);
+        PlaneCells.Add(_squares, cell, value * weighted & touched);
     }
 }
 
-/// <summary>The clipped deposit: deposits a contribution only if <see cref="DrizzleClip.Keeps"/> it.
+/// <summary>The clipped deposit: deposits a contribution only if <see cref="DrizzleClip.Keeps(float, float, float, float, float, float)"/> it.
 /// <paramref name="counts"/> is [rejected, total], a one-element-each array so the struct can count.
-/// <c>localY</c> is relative to the deposit's own rows; the moments may carry halo rows above them
+/// A cell is counted in the deposit's own rows; the moments may carry halo rows above them
 /// (<see cref="DrizzleMoments.RowOffset"/>).</summary>
-internal readonly struct ClippedSink(
-    DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, long[] counts, DrizzleScatter? scatter = null) : IDropSink
+internal readonly ref struct ClippedSink(
+    DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, Span<long> counts, DrizzleScatter? scatter, int channel) : IDropSink
 {
+    private readonly DrizzleClip _clip = clip;
+    private readonly Span<long> _counts = counts;
+    private readonly ReadOnlySpan<float> _sum = PlaneCells.Of(moments.Sum[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _cellWeight = PlaneCells.Of(moments.Weight[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _squares = PlaneCells.Of(moments.Squares[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _slope = PlaneCells.Of(moments.Slope[channel], moments.Width, moments.RowOffset);
+    private readonly Span<float> _flux = PlaneCells.Of(flux[channel], moments.Width);
+    private readonly Span<float> _weight = PlaneCells.Of(weight[channel], moments.Width);
+    // Empty where no standard error is asked for.
+    private readonly Span<float> _areaSquares = scatter is null ? default : PlaneCells.Of(scatter.AreaSquares[channel], moments.Width);
+    private readonly Span<float> _centredSums = scatter is null ? default : PlaneCells.Of(scatter.CentredSums[channel], moments.Width);
+    private readonly Span<float> _centredSquares = scatter is null ? default : PlaneCells.Of(scatter.CentredSquares[channel], moments.Width);
+
+    /// <inheritdoc/>
+    public int Width { get; } = moments.Width;
+
+    /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Add(int channel, int localY, int localX, float value, float area)
+    public void Add(int cell, float value, float area)
     {
-        counts[1]++;
-        var my = localY + moments.RowOffset;
-        var sum = moments.Sum[channel][my, localX];
-        var cellWeight = moments.Weight[channel][my, localX];
-        if (!clip.Keeps(
-                value, area,
-                sum,
-                cellWeight,
-                moments.Squares[channel][my, localX],
-                moments.Slope[channel][my, localX]))
+        _counts[1]++;
+        var sum = _sum[cell];
+        var cellWeight = _cellWeight[cell];
+        if (!_clip.Keeps(value, area, sum, cellWeight, _squares[cell], _slope[cell]))
         {
-            counts[0]++;
+            _counts[0]++;
             return;
         }
 
-        flux[channel][localY, localX] += value * area;
-        weight[channel][localY, localX] += area;
-        if (scatter is not null)
+        _flux[cell] += value * area;
+        _weight[cell] += area;
+        if (!_areaSquares.IsEmpty)
         {
             // Centred on the cell's all-sample mean from the statistics pass, so the square stays small where the
             // values are ADU-sized and a float does not cancel (DrizzleScatter).
             var d = value - (sum / cellWeight);
-            scatter.AreaSquares[channel][localY, localX] += area * area;
-            scatter.CentredSums[channel][localY, localX] += area * d;
-            scatter.CentredSquares[channel][localY, localX] += area * d * d;
+            _areaSquares[cell] += area * area;
+            _centredSums[cell] += area * d;
+            _centredSquares[cell] += area * d * d;
+        }
+    }
+
+    /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Add(int cell, Vector<float> value, Vector<float> area, Vector<float> touched)
+    {
+        var sum = PlaneCells.From(_sum, cell);
+        var cellWeight = PlaneCells.From(_cellWeight, cell);
+        var kept = touched & _clip.Keeps(value, area, sum, cellWeight, PlaneCells.From(_squares, cell), PlaneCells.From(_slope, cell));
+        var judged = DrizzleLanes.Count(touched);
+        _counts[1] += judged;
+        _counts[0] += judged - DrizzleLanes.Count(kept);
+
+        PlaneCells.Add(_flux, cell, value * area & kept);
+        PlaneCells.Add(_weight, cell, area & kept);
+        if (!_areaSquares.IsEmpty)
+        {
+            // A cell that no photo reached divides by nothing here, and what comes of it is not kept.
+            var d = value - (sum / cellWeight);
+            PlaneCells.Add(_areaSquares, cell, area * area & kept);
+            PlaneCells.Add(_centredSums, cell, area * d & kept);
+            PlaneCells.Add(_centredSquares, cell, area * d * d & kept);
         }
     }
 }
@@ -193,9 +292,13 @@ internal sealed class DrizzleMoments
     /// <summary>Halo rows above the rows the clipped deposit covers.</summary>
     public int RowOffset { get; }
 
+    /// <summary>The cells in a row of each plane.</summary>
+    public int Width { get; }
+
     public DrizzleMoments(int channels, int height, int width, int rowOffset = 0)
     {
         RowOffset = rowOffset;
+        Width = width;
         Sum = new float[channels][,];
         Weight = new float[channels][,];
         Squares = new float[channels][,];
@@ -423,4 +526,9 @@ internal readonly record struct DrizzleClip(
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Keeps(float value, float area, float sum, float weight, float squares, float slope)
         => DrizzleMath.keeps(value, area, sum, weight, squares, slope, LowSigma, HighSigma, MinOtherWeight, SlopeScale);
+
+    /// <summary>The same for as many contributions, each to a cell of its own, as there are lanes.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Vector<float> Keeps(Vector<float> value, Vector<float> area, Vector<float> sum, Vector<float> weight, Vector<float> squares, Vector<float> slope)
+        => DrizzleLanes.Keeps(value, area, sum, weight, squares, slope, LowSigma, HighSigma, MinOtherWeight, SlopeScale);
 }

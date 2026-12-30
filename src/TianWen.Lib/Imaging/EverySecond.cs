@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
@@ -30,4 +31,40 @@ internal static class EverySecond
         var (some, others) = (Vector256.LoadUnsafe(ref first), Vector256.LoadUnsafe(ref first, 7));
         return Vector256.Create(Even(some.GetLower(), some.GetUpper()), Odd(others.GetLower(), others.GetUpper()));
     }
+
+    /// <summary>Four values from <paramref name="first"/> on, each a second one further, and nothing read past the last of them.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> Four(ref float first)
+    {
+        var (some, others) = (Vector128.LoadUnsafe(ref first), Vector128.LoadUnsafe(ref first, 3));
+        return Sse.IsSupported ? Sse.Shuffle(some, others, 0b11_01_10_00) : Vector128.Create(Even(some, some).GetLower(), Odd(others, others).GetLower());
+    }
+
+    /// <summary>As many of them as the processor takes at once, which is four or eight.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<float> Lanes(ref float first)
+        => Vector<float>.Count == Vector256<float>.Count ? Eight(ref first).AsVector() : Four(ref first).AsVector();
+
+    /// <summary>The way back: the values of <paramref name="even"/> and of <paramref name="odd"/> in turn, the first half of them and the second.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static (Vector<float> First, Vector<float> Second) InTurn(Vector<float> even, Vector<float> odd)
+    {
+        if (Vector<float>.Count == Vector256<float>.Count && Avx.IsSupported)
+        {
+            // Each half is put together by itself: 0 1 and 4 5 of both, then 2 3 and 6 7.
+            var (outer, inner) = (Avx.UnpackLow(even.AsVector256(), odd.AsVector256()), Avx.UnpackHigh(even.AsVector256(), odd.AsVector256()));
+            return (Avx.Permute2x128(outer, inner, 0x20).AsVector(), Avx.Permute2x128(outer, inner, 0x31).AsVector());
+        }
+        var (e, o) = (even.AsVector128(), odd.AsVector128());
+        return AdvSimd.Arm64.IsSupported ? (AdvSimd.Arm64.ZipLow(e, o).AsVector(), AdvSimd.Arm64.ZipHigh(e, o).AsVector())
+            : Sse.IsSupported ? (Sse.UnpackLow(e, o).AsVector(), Sse.UnpackHigh(e, o).AsVector())
+            : (Vector128.Create(e[0], o[0], e[1], o[1]).AsVector(), Vector128.Create(e[2], o[2], e[3], o[3]).AsVector());
+    }
+
+    /// <summary>The values in the opposite order.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<float> Backwards(Vector<float> values)
+        => Vector<float>.Count == Vector256<float>.Count
+            ? Vector256.Shuffle(values.AsVector256(), Vector256.Create(7, 6, 5, 4, 3, 2, 1, 0)).AsVector()
+            : Vector128.Shuffle(values.AsVector128(), Vector128.Create(3, 2, 1, 0)).AsVector();
 }

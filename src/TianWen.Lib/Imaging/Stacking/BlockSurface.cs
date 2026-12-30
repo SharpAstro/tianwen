@@ -41,6 +41,33 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return DrizzleMath.between(channelValues[first], channelValues[first + right], channelValues[first + below], channelValues[first + below + right], past.X, past.Y);
     }
 
+    /// <summary>
+    /// The value at as many places as there are lanes, to the bit what <see cref="At(int, Vector2)"/> says at each. False where they have more than one row of blocks before them, or more than two
+    /// columns: a photosite's neighbours in its row seldom do, for a block is wider than the lanes reach.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryAt(int channel, Vector<float> x, Vector<float> y, out Vector<float> value)
+    {
+        var (amongX, amongY) = (DrizzleLanes.AmongBlocks(x, _blocksPerPixel.X, _blocks.X), DrizzleLanes.AmongBlocks(y, _blocksPerPixel.Y, _blocks.Y));
+        var (beforeX, beforeY) = (DrizzleLanes.BlockBefore(amongX, _blocks.X), DrizzleLanes.BlockBefore(amongY, _blocks.Y));
+        var (column, row) = (beforeX.ToScalar(), beforeY.ToScalar());
+        var (inColumn, inNext) = (Vector.Equals(beforeX, new Vector<float>(column)), Vector.Equals(beforeX, new Vector<float>(column + 1f)));
+        if (!Vector.EqualsAll(beforeY, new Vector<float>(row)) || !Vector.EqualsAll(inColumn | inNext, Vector<int>.AllBitsSet))
+        {
+            value = default;
+            return false;
+        }
+        var first = ((int)row * grid.Columns) + (int)column;
+        // As in At: one column, or one row, has none after it. And the next column is read only where one of them is in it.
+        var (right, below) = (grid.Columns == 1 ? 0 : 1, grid.Rows == 1 ? 0 : grid.Columns);
+        var next = Vector.EqualsAll(inColumn, Vector<int>.AllBitsSet) ? 0 : 1;
+        var channelValues = values[channel];
+        value = DrizzleLanes.Between(Read(first), Read(first + right), Read(first + below), Read(first + below + right), amongX - beforeX, amongY - beforeY);
+        return true;
+
+        Vector<float> Read(int block) => Vector.ConditionalSelect(inColumn, new Vector<float>(channelValues[block]), new Vector<float>(channelValues[block + next]));
+    }
+
     // The block before a place, column and row, and how far past its middle the place lies. Neither axis asks the other, so a row and a column can be told by themselves.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private (Vector2 Before, Vector2 Past) Among(Vector2 at)
