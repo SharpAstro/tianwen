@@ -585,9 +585,8 @@ public partial class Image
     /// SIMD inner loop for <c>dst = max(lhs - rhs + pedestal, 0)</c>.
     /// Negative-pixel clamp matches SetiAstro's subtract_dark_with_pedestal:
     /// the pedestal absorbs small overshoot and the clamp catches the rest so
-    /// downstream stats don't see false-negative values. NaN inputs may collapse
-    /// to 0 here: calibration runs on raw lights, which don't contain NaN in
-    /// practice; NaN borders arise later in the pipeline (registration warp).
+    /// downstream stats don't see false-negative values. A NaN stays one, on either
+    /// side and wherever in the row it stands: what has no data has none afterwards.
     /// </summary>
     internal static void SubtractClampVec(ReadOnlySpan<float> lhs, ReadOnlySpan<float> rhs, float pedestal, Span<float> dst)
     {

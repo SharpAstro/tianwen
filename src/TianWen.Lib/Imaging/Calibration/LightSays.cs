@@ -4,7 +4,7 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// What a light said of itself as it was calibrated: how much of its dark's warmth it has (<see cref="DarkWarmth"/>), and how far its two greens stand apart (<see cref="GreenBalance"/>).
 /// </summary>
 /// <remarks>
-/// By the same masters a light says the same every time, and asking takes three times as long as all that is done to its pixels. So a stack, which calibrates each light three times, to measure it and in
+/// By the same masters a light says the same every time, and asking takes more than twice as long as all that is done to its pixels. So a stack, which calibrates each light three times, to measure it and in
 /// each pass of a drizzle, keeps what it said the first time (<see cref="Calibrator.Apply(Image, out LightSays, LightSays?, bool)"/>).
 /// </remarks>
 /// <param name="By">What calibrated it.</param>
