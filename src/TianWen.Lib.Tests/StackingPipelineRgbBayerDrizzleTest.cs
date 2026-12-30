@@ -374,16 +374,6 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
             frames.Add(new RawBayerFrame(img, Matrix3x2.Identity));
         }
 
-        async IAsyncEnumerable<RawBayerFrame> RawBayerFramesProducer([EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return frame;
-                await Task.Yield();
-            }
-        }
-
         static async IAsyncEnumerable<Image> EmptyWarpedFrames([EnumeratorCancellation] CancellationToken token)
         {
             await Task.CompletedTask;
@@ -396,7 +386,7 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
             Options: new IntegrationOptions(ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),
             StatsRect: PixelRect.Empty,
-            RawBayerFrames: RawBayerFramesProducer,
+            RawBayerFrameAt: (i, _) => Task.FromResult(frames[i]),
             DrizzleOptions: new DrizzleOptions(),
             CanvasWidth: RgbBayerSyntheticFixture.FrameSize,
             CanvasHeight: RgbBayerSyntheticFixture.FrameSize);

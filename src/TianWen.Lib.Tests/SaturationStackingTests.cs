@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -269,17 +270,63 @@ public class SaturationStackingTests(ITestOutputHelper output)
     {
         var raw = ClippedAt(clip, new ImageMeta { SensorType = SensorType.RGGB }, out var toCanvas);
         var ceiling = SaturationCounter.CeilingOf(raw).ShouldNotBeNull();
-        var mark = new byte[16 * 16];
-        SaturationCounter.MarkFrame(raw.GetChannelArray(0), ceiling, toCanvas, 16, 16, mark).ShouldBeTrue();
-        mark[(8 * 16) + 8].ShouldBe((byte)1);
+        SaturationCounter.ClippedOn(raw.GetChannelArray(0), ceiling, toCanvas).ShouldBe([(8, 8)]);
     }
 
     [Fact]
     public void ContainerCeiling_IgnoresAnOrdinaryBrightPhotosite()
     {
         var raw = ClippedAt(40000f, new ImageMeta { SensorType = SensorType.RGGB }, out var toCanvas);
-        var mark = new byte[16 * 16];
-        SaturationCounter.MarkFrame(raw.GetChannelArray(0), SaturationCounter.CeilingOf(raw).ShouldNotBeNull(), toCanvas, 16, 16, mark).ShouldBeFalse();
+        SaturationCounter.ClippedOn(raw.GetChannelArray(0), SaturationCounter.CeilingOf(raw).ShouldNotBeNull(), toCanvas).ShouldBeEmpty();
+    }
+
+    /// <summary>A frame counts once on every canvas pixel that one of its clipped photosites lands on or beside, however many do, and one that lands off the canvas
+    /// counts on none: held against a plane of marks for each frame, summed up.</summary>
+    [Fact]
+    public void TheCount_IsWhatAPlaneOfMarksForEachFrameAddsUpTo()
+    {
+        const int W = 61, H = 47, CanvasW = 58, CanvasH = 50;
+        const float Ceiling = 60_000f;
+        var rng = new Random(1991);
+        var (counts, lastBy, expected) = (new int[CanvasW * CanvasH], new int[CanvasW * CanvasH], new int[CanvasW * CanvasH]);
+        for (var f = 1; f <= 5; f++)
+        {
+            var toCanvas = Matrix3x2.CreateRotation(0.05f * f) * Matrix3x2.CreateTranslation(3.4f - f, f - 2.6f);
+            var plane = new float[H, W];
+            var marks = new HashSet<int>();
+            for (var y = 0; y < H; y++)
+            {
+                for (var x = 0; x < W; x++)
+                {
+                    // One in twenty at or over the ceiling, some of them side by side; the photosite exactly on it counts, and so does one without a value.
+                    plane[y, x] = rng.Next(20) == 0 ? (rng.Next(3) switch { 0 => Ceiling, 1 => 65_535f, _ => float.NaN }) : (float)(rng.NextDouble() * 59_999);
+                    if (plane[y, x] < Ceiling)
+                    {
+                        continue;
+                    }
+                    var p = Vector2.Transform(new Vector2(x, y), toCanvas);
+                    for (var dy = -1; dy <= 1; dy++)
+                    {
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var (cx, cy) = ((int)MathF.Round(p.X) + dx, (int)MathF.Round(p.Y) + dy);
+                            if (cx is >= 0 and < CanvasW && cy is >= 0 and < CanvasH)
+                            {
+                                marks.Add((cy * CanvasW) + cx);
+                            }
+                        }
+                    }
+                }
+            }
+            foreach (var at in marks)
+            {
+                expected[at]++;
+            }
+            SaturationCounter.CountFrame(SaturationCounter.ClippedOn(plane, Ceiling, toCanvas), f, CanvasW, CanvasH, lastBy, counts);
+        }
+
+        expected.Max().ShouldBeGreaterThan(2, "some pixels are reached in several frames");
+        counts.AsSpan().SequenceEqual(expected).ShouldBeTrue("the same count on every pixel");
     }
 
     [Fact(Timeout = 300_000)]

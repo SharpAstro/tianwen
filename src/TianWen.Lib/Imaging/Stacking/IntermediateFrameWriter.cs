@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Extensions.Logging;
@@ -37,7 +38,7 @@ namespace TianWen.Lib.Imaging.Stacking
         bool saveNormalized,
         ILogger? logger = null)
     {
-        private readonly HashSet<string> _announced = [];
+        private readonly ConcurrentDictionary<string, bool> _announced = []; // several frames are written at once
         private IReadOnlyList<string> _frameOrder = [];
 
         /// <summary>
@@ -103,7 +104,7 @@ namespace TianWen.Lib.Imaging.Stacking
             {
                 var dir = Path.Combine(stagingDir, kind);
                 Directory.CreateDirectory(dir);
-                if (_announced.Add(kind))
+                if (_announced.TryAdd(kind, true))
                 {
                     logger?.LogInformation("  [{Kind}] writing per-frame intermediates to {Dir}", kind, dir);
                 }

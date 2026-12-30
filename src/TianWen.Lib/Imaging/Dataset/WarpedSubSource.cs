@@ -15,7 +15,7 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// <para><b>Why a session may have written none.</b> The warp pass costs subs x canvas bytes of
 /// scratch (~117 MB per sub of a 24 MP OSC frame), and on a DRIZZLED session every byte of it was
 /// written for a single consumer. <see cref="DrizzleStrategy"/> consumes
-/// <see cref="IntegrationJob.RawBayerFrames"/> only, because it forward-projects the raw CFA rather
+/// <see cref="IntegrationJob.RawBayerFrameAt"/> only, because it forward-projects the raw CFA rather
 /// than a debayered frame, and both half-masters take the master's strategy; so the master, the
 /// halves and the PSF record never open a warped scratch FITS, and the tiler's per-sub pass is the
 /// only thing that does. That pass runs AFTER the master exists (its cells are sampled from the

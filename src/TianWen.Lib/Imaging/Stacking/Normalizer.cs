@@ -4,6 +4,7 @@ using TianWen.Lib.Geometry;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using TianWen.Lib.Stat;
 using static TianWen.Lib.Stat.StatisticsHelper;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -246,16 +247,15 @@ public static class Normalizer
     /// <summary>
     /// Computes <see cref="CfaNormalizationStats"/> for a raw (pre-debayer) Bayer mosaic: the
     /// pedestal as each colour's floor (same anchor <see cref="ComputeStats(Image)"/> uses -- never
-    /// a pixel statistic, see the class remarks above), and each colour's own median via quickselect
-    /// (<see cref="StatisticsHelper.MedianFast(Span{float})"/>, the same exact-median primitive
-    /// <see cref="ComputeStats(Image)"/> uses, not the coarser histogram-binned median
-    /// <see cref="Image.Statistics"/> returns). The traversal itself -- which photosites belong to
-    /// which colour -- is NOT hand-rolled here: it reuses <see cref="Image.CfaPhaseStarts"/> /
-    /// <see cref="Image.CfaStep"/>, the exact primitive <see cref="Image.Histogram"/> and
-    /// <see cref="StretchSolver.CollectPerChannelStats"/> already walk a mosaic with, so a colour's
-    /// stats come from its own photosites and nothing else -- no <see cref="Image.SplitBayerChannels"/>
-    /// copy. Colours run in parallel, mirroring <see cref="ComputeStats(Image)"/>'s per-channel
-    /// parallelism.
+    /// a pixel statistic, see the class remarks above), and each colour's own median by counting
+    /// (<see cref="MosaicMedians"/>: exact, the value <see cref="StatisticsHelper.MedianFast(Span{float})"/>
+    /// has for <see cref="ComputeStats(Image)"/>, not the coarser histogram-binned median
+    /// <see cref="Image.Statistics"/> returns). Which photosites belong to which colour is NOT
+    /// hand-rolled here: it is asked of <see cref="Image.CfaPhaseStarts"/>, the exact primitive
+    /// <see cref="Image.Histogram"/> and <see cref="StretchSolver.CollectPerChannelStats"/> already walk
+    /// a mosaic with, so a colour's stats come from its own photosites and nothing else -- no
+    /// <see cref="Image.SplitBayerChannels"/> copy. One thread does the three colours in one go, for
+    /// less time than one of them took by itself when each was sorted by a thread of its own.
     /// </summary>
     public static CfaNormalizationStats ComputeCfaStats(Image image)
     {
@@ -267,51 +267,33 @@ public static class Normalizer
                 nameof(image));
         }
 
-        var results = new NormalizationStats[3];
-        Parallel.For(0, 3, i => results[i] = ComputeCfaChannelStats(image, (CfaChannel)i));
-        return new CfaNormalizationStats(results[0], results[1], results[2]);
-    }
-
-    private static NormalizationStats ComputeCfaChannelStats(Image image, CfaChannel cfa)
-    {
-        var width = image.Width;
-        var height = image.Height;
-        var channel = image.GetChannelArray(0);
-        var flat = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);
-
+        Span<int> colourOf = stackalloc int[4];
         Span<(int Row, int Col)> phaseStarts = stackalloc (int Row, int Col)[2];
-        var phaseCount = image.CfaPhaseStarts(cfa, phaseStarts);
-        var step = Image.CfaStep(cfa, 1);
-
-        // Upper bound on sample count: green visits two phases, red/blue one, each at up to
-        // ceil(h/2) x ceil(w/2) photosites. Renting the green-sized bound for every colour keeps
-        // this a single ArrayPool call regardless of which colour is being gathered.
-        var maxSamples = phaseCount * ((height + 1) / 2) * ((width + 1) / 2);
-        using var buf = ArrayPoolHelper.Rent<float>(Math.Max(1, maxSamples));
-        var n = 0;
-        for (var phase = 0; phase < phaseCount; phase++)
+        for (var colour = 0; colour < 3; colour++)
         {
-            var (rowStart, colStart) = phaseStarts[phase];
-            for (var h = rowStart; h < height; h += step)
+            var phaseCount = image.CfaPhaseStarts((CfaChannel)colour, phaseStarts);
+            foreach (var (row, col) in phaseStarts[..phaseCount])
             {
-                var row = flat.Slice(h * width, width);
-                for (var w = colStart; w < width; w += step)
-                {
-                    // NaN only, exactly as ComputeStats' CompactFinite has it, so both paths
-                    // rank the same samples. CompactFinite keeps infinities despite its name, and
-                    // a median ranks one like any bright outlier. NormalizerCfaTests pins the
-                    // agreement, infinities included.
-                    var v = row[w];
-                    if (!float.IsNaN(v))
-                    {
-                        buf[n++] = v;
-                    }
-                }
+                colourOf[(row * 2) + col] = colour;
             }
         }
 
-        var median = n == 0 ? image.Pedestal : MedianFast(buf.AsSpan(0, n));
-        return new NormalizationStats([image.Pedestal], [median]);
+        // NaN only is left out, exactly as ComputeStats' CompactFinite has it, so both paths
+        // rank the same samples. CompactFinite keeps infinities despite its name, and
+        // a median ranks one like any bright outlier. NormalizerCfaTests pins the
+        // agreement, infinities included.
+        var channel = image.GetChannelArray(0);
+        var flat = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);
+        Span<float> medians = stackalloc float[3];
+        using (var work = ScratchMemory.Rent<int>(MosaicMedians.Workspace))
+        {
+            MosaicMedians.Of(flat, image.Width, colourOf, work.AsSpan(), medians);
+        }
+
+        var floor = image.Pedestal;
+        return new CfaNormalizationStats(StatsOf(medians[0]), StatsOf(medians[1]), StatsOf(medians[2]));
+
+        NormalizationStats StatsOf(float median) => new([floor], [float.IsNaN(median) ? floor : median]);
     }
 
     /// <summary>
@@ -355,8 +337,8 @@ public static class Normalizer
     /// normalised one, which is <see cref="TilePipelinedDrizzleStrategy"/> caching every calibrated
     /// frame for the whole run: the copy there was a whole plane per frame (about 36 MB at 3008
     /// squared), garbage the moment the normalised frame replaced the calibrated one.
-    /// <see cref="DrizzleStrategy"/> keeps <see cref="ApplyCfa"/>, because its frames arrive from a
-    /// producer whose record states no hand-over.</para>
+    /// <see cref="DrizzleStrategy"/> writes neither: it reads each frame once a pass, and puts every
+    /// photosite on the level as it deposits it (<see cref="OntoTheLevel"/>).</para>
     /// <para>In place is safe because the colours are disjoint photosites and each write reads only
     /// the photosite it replaces, after the statistics were taken.</para>
     /// <para>The channel's buffer is deliberately NOT carried onto the result, as in
