@@ -482,9 +482,11 @@ public sealed partial class StackingPipeline
     {
         for (var p = 0; p < parts.Count; p++)
         {
-            logger.LogInformation("  [mosaic] {Part}: its colours times {Scales}, and {Heights} added; its sky then stands off its neighbours' by {Off}", parts[p].Name,
+            logger.LogInformation("  [mosaic] {Part}: its colours times {Scales}, and {Heights} added, in the corners {Corners} of the sky more; it then stands off its neighbours by {Off}", parts[p].Name,
                 string.Join(" / ", fittings[p].Select(static each => each.Scale.ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture))),
-                string.Join(" / ", fittings[p].Select(static each => (each.Height + 0f).ToString("+0.00000;-0.00000", System.Globalization.CultureInfo.InvariantCulture))),
+                // Rounded first: a hair below nought would come out as "-+0.0%".
+                string.Join(" / ", fittings[p].Select(static each => (Math.Round(each.Height, 5) + 0.0).ToString("+0.00000;-0.00000", System.Globalization.CultureInfo.InvariantCulture))),
+                string.Join(" / ", fittings[p].Select(static each => (Math.Round(each.Corners, 3) + 0.0).ToString("+0.0%;-0.0%", System.Globalization.CultureInfo.InvariantCulture))),
                 double.IsNaN(fittings[p][0].StillOff) ? "nothing that was measured, for it meets none"
                     : string.Join(" / ", fittings[p].Select(static each => each.StillOff.ToString("0.00%", System.Globalization.CultureInfo.InvariantCulture))) + " at most in nine of ten places");
         }

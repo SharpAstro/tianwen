@@ -65,26 +65,49 @@ public class MosaicJoinTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>What a height and a slope cannot take out is told, panel by panel: next to nothing where every flat fits, and most for the panel whose flat leaves its corners dark.</summary>
+    /// <summary>
+    /// A flat that leaves the corners a little dark in every panel makes no bowl of the whole picture, though tilts that grow from panel to panel would fit them to each other just as well: the sky of the
+    /// four corners and of the middle stand as they do with flats that fit.
+    /// </summary>
     [Fact]
-    public void ThePanelWhoseFlatDoesNotFitIsTheOneThatStandsOff()
+    public void DarkCornersOfEveryPanelMakeNoBowlOfThePicture()
     {
-        var (even, shaded) = (StillOff(cornersDarker: 0f), StillOff(cornersDarker: 0.05f));
-
-        output.WriteLine($"still off its neighbours, panel by panel: {Told(even)} where every flat fits, and {Told(shaded)} where the last one's leaves its corners 5 % darker");
-        even.ShouldAllBe(static off => off < 0.003);
-        shaded[^1].ShouldBe(shaded.Max());
-        shaded[^1].ShouldBeGreaterThan(0.01);
-        shaded[0].ShouldBeLessThan(0.5 * shaded[^1]);
-
-        static double[] StillOff(float cornersDarker)
+        for (var channel = 0; channel < Channels; channel++)
         {
-            var sky = new Sky(5) { CornersDarker = cornersDarker };
-            var (_, fittings) = MosaicJoin.Join(sky.Panels(Grid), 1, Width, Height, Sky.StarRadius, TestContext.Current.CancellationToken);
-            return [.. fittings.Select(static each => each.Max(static channel => channel.StillOff))];
+            var (right, dark) = (Bowl(cornersDarker: 0f, channel), Bowl(cornersDarker: 0.03f, channel));
+
+            output.WriteLine($"channel {channel}: the corners stand {right:P2} higher than the middle where every flat fits, and {dark:P2} where every flat leaves its corners 3 % darker");
+            Math.Abs(dark - right).ShouldBeLessThan(0.003);
         }
 
-        static string Told(double[] off) => string.Join(" / ", off.Select(static each => each.ToString("P2")));
+        double Bowl(float cornersDarker, int channel)
+        {
+            var sky = new Sky(5) { EveryCornerDarker = cornersDarker };
+            var (mosaic, _) = MosaicJoin.Join(sky.Panels(Grid), 1, Width, Height, Sky.StarRadius, TestContext.Current.CancellationToken);
+            var levels = sky.Levels(mosaic.Master, channel, 1);
+            var (bottom, last) = (levels.GetLength(0) - 1, levels.GetLength(1) - 1);
+            return ((levels[0, 0] + levels[0, last] + levels[bottom, 0] + levels[bottom, last]) / 4) - levels[(bottom + 1) / 2, (last + 1) / 2];
+        }
+    }
+
+    /// <summary>
+    /// The one panel whose flat leaves its corners dark gets them raised by as much, and the join says so; then it stands off its neighbours no more than the others do.
+    /// </summary>
+    [Fact]
+    public void ThePanelWhoseFlatLeavesItsCornersDarkGetsThemRaised()
+    {
+        var sky = new Sky(5) { CornersDarker = 0.05f };
+
+        var (_, fittings) = MosaicJoin.Join(sky.Panels(Grid), 1, Width, Height, Sky.StarRadius, TestContext.Current.CancellationToken);
+
+        for (var channel = 0; channel < Channels; channel++)
+        {
+            var raised = fittings.Select(each => each[channel].Corners).ToArray();
+            var off = fittings.Select(each => each[channel].StillOff).ToArray();
+            output.WriteLine($"channel {channel}: corners raised by {string.Join(" / ", raised.Select(static each => each.ToString("P2")))}; still off by {string.Join(" / ", off.Select(static each => each.ToString("P2")))}");
+            (raised[^1] - raised[..^1].Average()).ShouldBe(0.05 * fittings[^1][channel].Scale, 0.01, "what its flat left missing, in the picture's units");
+            off.ShouldAllBe(static each => each < 0.003);
+        }
     }
 
     /// <summary>The picture is off by what its standard error says, with one panel and with several, and what several say together is surer than what each does.</summary>
@@ -284,7 +307,37 @@ public class MosaicJoinTests(ITestOutputHelper output)
         /// <summary>The share of the sky that the last panel's flat leaves missing in its corners.</summary>
         public float CornersDarker { get; init; }
 
-        private float Shade(int number, float across, float down) => number == Grid.Length - 1 ? 1 - (CornersDarker * ((across * across) + (down * down)) / 2) : 1;
+        /// <summary>The same for every panel.</summary>
+        public float EveryCornerDarker { get; init; }
+
+        private float Shade(int number, float across, float down)
+            => 1 - ((EveryCornerDarker + (number == Grid.Length - 1 ? CornersDarker : 0f)) * ((across * across) + (down * down)) / 2);
+
+        /// <summary>How high the picture's own sky stands, by squares of 50 pixels: one is what a panel shows.</summary>
+        public double[,] Levels(Image picture, int channel, int asIn)
+        {
+            const int Square = 50;
+            var levels = new double[Height / Square, Width / Square];
+            for (var row = 0; row < levels.GetLength(0); row++)
+            {
+                for (var column = 0; column < levels.GetLength(1); column++)
+                {
+                    var some = new List<float>();
+                    for (var y = row * Square; y < (row + 1) * Square; y++)
+                    {
+                        for (var x = column * Square; x < (column + 1) * Square; x++)
+                        {
+                            if (Left(picture, channel, asIn, x, y) is var left && float.IsFinite(left))
+                            {
+                                some.Add(left);
+                            }
+                        }
+                    }
+                    levels[row, column] = some.Count < 300 ? double.NaN : StatisticsHelper.MedianFast(some.ToArray()) / Level;
+                }
+            }
+            return levels;
+        }
 
         public MosaicJoin.Panel[] Panels(PixelRect[] windows) => [.. windows.Select((window, p) => PanelOf(window, p))];
 

@@ -109,14 +109,18 @@ for all panels at once, by least squares:
 
 - **One scale.** A star is as bright in one panel as in the next. Of the stars that two panels show, at least 5 and at most 1,000, the light within 2.5 times a star's width is added up at the very same pixels in
   both, and the middle one of the ratios says how much brighter one panel comes than the other. A star that touched the ceiling in any light is not asked.
-- **Heights** come from the sky that two panels show, in the canvas's squares of 64 px: a height for each panel and a slope along both sides.
+- **Heights** come from the sky that two panels show, in the canvas's squares of 64 px: a height for each panel, a slope along both sides, and a bowl, for a flat that does not quite fit leaves the corners darker or
+  brighter all round.
+- **One thing the overlaps cannot tell.** Where every panel has corners a little dark, slopes that grow from panel to panel fit them to each other just as well as a bowl for each, and make one deep bowl of the whole
+  picture, deeper with the square of its size. No sky tilts panels so and flats like that are common, so a slope is dearer than a bowl. With corners 3 % dark in each of six made-up panels the corners of the picture
+  stand 0.2 to 0.3 % lower for it, where slopes alone left them 3.7 % lower.
 - Where none of a panel's lights reached there is no data. A stack that is not drizzled holds nought there, and taken for a dark sky that tilted the whole picture by 1 %.
 - The middle panel keeps its brightness and its height. A panel that touches none keeps its brightness, and gets the middle one's height. (The catalogue's stars would say its brightness better. Not done.)
 - **A panel fades out towards its edge**, over 256 px, and counts by how sure it is of a pixel: as many lights as it has there, by what one of them says. So what is left of a difference makes no line, and the
   picture's standard error stays right where panels meet.
 
-The log says of each panel, or part of one, how far its sky still stands off its neighbours' after that, in the worst of ten places. A height and a slope take out what differs evenly, so what is left is mostly a flat
-that does not fit: on made-up panels 0.12 to 0.15 % where every flat fits, and 1.5 % for one whose flat leaves 5 % in its corners (`MosaicJoinTests`).
+The log says of each panel, or part of one, by how much its corners were raised, which is what its flat left missing, and how far its sky still stands off its neighbours' in the worst of ten places: 0.1 to 0.15 % on made-up
+panels, one with corners 5 % dark among them (`MosaicJoinTests`).
 
 On made-up panels that came 0.76 to 1.34 times as bright as each other, the scale is right to 0.16 %. The highest step between two neighbouring squares of 20 px is 0.0019 of a sky of 0.5, about its noise, where the
 panels simply laid over each other leave 0.029 to 0.037. The picture is off by what its standard error says, 0.0026 where one panel shows it and 0.0021 where two do (`MosaicJoinTests`).
