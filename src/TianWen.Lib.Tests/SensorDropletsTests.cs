@@ -26,6 +26,53 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     private static readonly Matrix3x2[] Night = [.. Enumerable.Range(0, 12).Select(static i => i < 5 ? Matrix3x2.Identity : i < 9 ? Matrix3x2.CreateTranslation(31f, -44f) : Matrix3x2.CreateRotation(MathF.PI, new Vector2(Size / 2f)))];
     private static readonly float[] Fading = [1f, 1f, 1f, 1f, 1f, 0.9f, 0.7f, 0.5f, 0.3f, 0.12f, 0f, 0f];
 
+    /// <summary>The quads and their means are worked out many at a time, and are to the bit what they are one by one: at the edges, beside photosites without a value, in photos of any width.</summary>
+    [Theory]
+    [InlineData(64, 40)]
+    [InlineData(203, 57)]
+    [InlineData(19, 11)]
+    public void QuadsAndTheirMeansAreThoseOfOneAtATime(int width, int height)
+    {
+        var random = new Random(6);
+        var plane = new float[height, width];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                plane[y, x] = random.Next(50) switch { 0 => float.NaN, 1 => float.PositiveInfinity, _ => 1000f + (90f * (x % 2)) + (200f * random.NextSingle()) };
+            }
+        }
+        var light = new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
+        var (columns, rows) = (width / 2, height / 2);
+        foreach (float[] levels in new float[][] { [1100f, 1190f, 1100f, 1190f], [1100f, 0f, 1100f, 1190f] })
+        {
+            var quads = new float[columns * rows];
+            for (var row = 0; row < rows; row++)
+            {
+                SensorDroplets.QuadsOf(light, levels, row, quads.AsSpan(row * columns, columns));
+            }
+            var means = new float[columns * rows];
+            SensorDroplets.MeansOf(quads, means, columns, rows);
+
+            for (var y = 0; y < rows; y++)
+            {
+                for (var x = 0; x < columns; x++)
+                {
+                    quads[(y * columns) + x].ShouldBe(SensorDroplets.QuadAt(light, levels, x, y), $"the quad ({x}, {y})");
+                    var (sum, n) = (0f, 0);
+                    for (var row = Math.Max(0, y - 1); row <= Math.Min(rows - 1, y + 1); row++)
+                    {
+                        for (var column = Math.Max(0, x - 1); column <= Math.Min(columns - 1, x + 1); column++)
+                        {
+                            (sum, n) = (sum + quads[(row * columns) + column], n + 1);
+                        }
+                    }
+                    means[(y * columns) + x].ShouldBe(sum / n, $"the mean about ({x}, {y})");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void ADropletHasNoDataInTheLightsThatShowItAndInNoOther()
     {

@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.X86;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Imaging.Stacking;
 using TianWen.Lib.Stat;
@@ -106,9 +110,9 @@ internal static class SensorDroplets
         using var quads = ScratchMemory.Rent<float>(columns * rows);
         using var means = ScratchMemory.Rent<float>(columns * rows);
         var levels = LevelsOf(light);
-        for (var i = 0; i < columns * rows; i++)
+        for (var row = 0; row < rows; row++)
         {
-            quads.AsSpan()[i] = QuadAt(light, levels, i % columns, i / columns);
+            QuadsOf(light, levels, row, quads.AsSpan().Slice(row * columns, columns));
         }
         MeansOf(quads.AsSpan(), means.AsSpan(), columns, rows);
         if (DarkestSky(quads.AsSpan(), columns, rows) is not (> 0f and var darkest))
@@ -414,7 +418,7 @@ internal static class SensorDroplets
     }
 
     // The mean of a quad's photosites, each over its level; the level itself where none has data.
-    private static float QuadAt(Image light, ReadOnlySpan<float> levels, int column, int row)
+    internal static float QuadAt(Image light, ReadOnlySpan<float> levels, int column, int row)
     {
         var plane = light.GetChannelArray(0);
         var (sum, n) = (0f, 0);
@@ -429,15 +433,66 @@ internal static class SensorDroplets
         return n > 0 ? sum / n : 1f;
     }
 
+    /// <summary>A row of quads, <see cref="QuadAt"/>'s to the bit: four of them side by side wherever all of their photosites have a value.</summary>
+    internal static void QuadsOf(Image light, ReadOnlySpan<float> levels, int row, Span<float> quads)
+    {
+        var column = 0;
+        if ((AdvSimd.Arm64.IsSupported || Sse.IsSupported) && levels[0] > 0f && levels[1] > 0f && levels[2] > 0f && levels[3] > 0f)
+        {
+            var plane = light.GetChannelArray(0);
+            var upper = MemoryMarshal.CreateReadOnlySpan(ref plane[Quad * row, 0], light.Width);
+            var lower = MemoryMarshal.CreateReadOnlySpan(ref plane[(Quad * row) + 1, 0], light.Width);
+            for (; column + Vector128<float>.Count <= quads.Length; column += Vector128<float>.Count)
+            {
+                var (first, second) = Apart(upper[(Quad * column)..]);
+                var (third, fourth) = Apart(lower[(Quad * column)..]);
+                var sum = (first / levels[0]) + (second / levels[1]) + (third / levels[2]) + (fourth / levels[3]);
+                if (Vector128.EqualsAll(sum - sum, Vector128<float>.Zero))
+                {
+                    (sum / 4f).CopyTo(quads[column..]);
+                    continue;
+                }
+                for (var i = column; i < column + Vector128<float>.Count; i++)
+                {
+                    quads[i] = QuadAt(light, levels, i, row);
+                }
+            }
+        }
+        for (; column < quads.Length; column++)
+        {
+            quads[column] = QuadAt(light, levels, column, row);
+        }
+
+        // Of eight photosites in a row, those in even columns and those in odd ones.
+        static (Vector128<float> Even, Vector128<float> Odd) Apart(ReadOnlySpan<float> eight)
+        {
+            var (some, others) = (Vector128.Create(eight), Vector128.Create(eight[Vector128<float>.Count..]));
+            return AdvSimd.Arm64.IsSupported
+                ? (AdvSimd.Arm64.UnzipEven(some, others), AdvSimd.Arm64.UnzipOdd(some, others))
+                : (Sse.Shuffle(some, others, 0b10_00_10_00), Sse.Shuffle(some, others, 0b11_01_11_01));
+        }
+    }
+
     private static double MiddleOfQuad(double at) => (Quad * at) + (0.5 * (Quad - 1));
 
     // Each quad and the eight round it.
-    private static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)
+    internal static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)
     {
         for (var y = 0; y < rows; y++)
         {
             for (var x = 0; x < columns; x++)
             {
+                if (Vector.IsHardwareAccelerated && y > 0 && y < rows - 1 && x > 0)
+                {
+                    // Away from the edges all nine are there, and are added in the same order.
+                    for (var at = (y * columns) + x; x + Vector<float>.Count < columns; x += Vector<float>.Count, at += Vector<float>.Count)
+                    {
+                        var nine = Three(quads[(at - columns - 1)..]);
+                        nine = nine + new Vector<float>(quads[(at - 1)..]) + new Vector<float>(quads[at..]) + new Vector<float>(quads[(at + 1)..]);
+                        nine = nine + new Vector<float>(quads[(at + columns - 1)..]) + new Vector<float>(quads[(at + columns)..]) + new Vector<float>(quads[(at + columns + 1)..]);
+                        (nine / 9f).CopyTo(means[at..]);
+                    }
+                }
                 var (sum, n) = (0f, 0);
                 for (var row = Math.Max(0, y - 1); row <= Math.Min(rows - 1, y + 1); row++)
                 {
@@ -449,6 +504,8 @@ internal static class SensorDroplets
                 means[(y * columns) + x] = sum / n;
             }
         }
+
+        static Vector<float> Three(ReadOnlySpan<float> from) => new Vector<float>(from) + new Vector<float>(from[1..]) + new Vector<float>(from[2..]);
     }
 
     // What a hundredth of the light lies under, once it is calm: a droplet is far too small to be that, and a single dark photosite far too narrow.
@@ -478,11 +535,13 @@ internal static class SensorDroplets
         {
             some[i] = new List<float>(RoundQuads * RoundQuads);
         }
+        int[] columnOf = [.. Enumerable.Range(0, columns).Select(x => grid.BlockOf(x, 0))];
         for (var y = 0; y < rows; y += 2)
         {
+            var row = grid.BlockOf(0, y);
             for (var x = 0; x < columns; x += 2)
             {
-                some[grid.BlockOf(x, y)].Add(means[(y * columns) + x]);
+                some[row + columnOf[x]].Add(means[(y * columns) + x]);
             }
         }
         return new BlockSurface([[.. some.Select(static b => StatisticsHelper.PercentileFast(b.ToArray(), DarkestTenth))]], grid);
@@ -510,9 +569,10 @@ internal static class SensorDroplets
     {
         Span<(float Part, float OfTheSky)> dark = stackalloc (float Part, float OfTheSky)[DarkestQuads];
         var (seen, open, found) = (new BitMatrix(rows, columns), new Stack<int>(), ImmutableArray.CreateBuilder<DarkPatch>());
-        for (var start = 0; start < columns * rows; start++)
+        using var levels = ArrayPoolHelper.Rent<float>(columns);
+        for (var (next, start) = (0, 0); (start = NextUnder(asked, next)) >= 0; next = start + 1)
         {
-            if (seen[start / columns, start % columns] || !(asked[start] < under * LevelAt(start % columns, start / columns)))
+            if (seen[start / columns, start % columns])
             {
                 continue;
             }
@@ -562,6 +622,36 @@ internal static class SensorDroplets
 
         // The level that is there without a patch.
         float LevelAt(int x, int y) => Math.Max(darkest, round.At(0, x, y));
+
+        // The first place from this one on that lies under it; -1 where none does. A row's levels are worked out as the search comes to it, for hardly any place does.
+        int NextUnder(ReadOnlySpan<float> asked, int from)
+        {
+            for (var at = from; at < asked.Length;)
+            {
+                var (x, y) = (at % columns, at / columns);
+                if (x == 0)
+                {
+                    round.FillRow(0, y, levels.AsSpan());
+                }
+                var row = asked.Slice(y * columns, columns);
+                for (; Vector.IsHardwareAccelerated && x + Vector<float>.Count <= columns; x += Vector<float>.Count)
+                {
+                    if (Vector.LessThanAny(new Vector<float>(row[x..]), under * Vector.Max(new Vector<float>(darkest), new Vector<float>(levels.AsSpan(x)))))
+                    {
+                        break;
+                    }
+                }
+                for (; x < columns; x++)
+                {
+                    if (row[x] < under * LevelAt(x, y))
+                    {
+                        return (y * columns) + x;
+                    }
+                }
+                at = (y + 1) * columns;
+            }
+            return -1;
+        }
     }
 
     private static double Middle(IEnumerable<double> of) => StatisticsHelper.MedianFast([.. of.Select(static v => (float)v)]);

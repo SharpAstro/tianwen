@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
@@ -22,6 +24,63 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return top + (down * (bottom - top));
     }
 
+    // What is the same in every row of the picture: how far each pixel lies from the one column's middle to the next one's, and the stretches of pixels that have those two in common.
+    private sealed record Columns(float[] Along, ImmutableArray<(int From, int To, int First, int Second)> Stretches)
+    {
+        public static Columns Of(BlockGrid grid)
+        {
+            var along = new float[grid.PictureWidth];
+            var stretches = ImmutableArray.CreateBuilder<(int From, int To, int First, int Second)>(grid.Columns);
+            for (var x = 0; x < along.Length; x++)
+            {
+                (var first, var second, along[x]) = grid.AcrossAt(x + 0.5f);
+                if (stretches.Count > 0 && stretches[^1].First == first)
+                {
+                    stretches[^1] = stretches[^1] with { To = x + 1 };
+                }
+                else
+                {
+                    stretches.Add((x, x + 1, first, second));
+                }
+            }
+            return new(along, stretches.ToImmutable());
+        }
+    }
+
+    // Two threads that ask first may both work it out, to the same end.
+    private Columns? _columns;
+
+    /// <summary>The values along a row of the picture, its whole width: <see cref="At"/>'s to the bit, many of them side by side.</summary>
+    public void FillRow(int channel, int y, Span<float> destination)
+    {
+        var columns = _columns ??= Columns.Of(grid);
+        var (row, nextRow, down) = grid.DownAt(y + 0.5f);
+        var above = values[channel].AsSpan(row * grid.Columns, grid.Columns);
+        var below = values[channel].AsSpan(nextRow * grid.Columns, grid.Columns);
+        foreach (var (from, to, first, second) in columns.Stretches)
+        {
+            var (a, c) = (above[first], below[first]);
+            var (b, d) = (above[second] - a, below[second] - c);
+            var x = from;
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; x + Vector<float>.Count <= to; x += Vector<float>.Count)
+                {
+                    var across = new Vector<float>(columns.Along, x);
+                    var top = new Vector<float>(a) + (across * b);
+                    var bottom = new Vector<float>(c) + (across * d);
+                    (top + (down * (bottom - top))).CopyTo(destination[x..]);
+                }
+            }
+            for (; x < to; x++)
+            {
+                var top = a + (columns.Along[x] * b);
+                var bottom = c + (columns.Along[x] * d);
+                destination[x] = top + (down * (bottom - top));
+            }
+        }
+    }
+
     /// <summary>Adds this, times <paramref name="scale"/>, to a picture's planes in place; a pixel that is NaN stays so.</summary>
     public void AddTo(float[][,] planes, float scale)
     {
@@ -29,12 +88,18 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         {
             var plane = planes[c];
             var channel = c;
-            Parallel.For(0, plane.GetLength(0), y =>
+            ParallelFor.RunBands(plane.GetLength(0), (from, to) =>
             {
-                var row = MemoryMarshal.CreateSpan(ref plane[y, 0], plane.GetLength(1));
-                for (var x = 0; x < row.Length; x++)
+                using var some = ArrayPoolHelper.Rent<float>(plane.GetLength(1));
+                var level = some.AsSpan();
+                for (var y = from; y < to; y++)
                 {
-                    row[x] += scale * At(channel, x, y);
+                    FillRow(channel, y, level);
+                    var row = MemoryMarshal.CreateSpan(ref plane[y, 0], plane.GetLength(1));
+                    for (var x = 0; x < row.Length; x++)
+                    {
+                        row[x] += scale * level[x];
+                    }
                 }
             });
         }
