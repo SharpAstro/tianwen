@@ -160,6 +160,11 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
+from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
+lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
+there, where it was 1.5 to 3. A workbench project stacks again once.
+
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
 another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are

@@ -177,9 +177,9 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// next another group tipped that balance: the master got borders and mottles. On a night of the Orion Nebula it stood up to 10 noises of a pixel off what
     /// the night's clear frames say (99th percentile), the plain mean 1.8 and this one 1.1; on 125 frames of eta Carinae, 69 of them through cloud, 17, 6.9
     /// and 0.7.</para>
-    /// <para><b>Where some of the frames end the sky goes on as it was</b> (<see cref="SkyBends"/>, 2026-12-31). Past that place the mean is one of fewer frames, and what they have of their own shows as a
+    /// <para><b>Where some of the frames end the sky goes on as it was</b> (<see cref="SharedSky"/>, 2026-12-31). Past that place the mean is one of fewer frames, and what they have of their own shows as a
     /// step: after the meridian flip the camera sees the sky the other way round, so what a flat leaves of the lens's shading lies the other way round on it, and the mount seldom points where it did.</para>
-    /// <para><b>Sets of frames of which all have less than a quarter in common can leave an edge</b> where either ends: what so few blocks say of a frame's bend is not followed. It can happen on a union canvas with a
+    /// <para><b>Sets of frames of which all have less than a quarter in common can leave an edge</b> where either ends: what so few blocks say of a frame is not followed. It can happen on a union canvas with a
     /// night framed far off the others.</para>
     /// </remarks>
     public static float[][] LevelOf(IReadOnlyList<float[][]> readings, BlockGrid grid)
@@ -241,7 +241,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
             }
         }
 
-        SkyBends.GoOnWhereFramesEnd(shape, frames, height, weight, usual, grid);
+        SharedSky.GoOnWhereFramesEnd(shape, frames, height, weight, usual, grid);
 
         // Of the frames that have a part: the others are there for the shape of a block nothing else reached.
         float[] taken = [.. height.Where((_, f) => weight[f] > Least)];

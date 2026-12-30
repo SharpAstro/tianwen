@@ -338,8 +338,9 @@ the planetary stacker.
   the lens draws a colour, the run's (`ColourMagnification`, #2916). It is read off all the stars together (`ColourSums`); no star is left out for what its
   red or blue says.
 - **A frame's sky comes off place by place before a clip or a drizzle's deposit, and the master is given one level back** (`FrameDrift`, `LocalSky`),
-  or neighbouring rows are means of different skies; a frame with something before its sky is left out of the whole block (`SkyClip`), never levelled and
-  kept; a stack's stripe is read block by block (`PixelStripes`), never by one median over it (#2815).
+  or neighbouring rows are means of different skies; past the place where some frames end the sky that all have together goes on (`SharedSky`); a frame with
+  something before its sky is left out of the whole block (`SkyClip`), never levelled and kept; a stack's stripe is read block by block (`PixelStripes`),
+  never by one median over it (#2815).
 - **Several lights are measured at once, and what they say is added up in the lights' own order** (`StackingPipeline.MeasureLightAsync`, `SideBySide`): what reads one
   light looks at no other and writes nothing shared. A drizzle prepares its frames the same way (`DrizzleStrategy`): what one frame says for all of them is taken in the
   loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own.

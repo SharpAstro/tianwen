@@ -12,17 +12,19 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// </summary>
 /// <remarks>
 /// <para>Past the place where some frames end the sky is a mean of fewer, and what those have of their own shows as a step. After the meridian flip the camera sees the sky the other way round, so what the flat leaves of the
-/// lens's shading lies the other way round on it, and the mount seldom points where it did: on a night of a mosaic of Vela the photos lay 420 px further on then, and where the first ones ended the sky stepped by 1 to 3 %
+/// lens's shading lies the other way round on it, and the mount seldom points where it did: on a night of a mosaic of Vela the photos lay 420 px further on then, and where the first ones ended the sky stepped by 1 to 2 %
 /// (2026-12-31).</para>
 /// <para><b>Two things are taken off a frame that reads on.</b> Its slope over the common sky, seen in the blocks that all of the frames read, for there each stands beside the same others. And what it still lies off that sky
 /// beside the place where the others end: from there it goes on as its own sky runs, without a step. The blocks that all of them read keep their value.</para>
+/// <para>Chosen on five nights of other fields, 12 photos from either side of the meridian each: a strip that both lots read was hidden from one of them, and what the level says there held against the one made of all. The frames'
+/// heights alone were 1.7 % of the sky off in the first 128 px and 1.9 % further out, their slopes 0.14 and 0.19, slopes and curves 0.14 and 0.21, and these two steps are 0.08 and 0.15; of lots mixed at random they are 0.06.</para>
 /// <para><b>A block counts by what is left there once the slopes are off.</b> By how far the frames lie apart with their slopes still on, the blocks where these are large counted less, and among them those whose noise makes
-/// them look small counted most: a tenth of the step stayed. All alike, a few giant stars whose light follows the seeing tilt everything.</para>
+/// them look small counted most: of two photos before the meridian and two after it the sky past the edge lay half as far off again. All alike, a few giant stars whose light follows the seeing tilt everything.</para>
 /// <para><b>A frame without a part in the level goes on too.</b> Under a bright sky the shading stands far above the noise of a block, and of 12 photos before the meridian and 4 after it the 4 have no part; past the 12 there is
 /// no other to ask. Its slope is taken off if that takes most of what it lies off by, for a cloud's light is no slope, and followed outwards it would be anything. And it counts by how little it lies off then, so that beside
 /// the 4 a cloud says nothing.</para>
 /// </remarks>
-internal static class SkyBends
+internal static class SharedSky
 {
     /// <summary>1, x, y.</summary>
     private const int Terms = 3;
@@ -194,7 +196,7 @@ internal static class SkyBends
         /// <summary>Its slope, each block counting as <paramref name="part"/> says; null where it read too few of them to tell.</summary>
         public double[]? SlopeOf(int frame, double[] part)
         {
-            var (normal, says, n) = (new double[SkyBends.Terms, SkyBends.Terms], new double[SkyBends.Terms], 0);
+            var (normal, says, n) = (new double[SharedSky.Terms, SharedSky.Terms], new double[SharedSky.Terms], 0);
             for (var s = 0; s < Shared.Length; s++)
             {
                 var off = Off(frame, s);
@@ -203,11 +205,11 @@ internal static class SkyBends
                     continue;
                 }
                 n++;
-                for (var a = 0; a < SkyBends.Terms; a++)
+                for (var a = 0; a < SharedSky.Terms; a++)
                 {
                     var counted = part[s] * Terms[s][a];
                     says[a] += counted * off;
-                    for (var b = 0; b < SkyBends.Terms; b++)
+                    for (var b = 0; b < SharedSky.Terms; b++)
                     {
                         normal[a, b] += counted * Terms[s][b];
                     }

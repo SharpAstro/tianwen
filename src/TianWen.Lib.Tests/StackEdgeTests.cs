@@ -15,11 +15,11 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// Where some of a stack's photos end its sky goes on as it was (<see cref="SkyBends"/>): in a drizzled one (<see cref="LocalSky"/>), and in one of demosaiced photos (<see cref="FrameDrift"/>).
+/// Where some of a stack's photos end its sky goes on as it was (<see cref="SharedSky"/>): in a drizzled one (<see cref="LocalSky"/>), and in one of demosaiced photos (<see cref="FrameDrift"/>).
 /// </summary>
 /// <remarks>
 /// Drawn after a mosaic of Vela (2026-12-31): the photos of a night were taken before the meridian and after it. The camera then sees the sky the other way round, and the mount pointed 420 px further on. The flat left some of the
-/// lens's shading, which lies on the sensor and so the other way round on the sky, and at the right end of the first photos the sky stepped by 1 to 3 %.
+/// lens's shading, which lies on the sensor and so the other way round on the sky, and at the right end of the first photos the sky stepped by 1 to 2 %.
 /// </remarks>
 public class StackEdgeTests(ITestOutputHelper output) : IDisposable
 {
