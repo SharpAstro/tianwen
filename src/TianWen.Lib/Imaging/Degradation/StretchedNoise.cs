@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
@@ -670,24 +669,13 @@ public static class StretchedNoise
 
         // The fill is the finite values' sorted[n / 2]; a selection finds that value without sorting the frame, which
         // on a warped sub (its NaN canvas edge makes every channel take this path) was a full sort of every pixel.
-        var finite = ArrayPool<float>.Shared.Rent(src.Length);
-        float fill;
-        try
-        {
-            var n = StatisticsHelper.CompactFinite(src, finite);
-            fill = n > 0 ? StatisticsHelper.NthSmallest(finite.AsSpan(0, n), n / 2) : 0f;
-        }
-        finally
-        {
-            ArrayPool<float>.Shared.Return(finite);
-        }
-        float[] copy = [.. src];
+        // The finite values stand in the copy while it is found, before the copy is made: no second plane.
+        var copy = new float[src.Length];
+        var n = StatisticsHelper.CompactFinite(src, copy);
+        var fill = n > 0 ? StatisticsHelper.NthSmallest(copy.AsSpan(0, n), n / 2) : 0f;
         for (var i = 0; i < copy.Length; i++)
         {
-            if (float.IsNaN(copy[i]))
-            {
-                copy[i] = fill;
-            }
+            copy[i] = float.IsNaN(src[i]) ? fill : src[i];
         }
         return copy;
     }

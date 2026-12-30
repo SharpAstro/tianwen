@@ -547,7 +547,7 @@ public partial class Image
 
         var src = GetChannelSpan(channel);
         var pixelCount = width * height;
-        using var scratch = ArrayPoolHelper.Rent<float>(pixelCount);
+        using var scratch = ScratchMemory.Rent<float>(pixelCount);
         var values = scratch.AsSpan();
         var count = 0;
         if (exclude is { } skip)
@@ -635,7 +635,7 @@ public partial class Image
         }
         if (float.IsPositiveInfinity(min)) min = 0f;
 
-        using var scratch = ArrayPoolHelper.Rent<float>(pixelCount);
+        using var scratch = ScratchMemory.Rent<float>(pixelCount);
         var shifted = scratch.AsSpan();
         var count = 0;
         if (exclude is { } skipped)
@@ -2006,7 +2006,8 @@ public partial class Image
 
         Span<float> lo = stackalloc float[3];
         Span<float> hi = stackalloc float[3];
-        using var scratch = ArrayPoolHelper.Rent<float>(pixelCount);
+        using var scratch = ScratchMemory.Rent<float>(pixelCount);
+        var values = scratch.AsSpan();
         for (var c = 0; c < statChannels; c++)
         {
             var src = GetChannelSpan(c);
@@ -2017,10 +2018,10 @@ public partial class Image
             for (var i = 0; i < pixelCount; i++)
             {
                 var v = src[i];
-                if (!float.IsNaN(v)) scratch[count++] = v;
+                if (!float.IsNaN(v)) values[count++] = v;
             }
             if (count == 0) { lo[c] = 0f; hi[c] = 1f; continue; }
-            var buf = scratch.AsSpan(0, count);
+            var buf = values[..count];
             lo[c] = PercentileFast(buf, blackPercentile);
             hi[c] = PercentileFast(buf, whitePercentile);
         }

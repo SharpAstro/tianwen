@@ -154,7 +154,8 @@ of its dark it has in it, not three times, and its own sky is found in two steps
 a graphics card, each photo is added up in a third to three fifths of the time. What comes after the last photo no longer
 waits for one thread: the colour balance is written where the header stands and not by copying the file for each of its four
 numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest. For a master
-of 113 MB that was 10 seconds and more on a laptop and is about one.
+of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
+photos of 5.8 megapixels, and more for larger ones.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens

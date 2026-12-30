@@ -91,9 +91,9 @@ public static class LinearFit
         }
 
         // Start from the ratio of the two spreads about their medians: the slope a pure scale would have. The median reorders
-        // what it reads and the pairs must keep their order for the fit, so each is read from one pooled scratch.
+        // what it reads and the pairs must keep their order for the fit, so each is read from one scratch copy.
         float tMad, rMad;
-        using (var scratch = ArrayPoolHelper.Rent<float>(n))
+        using (var scratch = ScratchMemory.Rent<float>(n))
         {
             xs.CopyTo(scratch.AsSpan());
             (_, tMad) = StatisticsHelper.MedianAndMad(scratch.AsSpan());

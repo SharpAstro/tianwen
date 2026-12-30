@@ -172,24 +172,24 @@ internal static class N2nLinearRunner
         for (var c = 0; c < coverageChannels; c++)
         {
             var plane = coverage.GetChannelSpan(c);
-            using var pooled = ArrayPoolHelper.Rent<float>(plane.Length);
-            var covered = pooled.AsSpan();
+            // The covered values stand in the answer's own array while their reference is picked, for every entry of it is
+            // written anew below. A plane of the shared pool would stay there afterwards, 512 MB for a mosaic's.
+            var scales = new float[plane.Length];
             var count = 0;
             foreach (var v in plane)
             {
                 if (float.IsFinite(v) && v > 0f)
                 {
-                    covered[count++] = v;
+                    scales[count++] = v;
                 }
             }
-            var scales = new float[plane.Length];
             if (count == 0)
             {
                 Array.Fill(scales, 1f);
             }
             else
             {
-                var reference = StatisticsHelper.PercentileFast(covered[..count], CoverageReferenceQuantile);
+                var reference = StatisticsHelper.PercentileFast(scales.AsSpan(0, count), CoverageReferenceQuantile);
                 for (var i = 0; i < plane.Length; i++)
                 {
                     var v = plane[i];
