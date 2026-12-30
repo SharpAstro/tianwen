@@ -807,6 +807,28 @@ else running:
 
 The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart.
 
+**Each of a light's steps goes through every pixel, so what one pixel costs decides** (2026-12-30). On 9 megapixels, one core of a laptop (Snapdragon X):
+
+| Step | Before | Now |
+|---|---|---|
+| Its votes on bad pixels (`BadPixelAccumulator.VotesOf`) | 333 ms | 49 ms |
+| The sky map under its stars, measured and drawn (`BackgroundMap`) | 124 ms | 17 ms |
+| How much of its dark it has in it (`DarkWarmth`) | 23 ms | 6 ms |
+| The fine fit on the reference, 2,000 stars each (`RegistrationRefiner`) | 2.5 ms | 0.14 ms |
+| Once a stack: the odd photosites of a flat (`BadPixelDetection.MayBeOff`) | 783 ms | 31 ms |
+| Once a stack: a dark's photosites against their neighbours (`BadPixelDetection.ExcessOverNeighbours`) | 671 ms | 20 ms |
+| Once a stack: thirty calibration frames combined (`MasterFrameBuilder.CombineMedian`) | 3,668 ms | 229 ms |
+
+Every value is the one the plain loop gives, to the bit, and the tests hold those loops. Four things do most of it:
+
+- **The middle one of a few values is found by a fixed row of comparisons** (`NeighbourResiduals`, `MedianNetwork`): which two are compared does not depend on the values, so eight photosites go
+  through it at once and the processor has nothing to guess. Where a value is missing (NaN) the photosite goes by sorting.
+- **A median over many values is looked for where the last one lay** (`StatisticsHelper.MedianNear`): the block beside it, or the round before.
+- **A colour's photosites are every second one of a row** (`EverySecond`): two registers are read and one kept, instead of one photosite after another.
+- **What holds for a whole row or column is worked out once** (`BlockSurface.FillRow`, `BackgroundMap`), and a star is looked for only among those near it in x (`RegistrationRefiner.NearestWithin`).
+
+A light is calibrated in the one picture that its first step made: the steps after it write into that one (`Calibrator.Apply`, `docs/architecture/image-pipeline.md`).
+
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and
 `ManifestFrame.ColourMagnification` what the lens draws larger and the frame's middle (`null` where it draws nothing larger). A `--manifest`
