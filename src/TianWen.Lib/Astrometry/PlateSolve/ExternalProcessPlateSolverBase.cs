@@ -38,10 +38,10 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
     /// </summary>
     /// <remarks>
     /// <b>A probe with no bound blocked every plate solve in the process, the built-in solver included.</b>
-    /// <see cref="PlateSolverFactory"/> awaits every solver's probe before it solves anything, and against a
-    /// wedged WSL service <c>wsl solve-field -h</c> never exits: a <c>tianwen solve</c> hung for 30 minutes
-    /// on 2026-09-27, and every process that probed left its <c>wsl.exe</c> pair behind for good (2,444 of
-    /// them, about 24 GB). An orphan also inherits its parent's standard handles, so it held the output pipe
+    /// <see cref="PlateSolverFactory"/> awaited every solver's probe before it solved anything (since 2026-12-31 it
+    /// asks each only when its turn comes), and against a wedged WSL service <c>wsl solve-field -h</c> never exits:
+    /// a <c>tianwen solve</c> hung for 30 minutes on 2026-09-27, and every process that probed left its
+    /// <c>wsl.exe</c> pair behind for good (2,444 of them, about 24 GB). An orphan also inherits its parent's standard handles, so it held the output pipe
     /// of whatever ran the CLI, and that caller waited for an end of output that never came.
     /// </remarks>
     protected virtual TimeSpan ProbeTimeout => TimeSpan.FromSeconds(15);

@@ -219,7 +219,8 @@ Full rules: `docs/plans/plate-solver-performance.md`.
 - A remembered parity (`SolveHintCache`) is a hypothesis budget, never a skip. The quad seed answers where the frame is,
   never a solution; the scale ladder (`ScaleLadder`, for a frame that states no scale) answers a scale, never a
   solution. `MinSampledFwhmPx` only un-does a bin.
-- **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`).
+- **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`), and a solver is asked whether it is there only when its turn
+  comes (`PlateSolverFactory`).
 
 ### Sky objects, planner, atlas
 
