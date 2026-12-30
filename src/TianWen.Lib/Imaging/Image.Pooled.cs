@@ -22,21 +22,14 @@ public partial class Image
         return new Image(WrapPooledPlanes(planes, rented, minValue, maxValue), bitDepth, pedestal, imageMeta);
     }
 
-    private static float[][,] RentPlanes(int count, int height, int width)
-    {
-        var planes = new float[count][,];
-        for (var c = 0; c < count; c++)
-        {
-            planes[c] = Array2DPool<float>.Rent(height, width);
-        }
-        return planes;
-    }
-
     /// <summary>
     /// This picture's planes under another header, for a step that has changed them in place. What is owed for them goes with them: this picture is spent, as by <see cref="Release"/>, and
     /// no plane has gone back.
     /// </summary>
-    internal Image HandOver(BitDepth asDepth, float minValue)
+    /// <param name="asDepth">What the samples are now.</param>
+    /// <param name="minValue">Under which none of them lies.</param>
+    /// <param name="addedPedestal">What the step has added to each of them.</param>
+    internal Image HandOver(BitDepth asDepth, float minValue, float addedPedestal = 0f)
     {
         var channels = Planes;
         // In the order of a release, for the same two readers.
@@ -48,6 +41,6 @@ public partial class Image
         {
             handed.Add(channels[c] with { MinValue = minValue, MaxValue = MaxValue, Buffer = buffers?[c] });
         }
-        return new Image(handed.MoveToImmutable(), asDepth, pedestal, imageMeta, samplesAreUnitReferred);
+        return new Image(handed.MoveToImmutable(), asDepth, pedestal + addedPedestal, imageMeta, samplesAreUnitReferred);
     }
 }

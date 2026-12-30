@@ -88,15 +88,12 @@ public partial class Image
     /// <returns>A new <see cref="Image"/> at <see cref="BitDepth.Float32"/>.
     /// Shares <see cref="ImageMeta"/> with the left operand.</returns>
     /// <exception cref="ArgumentException">Shapes mismatch.</exception>
-    public Image Subtract(Image other, float addedPedestal = 0f) => Subtract(other, addedPedestal, pooled: false);
-
-    /// <summary>As <see cref="Subtract(Image, float)"/>. With <paramref name="pooled"/> the new picture's planes are the pool's (convention 3), and its owner releases it.</summary>
-    internal Image Subtract(Image other, float addedPedestal, bool pooled)
+    public Image Subtract(Image other, float addedPedestal = 0f)
     {
         ValidateSameShape(other);
         Span<float> perChannel = stackalloc float[ChannelCount];
         perChannel.Fill(addedPedestal);
-        return Subtract(other, perChannel, pooled);
+        return Subtract(other, perChannel);
     }
 
     /// <summary>
@@ -120,9 +117,7 @@ public partial class Image
     /// <param name="other">Right-hand operand. Must match this image's shape.</param>
     /// <param name="addedPedestals">One constant per channel, added per pixel after subtraction.</param>
     /// <exception cref="ArgumentException">Shapes mismatch, or the wrong number of pedestals.</exception>
-    public Image Subtract(Image other, ReadOnlySpan<float> addedPedestals) => Subtract(other, addedPedestals, pooled: false);
-
-    private Image Subtract(Image other, ReadOnlySpan<float> addedPedestals, bool pooled)
+    public Image Subtract(Image other, ReadOnlySpan<float> addedPedestals)
     {
         ValidateSameShape(other);
         if (addedPedestals.Length != ChannelCount)
@@ -132,7 +127,7 @@ public partial class Image
                 nameof(addedPedestals));
         }
 
-        var dst = pooled ? RentPlanes(ChannelCount, Height, Width) : CreateChannelData(ChannelCount, Height, Width);
+        var dst = CreateChannelData(ChannelCount, Height, Width);
         var pedestalSum = 0f;
         for (var c = 0; c < ChannelCount; c++)
         {
@@ -142,10 +137,7 @@ public partial class Image
             SubtractClampVec(lhs, rhs, addedPedestals[c], output);
             pedestalSum += addedPedestals[c];
         }
-        var pedestals = pedestal + pedestalSum / ChannelCount;
-        return pooled
-            ? OfRented(dst, BitDepth.Float32, MaxValue, 0f, pedestals, imageMeta)
-            : new Image(dst, BitDepth.Float32, MaxValue, 0f, pedestals, imageMeta);
+        return new Image(dst, BitDepth.Float32, MaxValue, 0f, pedestal + pedestalSum / ChannelCount, imageMeta);
     }
 
     /// <summary>
@@ -560,24 +552,8 @@ public partial class Image
     }
 
     /// <summary>
-    /// <see cref="Divide"/> in this image's own planes. For an image that nobody else reads, such as one step's result on its way to the next
-    /// (<see cref="Calibration.Calibrator.Apply(Image)"/>).
-    /// </summary>
-    /// <exception cref="ArgumentException">Shapes mismatch.</exception>
-    internal void DivideInPlace(Image other, float epsilon = 1e-6f)
-    {
-        ValidateSameShape(other);
-        for (var c = 0; c < ChannelCount; c++)
-        {
-            var plane = Planes[c].Data;
-            var dst = MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length);
-            DivideAbsentVec(dst, other.GetChannelSpan(c), epsilon, dst);
-        }
-    }
-
-    /// <summary>
     /// Accumulates <paramref name="other"/> into this image in place
-    /// (<c>this[i] += other[i]</c>). With <see cref="DivideInPlace"/> the in-place exception to the
+    /// (<c>this[i] += other[i]</c>). The in-place exception to the
     /// otherwise immutable arithmetic API: used by the live-stack accumulator
     /// where allocating a fresh result image per arriving frame would dominate
     /// the per-frame cost.
@@ -595,7 +571,7 @@ public partial class Image
         }
     }
 
-    private void ValidateSameShape(Image other)
+    internal void ValidateSameShape(Image other)
     {
         if (other.Width != Width || other.Height != Height || other.ChannelCount != ChannelCount)
         {
@@ -613,7 +589,7 @@ public partial class Image
     /// to 0 here: calibration runs on raw lights, which don't contain NaN in
     /// practice; NaN borders arise later in the pipeline (registration warp).
     /// </summary>
-    private static void SubtractClampVec(ReadOnlySpan<float> lhs, ReadOnlySpan<float> rhs, float pedestal, Span<float> dst)
+    internal static void SubtractClampVec(ReadOnlySpan<float> lhs, ReadOnlySpan<float> rhs, float pedestal, Span<float> dst)
     {
         var width = Vector<float>.Count;
         var pedVec = new Vector<float>(pedestal);
@@ -628,8 +604,7 @@ public partial class Image
         }
         for (; i < lhs.Length; i++)
         {
-            var v = lhs[i] - rhs[i] + pedestal;
-            dst[i] = v > 0f ? v : 0f;
+            dst[i] = MathF.Max(lhs[i] - rhs[i] + pedestal, 0f);
         }
     }
 
@@ -637,7 +612,7 @@ public partial class Image
     /// SIMD inner loop for <c>dst = den > epsilon ? num / den : NaN</c>. A sensor cell with no
     /// throughput has no calibrated value, so it is marked absent rather than scaled by 1/epsilon.
     /// </summary>
-    private static void DivideAbsentVec(ReadOnlySpan<float> num, ReadOnlySpan<float> den, float epsilon, Span<float> dst)
+    internal static void DivideAbsentVec(ReadOnlySpan<float> num, ReadOnlySpan<float> den, float epsilon, Span<float> dst)
     {
         var width = Vector<float>.Count;
         var epsVec = new Vector<float>(epsilon);
