@@ -42,7 +42,7 @@ namespace TianWen.Lib.Imaging.Stacking
             /// reference (<see cref="Attempt.FarOff"/>).</summary>
             TooLittleInCommon,
 
-            /// <summary>It shows every star twice, which the reference does not: the telescope moved while it was exposed (<see cref="Attempt.TwiceBy"/>).</summary>
+            /// <summary>It found no place, for it shows every star twice: the telescope moved while it was exposed (<see cref="Attempt.TwiceBy"/>).</summary>
             StarsTwice,
         }
 
@@ -74,12 +74,12 @@ namespace TianWen.Lib.Imaging.Stacking
             /// <summary>Where a frame lies that is left out for <see cref="SkipCause.TooLittleInCommon"/>; null for every other one.</summary>
             public Matrix3x2? FarOff { get; init; }
 
-            /// <summary>How far apart a frame that is left out for <see cref="SkipCause.StarsTwice"/> shows the two images of each star; null for every other one.</summary>
+            /// <summary>How far apart a frame shows the two images of each star (<see cref="FrameRegistration.TwiceBy"/>); null where it shows them once. One with a place keeps it: the second image is the
+            /// fainter one by far, or it would have found none.</summary>
             public Vector2? TwiceBy { get; init; }
         }
 
         private readonly SortedStarList _referenceSorted;
-        private readonly bool _referenceShowsThemOnce;
         private readonly int _quadStars;
         private readonly int _width;
         private readonly int _height;
@@ -88,10 +88,9 @@ namespace TianWen.Lib.Imaging.Stacking
         private readonly List<float> _censusHfd = [];
         private readonly List<float> _censusEcc = [];
 
-        private RegisterLoop(SortedStarList referenceSorted, bool referenceShowsThemOnce, int referenceQuadCount, int quadStars, int width, int height)
+        private RegisterLoop(SortedStarList referenceSorted, int referenceQuadCount, int quadStars, int width, int height)
         {
             _referenceSorted = referenceSorted;
-            _referenceShowsThemOnce = referenceShowsThemOnce;
             ReferenceQuadCount = referenceQuadCount;
             _quadStars = quadStars;
             _width = width;
@@ -112,7 +111,7 @@ namespace TianWen.Lib.Imaging.Stacking
         {
             var referenceSorted = new SortedStarList(referenceStars);
             var referenceQuads = await referenceSorted.FindQuadsAsync(maxStars: quadStars, cancellationToken: cancellationToken);
-            return new RegisterLoop(referenceSorted, FrameRegistration.TwiceBy(referenceStars) is null, referenceQuads.Count, quadStars, width, height);
+            return new RegisterLoop(referenceSorted, referenceQuads.Count, quadStars, width, height);
         }
 
         /// <summary>Stars in the reference's sorted list (the "reference stars=" both consumers log).</summary>
@@ -130,7 +129,7 @@ namespace TianWen.Lib.Imaging.Stacking
         /// <summary>Frames that a further try placed, with too little in common with the reference (<see cref="SkipCause.TooLittleInCommon"/>).</summary>
         public int SkippedTooLittleInCommon { get; private set; }
 
-        /// <summary>Frames that show their stars twice (<see cref="SkipCause.StarsTwice"/>).</summary>
+        /// <summary>Frames that found no place because they show their stars twice (<see cref="SkipCause.StarsTwice"/>).</summary>
         public int SkippedStarsTwice { get; private set; }
 
         /// <summary>All frames that were left out.</summary>
@@ -166,12 +165,6 @@ namespace TianWen.Lib.Imaging.Stacking
                 SkippedTooFewStars++;
                 return new Attempt(null, SkipCause.TooFewStars, 0, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0);
             }
-            // Where the reference shows them twice too, every frame does (FrameRegistration.TryPickReference): so the optics draw them, and the frames lie on each other as ever.
-            if (_referenceShowsThemOnce && FrameRegistration.TwiceBy(stars) is { } apart)
-            {
-                SkippedStarsTwice++;
-                return new Attempt(null, SkipCause.StarsTwice, 0, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0) { TwiceBy = apart };
-            }
             using var lightSorted = new SortedStarList(stars);
             var lightQuads = await lightSorted.FindQuadsAsync(maxStars: _quadStars, cancellationToken: cancellationToken);
             _censusQuads.Add(lightQuads.Count);
@@ -197,10 +190,15 @@ namespace TianWen.Lib.Imaging.Stacking
                 (var match, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, quadStars);
                 solution = match is { } found ? FrameRegistration.Confirm(lightSorted, _referenceSorted, found, _width, _height) : null;
             }
+            var twiceBy = FrameRegistration.TwiceBy(stars);
             if (solution is null)
             {
-                SkippedNoQuadFit++;
-                return new Attempt(null, SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0);
+                var twice = twiceBy is not null;
+                (SkippedStarsTwice, SkippedNoQuadFit) = twice ? (SkippedStarsTwice + 1, SkippedNoQuadFit) : (SkippedStarsTwice, SkippedNoQuadFit + 1);
+                return new Attempt(null, twice ? SkipCause.StarsTwice : SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0)
+                {
+                    TwiceBy = twiceBy,
+                };
             }
             // Rigid (rotation + isotropic scale + translation) refinement on top of the bulk quad
             // fit -- closes the sub-pixel residual the fingerprint match averages away, which
@@ -224,6 +222,7 @@ namespace TianWen.Lib.Imaging.Stacking
                 QuadStars = quadStars,
                 InCommon = inCommon,
                 FarOff = farOff ? refined : null,
+                TwiceBy = twiceBy,
             };
         }
 

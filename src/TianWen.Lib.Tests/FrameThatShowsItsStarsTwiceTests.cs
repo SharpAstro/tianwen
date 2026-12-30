@@ -49,23 +49,24 @@ public class FrameThatShowsItsStarsTwiceTests
         MathF.Min(Vector2.Distance(apart, by), Vector2.Distance(-apart, by)).ShouldBeLessThan(0.2f);
     }
 
-    /// <summary>With the first image much the brighter one the brightest stars are the same as on the others, and it had a place.</summary>
+    /// <summary>With the second image much the fainter one, the brightest stars are the same as on the others. It has its place, and says what is wrong with it.</summary>
     [Fact]
-    public async Task ItIsLeftOutToWhereItWouldFindAPlace()
+    public async Task WhereTheSecondImageIsFaintItIsPlaced()
     {
-        var (reference, photo, _) = RegisterLoopLittleInCommonTests.PairOf(seed: 3, stars: 700, share: 0.98f);
+        var (reference, photo, place) = RegisterLoopLittleInCommonTests.PairOf(seed: 3, stars: 700, share: 0.98f);
         var frame = Twice(photo, new Vector2(4.6f, -2.9f), share: 0.95f);
-        using var sorted = new SortedStarList(frame);
-        using var others = new SortedStarList(reference);
-        (await FrameRegistration.TryMatchAsync(sorted, others, FrameRegistration.DefaultQuadStars)).Solution.ShouldNotBeNull("its brightest stars have a place, or this test asks nothing");
         using var loop = await RegisterLoop.CreateAsync(reference, FrameRegistration.DefaultQuadStars, 3000, 3000, TestContext.Current.CancellationToken);
 
-        (await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken)).Skip.ShouldBe(RegisterLoop.SkipCause.StarsTwice);
+        var attempt = await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken);
+
+        attempt.Skip.ShouldBe(RegisterLoop.SkipCause.None);
+        RegisterLoopLittleInCommonTests.FarthestOff(attempt.Transform.ShouldNotBeNull(), place).ShouldBeLessThan(1f);
+        attempt.TwiceBy.ShouldNotBeNull().Length().ShouldBe(5.4f, 0.3f);
     }
 
-    /// <summary>Where every frame shows them twice the optics draw them so: the telescope never moved the same way each time, and there would be nothing left to stack.</summary>
+    /// <summary>Where every frame shows them twice, the optics draw them so, and the frames lie on each other as ever.</summary>
     [Fact]
-    public async Task WhereEveryFrameShowsThemTwiceNoneIsLeftOut()
+    public async Task WhereEveryFrameShowsThemTwiceTheyArePlaced()
     {
         var (reference, photo, place) = RegisterLoopLittleInCommonTests.PairOf(seed: 3, stars: 700, share: 0.98f);
         var by = new Vector2(2.4f, -2.6f);

@@ -21,8 +21,9 @@ public static partial class FrameRegistration
     /// How far from each other a frame shows the two images of every star, where the telescope moved while it was exposed; null for a frame that shows its stars once.
     /// </summary>
     /// <remarks>
-    /// The nearest star to each is then its own second image, so no shape is one of the reference's and the frame finds no place, however many of its stars are asked. That is right, for it would put every
-    /// star into the stack twice. But it must say why, and it must not be the reference (<see cref="TryPickReference"/>). Found on six of 22 lights of M33, their stars 3 px apart.
+    /// The nearest star to each is then its own second image, so where the two are about as bright no shape is one of the reference's and the frame finds no place, however many of its stars are asked. That
+    /// is right, for it would put every star into the stack twice. But it must say why, and it must not be the reference (<see cref="TryPickReference"/>). Of 22 lights of M33 eight are so: six show the two
+    /// alike, 4 px apart, and find no place, two a second image a tenth as bright, and lie well on the others.
     /// </remarks>
     internal static Vector2? TwiceBy(IReadOnlyCollection<ImagedStar> stars)
     {

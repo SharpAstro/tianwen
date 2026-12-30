@@ -1400,6 +1400,10 @@ public sealed partial class StackingPipeline(
                             name, candidate.Stars.Count, 100f * attempt.InCommon, 100f * FrameRegistration.LeastInCommon, off.Length(), off.X, off.Y);
                         break;
                     default:
+                        if (attempt.TwiceBy is { } between)
+                        {
+                            logger.LogInformation("  [{Name}] it shows its stars twice, {Off:F0} px apart, the second time much fainter: the telescope moved while it was exposed", name, between.Length());
+                        }
                         if (attempt.QuadStars > options.QuadStars)
                         {
                             logger.LogInformation("  [{Name}] its {Fewer} brightest stars found no fit, its {More} brightest did; it shares {InCommon:F0} % of its picture with the reference",

@@ -145,12 +145,14 @@ one of the two, a tenth of the stars false) so many were placed, by the first tr
   much it shares and where it lies. The first try's lights are taken however little they share, as ever.
 - **A match that draws the whole frame together is no place** (`FrameRegistration.KeepsItsSize`): once in those
   pairs the affine put every star of a frame onto one star of the reference.
-- **A light that shows its stars twice finds no place, and the log says that it does** (`FrameRegistration.TwiceBy`). Where
-  the telescope moved while a light was exposed, the nearest star to each is its own second image, so none of its shapes is
-  one of the reference's, however many stars are asked. It is told by the hundred brightest: a third of them or more have a
-  neighbour at one and the same offset, up to 40 px away. Left out is right, for it would put every star into the stack twice.
-  It has up to twice as many stars, which speaks for it in `ReferenceScore`, so `TryPickReference` passes it over: no other
-  light would find its place on it.
+- **A light that shows its stars twice says so** (`FrameRegistration.TwiceBy`). Where the telescope moved while a light was
+  exposed, the nearest star to each is its own second image. Where the two are about as bright, none of its shapes is one of
+  the reference's, however many stars are asked, and it is left out as `SkippedStarsTwice`: right so, for it would put every
+  star into the stack twice. Where the second image is faint the light has a place and keeps it, and the log names it. It is
+  told by the hundred brightest stars: a third of them or more have a neighbour at one and the same offset, up to 40 px
+  away. Eight of 22 lights of an M33 night are so, and none of the 165 of three other nights. Such a light has up to twice as
+  many stars, which speaks for it in `ReferenceScore`, so `TryPickReference` passes it over: no other light would find its
+  place on it.
 - **Two finished masters are held against each other's stars in the same way** (`MasterAlignment.MatchAsync`: `image align`,
   the workbench's Align, a dataset's pairs of nights). They were left where the shapes put them. Of 9,000 made-up pairs with 60
   to 500 stars that placed 7,012, 215 of them more than a pixel off at their worst corner, 55 more than five, one 3,178. Fitted
