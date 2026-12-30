@@ -27,6 +27,8 @@ namespace TianWen.Lib.Imaging.Stacking
         SkippedHandReject,
         // Placed, but it shares less than a third of its picture with the reference (RegisterLoop.SkipCause.TooLittleInCommon).
         SkippedTooLittleInCommon,
+        // It shows its stars twice, since the telescope moved while it was exposed (RegisterLoop.SkipCause.StarsTwice).
+        SkippedStarsTwice,
     }
 
     /// <summary>What the stack measured on one light (the registration's detection), as a manifest records it. A plain class so the

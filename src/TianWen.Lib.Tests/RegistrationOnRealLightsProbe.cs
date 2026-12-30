@@ -61,7 +61,7 @@ public sealed class RegistrationOnRealLightsProbe(ITestOutputHelper output)
                 continue;
             }
             var attempt = await loop.RegisterAsync(light.Stars, light.Metrics, ct);
-            var outcome = (attempt.Skip is RegisterLoop.SkipCause.None ? $"placed by {attempt.QuadStars} stars" : $"left out: {attempt.Skip}") + (apart is null ? "" : ", its stars shown twice");
+            var outcome = attempt.Skip is RegisterLoop.SkipCause.None ? $"placed by {attempt.QuadStars} stars" : $"left out: {attempt.Skip}";
             outcomes.Add(outcome);
             var place = attempt.Transform ?? attempt.FarOff;
             var edge = "";

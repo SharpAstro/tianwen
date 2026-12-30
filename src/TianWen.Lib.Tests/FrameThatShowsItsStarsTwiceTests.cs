@@ -42,10 +42,40 @@ public class FrameThatShowsItsStarsTwiceTests
 
         asItWas.Skip.ShouldBe(RegisterLoop.SkipCause.None, "the same stars seen once have a place, or this test asks nothing");
         asItWas.TwiceBy.ShouldBeNull();
-        attempt.Skip.ShouldBe(RegisterLoop.SkipCause.NoQuadFit);
+        attempt.Skip.ShouldBe(RegisterLoop.SkipCause.StarsTwice);
+        (loop.SkippedStarsTwice, loop.Skipped).ShouldBe((1, 1));
         var apart = attempt.TwiceBy.ShouldNotBeNull();
         // Which of the two came first the frame does not say.
         MathF.Min(Vector2.Distance(apart, by), Vector2.Distance(-apart, by)).ShouldBeLessThan(0.2f);
+    }
+
+    /// <summary>With the first image much the brighter one the brightest stars are the same as on the others, and it had a place.</summary>
+    [Fact]
+    public async Task ItIsLeftOutToWhereItWouldFindAPlace()
+    {
+        var (reference, photo, _) = RegisterLoopLittleInCommonTests.PairOf(seed: 3, stars: 700, share: 0.98f);
+        var frame = Twice(photo, new Vector2(4.6f, -2.9f), share: 0.95f);
+        using var sorted = new SortedStarList(frame);
+        using var others = new SortedStarList(reference);
+        (await FrameRegistration.TryMatchAsync(sorted, others, FrameRegistration.DefaultQuadStars)).Solution.ShouldNotBeNull("its brightest stars have a place, or this test asks nothing");
+        using var loop = await RegisterLoop.CreateAsync(reference, FrameRegistration.DefaultQuadStars, 3000, 3000, TestContext.Current.CancellationToken);
+
+        (await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken)).Skip.ShouldBe(RegisterLoop.SkipCause.StarsTwice);
+    }
+
+    /// <summary>Where every frame shows them twice the optics draw them so: the telescope never moved the same way each time, and there would be nothing left to stack.</summary>
+    [Fact]
+    public async Task WhereEveryFrameShowsThemTwiceNoneIsLeftOut()
+    {
+        var (reference, photo, place) = RegisterLoopLittleInCommonTests.PairOf(seed: 3, stars: 700, share: 0.98f);
+        var by = new Vector2(2.4f, -2.6f);
+        using var loop = await RegisterLoop.CreateAsync(Twice(reference, by), FrameRegistration.DefaultQuadStars, 3000, 3000, TestContext.Current.CancellationToken);
+        var frame = Twice(photo, by);
+
+        var attempt = await loop.RegisterAsync(frame, FrameRegistration.MetricsFrom(frame), TestContext.Current.CancellationToken);
+
+        attempt.Skip.ShouldBe(RegisterLoop.SkipCause.None);
+        RegisterLoopLittleInCommonTests.FarthestOff(attempt.Transform.ShouldNotBeNull(), place).ShouldBeLessThan(1f);
     }
 
     [Theory]
