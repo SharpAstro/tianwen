@@ -261,7 +261,7 @@ internal sealed unsafe class Card : IDisposable
         _api.vkCmdPipelineBarrier(work.Commands, VkPipelineStageFlags.ComputeShader | VkPipelineStageFlags.Transfer, Stages, 0, 1, &barrier, 0, null, 0, null);
     }
 
-    /// <summary>Runs <paramref name="program"/> for <paramref name="groups"/> of its groups, down and across, beside whatever runs already.</summary>
+    /// <summary>Runs <paramref name="program"/> for <paramref name="across"/> by <paramref name="down"/> of its groups, beside whatever runs already.</summary>
     public void Run<TWords>(Work work, VkPipeline program, in TWords words, uint across, uint down) where TWords : unmanaged
     {
         if (sizeof(TWords) > MostWords)
