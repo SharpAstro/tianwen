@@ -41,11 +41,20 @@ internal sealed class DarkWarmth
     private readonly float _spread;
     private readonly float[,] _over;
     private readonly BitMatrix _standsOut;
-    private readonly int[][] _asked;
+    private readonly ImmutableArray<Asked> _asked;
+    private readonly ImmutableArray<int> _ofClass;
     private readonly ImmutableArray<float> _middles;
 
-    private DarkWarmth(int step, float spread, float[,] over, BitMatrix standsOut, int[][] asked, ImmutableArray<float> middles, int count, float middle)
-        => (_step, _spread, _over, _standsOut, _asked, _middles, Count, _middle) = (step, spread, over, standsOut, asked, middles, count, middle);
+    /// <summary>A photosite that every light is asked for.</summary>
+    /// <param name="At">Where it lies, counted through the picture row by row.</param>
+    /// <param name="Over">What it has over its neighbours in the dark.</param>
+    /// <param name="Class">Its class.</param>
+    /// <param name="IsWhole">Whether all eight photosites of its own colour beside it are there and do not stand out in the dark.</param>
+    private readonly record struct Asked(int At, float Over, byte Class, bool IsWhole);
+
+    // Those that are asked lie in the order of the picture, whatever their class: a light is gone through once for all of them.
+    private DarkWarmth(int step, float spread, float[,] over, BitMatrix standsOut, ImmutableArray<Asked> asked, ImmutableArray<int> ofClass, ImmutableArray<float> middles, int count, float middle)
+        => (_step, _spread, _over, _standsOut, _asked, _ofClass, _middles, Count, _middle) = (step, spread, over, standsOut, asked, ofClass, middles, count, middle);
 
     // What the middle one of the warm photosites has over its neighbours in the dark.
     private readonly float _middle;
@@ -123,11 +132,9 @@ internal sealed class DarkWarmth
         {
             return null;
         }
-        var (asked, seen, middles) = (new int[Classes][], new int[Classes], ImmutableArray.CreateBuilder<float>(Classes));
-        for (var c = 0; c < Classes; c++)
-        {
-            asked[c] = new int[Math.Min(counts[c], Most)];
-        }
+        var (seen, middles) = (new int[Classes], ImmutableArray.CreateBuilder<float>(Classes));
+        ImmutableArray<int> ofClass = [.. counts.Select(static count => Math.Min(count, Most))];
+        var asked = ImmutableArray.CreateBuilder<Asked>(ofClass.Sum());
         var (every, ofTheWarm) = (Math.Max(1, warm / Most), new List<float>(Most + 1));
         var warmSeen = 0;
         for (var i = 0; i < over.Length; i++)
@@ -138,10 +145,10 @@ internal sealed class DarkWarmth
                 continue;
             }
             // Spread evenly over the sensor: the k-th of a class is asked where k times the number asked passes a multiple of the class's count.
-            var next = (int)((long)seen[c] * asked[c].Length / counts[c]);
-            if (seen[c] == 0 || next != (int)((long)(seen[c] - 1) * asked[c].Length / counts[c]))
+            var next = (int)((long)seen[c] * ofClass[c] / counts[c]);
+            if (seen[c] == 0 || next != (int)((long)(seen[c] - 1) * ofClass[c] / counts[c]))
             {
-                asked[c][next] = i;
+                asked.Add(new Asked(i, over[y, x], (byte)c, IsWhole(standsOut, step, y, x)));
             }
             seen[c]++;
             if (over[y, x] >= Warm * spread && warmSeen++ % every == 0)
@@ -153,9 +160,9 @@ internal sealed class DarkWarmth
         for (var c = 0; c < Classes; c++)
         {
             var (sum, weights) = (0.0, 0.0);
-            foreach (var i in asked[c])
+            foreach (var one in asked)
             {
-                if (Math.Abs((double)over[i / width, i % width]) is > 0.0 and var its)
+                if (one.Class == c && Math.Abs((double)one.Over) is > 0.0 and var its)
                 {
                     var weight = c == 0 ? its * its : its;
                     (sum, weights) = (sum + (weight * Math.Log(its)), weights + weight);
@@ -163,7 +170,7 @@ internal sealed class DarkWarmth
             }
             middles.Add(weights > 0.0 ? (float)Math.Exp(sum / weights) : float.NaN);
         }
-        return new DarkWarmth(step, spread, over, standsOut, asked, middles.MoveToImmutable(), warm, StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(ofTheWarm)));
+        return new DarkWarmth(step, spread, over, standsOut, asked.MoveToImmutable(), ofClass, middles.MoveToImmutable(), warm, StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(ofTheWarm)));
     }
 
     /// <summary>One line on what a run's lights had of their dark's warmth; nothing where none said so.</summary>
@@ -187,20 +194,21 @@ internal sealed class DarkWarmth
     /// <param name="scale">What the dark was multiplied by for another exposure.</param>
     public Reading? ReadOn(Image light, float scale = 1f)
     {
-        var (plane, width, full) = (light.GetChannelArray(0), light.Width, NearlyFull * FullOf(light));
         var (parts, ground) = (ImmutableArray.CreateBuilder<float>(Classes), 0f);
-        Span<float> has = new float[Most], inTheDark = new float[Most], rest = new float[Most];
+        using var rented = ScratchMemory.Rent<float>((2 * _asked.Length) + (2 * Most));
+        var hasAll = rented.AsSpan()[.._asked.Length];
+        var inTheDarkOfAll = rented.AsSpan().Slice(_asked.Length, _asked.Length);
+        var rest = rented.AsSpan().Slice(2 * _asked.Length, Most);
+        var scratch = rented.AsSpan()[((2 * _asked.Length) + Most)..];
+        Span<int> first = stackalloc int[Classes], counts = stackalloc int[Classes];
+        for (var c = 1; c < Classes; c++)
+        {
+            first[c] = first[c - 1] + _ofClass[c - 1];
+        }
+        ReadOverNeighbours(light.GetChannelArray(0), NearlyFull * FullOf(light), scale, first, counts, hasAll, inTheDarkOfAll);
         for (var c = 0; c < Classes; c++)
         {
-            var n = 0;
-            foreach (var i in _asked[c])
-            {
-                var (y, x) = (i / width, i % width);
-                if (plane[y, x] < full && plane[y, x] - LevelBeside(plane, _standsOut, _step, y, x) is var over && float.IsFinite(over))
-                {
-                    (has[n], inTheDark[n++]) = (over, scale * _over[y, x]);
-                }
-            }
+            var n = counts[c];
             if (n < FewestInAClass)
             {
                 if (c == 0)
@@ -210,8 +218,8 @@ internal sealed class DarkWarmth
                 parts.Add(float.NaN);
                 continue;
             }
-            var its = has[..n];
-            var darks = inTheDark[..n];
+            ReadOnlySpan<float> its = hasAll.Slice(first[c], n);
+            ReadOnlySpan<float> darks = inTheDarkOfAll.Slice(first[c], n);
             if (c == 0)
             {
                 // Stars lift a light's photosites over their neighbours a little everywhere. Both signs of the dark's say how much that is, and what part of it a light has.
@@ -230,9 +238,77 @@ internal sealed class DarkWarmth
                 rest[i] = its[i] - ground - (about * darks[i]);
                 sum += darks[i];
             }
-            parts.Add(Math.Max(0f, about + (MeanOfMost(rest[..n]) * n / sum)));
+            parts.Add(Math.Max(0f, about + (MeanOfMost(rest[..n], scratch) * n / sum)));
         }
         return new Reading(parts.MoveToImmutable(), _middles, _spread, _middle);
+    }
+
+    // What each photosite that is asked for has over its neighbours in the light, and beside it in the dark, class by class from its first place on. The light is gone through once, for those of one class
+    // lie hundreds of photosites apart and would bring every row from memory again; and those whose neighbours all count, which most do, are taken eight at a time.
+    private void ReadOverNeighbours(float[,] plane, float full, float scale, ReadOnlySpan<int> first, Span<int> counts, Span<float> has, Span<float> inTheDark)
+    {
+        if (plane.GetLength(0) != _over.GetLength(0) || plane.GetLength(1) != _over.GetLength(1))
+        {
+            throw new ArgumentException($"A light of {plane.GetLength(1)} x {plane.GetLength(0)} photosites was asked by a dark of {_over.GetLength(1)} x {_over.GetLength(0)}", nameof(plane));
+        }
+        var width = plane.GetLength(1);
+        ReadOnlySpan<float> values = MemoryMarshal.CreateReadOnlySpan(ref plane[0, 0], plane.Length);
+        using var rented = ScratchMemory.Rent<float>(_asked.Length);
+        var over = rented.AsSpan();
+        Span<int> together = stackalloc int[Vector256<float>.Count];
+        var waiting = 0;
+        for (var i = 0; i < _asked.Length; i++)
+        {
+            if (!_asked[i].IsWhole || !Vector128.IsHardwareAccelerated)
+            {
+                over[i] = Over(_asked[i].At);
+                continue;
+            }
+            together[waiting++] = i;
+            if (waiting < together.Length)
+            {
+                continue;
+            }
+            waiting = 0;
+            var (above, below) = (-_step * width, _step * width);
+            var n0 = Beside(values, together, above - _step);
+            var n1 = Beside(values, together, above);
+            var n2 = Beside(values, together, above + _step);
+            var n3 = Beside(values, together, -_step);
+            var n4 = Beside(values, together, _step);
+            var n5 = Beside(values, together, below - _step);
+            var n6 = Beside(values, together, below);
+            var n7 = Beside(values, together, below + _step);
+            var eight = Beside(values, together, 0) - NeighbourResiduals.MiddleOf(n0, n1, n2, n3, n4, n5, n6, n7);
+            // The sum is a finite number unless one of them is not, and less itself it is 0 then.
+            var sum = n0 + n1 + n2 + n3 + n4 + n5 + n6 + n7;
+            var plain = (~Vector256.Equals(sum - sum, Vector256<float>.Zero)).ExtractMostSignificantBits();
+            for (var k = 0; k < together.Length; k++)
+            {
+                over[together[k]] = ((plain >> k) & 1) == 0 ? eight[k] : Over(_asked[together[k]].At);
+            }
+        }
+        foreach (var i in together[..waiting])
+        {
+            over[i] = Over(_asked[i].At);
+        }
+
+        counts.Clear();
+        for (var i = 0; i < _asked.Length; i++)
+        {
+            var one = _asked[i];
+            if (values[one.At] < full && float.IsFinite(over[i]))
+            {
+                var to = first[one.Class] + counts[one.Class]++;
+                (has[to], inTheDark[to]) = (over[i], scale * one.Over);
+            }
+        }
+
+        float Over(int at) => plane[at / width, at % width] - LevelBeside(plane, _standsOut, _step, at / width, at % width);
+
+        Vector256<float> Beside(ReadOnlySpan<float> values, ReadOnlySpan<int> eight, int off) => Vector256.Create(
+            values[_asked[eight[0]].At + off], values[_asked[eight[1]].At + off], values[_asked[eight[2]].At + off], values[_asked[eight[3]].At + off],
+            values[_asked[eight[4]].At + off], values[_asked[eight[5]].At + off], values[_asked[eight[6]].At + off], values[_asked[eight[7]].At + off]);
     }
 
     /// <summary>A row of the light less that of the dark, with no more of the dark's unevenness than the light has: nothing under zero, as the plain subtraction has it.</summary>
@@ -281,6 +357,20 @@ internal sealed class DarkWarmth
     // 0 for what does not stand out, either way; from 1 on by how warm; -1 for what lies under its neighbours by more, and for what has no value.
     private static int ClassOf(float over, float spread)
         => !(over >= -StandsOut * spread) ? -1 : over < StandsOut * spread ? 0 : Math.Min(Classes - 1, 1 + (int)(MathF.Log(over / (StandsOut * spread)) / MathF.Log(NextClass)));
+
+    // Whether that is the middle one of all eight, for none of them lies past the picture's edge or stands out in the dark.
+    private static bool IsWhole(BitMatrix standsOut, int step, int y, int x)
+    {
+        var isWhole = y >= step && x >= step && y + step < standsOut.GetLength(0) && x + step < standsOut.GetLength(1);
+        for (var ny = y - step; isWhole && ny <= y + step; ny += step)
+        {
+            for (var nx = x - step; nx <= x + step; nx += step)
+            {
+                isWhole &= (ny == y && nx == x) || !standsOut[ny, nx];
+            }
+        }
+        return isWhole;
+    }
 
     // The middle one of the up to eight photosites of its own colour beside it that do not stand out in the dark; NaN where fewer than three are left.
     private static float LevelBeside(float[,] plane, BitMatrix standsOut, int step, int y, int x)
@@ -359,11 +449,11 @@ internal sealed class DarkWarmth
         return n == 0 ? (middle, 0f) : ((float)((sumY - (slope * sumX)) / n), (float)slope);
     }
 
-    // The mean of what lies within so many spreads of the middle. Changes the order of its span.
-    private static float MeanOfMost(Span<float> values)
+    // The mean of what lies within so many spreads of the middle.
+    private static float MeanOfMost(ReadOnlySpan<float> values, Span<float> scratch)
     {
-        Span<float> copy = values.ToArray();
-        var (middle, mad) = StatisticsHelper.MedianAndMad(copy);
+        values.CopyTo(scratch);
+        var (middle, mad) = StatisticsHelper.MedianAndMad(scratch[..values.Length]);
         var (within, sum, n) = (Clip * 1.4826f * mad, 0.0, 0);
         foreach (var value in values)
         {

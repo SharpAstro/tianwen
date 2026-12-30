@@ -228,7 +228,7 @@ internal static class NeighbourResiduals
 
     /// <summary>The mean of the fourth and the fifth of eight: a network that sorts eight, without the steps that these two do not need.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<float> MiddleOf(
+    internal static Vector256<float> MiddleOf(
         Vector256<float> a, Vector256<float> b, Vector256<float> c, Vector256<float> d, Vector256<float> e, Vector256<float> f, Vector256<float> g, Vector256<float> h)
     {
         Order(ref a, ref c);

@@ -7,7 +7,7 @@ using System.Runtime.Intrinsics;
 
 namespace TianWen.Lib.Stat;
 
-public static class StatisticsHelper
+public static partial class StatisticsHelper
 {
     // Conversion from MAD to SD for a normal distribution. See https://en.wikipedia.org/wiki/Median_absolute_deviation */
     internal const float MAD_TO_SD = 1.4826f;
@@ -135,7 +135,7 @@ public static class StatisticsHelper
     /// Returns the median without producing a fully-sorted span. Uses
     /// quickselect (nth_element style) with median-of-three pivoting: expected
     /// <c>O(n)</c> vs the <c>O(n log n)</c> of <see cref="MedianSorted(Span{float})"/>.
-    /// The span is permuted in place but not sorted; callers that need a sorted
+    /// The span may come back in another order, never sorted; callers that need a sorted
     /// span afterwards must use <see cref="MedianSorted(Span{float})"/> instead.
     /// <para>Used in <see cref="Image.AnalyseStar"/> where the median is wanted
     /// twice per call (background + MAD) on annulus buffers up to ~328 floats,
@@ -150,6 +150,10 @@ public static class StatisticsHelper
         if (n == 1) return values[0];
 
         var mid = n / 2;
+        if (TryOfMany(values, mid, out var before, out var at))
+        {
+            return (n & 1) == 1 ? at : (before + at) * 0.5f;
+        }
         QuickSelect(values, mid);
 
         // After QuickSelect(mid): values[mid] is the kth smallest (the upper
@@ -170,7 +174,7 @@ public static class StatisticsHelper
 
     /// <summary>
     /// Returns the value at fractional rank <paramref name="p"/> (0..1) via
-    /// quickselect -- expected <c>O(n)</c>, no full sort. The span is permuted
+    /// quickselect -- expected <c>O(n)</c>, no full sort. The span is at most permuted
     /// in place (not sorted), so successive calls for different percentiles on
     /// the same buffer are fine. <paramref name="p"/> is clamped to [0, 1];
     /// the rank index is <c>(int)(p * (n - 1))</c> (truncated, matching a
@@ -184,9 +188,7 @@ public static class StatisticsHelper
         if (n == 0) return float.NaN;
         if (n == 1) return values[0];
 
-        var k = (int)Math.Clamp(p * (n - 1), 0, n - 1);
-        QuickSelect(values, k);
-        return values[k];
+        return NthSmallest(values, (int)Math.Clamp(p * (n - 1), 0, n - 1));
     }
 
     /// <summary>
@@ -201,7 +203,7 @@ public static class StatisticsHelper
     /// not interchangeable. <see cref="Image.GetStarMaskedMedianAndMADScaledToUnit"/> is such a
     /// caller -- its median and MAD feed the stretch, so changing the convention would move every
     /// rendered pixel slightly for no stated reason.</para>
-    /// <para>The span is permuted in place but not sorted.</para>
+    /// <para>The span may come back in another order, but not sorted.</para>
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     public static float NthSmallest(Span<float> values, int k)
@@ -211,6 +213,10 @@ public static class StatisticsHelper
         if (n == 1) return values[0];
 
         k = Math.Clamp(k, 0, n - 1);
+        if (TryOfMany(values, k, out _, out var at))
+        {
+            return at;
+        }
         QuickSelect(values, k);
         return values[k];
     }
@@ -353,6 +359,18 @@ public static class StatisticsHelper
     /// <param name="reach">How far from there to look.</param>
     /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
     internal static float MedianNear(Span<float> values, float near, float reach, Span<float> scratch)
+        => !TryNear(values, near, reach, scratch, out var before, out var at) ? MedianFast(values) : (values.Length & 1) == 0 ? (before + at) * 0.5f : at;
+
+    /// <summary>The same for the one at <c>n / 2</c> alone, which <see cref="NthSmallest(Span{float}, int)"/> gives: of an even number the upper of the two in the middle, not their mean.</summary>
+    /// <param name="values">The values, none of them NaN; may come back in another order.</param>
+    /// <param name="near">About where it lies.</param>
+    /// <param name="reach">How far from there to look.</param>
+    /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
+    internal static float UpperMedianNear(Span<float> values, float near, float reach, Span<float> scratch)
+        => TryNear(values, near, reach, scratch, out _, out var at) ? at : NthSmallest(values, values.Length / 2);
+
+    // The one at n / 2 and the one before it, where both of them lie within reach.
+    private static bool TryNear(ReadOnlySpan<float> values, float near, float reach, Span<float> scratch, out float before, out float at)
     {
         var (from, to) = (near - reach, near + reach);
         var (low, high) = (Vector128.Create(from), Vector128.Create(to));
@@ -362,7 +380,7 @@ public static class StatisticsHelper
         int inside = 0, i = 0;
         for (; i <= values.Length - Vector128<float>.Count; i += Vector128<float>.Count)
         {
-            var four = Vector128.Create<float>(values[i..]);
+            var four = Vector128.Create(values[i..]);
             under -= Vector128.LessThan(four, low).AsInt32();
             var hits = (Vector128.GreaterThanOrEqual(four, low) & Vector128.LessThanOrEqual(four, high)).ExtractMostSignificantBits();
             // All four are written, and the next four over those that were not picked.
@@ -384,19 +402,24 @@ public static class StatisticsHelper
 
         // The upper of the two middle ranks among those picked out.
         var middle = (values.Length / 2) - below;
-        return middle < 1 || middle >= inside ? MedianFast(values) : OfRank(scratch[..inside], middle, (values.Length & 1) == 0, from, to);
+        if (middle < 1 || middle >= inside)
+        {
+            (before, at) = (float.NaN, float.NaN);
+            return false;
+        }
+        (before, at) = OfRank(scratch[..inside], middle, from, to);
+        return true;
     }
 
     /// <summary>
-    /// The value that so many of <paramref name="some"/> lie under, or halfway between it and the one before it: a limit is moved until <paramref name="rank"/> of them lie under it, each time to
+    /// The value that so many of <paramref name="some"/> lie under, and the one before it: a limit is moved until <paramref name="rank"/> of them lie under it, each time to
     /// where that many would if they lay evenly. Two or three rounds do for the few that are left of a block's photosites.
     /// </summary>
     /// <param name="some">The values, none of them NaN.</param>
     /// <param name="rank">How many lie under the one that is asked for; 1 at the least.</param>
-    /// <param name="withTheOneBefore">Whether the mean of the two is asked for.</param>
     /// <param name="from">No value lies under this.</param>
     /// <param name="to">And none over this.</param>
-    private static float OfRank(ReadOnlySpan<float> some, int rank, bool withTheOneBefore, float from, float to)
+    internal static (float Before, float At) OfRank(ReadOnlySpan<float> some, int rank, float from, float to)
     {
         var (lowest, highest) = (Vector256.Create(float.NegativeInfinity), Vector256.Create(float.PositiveInfinity));
         // The last few with nothing beside them, over every limit.
@@ -426,7 +449,7 @@ public static class StatisticsHelper
             var number = Vector256.Sum(count);
             if (number == rank)
             {
-                return withTheOneBefore ? (Most(under) + Least(over)) * 0.5f : Least(over);
+                return (Most(under), Least(over));
             }
             // One more under it at the least, with all that are like that one; or one fewer.
             var next = number < rank ? Least(over) : Most(under);
@@ -441,7 +464,7 @@ public static class StatisticsHelper
             if (lowAt > highAt)
             {
                 // Those between the two are all alike, and both ranks are among them.
-                return next;
+                return (next, next);
             }
         }
 
@@ -459,7 +482,7 @@ public static class StatisticsHelper
     }
 
     // For each of the 16 ways that four values can be asked for or not, where the bytes of those that are come from, one value after the other; what follows them is not read.
-    private static ReadOnlySpan<byte> Together =>
+    internal static ReadOnlySpan<byte> Together =>
     [
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
         0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -490,13 +513,17 @@ public static class StatisticsHelper
     /// <param name="scratch">At least twice as long as <paramref name="values"/>; overwritten.</param>
     internal static (float Median, float Mad) MedianAndMadNear(Span<float> values, float median, float mad, float reach, Span<float> scratch)
     {
+        median = MedianNear(values, median, reach * MAD_TO_SD * mad, scratch);
+        return (median, MadNear(values, median, mad, reach, scratch));
+    }
+
+    /// <summary>The second of the two alone, for values whose median is known.</summary>
+    internal static float MadNear(ReadOnlySpan<float> values, float median, float mad, float reach, Span<float> scratch)
+    {
         var deviations = scratch[..values.Length];
-        var picked = scratch.Slice(values.Length, values.Length);
-        median = MedianNear(values, median, reach * MAD_TO_SD * mad, picked);
-        values.CopyTo(deviations);
-        AbsoluteDeviationsInPlace(deviations, median);
+        Deviations(values, median, deviations);
         // The deviations lie closer together than the values do, two of them for each one.
-        return (median, MedianNear(deviations, mad, 0.6f * reach * mad, picked));
+        return MedianNear(deviations, mad, 0.6f * reach * mad, scratch.Slice(values.Length, values.Length));
     }
 
     /// <summary>The robust sigma of values that lie <paramref name="deviations"/> from their median, half of them within <paramref name="mad"/> (<see cref="RobustSigma"/>).</summary>
@@ -686,18 +713,21 @@ public static class StatisticsHelper
     /// Overwrites each element with its absolute deviation from <paramref name="centre"/>. One
     /// pass, vectorised in the same shape as <c>Normalizer.NormalizeVec</c>.
     /// </summary>
-    private static void AbsoluteDeviationsInPlace(Span<float> values, float centre)
+    private static void AbsoluteDeviationsInPlace(Span<float> values, float centre) => Deviations(values, centre, values);
+
+    /// <summary>How far each value lies from <paramref name="centre"/>, into <paramref name="deviations"/>, which may be the values' own span.</summary>
+    internal static void Deviations(ReadOnlySpan<float> values, float centre, Span<float> deviations)
     {
         var width = Vector<float>.Count;
         var centreVec = new Vector<float>(centre);
         var i = 0;
         for (; i <= values.Length - width; i += width)
         {
-            Vector.Abs(new Vector<float>(values[i..]) - centreVec).CopyTo(values[i..]);
+            Vector.Abs(new Vector<float>(values[i..]) - centreVec).CopyTo(deviations[i..]);
         }
         for (; i < values.Length; i++)
         {
-            values[i] = MathF.Abs(values[i] - centre);
+            deviations[i] = MathF.Abs(values[i] - centre);
         }
     }
 

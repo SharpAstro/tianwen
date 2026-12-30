@@ -541,12 +541,25 @@ internal static class SensorDroplets
         using var some = ScratchMemory.Rent<float>(grid.Blocks * most);
         var values = some.AsSpan();
         var counts = new int[grid.Blocks];
+        // A row's go to its blocks one stretch after the other, for a block's columns lie side by side.
+        (int From, int To)[] stretches = [.. Enumerable.Range(0, grid.Columns).Select(block => (Array.IndexOf(columnOf, block), Array.LastIndexOf(columnOf, block) + 1)).Select(static its => ((its.Item1 + step - 1) / step * step, its.Item2))];
         for (var y = 0; y < rows; y += step)
         {
-            for (var x = 0; x < columns; x += step)
+            var row = means.Slice(y * columns, columns);
+            for (var column = 0; column < stretches.Length; column++)
             {
-                var block = rowOf[y] + columnOf[x];
-                values[(block * most) + counts[block]++] = means[(y * columns) + x];
+                var (x, to) = stretches[column];
+                var block = rowOf[y] + column;
+                var at = (block * most) + counts[block];
+                counts[block] += Math.Max(0, (to - x + step - 1) / step);
+                for (; Vector128.IsHardwareAccelerated && x + (step * Vector256<float>.Count) - 1 <= to; x += step * Vector256<float>.Count, at += Vector256<float>.Count)
+                {
+                    EverySecond.Eight(ref MemoryMarshal.GetReference(row[x..])).CopyTo(values[at..]);
+                }
+                for (; x < to; x += step)
+                {
+                    values[at++] = row[x];
+                }
             }
         }
         var darkest = new float[grid.Blocks];

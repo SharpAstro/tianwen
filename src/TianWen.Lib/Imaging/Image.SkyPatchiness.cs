@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
@@ -54,12 +55,16 @@ public partial class Image
         var data = Planes[channel].Data;
         var tileCount = tilesX * tilesY;
         var perTile = (SkyPatchinessTile / 2) * (SkyPatchinessTile / 2);
-        using var samples = ArrayPoolHelper.Rent<float>(perTile);
+        using var rented = ArrayPoolHelper.Rent<float>(2 * perTile);
+        var samples = rented.AsSpan(0, perTile);
+        var scratch = rented.AsSpan(perTile, perTile);
         using var medians = ArrayPoolHelper.Rent<double>(tileCount);
         using var us = ArrayPoolHelper.Rent<double>(tileCount);
         using var vs = ArrayPoolHelper.Rent<double>(tileCount);
 
         var t = 0;
+        // Where the next tile's median is looked for first: at the last one's, within so much of it.
+        var (near, reach) = (float.NaN, float.NaN);
         for (var ty = 0; ty < tilesY; ty++)
         {
             for (var tx = 0; tx < tilesX; tx++)
@@ -67,8 +72,23 @@ public partial class Image
                 var n = 0;
                 for (var y = ty * SkyPatchinessTile + row0; y < (ty + 1) * SkyPatchinessTile; y += 2)
                 {
-                    var rowSpan = MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], width);
-                    for (var x = tx * SkyPatchinessTile + col0; x < (tx + 1) * SkyPatchinessTile; x += 2)
+                    var rowSpan = MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], width).Slice(tx * SkyPatchinessTile + col0, SkyPatchinessTile - col0);
+                    var x = 0;
+                    if (Vector128.IsHardwareAccelerated)
+                    {
+                        // Eight of them at a time, up to the first eight with one that is no number.
+                        for (; x + (2 * Vector256<float>.Count) - 1 <= rowSpan.Length; x += 2 * Vector256<float>.Count)
+                        {
+                            var eight = EverySecond.Eight(ref MemoryMarshal.GetReference(rowSpan[x..]));
+                            if (eight - eight != Vector256<float>.Zero)
+                            {
+                                break;
+                            }
+                            eight.CopyTo(samples[n..]);
+                            n += Vector256<float>.Count;
+                        }
+                    }
+                    for (; x < rowSpan.Length; x += 2)
                     {
                         if (float.IsFinite(rowSpan[x]))
                         {
@@ -80,7 +100,13 @@ public partial class Image
                 {
                     continue;
                 }
-                medians[t] = StatisticsHelper.NthSmallest(samples.AsSpan(0, n), n / 2);
+                near = StatisticsHelper.UpperMedianNear(samples[..n], near, reach, scratch);
+                medians[t] = near;
+                if (float.IsNaN(reach))
+                {
+                    // The medians of two tiles of one sky differ by a twentieth of its noise or so, and those of a sky with a slope by more.
+                    reach = 0.2f * StatisticsHelper.MAD_TO_SD * StatisticsHelper.MadNear(samples[..n], near, float.NaN, float.NaN, new float[2 * n]);
+                }
                 // Tile centres on [-0.5, 0.5] keep the normal equations well conditioned whatever the frame's size.
                 us[t] = (tx + 0.5) / tilesX - 0.5;
                 vs[t] = (ty + 0.5) / tilesY - 0.5;
