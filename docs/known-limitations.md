@@ -1139,8 +1139,8 @@ against 66 to 73, most of it measuring twice the stars.
 ### The bake's registration finds no quad fit between frames that hold thousands of stars, within one session
 
 **Answered for three of the four nights (2026-12-30, #1543).** Every light of the SMC and of the Pleiades night finds its
-place now, by the first try. The six of M33 show each star twice, 3 px apart: the telescope moved while they were exposed, in
-all six the same way, so to leave them out is right, and the log says why (`FrameRegistration.TwiceBy`). The LMC night is held
+place now, by the first try. The six of M33 show each star twice, 4 px apart: the telescope moved while they were exposed, in
+all six the same way. To leave them out is right, and the log says why (`FrameRegistration.TwiceBy`). The LMC night is held
 out and was not read. `RegistrationOnRealLightsProbe` reads such a night; a light that its brightest stars do not place is
 tried again with more of them (`docs/architecture/stacking-render-pipeline.md`). What was measured before:
 
