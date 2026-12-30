@@ -171,7 +171,10 @@ internal static class SensorDroplets
     }
 
     /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
-    public static Image Without(Image light, ImmutableArray<SensorPlace> places)
+    /// <param name="light">The light.</param>
+    /// <param name="places">What lay on the sensor.</param>
+    /// <param name="inPlace">Whether the light's plane loses the data itself, for one that nobody else reads.</param>
+    public static Image Without(Image light, ImmutableArray<SensorPlace> places, bool inPlace = false)
     {
         if (light.ChannelCount != 1 || places.IsDefaultOrEmpty)
         {
@@ -183,7 +186,7 @@ internal static class SensorDroplets
         {
             return light;
         }
-        var plane = light.GetChannelArray(0).Copy();
+        var plane = inPlace ? light.GetChannelArray(0) : light.GetChannelArray(0).Copy();
         foreach (var place in shown)
         {
             for (var y = Math.Max(0, (int)Math.Ceiling(place.Y - place.Radius)); y <= Math.Min(light.Height - 1, (int)Math.Floor(place.Y + place.Radius)); y++)
@@ -510,7 +513,7 @@ internal static class SensorDroplets
         using var calm = ScratchMemory.Rent<float>(columns * rows);
         using var scratch = ScratchMemory.Rent<float>(columns * rows);
         quads.CopyTo(calm.AsSpan());
-        BackgroundExtraction.RobustBackgroundFit.BoxBlur3(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
+        BoxBlur.Thrice(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
         var some = new List<float>(((columns / Every) + 1) * ((rows / Every) + 1));
         for (var y = Every; y < rows - Every; y += Every)
         {

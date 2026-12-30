@@ -224,15 +224,23 @@ public sealed record Calibrator(
             result = next;
         }
 
+        // A picture that a step above has made is nobody else's, so what follows works in it. Only the light itself is left as it came: who gave it may still read it.
         if (Flat is { } flat)
         {
-            var next = result.Divide(flat, epsilon: FlatEpsilon);
-            result.Release();
-            result = next;
+            if (ReferenceEquals(result, light))
+            {
+                var next = result.Divide(flat, epsilon: FlatEpsilon);
+                result.Release();
+                result = next;
+            }
+            else
+            {
+                result.DivideInPlace(flat, epsilon: FlatEpsilon);
+            }
         }
 
-        var level = GreenBalance.Level(result, out greensApart);
-        var without = SensorDroplets.Without(level, Covered);
+        var level = GreenBalance.Level(result, out greensApart, inPlace: !ReferenceEquals(result, light));
+        var without = SensorDroplets.Without(level, Covered, inPlace: !ReferenceEquals(level, light));
         if (!ReferenceEquals(without, level))
         {
             level.Release();

@@ -553,8 +553,24 @@ public partial class Image
     }
 
     /// <summary>
+    /// <see cref="Divide"/> in this image's own planes. For an image that nobody else reads, such as one step's result on its way to the next
+    /// (<see cref="Calibration.Calibrator.Apply(Image)"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">Shapes mismatch.</exception>
+    internal void DivideInPlace(Image other, float epsilon = 1e-6f)
+    {
+        ValidateSameShape(other);
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            var plane = Planes[c].Data;
+            var dst = MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length);
+            DivideAbsentVec(dst, other.GetChannelSpan(c), epsilon, dst);
+        }
+    }
+
+    /// <summary>
     /// Accumulates <paramref name="other"/> into this image in place
-    /// (<c>this[i] += other[i]</c>). The lone in-place exception to the
+    /// (<c>this[i] += other[i]</c>). With <see cref="DivideInPlace"/> the in-place exception to the
     /// otherwise immutable arithmetic API: used by the live-stack accumulator
     /// where allocating a fresh result image per arriving frame would dominate
     /// the per-frame cost.

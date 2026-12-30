@@ -365,7 +365,7 @@ public sealed class ExtendedCoreMask
         }
         if (found.Count > 0 && options.FeatherRadiusPx > 0)
         {
-            RobustBackgroundFit.BoxBlur3(weight, width, height, options.FeatherRadiusPx, new float[weight.Length]);
+            BoxBlur.Thrice(weight, width, height, options.FeatherRadiusPx, new float[weight.Length]);
         }
         for (var i = 0; i < weight.Length; i++)
         {

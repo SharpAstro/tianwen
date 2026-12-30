@@ -707,7 +707,9 @@ design, ownership vocabulary and ALL measurements below: `docs/plans/frame-lifec
 Five things deliberately mutate `data[c]` or its planes in place, and any new mutating public API
 follows the same `Adopt*` naming, never a neutral `CreateFrom*`: `ScaleFloatValuesToUnitInPlace`,
 `Normalizer.ApplyCfaInPlace`, `Calibrator.Apply` (the one deliberate exception to "ownership transfer
-is visible in the name", pinned by `CalibratorOwnershipTests`), `AstroImageDocument.AdoptImageAsync`,
+is visible in the name", pinned by `CalibratorOwnershipTests`; the first step that makes a picture makes the only one, and the
+flat (`Image.DivideInPlace`), the greens and what lay on the sensor work in it, while the light itself and the masters are
+never written, `GreenBalanceTests`), `AstroImageDocument.AdoptImageAsync`,
 and plane RESIDENCY (`TryEvictFloatPlanes`/`Image.ResidentPlanes()`), the one that is NOT opt-in,
 costs +8.7% to +20.3% on bilinear resample loops if resolved per-sample instead of once per operation,
 and is pinned by `ImagePlaneResidencyConcurrencyTests`.

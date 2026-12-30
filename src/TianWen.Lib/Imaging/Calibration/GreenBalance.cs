@@ -121,7 +121,10 @@ internal static class GreenBalance
     /// stood apart, in a pixel's noise, and 0 where nothing was done. The caller owns what comes back; where that is a new frame, the one given is
     /// released.
     /// </summary>
-    internal static Image Level(Image mosaic, out float apart)
+    /// <param name="mosaic">The frame.</param>
+    /// <param name="apart">How far its greens stood apart.</param>
+    /// <param name="inPlace">Whether the frame's plane is levelled itself, for one that nobody else reads; otherwise a new one is.</param>
+    internal static Image Level(Image mosaic, out float apart, bool inPlace = false)
     {
         apart = 0f;
         var (step, noise, count) = Read(mosaic);
@@ -133,9 +136,8 @@ internal static class GreenBalance
         apart = MathF.Abs(step) / noise;
 
         var (width, height) = (mosaic.Width, mosaic.Height);
-        var levelled = Image.CreateChannelData(1, height, width);
+        float[][,] levelled = [inPlace ? mosaic.GetChannelArray(0) : mosaic.GetChannelArray(0).Copy()];
         var plane = MemoryMarshal.CreateSpan(ref levelled[0][0, 0], levelled[0].Length);
-        mosaic.GetChannelSpan(0).CopyTo(plane);
         Span<(int Row, int Col)> starts = stackalloc (int Row, int Col)[2];
         mosaic.CfaPhaseStarts(CfaChannel.Green, starts);
         foreach (var (row, col) in starts)
