@@ -100,7 +100,7 @@ public partial class Image
                 {
                     continue;
                 }
-                near = StatisticsHelper.UpperMedianNear(samples[..n], near, reach, scratch);
+                near = StatisticsHelper.NthNear(samples[..n], n / 2, near, reach, scratch);
                 medians[t] = near;
                 if (float.IsNaN(reach))
                 {

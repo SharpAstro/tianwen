@@ -63,6 +63,7 @@ internal static class SensorDroplets
     // What is there without a patch: the darkest sky of the light (what this part of it lies under, once each quad is a mean over nine by nine or so), or where that is more what a tenth of its surroundings, of so many quads, lies under.
     private const double DarkestPart = 0.01, DarkestTenth = 0.1;
     private const int CalmReach = 3, Every = 3, RoundQuads = 32;
+    private const float FromBlockToBlock = 0.5f;
 
     // How dark a patch is, its darkest quads say, so many of them: the ring of a small droplet is one quad wide, and lost in a mean of nine.
     private const int DarkestQuads = 4;
@@ -123,7 +124,7 @@ internal static class SensorDroplets
         {
             return DarkPatches.None;
         }
-        var round = DarkestRoundAbout(means.AsSpan(), columns, rows);
+        var round = DarkestRoundAbout(means.AsSpan(), columns, rows, noise);
         var patches = PatchesUnder(quads.AsSpan(), means.AsSpan(), columns, rows, under, LeastQuads, MostQuadsAcross, round, darkest, noise);
         var underOfAQuad = Math.Min(UnderOfAQuad, 1f - (Noises * NoiseOf(quads.AsSpan(), columns, rows, Every) / darkest));
         var small = underOfAQuad < LeastUnderOfAQuad ? []
@@ -512,25 +513,25 @@ internal static class SensorDroplets
     // What a hundredth of the light lies under, once it is calm: a droplet is far too small to be that, and a single dark photosite far too narrow.
     private static float DarkestSky(ReadOnlySpan<float> quads, int columns, int rows)
     {
-        using var calm = ScratchMemory.Rent<float>(columns * rows);
-        using var scratch = ScratchMemory.Rent<float>(columns * rows);
-        quads.CopyTo(calm.AsSpan());
-        BoxBlur.Thrice(calm.AsSpan(), columns, rows, CalmReach, scratch.AsSpan());
-        // The blur is done with its working memory, which holds them all.
-        var some = scratch.AsSpan();
+        using var some = ScratchMemory.Rent<float>(((columns / Every) + 1) * ((rows / Every) + 1));
         var count = 0;
-        for (var y = Every; y < rows - Every; y += Every)
+        BoxBlur.Thrice(quads, columns, rows, CalmReach, (y, calm) =>
         {
+            if (y < Every || y >= rows - Every || y % Every != 0)
+            {
+                return;
+            }
+            var values = some.AsSpan();
             for (var x = Every; x < columns - Every; x += Every)
             {
-                some[count++] = calm.AsSpan()[(y * columns) + x];
+                values[count++] = calm[x];
             }
-        }
-        return count > 0 ? StatisticsHelper.PercentileFast(some[..count], DarkestPart) : 0f;
+        });
+        return count > 0 ? StatisticsHelper.PercentileFast(some.AsSpan()[..count], DarkestPart) : 0f;
     }
 
     // What a tenth of each block of the light lies under. A star's light is over it, and what is narrower than a third of a block leaves it as it is.
-    private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows)
+    private static BlockSurface DarkestRoundAbout(ReadOnlySpan<float> means, int columns, int rows, float noise)
     {
         const int step = 2;
         var grid = BlockGrid.For(columns, rows, RoundQuads);
@@ -563,9 +564,13 @@ internal static class SensorDroplets
             }
         }
         var darkest = new float[grid.Blocks];
+        var last = float.NaN;
+        Span<float> scratch = new float[most];
         for (var i = 0; i < darkest.Length; i++)
         {
-            darkest[i] = StatisticsHelper.PercentileFast(values.Slice(i * most, counts[i]), DarkestTenth);
+            // Looked for where the block before it has its own, for the sky changes little from one to the next.
+            last = StatisticsHelper.NthNear(values.Slice(i * most, counts[i]), (int)Math.Clamp(DarkestTenth * (counts[i] - 1), 0, counts[i] - 1), last, FromBlockToBlock * noise, scratch);
+            darkest[i] = last;
         }
         return new BlockSurface([darkest], grid);
 

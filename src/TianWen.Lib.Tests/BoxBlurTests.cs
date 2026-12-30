@@ -31,7 +31,7 @@ public class BoxBlurTests
                 float[] expected = [.. values];
                 PlainBlur(expected, width, height, radius);
 
-                BoxBlur.Thrice(values, width, height, radius, new float[values.Length]);
+                BoxBlur.Thrice(values, width, height, radius);
 
                 for (var i = 0; i < values.Length; i++)
                 {

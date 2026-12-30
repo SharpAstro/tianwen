@@ -349,8 +349,8 @@ public static partial class StatisticsHelper
 
     /// <summary>
     /// <see cref="MedianFast(Span{float})"/> to the bit, sooner where the median lies within <paramref name="reach"/> of <paramref name="near"/>: one way through the values counts those
-    /// below that and picks out those in it, a tenth of them say, and the middle one is looked for among these only. Where the middle ranks prove not to be among them, or either number is
-    /// NaN, it is <see cref="MedianFast(Span{float})"/> itself, so what the caller expects never decides what comes out.
+    /// below that and picks out those in it, a tenth of them say, and the middle one is looked for among these only. Where it proves to lie elsewhere, their numbers say about where, and it is
+    /// looked for there once more. Where it is not there either, or one of the two numbers is NaN, it is <see cref="MedianFast(Span{float})"/> itself, so what the caller expects never decides what comes out.
     /// </summary>
     /// <remarks>No branch depends on a value but the last of each round: a processor that guesses which of a few hundred values lie near the median is wrong for nearly all of those that
     /// do, and that was most of the time. The picked ones are put together four at a time by a table, and the middle one is found by counting (<see cref="OfRank"/>).</remarks>
@@ -359,20 +359,49 @@ public static partial class StatisticsHelper
     /// <param name="reach">How far from there to look.</param>
     /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
     internal static float MedianNear(Span<float> values, float near, float reach, Span<float> scratch)
-        => !TryNear(values, near, reach, scratch, out var before, out var at) ? MedianFast(values) : (values.Length & 1) == 0 ? (before + at) * 0.5f : at;
+        => !TryNear(values, values.Length / 2, near, reach, scratch, out var before, out var at) ? MedianFast(values) : (values.Length & 1) == 0 ? (before + at) * 0.5f : at;
 
-    /// <summary>The same for the one at <c>n / 2</c> alone, which <see cref="NthSmallest(Span{float}, int)"/> gives: of an even number the upper of the two in the middle, not their mean.</summary>
+    /// <summary>The same for the value of any one rank, which <see cref="NthSmallest(Span{float}, int)"/> gives.</summary>
     /// <param name="values">The values, none of them NaN; may come back in another order.</param>
+    /// <param name="k">Which one, from 0 for the smallest.</param>
     /// <param name="near">About where it lies.</param>
     /// <param name="reach">How far from there to look.</param>
     /// <param name="scratch">At least as long as <paramref name="values"/>; overwritten.</param>
-    internal static float UpperMedianNear(Span<float> values, float near, float reach, Span<float> scratch)
-        => TryNear(values, near, reach, scratch, out _, out var at) ? at : NthSmallest(values, values.Length / 2);
+    internal static float NthNear(Span<float> values, int k, float near, float reach, Span<float> scratch)
+        => TryNear(values, k, near, reach, scratch, out _, out var at) ? at : NthSmallest(values, k);
 
-    // The one at n / 2 and the one before it, where both of them lie within reach.
-    private static bool TryNear(ReadOnlySpan<float> values, float near, float reach, Span<float> scratch, out float before, out float at)
+    // The one of a rank and the one before it, where both of them lie within reach, or where the first look says that they do.
+    private static bool TryNear(ReadOnlySpan<float> values, int k, float near, float reach, Span<float> scratch, out float before, out float at)
     {
-        var (from, to) = (near - reach, near + reach);
+        // From so few values between the limits nobody can tell how close they lie, and from so far off it is another matter how they lie there.
+        const int Few = 16;
+        const float Far = 6f;
+        for (var look = 0; look < 2; look++)
+        {
+            var (from, to) = (near - reach, near + reach);
+            var inside = PickBetween(values, from, to, scratch, out var below);
+            var rank = k - below;
+            if (rank >= 1 && rank < inside)
+            {
+                (before, at) = OfRank(scratch[..inside], rank, from, to);
+                return true;
+            }
+            // So many lie between it and the nearer limit, and if they lie there as close as within the limits, it is so far off. They do not quite, so the second look is a third as wide as that.
+            var off = 2f * reach * (rank < 1 ? 1 - rank : 1 + rank - inside) / inside;
+            if (inside < Few || !(off <= Far * reach))
+            {
+                break;
+            }
+            near = rank < 1 ? from - off : to + off;
+            reach = (off / 3f) + (Few * reach / inside);
+        }
+        (before, at) = (float.NaN, float.NaN);
+        return false;
+    }
+
+    // Puts the values from the one limit to the other side by side; how many they are, and how many lie below.
+    private static int PickBetween(ReadOnlySpan<float> values, float from, float to, Span<float> scratch, out int below)
+    {
         var (low, high) = (Vector128.Create(from), Vector128.Create(to));
         ref var picked = ref MemoryMarshal.GetReference(scratch[..values.Length]);
         ref var together = ref MemoryMarshal.GetReference(Together);
@@ -387,7 +416,7 @@ public static partial class StatisticsHelper
             Vector128.ShuffleNative(four.AsByte(), Vector128.LoadUnsafe(ref together, hits * 16)).AsSingle().StoreUnsafe(ref picked, (nuint)inside);
             inside += BitOperations.PopCount(hits);
         }
-        var below = Vector128.Sum(under);
+        below = Vector128.Sum(under);
         for (; i < values.Length; i++)
         {
             if (values[i] < from)
@@ -399,16 +428,7 @@ public static partial class StatisticsHelper
                 scratch[inside++] = values[i];
             }
         }
-
-        // The upper of the two middle ranks among those picked out.
-        var middle = (values.Length / 2) - below;
-        if (middle < 1 || middle >= inside)
-        {
-            (before, at) = (float.NaN, float.NaN);
-            return false;
-        }
-        (before, at) = OfRank(scratch[..inside], middle, from, to);
-        return true;
+        return inside;
     }
 
     /// <summary>
