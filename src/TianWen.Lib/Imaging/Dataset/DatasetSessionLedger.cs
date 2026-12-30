@@ -67,10 +67,12 @@ public static class DatasetSessionLedger
     /// the lights that show it, and a place without data stays one under the warp; with #3012, whose change of the sky that goes back into a master
     /// came a day before and took no number. Sessions of recipes 5 to 9 are kept: of the 138 photos that one training set was made from one has such
     /// droplets, and four had a sky to be seen jumping. 11 (2026-12-28, #455): a light loses as much of its dark's unevenness as it has (<see cref="Calibration.DarkWarmth"/>),
-    /// so a night colder or warmer than its dark has no pits or dots of it and every master less of the dark's own noise; sessions of recipes 5 to 10 are kept. An entry adopted from a PSF record says 5 whatever recipe made its session.
+    /// so a night colder or warmer than its dark has no pits or dots of it and every master less of the dark's own noise; sessions of recipes 5 to 10 are kept.
+    /// 12 (2026-12-30): a drizzle's arithmetic is the one a graphics card repeats to the bit (<see cref="Stacking.DrizzleMath"/>), which moves last digits and one contribution in a hundred million over the
+    /// line between left out and kept; sessions of recipes 5 to 11 are kept. An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 11; // #455
+    public const int RecipeVersion = 12; // the drizzle's arithmetic (DrizzleMath)
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
