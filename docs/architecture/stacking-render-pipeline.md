@@ -828,7 +828,20 @@ Every value is the one the plain loop gives, to the bit, and the tests hold thos
 - **A colour's photosites are every second one of a row** (`EverySecond`): two registers are read and one kept, instead of one photosite after another.
 - **What holds for a whole row or column is worked out once** (`BlockSurface.FillRow`, `BackgroundMap`), and a star is looked for only among those near it in x (`RegistrationRefiner.NearestWithin`).
 
-A light is calibrated in the one picture that its first step made: the steps after it write into that one (`Calibrator.Apply`, `docs/architecture/image-pipeline.md`).
+**A stack's pictures live in memory that goes round** (2026-12-30; `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.md`). 9 megapixels are 36 MB as numbers, and arrays that large are
+given back only with a full collection. So a light is calibrated in the one picture that its first step made, the steps after it write into that one (`Calibrator.Apply`), and its plane goes back
+to `Array2DPool` for the light after it. The calibration frames of one master share a set of planes with those of the next (`StackingPipeline.BuildAllMastersAsync`, `Array2DPool.Hold`); each set
+of 30 used to stay behind, over 1 GB, until something else made the collector look. Recorded over a complete drizzle of 80 such lights, by a program that had four threads:
+
+| | Before | The lights' planes go round | The masters' too |
+|---|---|---|---|
+| Large arrays made | 26.5 GB | 8.1 GB | 5.8 GB |
+| Collections | 218 | 84 | 83 |
+| The program stood still for them | 914 ms | 307 ms | 375 ms |
+| The longest of these stops | 46 ms | 22 ms | 28 ms |
+| Largest managed heap | 5.8 GB | 5.2 GB | 3.7 GB |
+
+All three made the same master, to the bit.
 
 **The manifest carries the offsets.** `ManifestFrame.ColourOffsets` holds a matched frame's readings (six floats, the mosaic's
 red, green, blue as x,y pairs, or twelve with the demosaiced reading after them, which a drizzle does not take; `null` for an unmeasured frame), and
