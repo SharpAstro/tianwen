@@ -90,6 +90,7 @@ src/
 ├── TianWen.RemoteClient/ (TianWenNodeClient / EventStream / SessionMirror)
 ├── TianWen.UI.Abstractions/ (widget system, layout, state, shared types)
 ├── TianWen.UI.Shared/ (Vulkan FITS pipeline, VkSkyMap pipeline + tab; the SDL→InputKey map is SdlVulkan.Renderer's `SdlInputMapping`)
+├── TianWen.Compute/ (a stack's sums on a graphics card: Vulkan compute, no window; `tianwen` and `tianwen-edit` carry it)
 ├── TianWen.UI.Gui/ (N.I.N.A.-style GUI, AOT → `tianwen-gui`)   TianWen.UI.FitsViewer/ (AOT → `tianwen-fits`)
 ├── TianWen.UI.Workbench/ (AOT → `tianwen-edit`)   TianWen.Shell.Thumbnails/ (AOT, Explorer thumbnail handler)   ShaderTest/
 ├── TianWen.UI.Web/ (WebAssembly showcase, WebGl renderer)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/ (BenchmarkDotNet)
@@ -139,7 +140,7 @@ src/
 ├── TianWen.Lib.Tests.Simulators/ (live Alpaca/ASCOM simulators; gated, skip by default)
 ├── TianWen.Cli/ (`tianwen`)   TianWen.Server/ (`tianwen-server`)   TianWen.AscomHost/ (`tianwen-ascomhost`)
 ├── TianWen.Hosting.Contracts/ (wire DTOs)   TianWen.Hosting/ (REST + WebSocket + Alpaca)   TianWen.RemoteClient/
-├── TianWen.UI.Abstractions/ (widgets, layout, state)   TianWen.UI.Shared/ (Vulkan pipelines)
+├── TianWen.UI.Abstractions/ (widgets, layout, state)   TianWen.UI.Shared/ (Vulkan pipelines)   TianWen.Compute/ (Vulkan compute, no window)
 ├── TianWen.UI.Gui/ (`tianwen-gui`)   TianWen.UI.FitsViewer/ (`tianwen-fits`)   TianWen.UI.Workbench/ (`tianwen-edit`)
 ├── TianWen.UI.Web/ (WebAssembly)   .Web.E2E/ (Playwright)   TianWen.UI.Benchmarks/
 └── TianWen.AI/ (ORT facade)   TianWen.AI.Imaging/   TianWen.AI.MCP/ (`tianwen-mcp`)

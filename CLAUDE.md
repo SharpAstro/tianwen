@@ -339,6 +339,9 @@ the planetary stacker.
 - **Several lights are measured at once, and what they say is added up in the lights' own order** (`StackingPipeline.MeasureLightAsync`, `SideBySide`): what reads one
   light looks at no other and writes nothing shared. A drizzle prepares its frames the same way (`DrizzleStrategy`): what one frame says for all of them is taken in the
   loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own.
+- **Whoever adds a drizzle up, the sums are the processor's to the bit** (`IDrizzleAdder`; the card's is `TianWen.Compute`): a formula both use is written once, in `DrizzleMath.cs`, with
+  `product(a, b)` for every product that something is added to, and no division or root; the device (`StackingOptions.Device`) is in no step's key. A sum over a frame's sky is eight
+  partial sums in one order (`PlaneSamples.Sum`).
 - Calibration is grouped by temperature run; a flat run is its folder. The archive scan is one function,
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.
@@ -527,7 +530,7 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   any `StretchUniforms`, by every renderer. Background neutralisation is solved post-WB. Luma weights come from
   `StretchUniforms.LumaWeights`.
 - **Shaders are pre-baked SPIR-V**: edit, re-bake (`dotnet run --project tools/BakeShaders -c Release --
-  src/TianWen.UI.Shared/Shaders`), commit the `.spv` and `sources.sha256`. ASCII only.
+  src/TianWen.UI.Shared/Shaders`, or `src/TianWen.Compute/Shaders`), commit the `.spv` and `sources.sha256`. ASCII only.
 - **The star field is culled on two axes** (`StarMagnitudeIndex`, `StarChunkIndex`) and capped in total
   (`BudgetedMagnitudeLimit`); `docs/plans/web-tycho2.md`.
 - **A quantized cache key takes its step from the BUCKETED value**; assert the gather count with a lower bound too
