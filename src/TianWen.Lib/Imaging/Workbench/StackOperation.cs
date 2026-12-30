@@ -186,9 +186,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// alone are divided by none, where they were divided by those (<see cref="Dataset.CalibrationResolver.StatesAnotherFilter"/>). Version 13 (2026-12-30): a drizzle is worked out in
     /// arithmetic that a graphics card repeats to the bit (<see cref="DrizzleMath"/>), so last digits are others, and a contribution that lies on the very line between left out and kept, one in a
     /// hundred million, can fall to its other side. Version 14 (2026-12-30): a light that its brightest stars did not place is tried again with more of them, and stacked where it shares a third
-    /// of its picture with the reference (<see cref="FrameRegistration.MoreQuadStars"/>).</remarks>
+    /// of its picture with the reference (<see cref="FrameRegistration.MoreQuadStars"/>). Version 15 (2026-12-30): a flat that was shot at another f-number than the lights counts as months further
+    /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 14, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 15, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

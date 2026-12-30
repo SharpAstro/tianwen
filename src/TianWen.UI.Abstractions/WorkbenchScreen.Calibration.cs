@@ -113,7 +113,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         if (taken.Count == 0)
         {
             nodes.Add(Words("Taken by no lights group", palette.Warn, FlowRoom.Panel, BaseFontSize * 0.95f));
-            nodes.Add(Words("The stack takes one master of each kind for a lights group: a dark or bias by its temperature, gain and date, a flat by its filter, telescope and date. It refuses a dark of "
+            nodes.Add(Words("The stack takes one master of each kind for a lights group: a dark or bias by its temperature, gain and date, a flat by its filter, telescope, f-number and date. It refuses a dark of "
                 + "another gain or far from the lights' exposure, a flat of another filter, and any master of another camera or frame size. "
                 + "These lose to another set, do not fit, make no set of two frames, or are a correction that the lights' CALSTAT says is already applied. "
                 + "They stay in the capture and calibrate no light.",

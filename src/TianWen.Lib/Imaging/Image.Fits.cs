@@ -777,6 +777,8 @@ public partial class Image
             NoiseReduction = hdu.Header.GetDoubleValue("NOISERED", double.NaN) is var noiseReduction && noiseReduction >= 1 ? noiseReduction : null,
             // Ours (ImageMeta.LimbEdge, #1349): absent, or not a number, is none read.
             LimbEdge = hdu.Header.GetDoubleValue("LIMBEDGE", double.NaN) is var limbEdge && double.IsFinite(limbEdge) ? limbEdge : null,
+            // N.I.N.A. states it without an APTDIA, so the focal length by the aperture does not give it back.
+            StatedFRatio = hdu.Header.GetDoubleValue("FOCRATIO", double.NaN) is var focalRatio && focalRatio > 0 && double.IsFinite(focalRatio) ? focalRatio : null,
         };
     }
 
@@ -1155,9 +1157,9 @@ public partial class Image
         {
             AddHeaderValueIfHasValue("APTAREA", imageMeta.DerivedApertureAreaCm2, "cm^2");
         }
-        if (!double.IsNaN(imageMeta.DerivedFRatio))
+        if ((imageMeta.StatedFRatio ?? imageMeta.DerivedFRatio) is var focalRatio && !double.IsNaN(focalRatio))
         {
-            AddHeaderValueIfHasValue("FOCRATIO", imageMeta.DerivedFRatio, "f-ratio");
+            AddHeaderValueIfHasValue("FOCRATIO", focalRatio, "f-ratio");
         }
         // The scale of THIS frame's pixels, binning included, because that is how every reader takes
         // PIXSCALE (DeclaredPixelScale, and WCS.FromHeader's approximate CD). Written from the

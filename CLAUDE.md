@@ -328,7 +328,7 @@ the planetary stacker.
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the
   scan guesses a kind of its own.
-- **A flat is chosen by its filter, its telescope and its days from the lights, never by its temperature** (`CalibrationResolver.FlatRank`, the
+- **A flat is chosen by its filter, its telescope and its days from the lights, never by its temperature; one at another f-number counts as 120 days further off, a folder's name before the card (`FocalRatio`)** (`CalibrationResolver.FlatRank`, the
   bake's and the stack's one order, #590), **and one of another known filter is never taken** (`CalibrationResolver.StatesAnotherFilter`).
 - **Another program's finished master is a candidate of its own, taken as it is and never combined with raw frames** (`FinishedMaster`,
   `MasterSet.IsFinished`, #682): its scale and its colour pattern are the raw frames', never its own cards'.
@@ -346,7 +346,7 @@ the planetary stacker.
 - **Whoever adds a drizzle up, the sums are the processor's to the bit** (`IDrizzleAdder`; the card's is `TianWen.Compute`): a formula both use is written once, in `DrizzleMath.cs`, with
   `product(a, b)` for every product that something is added to, and no division or root; the device (`StackingOptions.Device`) is in no step's key. A sum over a frame's sky is eight
   partial sums in one order (`PlaneSamples.Sum`).
-- Calibration is grouped by temperature run; a flat run is its folder. The archive scan is one function,
+- Calibration is grouped by temperature run; a flat run is its folder, without a pause of more than 18 h (`FlatRuns`). The archive scan is one function,
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.
 - **Render model:** one SPCC white balance, then each plate self-stretches. An enhance solves it on the linear master

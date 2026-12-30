@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace TianWen.Lib.Imaging.Calibration
 {
@@ -36,6 +37,13 @@ namespace TianWen.Lib.Imaging.Calibration
         /// <summary>Largest gap, in days, between consecutive frames that still chains them into
         /// one epoch.</summary>
         public const int MaxEpochGapDays = 30;
+
+        /// <summary>
+        /// Longest pause, in days (18 hours), within one flat RUN: the flats of one folder that were shot without a longer one. Twilight
+        /// flats of an evening and the next morning are one run, and those of the next evening are not, though they start a little less
+        /// than a day after the first evening's ended.
+        /// </summary>
+        public const double MaxFlatRunGapDays = 18d / 24;
 
         /// <summary>One epoch: its frames plus the capture-date span they cover.
         /// <paramref name="Start"/>/<paramref name="End"/> are <c>default</c> for the undated
@@ -153,6 +161,9 @@ namespace TianWen.Lib.Imaging.Calibration
         /// sets: epochs first (<see cref="Split"/>), then temperature runs within each epoch
         /// (<see cref="TemperatureClusters.Split"/>). Epochs go first so one library's drift cannot
         /// chain, through another shoot's readings, into a set that spans two setpoints.
+        /// <para><b>Raw flats are split by their run in between</b> (<see cref="FlatRuns"/>, 2026-12-30): a dark library is the better for
+        /// every night it holds, while dust moves from one night to the next, so a blend of two nights' flats fits neither and the lights
+        /// take the nearer one whole. Until then two nights stayed apart only because their exposures differed.</para>
         /// </summary>
         /// <param name="temperatureToleranceC">Zero or less keeps the old one-set-per-degree grouping
         /// (a foreign master is one integrated file, served as it is, and stays that way).</param>
@@ -163,7 +174,7 @@ namespace TianWen.Lib.Imaging.Calibration
             foreach (var epoch in epochs)
             {
                 var suffix = epochs.Count > 1 ? EpochSlug(epoch.Start) : "";
-                foreach (var run in TemperatureClusters.Split(epoch.Frames, temperatureToleranceC))
+                foreach (var run in FlatRuns(epoch.Frames).SelectMany(shot => TemperatureClusters.Split(shot, temperatureToleranceC)))
                 {
                     var start = epoch.Start;
                     var end = epoch.End;
@@ -188,20 +199,53 @@ namespace TianWen.Lib.Imaging.Calibration
         }
 
         /// <summary>
+        /// The capture runs among one group's raw flats, the earliest first: the flats of one folder, without a pause of more than
+        /// <see cref="MaxFlatRunGapDays"/>. Frames of any other kind, and finished masters, are one run, whatever they are.
+        /// </summary>
+        /// <param name="frames">One group's frames of one epoch, in the order they were shot (as <see cref="Split"/> gives them).</param>
+        private static IEnumerable<IReadOnlyList<FrameInfo>> FlatRuns(IReadOnlyList<FrameInfo> frames)
+        {
+            if (frames.Count == 0 || frames[0].FrameType is not FrameType.Flat || frames.Any(static frame => frame.IsMaster))
+            {
+                return [frames];
+            }
+
+            var runs = new List<List<FrameInfo>>();
+            var latest = new Dictionary<string, List<FrameInfo>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var frame in frames)
+            {
+                var folder = System.IO.Path.GetDirectoryName(frame.Path) ?? "";
+                if (!latest.TryGetValue(folder, out var run) || PauseDays(run[^1].Meta.ExposureStartTime, frame.Meta.ExposureStartTime) > MaxFlatRunGapDays)
+                {
+                    runs.Add(latest[folder] = run = []);
+                }
+
+                run.Add(frame);
+            }
+
+            return runs;
+        }
+
+        // The days between two instants; none where one of them is not known.
+        private static double PauseDays(DateTimeOffset end, DateTimeOffset start) => end == default || start == default ? 0 : (start - end).TotalDays;
+
+        /// <summary>
         /// Joins the flat sets of ONE capture run whose exposure moved: twilight sky flats, whose
         /// exposure follows the sky to hold the level, and any flat run shot at more than one
         /// exposure. Two raw flat sets join when they agree on everything but exposure and temperature
         /// (the same scope and the same key otherwise), their temperatures are within
         /// <see cref="TemperatureToleranceC"/>, and some frame of each lies in the same FOLDER, which is
         /// what a capture run is filed in (<c>CalibrationResolver.IsCopyOfAFrameSeen</c> reads it the
-        /// same way). Everything else passes through as it came, in order, with a joined set at its
-        /// first member's place.
+        /// same way), without a pause of more than <see cref="MaxFlatRunGapDays"/> between them.
+        /// Everything else passes through as it came, in order, with a joined set at its
+        /// first member's place. A set that would share its name with an earlier one is named by its date.
         ///
         /// <para><b>Why not drop the flat's exposure from the key.</b> Measured over the 32 flat
         /// families of the bake roots (2026-10-04), that changes six of them, each a run of separate
-        /// NIGHTS within <see cref="MaxEpochGapDays"/> that today keeps one master per night only
+        /// NIGHTS within <see cref="MaxEpochGapDays"/> that then kept one master per night only
         /// because each night's exposure differs (four ASI533 L-Ultimate nights of 40 to 50 frames
-        /// would become one blend of 190), and the flat choice prefers the lights' own night. A folder
+        /// would have become one blend of 190; <see cref="SplitSets"/> keeps nights apart by themselves
+        /// since 2026-12-30), and the flat choice prefers the lights' own night. A folder
         /// holding several exposures is the run itself: in the bake roots there is one, the ASI533
         /// L-Quad 2026-04-22 set (see <see cref="SetGroupKey"/>), beside the four LDN 1622 sky-flat
         /// folders (QSI 683ws, 2015) it was written for, twenty frames at twenty exposures each, all at
@@ -249,7 +293,7 @@ namespace TianWen.Lib.Imaging.Calibration
                     }
                     foreach (var other in members)
                     {
-                        if (TemperaturesAgree(sets[other].Key.TemperatureC, key.TemperatureC))
+                        if (TemperaturesAgree(sets[other].Key.TemperatureC, key.TemperatureC) && OneRun(sets[other].Set, set))
                         {
                             Union(other, i);
                         }
@@ -280,8 +324,7 @@ namespace TianWen.Lib.Imaging.Calibration
                 }
                 if (members.Count == 1)
                 {
-                    joined.Add(sets[i]);
-                    emitted.Add((sets[i].Scope, sets[i].Key, sets[i].Set.EpochSuffix));
+                    joined.Add((sets[i].Scope, sets[i].Key, UnderItsOwnName(sets[i].Scope, sets[i].Key, sets[i].Set)));
                     continue;
                 }
 
@@ -316,14 +359,20 @@ namespace TianWen.Lib.Imaging.Calibration
                 var key = sets[i].Key with { Exposure = ThreeSignificantFigures(MedianExposure(frames)), TemperatureC = temperature };
                 // A joined set is new, so its name may meet a set's that already exists; the epoch
                 // date then tells them apart.
-                if (!emitted.Add((sets[i].Scope, key, suffix)))
-                {
-                    suffix = EpochSlug(start);
-                    emitted.Add((sets[i].Scope, key, suffix));
-                }
-                joined.Add((sets[i].Scope, key, new CalibrationSet(start, end, temperature, frames, suffix)));
+                joined.Add((sets[i].Scope, key, UnderItsOwnName(sets[i].Scope, key, new CalibrationSet(start, end, temperature, frames, suffix))));
             }
             return joined;
+
+            // Two nights' flats of one exposure are two sets of one name: the later one is named by its date, and by a number where the date is one too.
+            CalibrationSet UnderItsOwnName(TScope scope, MasterGroupKey key, CalibrationSet set)
+            {
+                var suffix = set.EpochSuffix;
+                for (var n = 1; !emitted.Add((scope, key, suffix)); n++)
+                {
+                    suffix = EpochSlug(set.Start) + (n > 1 ? "-" + n.ToString(CultureInfo.InvariantCulture) : "");
+                }
+                return set with { EpochSuffix = suffix };
+            }
 
             int Find(int x)
             {
@@ -344,6 +393,9 @@ namespace TianWen.Lib.Imaging.Calibration
                 else if (rb < ra) parent[ra] = rb;
             }
         }
+
+        private static bool OneRun(CalibrationSet a, CalibrationSet b)
+            => Math.Max(PauseDays(a.End, b.Start), PauseDays(b.End, a.Start)) <= MaxFlatRunGapDays;
 
         private static bool TemperaturesAgree(int? a, int? b)
             => a is not { } x || b is not { } y || Math.Abs(x - y) <= TemperatureToleranceC;

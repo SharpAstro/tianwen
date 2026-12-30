@@ -86,7 +86,7 @@ the dew on the sensor, how much larger the lens draws a colour.
 **Every night has its own masters.** The panels of a mosaic are seldom of one night. The one this was built for has 21 of them from thirteen months, two at f/3.2 and the others at f/2.8, one with twice the gain and one with four
 times the exposure. A lens a third of a stop wider leaves the corners darker, so one flat for all of them would be wrong for some, and one dark for all of them as well. So each night and camera setting takes the dark,
 the flat and the bias that an ordinary stack of its lights alone would take (`StackCalibration.ChoicesFor`): the dark by exposure, gain and temperature, the flat by filter, telescope and the days between them. The log
-names them night by night, and the workbench's Calibrate step lists them so. An f-number is not asked for yet: the photos of those two panels say 2.8 like all the others, because the capture program was never told.
+names them night by night, and the workbench's Calibrate step lists them so. The f-number counts too, by the folder's name before the card (`FocalRatio`): the photos of those two panels say 2.8 like all the others, because the capture program was never told.
 
 **A night of its own is a part of its own.** A stack scales each light by its own sky, which is as bright as the Moon, the exposure and the gain make it. In one stack of a dark night and a moonlit one a star comes out between
 what the two say, and where the second one was framed a little differently the picture changes its brightness along a line. So the lights of a panel are divided by night and camera setting where there are enough of them,

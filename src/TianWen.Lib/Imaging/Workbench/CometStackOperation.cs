@@ -132,9 +132,9 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// (2026-12-29): no flat of another known filter, as in its version 12. Version 16 (2026-12-30): with a drizzle stated, the colours of a layer that cannot be drizzled lie on
     /// each other too, where they were left as the lights had them; and a layer that follows another image stacks every frame of that one, where the gate and the cloud
     /// judge cut its frames a second time. Version 17 (2026-12-30): a drizzled layer's arithmetic, as in its version 13.
-    /// Version 18 (2026-12-30): lights that a further try places, as in its version 14.</remarks>
+    /// Version 18 (2026-12-30): lights that a further try places, as in its version 14. Version 19 (2026-12-30): the flat by its f-number too, as in its version 15.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 18, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 19, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
