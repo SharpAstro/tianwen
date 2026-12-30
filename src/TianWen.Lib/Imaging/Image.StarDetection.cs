@@ -772,7 +772,7 @@ public partial class Image
     /// <para>
     /// A stack asks this of some thousands of pixels a light, so each step does only what the next one needs: the annulus' median is looked for about <paramref name="nearSky"/>, the box is a
     /// row of bits a row, of which a smaller box is a part, and the samples round the centroid are taken once for the two walks through them. Every sum is added in the order it always was, so
-    /// every number is the one that walking through the box pixel by pixel gives (<c>AnalyseStarTests</c>), in a fifth of the time (2026-12-31).
+    /// every number is the one that walking through the box pixel by pixel gives (<c>AnalyseStarTests</c>).
     /// </para>
     /// <para>
     /// <see cref="SkipLocalsInitAttribute"/>: the detection pass calls this for EVERY pixel over the

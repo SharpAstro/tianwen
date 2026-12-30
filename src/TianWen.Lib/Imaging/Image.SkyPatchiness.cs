@@ -85,6 +85,7 @@ public partial class Image
         var (_, width, height) = Shape;
         var tilesX = width / SkyPatchinessTile;
         var tilesY = height / SkyPatchinessTile;
+
         // One green phase of a mosaic (its first start, which is red's row), every other pixel of a plain plane: either way a
         // tile is read at a step of two, a quarter of its pixels, which is plenty for a median.
         var (row0, col0) = IsCfaMosaic ? GreenPhase() : (0, 0);

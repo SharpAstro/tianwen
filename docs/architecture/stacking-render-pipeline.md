@@ -879,6 +879,34 @@ Every value is the one the plain loop gives, to the bit, and the tests hold thos
 - **A colour's photosites are every second one of a row** (`EverySecond`): two registers are read and one kept, instead of one photosite after another.
 - **What holds for a whole row or column is worked out once** (`BlockSurface.FillRow`, `BackgroundMap`), and a star is looked for only among those near it in x (`RegistrationRefiner.NearestWithin`).
 
+**Then the same steps again, by what they still did for nothing** (2026-12-31). Two real lights of 9 megapixels on the same laptop, old and new in turns, the least of 36 runs each:
+
+| Step | Before | Now |
+|---|---|---|
+| Its stars found (`FrameRegistration.FindStarsAsync`) | 73 and 128 ms | 40 and 55 ms |
+| Dark patches where dew lies on the sensor (`SensorDroplets.PatchesOn`) | 40 and 39 ms | 25 and 24 ms |
+| Its votes on bad pixels (`BadPixelAccumulator.VotesOf`) | 38 and 40 ms | 23 and 26 ms |
+| Asked how much of its dark it has in it, and calibrated (`DarkWarmth`, `Calibrator.Apply`) | 35 and 35 ms | 16 and 16 ms |
+| Graded (`LightGrading.Grade`) | 35 and 37 ms | 7.5 and 7.6 ms |
+| How uneven its sky is as it came from the camera (`Image.SkyPatchiness`) | 17 and 18 ms | 1.6 and 1.7 ms |
+| All that a drizzle asks of it | 275 and 324 ms | 139 and 160 ms |
+| The same by a program with twelve threads | 240 and 268 ms | 114 and 121 ms |
+
+A stack that demosaics its lights asks for their colours' offsets a second time, 62 and 69 ms on one core, which stayed as it was (`DemosaicedChannelOffsetsAsync`). Every value is again the one that the plain
+way gives, to the bit, on ARM and on x64:
+
+- **Whether a photosite stands out alone is counted, not sorted.** It asks whether the middle one of its eight neighbours lies over a bar, and that is so where five or more of them do and not where three
+  or fewer do. A row keeps one bit a photosite for "over the bar", so 64 photosites are counted at once, and only one with exactly four is looked at by itself (`NeighbourResiduals.VotesOfRow`).
+- **The votes are cast a band of rows at a time** (`VotingBands`): no more than three rows of blocks are ever needed, a megabyte that stays near the processor, where the residuals of the whole frame were 36.
+- **A median of many values asks a sample of them first** (`StatisticsHelper.TryOfMany`): the sample says between which two values it lies, one way through all of them counts those below and picks out those
+  between, and these are counted into their order. A median that is looked for near another one and is not there says by how many values it was missed, so the second look goes where it is (`TryNear`).
+- **The rounds of a clip go over the few values that a round can ask for** (`ClipRounds`): those about the middle, those about one deviation from it, and the outermost. Of the others only their number matters.
+- **A star's box is a row of bits a row** (`Image.AnalyseStar`), of which each smaller box is a part, and the samples round its middle are taken once for both walks through them.
+- **The three passes of a blur follow each other down the picture** (`BoxBlur`), so it is read from memory once and not three times, and who asks only for some of the rows gets each as it is done and keeps none.
+
+Where such a shortcut finds that it does not hold, for a missing value, a sample that misled or a clip that went too far, the plain way is taken. The tests hold the plain ways and bring each of these cases about
+(`OrderStatisticShortcutTests`, `NeighbourResidualsTests`, `VotingBandsTests`, `AnalyseStarTests`, `BoxBlurTests`, `SkySurfaceTests`, `DarkWarmthTests`, `SensorDropletsTests`).
+
 **A stack's pictures live in memory that goes round** (2026-12-30; `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.md`). 9 megapixels are 36 MB as numbers, and arrays that large are
 given back only with a full collection. So a light is calibrated in the one picture that its first step made, the steps after it write into that one (`Calibrator.Apply`), and its plane goes back
 to `Array2DPool` for the light after it. The calibration frames of one master share a set of planes with those of the next (`StackingPipeline.BuildAllMastersAsync`, `Array2DPool.Hold`); each set

@@ -148,7 +148,8 @@ the time, with or without a card. Against the last version a stack differs in it
 pixels, its sky and its stars found. Each of these steps goes through all of its pixels; the slowest work on many of them at once now and are four to thirty
 times as fast. A photo's memory goes on to the next photo, and the finished picture, its maps and the cropped one are written side by side while the preview is
 made. A computer with four threads measures four photos at once now, where it took one: with a graphics card it stacks 80 photos of 9 megapixels in 63 seconds
-instead of 181. Every pixel and every grade comes out as before. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
+instead of 181. Measuring a photo is twice as fast again since: whether a pixel is a bad one is counted for 64 of them at once, a middle value is looked for where a small
+sample says it lies, and what is needed again stays near the processor. Every pixel and every grade comes out as before. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
 of its dark it has in it, not three times, and its own sky is found in two steps instead of five, which moves the finished picture by less than a hundredth of its noise. Without
 a graphics card, each photo is added up in a third to three fifths of the time.
 
