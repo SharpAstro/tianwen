@@ -279,6 +279,16 @@ public sealed partial class StackingPipeline(
             : new SynchronousProgress<IntegrationProgress>(p => progress.Report(
                 new StackingProgress(StackingPhase.Integrating, slug, p.CompletedItems, p.TotalItems, p)));
 
+    /// <summary>The progress line of a light that the registration leaves out; <paramref name="skip"/> is null where a manifest chose the frames and does not list this one as matched.</summary>
+    internal static string LeftOutText(string name, int stars, RegisterLoop.SkipCause? skip) => $"{name}: left out, " + skip switch
+    {
+        RegisterLoop.SkipCause.TooFewStars => $"{stars} stars are too few to match",
+        RegisterLoop.SkipCause.NoQuadFit => $"{stars} stars did not match the reference",
+        RegisterLoop.SkipCause.TooLittleInCommon => "too little sky in common with the reference",
+        RegisterLoop.SkipCause.StarsTwice => "every star twice, the telescope moved",
+        _ => "not a matched frame in the manifest",
+    };
+
     /// <summary>A light's guiding as the reject log line names it: the value the gate judged (peak or RMS) in arcseconds, or "unknown".</summary>
     internal static string GuidingText(GuidingStats? guiding, bool peak)
     {
@@ -1319,6 +1329,8 @@ public sealed partial class StackingPipeline(
             var name = Path.GetFileNameWithoutExtension(candidate.Frame.Path);
 
             Matrix3x2? transform;
+            // Why the register loop left the frame out; stays null where a manifest chose the frames.
+            RegisterLoop.SkipCause? skip = null;
             var frameMetrics = candidate.Metrics;
             if (string.Equals(candidate.Frame.Path, reference.Path, StringComparison.OrdinalIgnoreCase))
             {
@@ -1369,6 +1381,7 @@ public sealed partial class StackingPipeline(
                         "No manifest and no register loop: nothing can register this frame.");
                 var attempt = await loop.RegisterAsync(candidate.Stars, candidate.Metrics, ct);
                 transform = attempt.Transform;
+                skip = attempt.Skip;
                 manifestFates.Add((candidate.Frame, attempt.Skip switch
                 {
                     RegisterLoop.SkipCause.TooFewStars => FrameFate.SkippedTooFewStars,
@@ -1443,7 +1456,7 @@ public sealed partial class StackingPipeline(
                 skipCount++;
                 progress?.Report(new StackingProgress(StackingPhase.Registering, slug, matched.Count + skipCount, lightList.Count)
                 {
-                    Item = $"{name}: left out, {candidate.Stars.Count} stars did not match the reference",
+                    Item = LeftOutText(name, candidate.Stars.Count, skip),
                 });
                 continue;
             }
