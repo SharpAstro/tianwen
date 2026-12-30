@@ -29,15 +29,17 @@ internal static class RawLightDecoder
     /// only where somebody eventually releases, and with no masters the raw frame IS the returned
     /// frame -- which the tile strategies cache for the whole run and never release. So the read is
     /// pooled only when a master will consume it, which is exactly when Apply hands the arrays back.
-    /// Making this unconditional is P3, and it needs the strategies to release their cached frames
-    /// first; <see cref="ChannelBufferLeakTracker"/> is the instrument that says when they do.</para>
+    /// And such a taker says <paramref name="keeps"/>: Apply otherwise hands a pooled light's planes on
+    /// to what it makes of it. Making this unconditional is P3, and it needs the strategies to release
+    /// their cached frames first; <see cref="ChannelBufferLeakTracker"/> is the instrument that says
+    /// when they do.</para>
     ///
     /// <para>This is the workload <see cref="Array2DPool{T}"/> is good at: every frame in a run
     /// shares one shape, so the bucket hits every time and the pool's byte ceiling is never
     /// approached.</para>
     /// </summary>
     public static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator, string strategyName,
-        IntermediateFrameWriter? intermediates = null)
+        IntermediateFrameWriter? intermediates = null, bool keeps = false)
     {
         var willConsumeRaw = calibrator.Bias is not null || calibrator.Dark is not null || calibrator.Flat is not null;
         if (!Image.TryReadFitsFile(source.Path, out var raw, out _, pooled: willConsumeRaw))
@@ -45,7 +47,7 @@ internal static class RawLightDecoder
             throw new InvalidDataException($"{strategyName}: failed to read raw FITS at {source.Path}");
         }
 
-        var calibrated = calibrator.Apply(raw);
+        var calibrated = calibrator.Apply(raw, out _, out _, keeps);
         // Captured HERE because this is the one place every strategy calibrates through, so a
         // dump taken anywhere else would be per-strategy and could disagree with itself.
         intermediates?.SaveCalibrated(calibrated, source.Path);

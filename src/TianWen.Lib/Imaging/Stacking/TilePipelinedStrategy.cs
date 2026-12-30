@@ -392,7 +392,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
     private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator, BitMatrix[]? knownBad,
         IntermediateFrameWriter? intermediates = null)
     {
-        var calibrated = RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedStrategy), intermediates);
+        var calibrated = RawLightDecoder.DecodeCalibrate(source, calibrator, nameof(TilePipelinedStrategy), intermediates, keeps: true);
         var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
         if (!ReferenceEquals(repaired, calibrated))
         {
