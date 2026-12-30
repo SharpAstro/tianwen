@@ -1777,6 +1777,7 @@ public sealed partial class StackingPipeline(
         // four arguments. Two separate runs can differ in every one of those, which is why this is
         // not simply "run the tool twice".
         string? layerSkipReason = null;
+        var notEnhanced = new List<NotEnhancedMaster>();
         async Task<(string MasterPath, MasterWriteResult Post, long MaskedPixels,
                     IntegrationResult Integration, Matrix3x2 CanvasShift,
                     PixelRect ReachedRect, IntegrationStrategyKind Strategy)?> IntegrateLayerAsync(
@@ -2194,6 +2195,10 @@ public sealed partial class StackingPipeline(
                 solution: solution,
                 ct: ct);
             timings.Record(StageNames.Post, postStart, 1, (long)canvas.Width * canvas.Height);
+            if (postResult.EnhanceFailure is { } why)
+            {
+                notEnhanced.Add(new NotEnhancedMaster(masterPath, why));
+            }
             if (intResult.TotalRejections > 0)
             {
                 logger.LogInformation("  wrote {Path}",
@@ -2346,7 +2351,7 @@ public sealed partial class StackingPipeline(
             var composite = IntegratedMaster.Composite(starMaster, planes);
             var path = Path.Combine(outputDir, $"master_{slug}_composite.fits");
             var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
-            await postProcessor.WriteMasterAsync(
+            var written = await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
                 layerReachedRect, layerStrategy,
                 enhance: options.Enhance, enhanceBlend: options.EnhanceBlend, splitPlates: options.SplitPlates,
@@ -2360,6 +2365,10 @@ public sealed partial class StackingPipeline(
                 badPixelMask: badPixelMask,
                 ct: token);
             timings.Record(StageNames.Post, compositeStart, 1, (long)starMaster.Width * starMaster.Height);
+            if (written.EnhanceFailure is { } why)
+            {
+                notEnhanced.Add(new NotEnhancedMaster(path, why));
+            }
             logger.LogInformation(
                 "  [comet] composite wrote {Path}: body placed at ({X:F2}, {Y:F2}) on the star canvas over {Px:N0} px, "
                     + "reach {Reach:F0} px, comet->star gain {Gains}, in {ElapsedMs} ms",
@@ -2677,7 +2686,7 @@ public sealed partial class StackingPipeline(
             StarLayerFitsPath = starLayerPath,
             StrategyFrom = primary.Strategy == options.ForcedStrategy ? "stated"
                 : options.NominalProbe ? "chosen for the nominal computer" : "chosen for this computer",
-            EnhanceFailure = postResult.EnhanceFailure,
+            NotEnhanced = [.. notEnhanced],
         };
     }
 

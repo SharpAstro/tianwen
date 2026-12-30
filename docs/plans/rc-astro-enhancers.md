@@ -100,6 +100,12 @@ already inside the range is written as it is. **A plate outside it is mapped in 
 output on THAT scale, so an aligned master that rings below zero at its border came back as a starless red with
 its sky at 0.031 where the plate's was 0.009. Pinned by `RcAstroRangeMapTests`.
 
+### It needs memory of its own, about five times the picture
+
+`rc-astro` took 4.5 to 5.5 GB for a picture of 0.93 GB (a mosaic of 77 megapixels, all three products, 2026-12-31), beside what TianWen holds. So `RcAstroCli` gives back what TianWen no longer uses just before it
+starts the program, and a failure for want of memory says so in plain words. The measurements and the rules that follow from them are in
+[stacking-render-pipeline.md](../architecture/stacking-render-pipeline.md), "The memory of an enhance".
+
 ### The result is the same way up as the photo
 
 **The plate is always handed over marked `TOP-DOWN`, and the result gets the photo's own row order back** (2026-12-17,

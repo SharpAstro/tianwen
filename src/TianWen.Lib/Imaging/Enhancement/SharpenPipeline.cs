@@ -495,6 +495,17 @@ public sealed class SharpenPipeline(
         {
             foreach (var step in request.Steps)
             {
+                await RunAsync(step);
+                stepIndex++;
+                // What waits for a step runs on inside of the step's own end, on the same stack, and everything there still counts as used. So the next step is begun from outside, or the memory that it gives back
+                // before a program starts would leave this one's pictures behind.
+                await Task.Yield();
+            }
+
+            // A method of its own, so that what a step holds goes with it. A local that lives across an await stays until its method ends, whatever was released: the deblurred and the gradient-corrected plate, read
+            // by the first steps, lay in memory beside those of the last ones (EnhanceMemoryTests).
+            async Task RunAsync(SharpenStep step)
+            {
                 phaseSw.Restart();
                 // Per-step progress identity (pipeline-owned). The boundary tick (StepPercent 0)
                 // fires for every step so the consumer sees even the fast CPU-only steps; the
@@ -503,548 +514,537 @@ public sealed class SharpenPipeline(
                 var stepName = StepDisplayName(step);
                 progress?.Report(new EnhanceProgress(stepName, stepIndex, stepCount, 0f, 0));
                 var stepProgress = progress is null ? null : new StepProgressRelay(progress, stepName, stepIndex, stepCount);
-                await RunAsync();
-                stepIndex++;
-                // What waits for a step runs on inside of the step's own end, on the same stack, and everything there still counts as used. So the next step is begun from outside, or the memory that it gives back
-                // before a program starts would leave this one's pictures behind.
-                await Task.Yield();
-
-                // A method of its own, so that what a step holds goes with it. A local that lives across an await stays until its method ends, whatever was released: the deblurred and the gradient-corrected plate,
-                // read by the first steps, lay in memory beside those of the last ones (EnhanceMemoryTests).
-                async Task RunAsync()
+                switch (step)
                 {
-                    switch (step)
+                    case WhiteBalanceStep whiteBalanceStep:
                     {
-                        case WhiteBalanceStep whiteBalanceStep:
-                        {
-                            // The calibration goes into the working source, so every step after it reads the balanced
-                            // pixels through `deblurred ?? source` exactly as it read the unbalanced ones. The balanced copy
-                            // is the pipeline's, like the debayered plate above, and the caller's source is never touched.
-                            source = source.WithWhiteBalanceApplied(whiteBalanceStep.Calibration);
-                            appliedWhiteBalance = source.ImageMeta.ColourCalibration;
-                            // The noise baseline is the balanced frame's, or the run's "noise removed" would read each
-                            // channel's gain as noise reduction.
-                            inputNoise = source.EstimateNoiseProfile();
-                            linearStarlessNoise = inputNoise;
-                            timings.Add(($"white-balance({appliedWhiteBalance?.R:F3},{appliedWhiteBalance?.G:F3},{appliedWhiteBalance?.B:F3})", phaseSw.ElapsedMilliseconds, default));
-                            break;
-                        }
-
-                        case DeblurStep deblurStep:
-                        {
-                            // Full-image deconvolution (BlurX) at the head: tightens
-                            // stars AND non-stellar structure on the source before any
-                            // split, so downstream steps consume `deblurred ?? source`.
-                            // The one deblur, image deblur's (the owner's choice, 2026-11-26): the frame goes to the
-                            // deblurrer with headroom below its ceiling and comes back on its own scale, so a lifted star
-                            // keeps its light (above 1.0, and the result says it is on a unit scale, #2504) where a call
-                            // at the frame's own peak clipped it.
-                            var (deblurredPlanes, _, passedThrough) = await NarrowbandCombination.DeblurAsync(
-                                [source], Require(deblurrer), NarrowbandCombination.DefaultDeblurHeadroom, options, stepProgress, cancellationToken);
-                            var raw = deblurredPlanes[0];
-                            if (passedThrough)
-                            {
-                                // No-op passthrough (e.g. bxt present but unlicensed):
-                                // leave `deblurred` null so downstream falls back to
-                                // `source` and we never release the caller's image.
-                                raw.Release();
-                                timings.Add(("deblur(skipped)", phaseSw.ElapsedMilliseconds, default));
-                                break;
-                            }
-                            raw = HoldRing(raw, source);
-                            // Lerp always allocates, so "did the blend produce a new image?" IS
-                            // `Blend < 1f` -- the branch above. Asking the reference instead was P1's
-                            // convention 5 in its most avoidable form: a runtime restatement of a
-                            // condition already in hand. See docs/plans/frame-lifecycle.md.
-                            if (deblurStep.Blend < 1f)
-                            {
-                                deblurred = source.Lerp(raw, deblurStep.Blend);
-                                raw.Release();
-                            }
-                            else
-                            {
-                                deblurred = raw;
-                            }
-                            timings.Add(("deblur", phaseSw.ElapsedMilliseconds, deblurred.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case GradientCorrectionStep:
-                        {
-                            // Removes the smooth background gradient at the head
-                            // of the pipeline. All downstream steps that consume
-                            // the source pick `gradientCorrected ?? source`
-                            // so they see the cleaned plate.
-                            var gradientInput = deblurred ?? source;
-                            // A deblurred frame keeps its lifted stars above 1.0, and a gradient model takes [0, 1]: it goes
-                            // in divided by its peak and comes back on its own scale, as the gradient step runs it (#2504).
-                            gradientCorrected = HoldRing(await gradientInput.ThroughModelRangeAsync(
-                                input => Require(gradientCorrector).EnhanceAsync(input, options, stepProgress, cancellationToken)), gradientInput);
-                            timings.Add(("gradient-correction", phaseSw.ElapsedMilliseconds, gradientCorrected.EstimateNoiseProfile()));
-
-                            // The background stage is the gradient AND the level: the gradient correction flattens each
-                            // channel about its own level and leaves the sky's tint, by design, so the sky is levelled here,
-                            // in the pixels, on every colour frame, where every later step and every program that opens the
-                            // result sees it (Image.WithBackgroundNeutralised). A white balance levels the stars, never the
-                            // sky; a sky already level takes a zero offset.
-                            if (gradientCorrected.ChannelCount >= 3)
-                            {
-                                phaseSw.Restart();
-                                var (neutralised, offsets) = gradientCorrected.WithBackgroundNeutralised();
-                                // A corrector that passed its input through returned the step's INPUT, which is the deblurred
-                                // plate or the caller's own source, and is not ours to release.
-                                if (!ReferenceEquals(gradientCorrected, gradientInput))
-                                {
-                                    gradientCorrected.Release();
-                                }
-                                gradientCorrected = HoldRing(neutralised, gradientInput);
-                                timings.Add(($"background-neutralise({offsets[0]:E2},{offsets[1]:E2},{offsets[2]:E2})", phaseSw.ElapsedMilliseconds, default));
-                            }
-                            // Every step from here on reads the corrected plate in its place.
-                            if (deblurred is not null && !ReferenceEquals(gradientCorrected, deblurred))
-                            {
-                                deblurred.Release();
-                                deblurred = null;
-                            }
-                            break;
-                        }
-
-                        case RemoveStarsStep removeStars:
-                        {
-                            // Read from the corrected plate when GradientCorrectionStep
-                            // ran upstream; falls back to the original source otherwise.
-                            var starsInput = gradientCorrected ?? deblurred ?? source;
-                            // One choice of backend for the step (IStarRemover.ChooseFor), as image remove-stars makes it: the scene
-                            // goes to the remover that runs. One that reads catalogue planes (R16) is given the frame's scene from the
-                            // request's plate solution (#2722); every step so far kept the source's grid.
-                            var chosenRemover = Require(starRemover).ChooseFor(options);
-                            var removeOptions = await WithCatalogueAsync(chosenRemover, options, request.Wcs, starsInput.Width, starsInput.Height,
-                                cancellationToken);
-                            // Pixel split:
-                            //   Additive (default): the one star removal, image remove-stars' (the owner's choice,
-                            //     2026-11-26): on one scale, each galaxy's and nebula's core kept out of the stars
-                            //     (#1658), a giant star taken out by measurement before TianWen's own model
-                            //     (GiantStarRemoval), the holes that model digs filled (#2204), and the plate held at or
-                            //     under its input (#2433), so the stars are the input less the plate and never negative,
-                            //     but at a hole of the input's own, where the plate is held at the sky instead (#2701).
-                            //     Physically correct in linear-light photon space.
-                            //   Screen: StarsOnly = unscreen(Source, Starless).
-                            //     Matches the stretched-space identity NAFNet was
-                            //     trained against -- prefer when callers pass
-                            //     pre-stretched data or want to round-trip through
-                            //     the screen identity.
-                            if (removeStars.SplitMode == RecombineMode.Screen)
-                            {
-                                starless = HoldRing(await starsInput.ThroughModelRangeAsync(
-                                    input => chosenRemover.EnhanceAsync(input, removeOptions, stepProgress, cancellationToken)), starsInput);
-                                starsOnly = starsInput.Unscreen(starless);
-                            }
-                            else
-                            {
-                                var split = new Workbench.RemoveStarsSettings();
-                                var (plates, stars, _, _, giants) = await NarrowbandCombination.SplitStarsAsync([starsInput], chosenRemover,
-                                    split.RemoveGiants, split.ProtectCores ? ExtendedCoreMask.Options.Default : null, split.FillDigs, catalogStars: null,
-                                    holdAtOrUnderPlane: !split.KeepOvershoot, removeOptions, standardErrors: null, stepProgress, cancellationToken);
-                                foreach (var giant in giants?[0] ?? [])
-                                {
-                                    logger?.LogInformation("SharpenPipeline: giant star taken out by measurement {Giant}", giant.Describe());
-                                }
-                                starless = HoldRing(plates[0], starsInput);
-                                starsOnly = HoldRing(stars[0], starsInput);
-                            }
-                            linearStarlessNoise = starless.EstimateNoiseProfile();
-                            timings.Add(("remove-stars+split", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
-                            // gradientCorrected's only consumer was the star
-                            // remover + the split math above. Caller opts out of
-                            // keeping it via the GradientCorrected flag -- by
-                            // default (All) it's preserved for inspection.
-                            if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.GradientCorrected) && gradientCorrected is not null)
-                            {
-                                gradientCorrected.Release();
-                                gradientCorrected = null;
-                            }
-                            // deblurred fed the star remover + the split above; it's
-                            // an internal plate (never exposed on SharpenResult), so
-                            // release it unconditionally once consumed.
-                            if (deblurred is not null)
-                            {
-                                deblurred.Release();
-                                deblurred = null;
-                            }
-                            break;
-                        }
-
-                        case SharpenStarsStep sharpStep:
-                        {
-                            // Input is whatever the stars plate currently is -- raw
-                            // starsOnly normally, or an SCNR'd version if ScnrStarsStep
-                            // ran earlier in the same request.
-                            var inputPlate = Require(starsOnly);
-                            var raw = HoldRing(await Require(stellarSharpener).EnhanceAsync(inputPlate, options, stepProgress, cancellationToken), inputPlate);
-                            if (sharpStep.Blend < 1f)
-                            {
-                                sharpenedStars = inputPlate.Lerp(raw, sharpStep.Blend);
-                                raw.Release();
-                            }
-                            else
-                            {
-                                sharpenedStars = raw;
-                            }
-                            timings.Add(("sharpen-stars", phaseSw.ElapsedMilliseconds, sharpenedStars.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case DeconvolveStarlessStep deconvStep:
-                        {
-                            var inputPlate = Require(starless);
-                            var raw = HoldRing(await Require(nonStellarDeconvolver).EnhanceAsync(inputPlate, options, stepProgress, cancellationToken), inputPlate);
-                            if (deconvStep.Blend < 1f)
-                            {
-                                deconvolvedStarless = inputPlate.Lerp(raw, deconvStep.Blend);
-                                raw.Release();
-                            }
-                            else
-                            {
-                                deconvolvedStarless = raw;
-                            }
-                            linearStarlessNoise = deconvolvedStarless.EstimateNoiseProfile();
-                            timings.Add(("deconv-starless", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
-                            // starless is dead once deconv lands -- downstream
-                            // (denoise / recombine fallback) prefers deconv ->
-                            // denoised in the rolling-most-processed chain.
-                            if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.Starless) && starless is not null)
-                            {
-                                starless.Release();
-                                starless = null;
-                            }
-                            break;
-                        }
-
-                        case DenoiseStarlessStep denoiseStep:
-                        {
-                            // Denoise sees the most-processed starless: deconv
-                            // output if a DeconvolveStarlessStep ran earlier,
-                            // otherwise the raw starless plate.
-                            var inputPlate = deconvolvedStarless ?? Require(starless);
-                            // The one denoise, image denoise's (the owner's choice, 2026-11-26): the gated passes, on the
-                            // plate's own scale (a deblurred plate keeps its lifted light above 1.0).
-                            var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseStep.Variant,
-                                options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
-                            if (denoiseStep.Blend < 1f)
-                            {
-                                denoisedStarless = inputPlate.Lerp(raw, denoiseStep.Blend);
-                                raw.Release();
-                            }
-                            else
-                            {
-                                denoisedStarless = raw;
-                            }
-                            linearStarlessNoise = denoisedStarless.EstimateNoiseProfile();
-                            timings.Add(("denoise-starless", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
-                            // deconvolvedStarless is dead once denoise lands
-                            // (same rolling-most-processed argument); release if
-                            // the caller didn't flag it for retention.
-                            if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.DeconvolvedStarless) && deconvolvedStarless is not null)
-                            {
-                                deconvolvedStarless.Release();
-                                deconvolvedStarless = null;
-                            }
-                            // Likewise starless when denoise reads directly from
-                            // it (no deconv ran in between -- starless is now dead).
-                            if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.Starless) && starless is not null)
-                            {
-                                starless.Release();
-                                starless = null;
-                            }
-                            break;
-                        }
-
-                        case DenoiseFrameStep denoiseFrame:
-                        {
-                            // The whole-frame program's denoise, run when no star remover serves the input:
-                            // the most-processed WHOLE frame goes in and what comes out is the result, so it
-                            // is `final` directly, with nothing to recombine.
-                            var inputPlate = gradientCorrected ?? deblurred ?? source;
-                            // The one denoise, image denoise's gated passes, as the split program's starless denoise runs them,
-                            // each pass on the frame's own scale (a deblurred frame keeps its lifted stars above 1.0, #2504).
-                            var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseFrame.Variant,
-                                options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
-                            if (denoiseFrame.Blend < 1f)
-                            {
-                                final = inputPlate.Lerp(raw, denoiseFrame.Blend);
-                                raw.Release();
-                            }
-                            else
-                            {
-                                final = raw;
-                            }
-                            linearStarlessNoise = final.EstimateNoiseProfile();
-                            timings.Add(("denoise-frame", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
-                            // The two plates it read from are consumed: the gradient-corrected one is kept
-                            // only when the caller asked for it, the deblurred one is always internal.
-                            if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.GradientCorrected) && gradientCorrected is not null)
-                            {
-                                gradientCorrected.Release();
-                                gradientCorrected = null;
-                            }
-                            if (deblurred is not null)
-                            {
-                                deblurred.Release();
-                                deblurred = null;
-                            }
-                            break;
-                        }
-
-                        case BackgroundReduceStep bgStep:
-                        {
-                            // Pulls background luminosity down on the starless
-                            // plate via an S-curve. Auto-derives the histogram
-                            // peak when BackgroundPeak is null.
-                            var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var bgPeak = bgStep.BackgroundPeak ?? inputPlate.EstimateBackgroundPeak();
-                            var reduced = inputPlate.ReduceBackground(bgPeak, bgStep.Compression);
-                            if (denoisedStarless is not null) denoisedStarless.Release();
-                            denoisedStarless = reduced;
-                            timings.Add(("background-reduce", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case CompressHighlightsStep hiStep:
-                        {
-                            // Soft highlight roll-off on the starless plate. Knee
-                            // threshold below which curve is identity; above,
-                            // Reinhard-style compression. Auto-slotted into the
-                            // denoisedStarless lineage like the other starless
-                            // transforms.
-                            var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var compressed = inputPlate.CompressHighlights(hiStep.Knee, hiStep.Amount);
-                            if (denoisedStarless is not null) denoisedStarless.Release();
-                            denoisedStarless = compressed;
-                            timings.Add(("compress-highlights", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case ScnrStarsStep scnrStep:
-                        {
-                            // SCNR (Subtractive Chromatic Noise Reduction) on the
-                            // stellar plate only -- the starless plate keeps
-                            // legitimate green nebula signal (OIII / H-beta).
-                            // Mutates the most-processed stars plate in-place
-                            // (sharpened if present, else raw starsOnly).
-                            var inputPlate = sharpenedStars ?? Require(starsOnly);
-                            // ONLY ON BALANCED COLOUR, the one rule image scnr refuses by (Image.ScnrRefusal, where the
-                            // reason is written). A host that has a balance puts it in first (WhiteBalanceStep, or an input
-                            // already WBAPPLD); without one this step is skipped and says so. A plate already stretched for
-                            // display is the caller's (--dual-stretch).
-                            if (inputPlate.ChannelCount >= 3 && !starsStretched && Image.ScnrRefusal(source.ImageMeta) is { } notBalanced)
-                            {
-                                logger?.LogInformation("SharpenPipeline: SCNR skipped: {Why} (WhiteBalanceStep) to run it.", notBalanced);
-                                timings.Add(("scnr-stars (skipped: colour not balanced)", phaseSw.ElapsedMilliseconds, default));
-                                break;
-                            }
-                            var afterScnr = inputPlate.SubtractiveChromaticNoise(scnrStep.Mode, scnrStep.Amount);
-                            if (sharpenedStars is not null)
-                            {
-                                sharpenedStars.Release();
-                                sharpenedStars = afterScnr;
-                            }
-                            else
-                            {
-                                Require(starsOnly).Release();
-                                starsOnly = afterScnr;
-                            }
-                            // SCNR mutates the stars plate; report its noise to track G-channel drift.
-                            var scnrTracked = sharpenedStars ?? Require(starsOnly);
-                            timings.Add(("scnr-stars", phaseSw.ElapsedMilliseconds, scnrTracked.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case StretchStarsStep stretchStarsStep:
-                        {
-                            // Frank-style fixed-curve StarStretch on the most-
-                            // processed stars plate. The fixed curve is critical
-                            // here -- auto-targeted MtfStretch would push the
-                            // stars plate's near-zero median to the target and
-                            // saturate all bright peaks. In-place mutation
-                            // lineage matches SCNR.
-                            var inputPlate = sharpenedStars ?? Require(starsOnly);
-                            var stretched = inputPlate.StarStretch(stretchStarsStep.Amount);
-                            if (sharpenedStars is not null)
-                            {
-                                sharpenedStars.Release();
-                                sharpenedStars = stretched;
-                            }
-                            else
-                            {
-                                Require(starsOnly).Release();
-                                starsOnly = stretched;
-                            }
-                            var stretchTracked = sharpenedStars ?? Require(starsOnly);
-                            timings.Add(("stretch-stars", phaseSw.ElapsedMilliseconds, stretchTracked.EstimateNoiseProfile()));
-                            starsStretched = true;
-                            break;
-                        }
-
-                        case AsinhStretchStarsStep asinhStarsStep:
-                        {
-                            // Asinh stretch on the most-processed stars plate.
-                            // Chrominance-preserving by construction (all channels
-                            // share one luma-derived scale); the right curve when
-                            // star colour matters under heavy lift. Same in-place
-                            // mutation lineage as StretchStarsStep.
-                            var inputPlate = sharpenedStars ?? Require(starsOnly);
-                            var stretched = inputPlate.AsinhStretch(
-                                asinhStarsStep.Beta, asinhStarsStep.BlackPoint, asinhStarsStep.LumaWeights);
-                            if (sharpenedStars is not null)
-                            {
-                                sharpenedStars.Release();
-                                sharpenedStars = stretched;
-                            }
-                            else
-                            {
-                                Require(starsOnly).Release();
-                                starsOnly = stretched;
-                            }
-                            var stretchTracked = sharpenedStars ?? Require(starsOnly);
-                            timings.Add(($"asinh-stretch-stars(β={asinhStarsStep.Beta:F1},bp={asinhStarsStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, stretchTracked.EstimateNoiseProfile()));
-                            starsStretched = true;
-                            break;
-                        }
-
-                        case GhsStretchStarlessStep ghsStep:
-                        {
-                            // Generalised Hyperbolic Stretch on the most-processed
-                            // starless plate. Cranfield's reference implementation
-                            // (see docs/plans/ghs.md). All curve mechanics live in
-                            // ApplyGhsChain, shared with GhsStretchFinalStep.
-                            var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var (stretched, spLabel, convergenceLabel) = ApplyGhsChain(
-                                inputPlate,
-                                lnD: ghsStep.LnD, b: ghsStep.B, userSp: ghsStep.SP,
-                                lp: ghsStep.LP, hp: ghsStep.HP, passes: ghsStep.Passes,
-                                autoConverge: ghsStep.AutoConverge,
-                                autoTargetValue: ghsStep.AutoTargetValue, autoTarget: ghsStep.AutoTarget);
-                            if (denoisedStarless is not null) denoisedStarless.Release();
-                            denoisedStarless = stretched;
-                            timings.Add(($"ghs-stretch-starless(b{ghsStep.B:F1},{spLabel},hp{ghsStep.HP:F2},{ghsStep.Passes}x{convergenceLabel})", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case StretchStarlessStep stretchStarlessStep:
-                        {
-                            // MTF stretch on the most-processed starless plate
-                            // (denoised > deconvolved > raw). Slotted as a NEW
-                            // denoisedStarless entry so the rolling
-                            // "most-processed" chain remains valid downstream.
-                            var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var stretched = inputPlate.MtfStretch(stretchStarlessStep.TargetMedian, out _, out _);
-                            // Release whichever slot we're shadowing -- the
-                            // recombine fallback chain picks denoisedStarless
-                            // first regardless of how it got there.
-                            if (denoisedStarless is not null)
-                            {
-                                denoisedStarless.Release();
-                            }
-                            denoisedStarless = stretched;
-                            timings.Add(("stretch-starless", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case AsinhStretchStarlessStep asinhStarlessStep:
-                        {
-                            // Asinh stretch on the most-processed starless plate.
-                            // Same "slotted as denoisedStarless" pattern as the MTF
-                            // and GHS starless cases.
-                            var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var stretched = inputPlate.AsinhStretch(
-                                asinhStarlessStep.Beta, asinhStarlessStep.BlackPoint, asinhStarlessStep.LumaWeights);
-                            if (denoisedStarless is not null) denoisedStarless.Release();
-                            denoisedStarless = stretched;
-                            timings.Add(($"asinh-stretch-starless(β={asinhStarlessStep.Beta:F1},bp={asinhStarlessStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case RecombineStep recombineStep:
-                        {
-                            // Most-processed plate wins on each side:
-                            //   bg = denoised > deconvolved > raw starless
-                            //   fg = sharpened > raw starsOnly
-                            var bg = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
-                            var fg = sharpenedStars ?? Require(starsOnly);
-                            // Additive is image add-stars' routine (NarrowbandCombination.WithStars), so a chain's add-stars and
-                            // the enhance's recombine are one sum.
-                            final = recombineStep.Mode == RecombineMode.Screen ? bg.Screen(fg) : NarrowbandCombination.WithStars(bg, fg);
-                            timings.Add(("recombine", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
-                            // Recombine may be followed by a post-recombine stretch
-                            // step (MtfStretchFinalStep / GhsStretchFinalStep); the
-                            // contributing per-plate slots stay around so an explicit
-                            // keep-intermediates flag honours them, but they get
-                            // released here on the no-keep path because the final
-                            // stretch only reads `final`.
-                            var keep = request.KeepIntermediates;
-                            if (!keep.HasFlag(SharpenIntermediates.GradientCorrected)   && gradientCorrected   is not null) { gradientCorrected.Release();   gradientCorrected   = null; }
-                            if (!keep.HasFlag(SharpenIntermediates.Starless)            && starless            is not null) { starless.Release();            starless            = null; }
-                            if (!keep.HasFlag(SharpenIntermediates.StarsOnly)           && starsOnly           is not null) { starsOnly.Release();           starsOnly           = null; }
-                            if (!keep.HasFlag(SharpenIntermediates.SharpenedStars)      && sharpenedStars      is not null) { sharpenedStars.Release();      sharpenedStars      = null; }
-                            if (!keep.HasFlag(SharpenIntermediates.DeconvolvedStarless) && deconvolvedStarless is not null) { deconvolvedStarless.Release(); deconvolvedStarless = null; }
-                            if (!keep.HasFlag(SharpenIntermediates.DenoisedStarless)    && denoisedStarless    is not null) { denoisedStarless.Release();    denoisedStarless    = null; }
-                            break;
-                        }
-
-                        case MtfStretchFinalStep mtfFinalStep:
-                        {
-                            // MTF stretch on the recombined `final` plate.
-                            // The non-split workflow's stretch step: validation
-                            // ensures this only fires after RecombineStep, so
-                            // `final` is populated.
-                            var input = Require(final ?? PromoteWholeFrame());
-                            var stretched = input.MtfStretch(mtfFinalStep.TargetMedian, out _, out _);
-                            input.Release();
-                            final = stretched;
-                            timings.Add(($"mtf-stretch-final(tm={mtfFinalStep.TargetMedian:F2})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case GhsStretchFinalStep ghsFinalStep:
-                        {
-                            // GHS chain on the recombined `final` plate. Reuses
-                            // ApplyGhsChain (single source of truth for per-channel
-                            // auto-converge + multi-pass + telemetry); validation
-                            // ensures `final` is populated.
-                            var input = Require(final ?? PromoteWholeFrame());
-                            var (stretched, spLabel, convergenceLabel) = ApplyGhsChain(
-                                input,
-                                lnD: ghsFinalStep.LnD, b: ghsFinalStep.B, userSp: ghsFinalStep.SP,
-                                lp: ghsFinalStep.LP, hp: ghsFinalStep.HP, passes: ghsFinalStep.Passes,
-                                autoConverge: ghsFinalStep.AutoConverge,
-                                autoTargetValue: ghsFinalStep.AutoTargetValue, autoTarget: ghsFinalStep.AutoTarget);
-                            input.Release();
-                            final = stretched;
-                            timings.Add(($"ghs-stretch-final(b{ghsFinalStep.B:F1},{spLabel},hp{ghsFinalStep.HP:F2},{ghsFinalStep.Passes}x{convergenceLabel})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        case AsinhStretchFinalStep asinhFinalStep:
-                        {
-                            // Asinh stretch on the recombined `final` plate. The
-                            // non-split-workflow asinh option. Validation ensures
-                            // `final` is populated.
-                            var input = Require(final ?? PromoteWholeFrame());
-                            var stretched = input.AsinhStretch(
-                                asinhFinalStep.Beta, asinhFinalStep.BlackPoint, asinhFinalStep.LumaWeights);
-                            input.Release();
-                            final = stretched;
-                            timings.Add(($"asinh-stretch-final(β={asinhFinalStep.Beta:F1},bp={asinhFinalStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
-                            break;
-                        }
-
-                        default:
-                            // Defensive: validation catches unknown step types,
-                            // but if a new SharpenStep is added without a switch
-                            // arm we want a loud failure rather than a silent skip.
-                            throw new NotSupportedException(
-                                $"SharpenPipeline: unhandled step type {step.GetType().Name}.");
+                        // The calibration goes into the working source, so every step after it reads the balanced
+                        // pixels through `deblurred ?? source` exactly as it read the unbalanced ones. The balanced copy
+                        // is the pipeline's, like the debayered plate above, and the caller's source is never touched.
+                        source = source.WithWhiteBalanceApplied(whiteBalanceStep.Calibration);
+                        appliedWhiteBalance = source.ImageMeta.ColourCalibration;
+                        // The noise baseline is the balanced frame's, or the run's "noise removed" would read each
+                        // channel's gain as noise reduction.
+                        inputNoise = source.EstimateNoiseProfile();
+                        linearStarlessNoise = inputNoise;
+                        timings.Add(($"white-balance({appliedWhiteBalance?.R:F3},{appliedWhiteBalance?.G:F3},{appliedWhiteBalance?.B:F3})", phaseSw.ElapsedMilliseconds, default));
+                        break;
                     }
+
+                    case DeblurStep deblurStep:
+                    {
+                        // Full-image deconvolution (BlurX) at the head: tightens
+                        // stars AND non-stellar structure on the source before any
+                        // split, so downstream steps consume `deblurred ?? source`.
+                        // The one deblur, image deblur's (the owner's choice, 2026-11-26): the frame goes to the
+                        // deblurrer with headroom below its ceiling and comes back on its own scale, so a lifted star
+                        // keeps its light (above 1.0, and the result says it is on a unit scale, #2504) where a call
+                        // at the frame's own peak clipped it.
+                        var (deblurredPlanes, _, passedThrough) = await NarrowbandCombination.DeblurAsync(
+                            [source], Require(deblurrer), NarrowbandCombination.DefaultDeblurHeadroom, options, stepProgress, cancellationToken);
+                        var raw = deblurredPlanes[0];
+                        if (passedThrough)
+                        {
+                            // No-op passthrough (e.g. bxt present but unlicensed):
+                            // leave `deblurred` null so downstream falls back to
+                            // `source` and we never release the caller's image.
+                            raw.Release();
+                            timings.Add(("deblur(skipped)", phaseSw.ElapsedMilliseconds, default));
+                            break;
+                        }
+                        raw = HoldRing(raw, source);
+                        // Lerp always allocates, so "did the blend produce a new image?" IS
+                        // `Blend < 1f` -- the branch above. Asking the reference instead was P1's
+                        // convention 5 in its most avoidable form: a runtime restatement of a
+                        // condition already in hand. See docs/plans/frame-lifecycle.md.
+                        if (deblurStep.Blend < 1f)
+                        {
+                            deblurred = source.Lerp(raw, deblurStep.Blend);
+                            raw.Release();
+                        }
+                        else
+                        {
+                            deblurred = raw;
+                        }
+                        timings.Add(("deblur", phaseSw.ElapsedMilliseconds, deblurred.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case GradientCorrectionStep:
+                    {
+                        // Removes the smooth background gradient at the head
+                        // of the pipeline. All downstream steps that consume
+                        // the source pick `gradientCorrected ?? source`
+                        // so they see the cleaned plate.
+                        var gradientInput = deblurred ?? source;
+                        // A deblurred frame keeps its lifted stars above 1.0, and a gradient model takes [0, 1]: it goes
+                        // in divided by its peak and comes back on its own scale, as the gradient step runs it (#2504).
+                        gradientCorrected = HoldRing(await gradientInput.ThroughModelRangeAsync(
+                            input => Require(gradientCorrector).EnhanceAsync(input, options, stepProgress, cancellationToken)), gradientInput);
+                        timings.Add(("gradient-correction", phaseSw.ElapsedMilliseconds, gradientCorrected.EstimateNoiseProfile()));
+
+                        // The background stage is the gradient AND the level: the gradient correction flattens each
+                        // channel about its own level and leaves the sky's tint, by design, so the sky is levelled here,
+                        // in the pixels, on every colour frame, where every later step and every program that opens the
+                        // result sees it (Image.WithBackgroundNeutralised). A white balance levels the stars, never the
+                        // sky; a sky already level takes a zero offset.
+                        if (gradientCorrected.ChannelCount >= 3)
+                        {
+                            phaseSw.Restart();
+                            var (neutralised, offsets) = gradientCorrected.WithBackgroundNeutralised();
+                            // A corrector that passed its input through returned the step's INPUT, which is the deblurred
+                            // plate or the caller's own source, and is not ours to release.
+                            if (!ReferenceEquals(gradientCorrected, gradientInput))
+                            {
+                                gradientCorrected.Release();
+                            }
+                            gradientCorrected = HoldRing(neutralised, gradientInput);
+                            timings.Add(($"background-neutralise({offsets[0]:E2},{offsets[1]:E2},{offsets[2]:E2})", phaseSw.ElapsedMilliseconds, default));
+                        }
+                        // Every step from here on reads the corrected plate in its place.
+                        if (deblurred is not null && !ReferenceEquals(gradientCorrected, deblurred))
+                        {
+                            deblurred.Release();
+                            deblurred = null;
+                        }
+                        break;
+                    }
+
+                    case RemoveStarsStep removeStars:
+                    {
+                        // Read from the corrected plate when GradientCorrectionStep
+                        // ran upstream; falls back to the original source otherwise.
+                        var starsInput = gradientCorrected ?? deblurred ?? source;
+                        // One choice of backend for the step (IStarRemover.ChooseFor), as image remove-stars makes it: the scene
+                        // goes to the remover that runs. One that reads catalogue planes (R16) is given the frame's scene from the
+                        // request's plate solution (#2722); every step so far kept the source's grid.
+                        var chosenRemover = Require(starRemover).ChooseFor(options);
+                        var removeOptions = await WithCatalogueAsync(chosenRemover, options, request.Wcs, starsInput.Width, starsInput.Height,
+                            cancellationToken);
+                        // Pixel split:
+                        //   Additive (default): the one star removal, image remove-stars' (the owner's choice,
+                        //     2026-11-26): on one scale, each galaxy's and nebula's core kept out of the stars
+                        //     (#1658), a giant star taken out by measurement before TianWen's own model
+                        //     (GiantStarRemoval), the holes that model digs filled (#2204), and the plate held at or
+                        //     under its input (#2433), so the stars are the input less the plate and never negative,
+                        //     but at a hole of the input's own, where the plate is held at the sky instead (#2701).
+                        //     Physically correct in linear-light photon space.
+                        //   Screen: StarsOnly = unscreen(Source, Starless).
+                        //     Matches the stretched-space identity NAFNet was
+                        //     trained against -- prefer when callers pass
+                        //     pre-stretched data or want to round-trip through
+                        //     the screen identity.
+                        if (removeStars.SplitMode == RecombineMode.Screen)
+                        {
+                            starless = HoldRing(await starsInput.ThroughModelRangeAsync(
+                                input => chosenRemover.EnhanceAsync(input, removeOptions, stepProgress, cancellationToken)), starsInput);
+                            starsOnly = starsInput.Unscreen(starless);
+                        }
+                        else
+                        {
+                            var split = new Workbench.RemoveStarsSettings();
+                            var (plates, stars, _, _, giants) = await NarrowbandCombination.SplitStarsAsync([starsInput], chosenRemover,
+                                split.RemoveGiants, split.ProtectCores ? ExtendedCoreMask.Options.Default : null, split.FillDigs, catalogStars: null,
+                                holdAtOrUnderPlane: !split.KeepOvershoot, removeOptions, standardErrors: null, stepProgress, cancellationToken);
+                            foreach (var giant in giants?[0] ?? [])
+                            {
+                                logger?.LogInformation("SharpenPipeline: giant star taken out by measurement {Giant}", giant.Describe());
+                            }
+                            starless = HoldRing(plates[0], starsInput);
+                            starsOnly = HoldRing(stars[0], starsInput);
+                        }
+                        linearStarlessNoise = starless.EstimateNoiseProfile();
+                        timings.Add(("remove-stars+split", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
+                        // gradientCorrected's only consumer was the star
+                        // remover + the split math above. Caller opts out of
+                        // keeping it via the GradientCorrected flag -- by
+                        // default (All) it's preserved for inspection.
+                        if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.GradientCorrected) && gradientCorrected is not null)
+                        {
+                            gradientCorrected.Release();
+                            gradientCorrected = null;
+                        }
+                        // deblurred fed the star remover + the split above; it's
+                        // an internal plate (never exposed on SharpenResult), so
+                        // release it unconditionally once consumed.
+                        if (deblurred is not null)
+                        {
+                            deblurred.Release();
+                            deblurred = null;
+                        }
+                        break;
+                    }
+
+                    case SharpenStarsStep sharpStep:
+                    {
+                        // Input is whatever the stars plate currently is -- raw
+                        // starsOnly normally, or an SCNR'd version if ScnrStarsStep
+                        // ran earlier in the same request.
+                        var inputPlate = Require(starsOnly);
+                        var raw = HoldRing(await Require(stellarSharpener).EnhanceAsync(inputPlate, options, stepProgress, cancellationToken), inputPlate);
+                        if (sharpStep.Blend < 1f)
+                        {
+                            sharpenedStars = inputPlate.Lerp(raw, sharpStep.Blend);
+                            raw.Release();
+                        }
+                        else
+                        {
+                            sharpenedStars = raw;
+                        }
+                        timings.Add(("sharpen-stars", phaseSw.ElapsedMilliseconds, sharpenedStars.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case DeconvolveStarlessStep deconvStep:
+                    {
+                        var inputPlate = Require(starless);
+                        var raw = HoldRing(await Require(nonStellarDeconvolver).EnhanceAsync(inputPlate, options, stepProgress, cancellationToken), inputPlate);
+                        if (deconvStep.Blend < 1f)
+                        {
+                            deconvolvedStarless = inputPlate.Lerp(raw, deconvStep.Blend);
+                            raw.Release();
+                        }
+                        else
+                        {
+                            deconvolvedStarless = raw;
+                        }
+                        linearStarlessNoise = deconvolvedStarless.EstimateNoiseProfile();
+                        timings.Add(("deconv-starless", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
+                        // starless is dead once deconv lands -- downstream
+                        // (denoise / recombine fallback) prefers deconv ->
+                        // denoised in the rolling-most-processed chain.
+                        if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.Starless) && starless is not null)
+                        {
+                            starless.Release();
+                            starless = null;
+                        }
+                        break;
+                    }
+
+                    case DenoiseStarlessStep denoiseStep:
+                    {
+                        // Denoise sees the most-processed starless: deconv
+                        // output if a DeconvolveStarlessStep ran earlier,
+                        // otherwise the raw starless plate.
+                        var inputPlate = deconvolvedStarless ?? Require(starless);
+                        // The one denoise, image denoise's (the owner's choice, 2026-11-26): the gated passes, on the
+                        // plate's own scale (a deblurred plate keeps its lifted light above 1.0).
+                        var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseStep.Variant,
+                            options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
+                        if (denoiseStep.Blend < 1f)
+                        {
+                            denoisedStarless = inputPlate.Lerp(raw, denoiseStep.Blend);
+                            raw.Release();
+                        }
+                        else
+                        {
+                            denoisedStarless = raw;
+                        }
+                        linearStarlessNoise = denoisedStarless.EstimateNoiseProfile();
+                        timings.Add(("denoise-starless", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
+                        // deconvolvedStarless is dead once denoise lands
+                        // (same rolling-most-processed argument); release if
+                        // the caller didn't flag it for retention.
+                        if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.DeconvolvedStarless) && deconvolvedStarless is not null)
+                        {
+                            deconvolvedStarless.Release();
+                            deconvolvedStarless = null;
+                        }
+                        // Likewise starless when denoise reads directly from
+                        // it (no deconv ran in between -- starless is now dead).
+                        if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.Starless) && starless is not null)
+                        {
+                            starless.Release();
+                            starless = null;
+                        }
+                        break;
+                    }
+
+                    case DenoiseFrameStep denoiseFrame:
+                    {
+                        // The whole-frame program's denoise, run when no star remover serves the input:
+                        // the most-processed WHOLE frame goes in and what comes out is the result, so it
+                        // is `final` directly, with nothing to recombine.
+                        var inputPlate = gradientCorrected ?? deblurred ?? source;
+                        // The one denoise, image denoise's gated passes, as the split program's starless denoise runs them,
+                        // each pass on the frame's own scale (a deblurred frame keeps its lifted stars above 1.0, #2504).
+                        var raw = HoldRing((await NarrowbandCombination.DenoisePassesAsync([inputPlate], Require(denoiser), denoiseFrame.Variant,
+                            options, stepProgress, logger, request.Coverage, cancellationToken))[0], inputPlate);
+                        if (denoiseFrame.Blend < 1f)
+                        {
+                            final = inputPlate.Lerp(raw, denoiseFrame.Blend);
+                            raw.Release();
+                        }
+                        else
+                        {
+                            final = raw;
+                        }
+                        linearStarlessNoise = final.EstimateNoiseProfile();
+                        timings.Add(("denoise-frame", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
+                        // The two plates it read from are consumed: the gradient-corrected one is kept
+                        // only when the caller asked for it, the deblurred one is always internal.
+                        if (!request.KeepIntermediates.HasFlag(SharpenIntermediates.GradientCorrected) && gradientCorrected is not null)
+                        {
+                            gradientCorrected.Release();
+                            gradientCorrected = null;
+                        }
+                        if (deblurred is not null)
+                        {
+                            deblurred.Release();
+                            deblurred = null;
+                        }
+                        break;
+                    }
+
+                    case BackgroundReduceStep bgStep:
+                    {
+                        // Pulls background luminosity down on the starless
+                        // plate via an S-curve. Auto-derives the histogram
+                        // peak when BackgroundPeak is null.
+                        var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var bgPeak = bgStep.BackgroundPeak ?? inputPlate.EstimateBackgroundPeak();
+                        var reduced = inputPlate.ReduceBackground(bgPeak, bgStep.Compression);
+                        if (denoisedStarless is not null) denoisedStarless.Release();
+                        denoisedStarless = reduced;
+                        timings.Add(("background-reduce", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case CompressHighlightsStep hiStep:
+                    {
+                        // Soft highlight roll-off on the starless plate. Knee
+                        // threshold below which curve is identity; above,
+                        // Reinhard-style compression. Auto-slotted into the
+                        // denoisedStarless lineage like the other starless
+                        // transforms.
+                        var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var compressed = inputPlate.CompressHighlights(hiStep.Knee, hiStep.Amount);
+                        if (denoisedStarless is not null) denoisedStarless.Release();
+                        denoisedStarless = compressed;
+                        timings.Add(("compress-highlights", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case ScnrStarsStep scnrStep:
+                    {
+                        // SCNR (Subtractive Chromatic Noise Reduction) on the
+                        // stellar plate only -- the starless plate keeps
+                        // legitimate green nebula signal (OIII / H-beta).
+                        // Mutates the most-processed stars plate in-place
+                        // (sharpened if present, else raw starsOnly).
+                        var inputPlate = sharpenedStars ?? Require(starsOnly);
+                        // ONLY ON BALANCED COLOUR, the one rule image scnr refuses by (Image.ScnrRefusal, where the
+                        // reason is written). A host that has a balance puts it in first (WhiteBalanceStep, or an input
+                        // already WBAPPLD); without one this step is skipped and says so. A plate already stretched for
+                        // display is the caller's (--dual-stretch).
+                        if (inputPlate.ChannelCount >= 3 && !starsStretched && Image.ScnrRefusal(source.ImageMeta) is { } notBalanced)
+                        {
+                            logger?.LogInformation("SharpenPipeline: SCNR skipped: {Why} (WhiteBalanceStep) to run it.", notBalanced);
+                            timings.Add(("scnr-stars (skipped: colour not balanced)", phaseSw.ElapsedMilliseconds, default));
+                            break;
+                        }
+                        var afterScnr = inputPlate.SubtractiveChromaticNoise(scnrStep.Mode, scnrStep.Amount);
+                        if (sharpenedStars is not null)
+                        {
+                            sharpenedStars.Release();
+                            sharpenedStars = afterScnr;
+                        }
+                        else
+                        {
+                            Require(starsOnly).Release();
+                            starsOnly = afterScnr;
+                        }
+                        // SCNR mutates the stars plate; report its noise to track G-channel drift.
+                        var scnrTracked = sharpenedStars ?? Require(starsOnly);
+                        timings.Add(("scnr-stars", phaseSw.ElapsedMilliseconds, scnrTracked.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case StretchStarsStep stretchStarsStep:
+                    {
+                        // Frank-style fixed-curve StarStretch on the most-
+                        // processed stars plate. The fixed curve is critical
+                        // here -- auto-targeted MtfStretch would push the
+                        // stars plate's near-zero median to the target and
+                        // saturate all bright peaks. In-place mutation
+                        // lineage matches SCNR.
+                        var inputPlate = sharpenedStars ?? Require(starsOnly);
+                        var stretched = inputPlate.StarStretch(stretchStarsStep.Amount);
+                        if (sharpenedStars is not null)
+                        {
+                            sharpenedStars.Release();
+                            sharpenedStars = stretched;
+                        }
+                        else
+                        {
+                            Require(starsOnly).Release();
+                            starsOnly = stretched;
+                        }
+                        var stretchTracked = sharpenedStars ?? Require(starsOnly);
+                        timings.Add(("stretch-stars", phaseSw.ElapsedMilliseconds, stretchTracked.EstimateNoiseProfile()));
+                        starsStretched = true;
+                        break;
+                    }
+
+                    case AsinhStretchStarsStep asinhStarsStep:
+                    {
+                        // Asinh stretch on the most-processed stars plate.
+                        // Chrominance-preserving by construction (all channels
+                        // share one luma-derived scale); the right curve when
+                        // star colour matters under heavy lift. Same in-place
+                        // mutation lineage as StretchStarsStep.
+                        var inputPlate = sharpenedStars ?? Require(starsOnly);
+                        var stretched = inputPlate.AsinhStretch(
+                            asinhStarsStep.Beta, asinhStarsStep.BlackPoint, asinhStarsStep.LumaWeights);
+                        if (sharpenedStars is not null)
+                        {
+                            sharpenedStars.Release();
+                            sharpenedStars = stretched;
+                        }
+                        else
+                        {
+                            Require(starsOnly).Release();
+                            starsOnly = stretched;
+                        }
+                        var stretchTracked = sharpenedStars ?? Require(starsOnly);
+                        timings.Add(($"asinh-stretch-stars(β={asinhStarsStep.Beta:F1},bp={asinhStarsStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, stretchTracked.EstimateNoiseProfile()));
+                        starsStretched = true;
+                        break;
+                    }
+
+                    case GhsStretchStarlessStep ghsStep:
+                    {
+                        // Generalised Hyperbolic Stretch on the most-processed
+                        // starless plate. Cranfield's reference implementation
+                        // (see docs/plans/ghs.md). All curve mechanics live in
+                        // ApplyGhsChain, shared with GhsStretchFinalStep.
+                        var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var (stretched, spLabel, convergenceLabel) = ApplyGhsChain(
+                            inputPlate,
+                            lnD: ghsStep.LnD, b: ghsStep.B, userSp: ghsStep.SP,
+                            lp: ghsStep.LP, hp: ghsStep.HP, passes: ghsStep.Passes,
+                            autoConverge: ghsStep.AutoConverge,
+                            autoTargetValue: ghsStep.AutoTargetValue, autoTarget: ghsStep.AutoTarget);
+                        if (denoisedStarless is not null) denoisedStarless.Release();
+                        denoisedStarless = stretched;
+                        timings.Add(($"ghs-stretch-starless(b{ghsStep.B:F1},{spLabel},hp{ghsStep.HP:F2},{ghsStep.Passes}x{convergenceLabel})", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case StretchStarlessStep stretchStarlessStep:
+                    {
+                        // MTF stretch on the most-processed starless plate
+                        // (denoised > deconvolved > raw). Slotted as a NEW
+                        // denoisedStarless entry so the rolling
+                        // "most-processed" chain remains valid downstream.
+                        var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var stretched = inputPlate.MtfStretch(stretchStarlessStep.TargetMedian, out _, out _);
+                        // Release whichever slot we're shadowing -- the
+                        // recombine fallback chain picks denoisedStarless
+                        // first regardless of how it got there.
+                        if (denoisedStarless is not null)
+                        {
+                            denoisedStarless.Release();
+                        }
+                        denoisedStarless = stretched;
+                        timings.Add(("stretch-starless", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case AsinhStretchStarlessStep asinhStarlessStep:
+                    {
+                        // Asinh stretch on the most-processed starless plate.
+                        // Same "slotted as denoisedStarless" pattern as the MTF
+                        // and GHS starless cases.
+                        var inputPlate = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var stretched = inputPlate.AsinhStretch(
+                            asinhStarlessStep.Beta, asinhStarlessStep.BlackPoint, asinhStarlessStep.LumaWeights);
+                        if (denoisedStarless is not null) denoisedStarless.Release();
+                        denoisedStarless = stretched;
+                        timings.Add(($"asinh-stretch-starless(β={asinhStarlessStep.Beta:F1},bp={asinhStarlessStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, denoisedStarless.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case RecombineStep recombineStep:
+                    {
+                        // Most-processed plate wins on each side:
+                        //   bg = denoised > deconvolved > raw starless
+                        //   fg = sharpened > raw starsOnly
+                        var bg = denoisedStarless ?? deconvolvedStarless ?? Require(starless);
+                        var fg = sharpenedStars ?? Require(starsOnly);
+                        // Additive is image add-stars' routine (NarrowbandCombination.WithStars), so a chain's add-stars and
+                        // the enhance's recombine are one sum.
+                        final = recombineStep.Mode == RecombineMode.Screen ? bg.Screen(fg) : NarrowbandCombination.WithStars(bg, fg);
+                        timings.Add(("recombine", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
+                        // Recombine may be followed by a post-recombine stretch
+                        // step (MtfStretchFinalStep / GhsStretchFinalStep); the
+                        // contributing per-plate slots stay around so an explicit
+                        // keep-intermediates flag honours them, but they get
+                        // released here on the no-keep path because the final
+                        // stretch only reads `final`.
+                        var keep = request.KeepIntermediates;
+                        if (!keep.HasFlag(SharpenIntermediates.GradientCorrected)   && gradientCorrected   is not null) { gradientCorrected.Release();   gradientCorrected   = null; }
+                        if (!keep.HasFlag(SharpenIntermediates.Starless)            && starless            is not null) { starless.Release();            starless            = null; }
+                        if (!keep.HasFlag(SharpenIntermediates.StarsOnly)           && starsOnly           is not null) { starsOnly.Release();           starsOnly           = null; }
+                        if (!keep.HasFlag(SharpenIntermediates.SharpenedStars)      && sharpenedStars      is not null) { sharpenedStars.Release();      sharpenedStars      = null; }
+                        if (!keep.HasFlag(SharpenIntermediates.DeconvolvedStarless) && deconvolvedStarless is not null) { deconvolvedStarless.Release(); deconvolvedStarless = null; }
+                        if (!keep.HasFlag(SharpenIntermediates.DenoisedStarless)    && denoisedStarless    is not null) { denoisedStarless.Release();    denoisedStarless    = null; }
+                        break;
+                    }
+
+                    case MtfStretchFinalStep mtfFinalStep:
+                    {
+                        // MTF stretch on the recombined `final` plate.
+                        // The non-split workflow's stretch step: validation
+                        // ensures this only fires after RecombineStep, so
+                        // `final` is populated.
+                        var input = Require(final ?? PromoteWholeFrame());
+                        var stretched = input.MtfStretch(mtfFinalStep.TargetMedian, out _, out _);
+                        input.Release();
+                        final = stretched;
+                        timings.Add(($"mtf-stretch-final(tm={mtfFinalStep.TargetMedian:F2})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case GhsStretchFinalStep ghsFinalStep:
+                    {
+                        // GHS chain on the recombined `final` plate. Reuses
+                        // ApplyGhsChain (single source of truth for per-channel
+                        // auto-converge + multi-pass + telemetry); validation
+                        // ensures `final` is populated.
+                        var input = Require(final ?? PromoteWholeFrame());
+                        var (stretched, spLabel, convergenceLabel) = ApplyGhsChain(
+                            input,
+                            lnD: ghsFinalStep.LnD, b: ghsFinalStep.B, userSp: ghsFinalStep.SP,
+                            lp: ghsFinalStep.LP, hp: ghsFinalStep.HP, passes: ghsFinalStep.Passes,
+                            autoConverge: ghsFinalStep.AutoConverge,
+                            autoTargetValue: ghsFinalStep.AutoTargetValue, autoTarget: ghsFinalStep.AutoTarget);
+                        input.Release();
+                        final = stretched;
+                        timings.Add(($"ghs-stretch-final(b{ghsFinalStep.B:F1},{spLabel},hp{ghsFinalStep.HP:F2},{ghsFinalStep.Passes}x{convergenceLabel})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    case AsinhStretchFinalStep asinhFinalStep:
+                    {
+                        // Asinh stretch on the recombined `final` plate. The
+                        // non-split-workflow asinh option. Validation ensures
+                        // `final` is populated.
+                        var input = Require(final ?? PromoteWholeFrame());
+                        var stretched = input.AsinhStretch(
+                            asinhFinalStep.Beta, asinhFinalStep.BlackPoint, asinhFinalStep.LumaWeights);
+                        input.Release();
+                        final = stretched;
+                        timings.Add(($"asinh-stretch-final(β={asinhFinalStep.Beta:F1},bp={asinhFinalStep.BlackPoint:F3})", phaseSw.ElapsedMilliseconds, final.EstimateNoiseProfile()));
+                        break;
+                    }
+
+                    default:
+                        // Defensive: validation catches unknown step types,
+                        // but if a new SharpenStep is added without a switch
+                        // arm we want a loud failure rather than a silent skip.
+                        throw new NotSupportedException(
+                            $"SharpenPipeline: unhandled step type {step.GetType().Name}.");
                 }
             }
         }

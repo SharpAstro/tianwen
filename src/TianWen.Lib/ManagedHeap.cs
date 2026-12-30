@@ -8,7 +8,7 @@ namespace TianWen.Lib;
 /// </summary>
 /// <remarks>
 /// <para>.NET collects old pictures only where the computer is short of memory, and keeps the room of those that it did collect for the next ones. That serves this program and not one that it starts: while a mosaic
-/// of 0.93 GB was enhanced, 8 pictures of that size were in use and the program held 33, 31 GB, and RC-Astro was refused the 1.9 GB that it asked for (2026-12-31).</para>
+/// of 0.93 GB was enhanced, the program held up to 33 pictures of that size, 31 GB, of which 9 were in use, and in two other runs RC-Astro was refused the memory that it asked for (2026-12-31).</para>
 /// <para>Only <see cref="GCCollectionMode.Aggressive"/> gives memory back. A program that held 579 MB for 160 MB of pictures held 578 after a forced collection, compacting or not, and 172 after this one, for which it
 /// stood still 31 ms.</para>
 /// </remarks>

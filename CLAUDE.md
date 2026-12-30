@@ -403,6 +403,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
 - RC-Astro is driven through its CLI's NDJSON protocol, never ORT; it gets its plate marked `TOP-DOWN`, and an answer that is upside
   down is refused (`RcAstroRowAgreement`). A vendor's weights are read where the vendor put them.
   **Never make a shipped capability depend on a script only a checkout can run.**
+- **Memory goes back to the system by `ManagedHeap` alone, before a program that needs much is started** (a forced collection keeps it), and a step of `SharpenPipeline` is a method of its own
+  that is begun from outside, or what it read is held to the end (`EnhanceMemoryTests`; `stacking-render-pipeline.md`, "The memory of an enhance").
 - **Mono colour composition:** each step is one verb on one routine; `image combine` is `ColourComposition.RunAsync`
   calling those routines and nothing between. A step writes on its input's scale. Stars are never denoised.
 - **Classical background extraction** (`ClassicalBackgroundExtractor`, chosen by `GradientBackend`): thresholds are in

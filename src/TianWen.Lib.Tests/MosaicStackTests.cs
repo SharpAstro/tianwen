@@ -9,6 +9,7 @@ using CommunityToolkit.HighPerformance;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -329,6 +330,9 @@ public class MosaicStackTests(ITestOutputHelper output)
         private const double Ra = 8.58, Dec = -45.2;
         private const double Sigma = 1.15;
         private const double Around = 6.0;
+        private const float Latitude = -37.8f, Longitude = 145.0f;
+
+        private static readonly DateTimeOffset Evening = new(2026, 3, 14, 11, 0, 0, TimeSpan.Zero);
 
         private readonly LensCamera _camera = new(focalLength: 60.0, bend: 0.002, Side);
         private readonly SensorType _sensor;
@@ -390,6 +394,24 @@ public class MosaicStackTests(ITestOutputHelper output)
 
         /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian; not <paramref name="dithered"/>, all alike.</summary>
         public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null, bool dithered = true)
+            => Take(folder, name, at, count, transparency, background, saysWhere, night, dithered, comet: null);
+
+        /// <summary>Photos of one field, taken from a place that they state, in which a comet passes: a round coma that no star comes near in size, 60 px an hour. Its track goes from ten minutes before the first to ten after the last.</summary>
+        public CometTrack TakeWithAComet(string folder, int count)
+        {
+            var from = Evening.AddMinutes(2 * _taken);
+            (double Ra, double Dec) Comet(DateTimeOffset at)
+            {
+                var moved = (at - from).TotalHours * 60;
+                return _plane.PixelToSky((40 + (0.8 * moved)) * _camera.DegreesPerPixel, (25 + (0.6 * moved)) * _camera.DegreesPerPixel).ShouldNotBeNull();
+            }
+
+            Take(folder, "Comet", (0, 0), count, transparency: 1.0, background: 450, saysWhere: true, night: null, dithered: true, Comet);
+            var samples = Enumerable.Range(-2, (2 * count / 5) + 5).Select(i => from.AddMinutes(5 * i)).Select(at => (At: at, Where: Comet(at)));
+            return new CometTrack(CometTrack.CurrentSchemaVersion, CometTrack.Horizons, "Drawn", Latitude, Longitude, 0, [.. samples.Select(static s => new EphemerisSample(s.At, s.Where.Ra * 15, s.Where.Dec))]);
+        }
+
+        private void Take(string folder, string name, (double X, double Y) at, int count, double transparency, double background, bool saysWhere, Night? night, bool dithered, Func<DateTimeOffset, (double Ra, double Dec)>? comet)
         {
             var side = Side * _camera.DegreesPerPixel;
             for (var i = 0; i < count; i++)
@@ -397,15 +419,19 @@ public class MosaicStackTests(ITestOutputHelper output)
                 var by = dithered ? 1 : 0;
                 var pointed = _plane.PixelToSky(side * (at.X + (by * Off(0.015))), side * (at.Y + (by * Off(0.015)))).ShouldNotBeNull();
                 var light = _camera.Pointed(pointed.RA, pointed.Dec, (i % 3 == 2 ? Math.PI : 0) + (by * Off(0.01)), mirrored: false);
-                var meta = MetaOf((night?.At ?? new DateTimeOffset(2026, 3, 14, 11, 0, 0, TimeSpan.Zero)).AddMinutes(2 * _taken), night) with
+                var meta = MetaOf((night?.At ?? Evening).AddMinutes(2 * _taken), night) with
                 {
                     ObjectName = name, FrameType = FrameType.Light, TargetRA = saysWhere ? pointed.RA : double.NaN, TargetDec = saysWhere ? pointed.Dec : double.NaN,
                 };
-                Write(Draw(light, transparency * (night?.Starlight ?? 1), night?.Sky ?? background, night), meta, folder, $"light_{_taken++:D3}.fits");
+                if (comet is not null)
+                {
+                    meta = meta with { Latitude = Latitude, Longitude = Longitude };
+                }
+                Write(Draw(light, transparency * (night?.Starlight ?? 1), night?.Sky ?? background, night, comet?.Invoke(meta.ExposureStartTime + (meta.ExposureDuration / 2))), meta, folder, $"light_{_taken++:D3}.fits");
             }
         }
 
-        private float[,] Draw(WCS light, double transparency, double background, Night? night)
+        private float[,] Draw(WCS light, double transparency, double background, Night? night, (double Ra, double Dec)? comet)
         {
             var plane = new float[Side, Side];
             plane.AsSpan2D().Fill((float)background);
@@ -421,6 +447,17 @@ public class MosaicStackTests(ITestOutputHelper output)
                     for (var x = Math.Max(0, (int)at.X - 6); x <= Math.Min(Side - 1, (int)at.X + 7); x++)
                     {
                         plane[y, x] += (float)(peak * Math.Exp(-(((x - at.X) * (x - at.X)) + ((y - at.Y) * (y - at.Y))) / (2 * Sigma * Sigma)));
+                    }
+                }
+            }
+            if (comet is { } body && _camera.Drawn(light, body.Ra, body.Dec) is { } middle)
+            {
+                const double Coma = 6;
+                for (var y = Math.Max(0, (int)middle.Y - 30); y <= Math.Min(Side - 1, (int)middle.Y + 30); y++)
+                {
+                    for (var x = Math.Max(0, (int)middle.X - 30); x <= Math.Min(Side - 1, (int)middle.X + 30); x++)
+                    {
+                        plane[y, x] += (float)(3000 * Math.Exp(-(((x - middle.X) * (x - middle.X)) + ((y - middle.Y) * (y - middle.Y))) / (2 * Coma * Coma)));
                     }
                 }
             }

@@ -4,6 +4,7 @@ using System.CommandLine;
 using System.Linq;
 using TianWen.Lib.Geometry;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -319,7 +320,7 @@ public class StackEnhanceTests(ITestOutputHelper output) : IDisposable
 
     /// <summary>
     /// <c>tianwen stack --enhance</c> that could not enhance says so in its last lines, with what to do, and its exit code says it too. It ended in "done" and in success, and why there was no enhanced picture stood in the
-    /// log alone, an hour of lines further up.
+    /// log alone.
     /// </summary>
     [Theory(Timeout = 120_000)]
     [InlineData(true)]
@@ -352,9 +353,54 @@ public class StackEnhanceTests(ITestOutputHelper output) : IDisposable
             return;
         }
         last.Length.ShouldBe(2);
-        last[0].ShouldStartWith("error: [stack] ");
-        last[0].ShouldEndWith("NOT ENHANCED: " + BreakingEnhancer.Says);
         var master = Directory.GetFiles(workspace.OutputDir, "master_*.fits").Where(static path => !path.Contains("_autocrop")).ShouldHaveSingleItem();
+        last[0].ShouldBe($"error: [stack] NOT ENHANCED: {Path.GetFileName(master)}: {BreakingEnhancer.Says}");
         last[1].ShouldEndWith($"tianwen image sharpen \"{master}\"");
+    }
+
+    /// <summary>A comet's run writes three pictures and enhances each: the one on the comet, the one on the stars and the finished one made of both. Every one that is missing is named, the finished one above all.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task EachOfACometsPicturesThatCouldNotBeEnhancedIsNamed()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        var sky = await MosaicStackTests.DrawnSky.OfAsync(SensorType.Monochrome, ct);
+        var options = new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, Enhance: true, RenderOutputs: MasterRenderOutputs.None)
+        {
+            CometTrack = sky.TakeWithAComet(workspace.LightsDir, count: 6),
+            SolveMaster = false,
+        };
+        var logger = new RecordingLogger();
+
+        GroupResult? group = null;
+        await foreach (var result in new StackingPipeline(options, logger, sky.Catalogue, sharpenPipeline: new SharpenPipeline(denoiser: new BreakingEnhancer()), starRemover: new LevelSky()).RunAsync(ct))
+        {
+            group = result;
+        }
+
+        foreach (var (_, message) in logger.Entries)
+        {
+            output.WriteLine(message);
+        }
+        var stacked = group.ShouldNotBeNull();
+        string[] pictures = [stacked.MasterFitsPath.ShouldNotBeNull(), stacked.StarLayerFitsPath.ShouldNotBeNull(), stacked.CompositeFitsPath.ShouldNotBeNull()];
+        stacked.NotEnhanced.ShouldBe(pictures.Select(static path => new NotEnhancedMaster(path, BreakingEnhancer.Says)));
+    }
+
+    /// <summary>Takes everything off a picture but its sky: on one that is stacked on a comet, where every star is a streak, the comet too.</summary>
+    private sealed class LevelSky : IStarRemover
+    {
+        public string Name => "Test/LevelSky";
+
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default)
+        {
+            var planes = new float[input.ChannelCount][,];
+            for (var c = 0; c < planes.Length; c++)
+            {
+                planes[c] = new float[input.Height, input.Width];
+                MemoryMarshal.CreateSpan(ref planes[c][0, 0], planes[c].Length).Fill(StackingPipeline.SkyMedian(input, c));
+            }
+            return Task.FromResult(new Image(planes, input.BitDepth, input.MaxValue, input.MinValue, input.Pedestal, input.ImageMeta));
+        }
     }
 }

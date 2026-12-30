@@ -498,7 +498,7 @@ first step), then the deblur, the gradient correction, star removal and denoise,
 
 ```mermaid
 flowchart TD
-    In([EnhanceAndWriteAsync]) --> GC[GC.Collect compacting<br/>reclaim integration heap<br/>avoid GPU TDR on iGPU]
+    In([EnhanceAndWriteAsync]) --> GC[ManagedHeap.GiveBack<br/>the integration heap goes back to the system<br/>avoid GPU TDR on iGPU]
     GC --> Wb["ONE white balance on the LINEAR master<br/>(SolveWhiteBalanceAsync, or the inherited triple)<br/>a broadband SPCC fit -> WhiteBalanceStep heads the program<br/>anything else stays a display multiplier"]
     Wb --> Steps{"SharpenPipeline.CanonicalProgram:<br/>which roles SERVE this master?"}
 
@@ -522,6 +522,43 @@ StarsAndStarlessLineage` keeps the stars-only + denoised-starless plates from th
 SAME `ProcessAsync`. No second enhance runs. Without a star remover the program is
 whole-frame and has no lineage to keep, so the plates are skipped with a warning naming
 why, and the enhanced master is still written.
+
+### The memory of an enhance (2026-12-31)
+
+RC-Astro is a program of its own and takes about five times the picture for itself, out of what this one leaves. A mosaic of 77 megapixels in three colours, 0.93 GB as numbers, was too much for a computer
+with 64 GB: twice, once at the end of its stack and once by `tianwen image sharpen`, OpenCV inside of StarXTerminator was refused the 0.93 and 1.86 GB that it asked for. A third run got through, and was watched:
+TianWen held 20 GB when the star remover was called and 31 before the denoiser, 22 and 33 such pictures, of which 6 to 9 were in use by the count below; 0.3 GB were left for all other programs. And when the
+stacker began to enhance, 15.9 GB were still in use: by their size the stacks of the mosaic's 20 parts make 9.4 of them, the mosaic with its maps 3.4, and a second copy of its master and errors, on the scale
+that they were combined on, 1.9.
+
+- **What is no longer used is given back before another program starts** (`ManagedHeap`). .NET keeps the room of what it collected for the program's own next pictures, after a forced collection too; only
+  `GCCollectionMode.Aggressive` hands it to the system. A test that lets go of a picture of 128 MB holds 139 MB before, 139 after a forced collection and 10 after this one
+  (`WhatIsNoLongerUsedGoesBackToTheSystem`). `RcAstroCli` asks for it where at least 2 GB were made since the last time (`GiveBackForAnother`): a program that is started once for every light does not stand
+  still for each.
+- **How much is free is known from the last collection**: `MemoryBudget` reads what that found when it began. So a small one follows the large one, or the next question, such as whether a mosaic's panels fit,
+  is answered with the memory that has just been given back still taken.
+- **A step of `SharpenPipeline` is a method of its own, and is begun from outside of the last one's end.** A local that lives across an `await` is a field of its method and stays until that returns, whatever was
+  released. And what waits for a step runs on inside of that step's end, on the same stack, where all that the step read still counts as used. Hence the local function and the `Task.Yield` after it
+  (`AStepLetsGoOfThePicturesThatItRead`).
+- **The panels go before the mosaic is written** (`JoinedAsync`), **and a layer is brought to the scale it is written in before it is handed on** (`MasterPostProcessor.OnUnitScale`), or it lies in memory twice
+  (`AMosaicsPanelsAreLetGoBeforeItIsEnhanced`).
+
+Counted with stand-ins for the programs, in pictures of the size of the one that is enhanced:
+
+| When this is called | In use, before | In use, now | Held, before | Held, now |
+|---|---|---|---|---|
+| the deblur | 3.3 | 3.3 | 6.0 | 3.9 |
+| the gradient correction | 3.3 | 3.3 | 8.0 | 3.9 |
+| the star remover | 6.3 | 4.3 | 13.1 | 4.9 |
+| the denoiser | 7.7 | 5.3 | 16.5 | 5.9 |
+| the denoiser, a second time | 8.8 | 6.4 | 16.6 | 7.0 |
+
+What was held before is a laptop's with 16 GB, where .NET collects early. The computer with 64 GB held 22 pictures at the star remover and 33 at the denoiser. On the laptop giving
+back took 8 to 41 ms a time, with pictures of 48 MB.
+
+**A run whose enhance failed says so last, and fails.** The master is written before the enhance and is whole, so the stack goes on; until now only the log said that something was missing.
+`GroupResult.NotEnhanced` names every such master and the reason, for a comet's run writes and enhances three, and `tianwen stack` ends with them, with the command that enhances each by itself, and with exit code 1.
+That the computer had too little memory is said in plain words before what the library said (`RcAstroCli.FailureOf`). A preview that cannot be written once the enhanced master is on the disk is no failed enhance.
 
 ---
 
