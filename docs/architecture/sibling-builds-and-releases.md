@@ -211,7 +211,8 @@ of one commit on an i7-10700, with 4 threads and no graphics card, in seconds of
 | `image flatten --backend Classical`, two runs | 2.5, 2.6 | 3.2, 2.4 | 2.7, 2.4 |
 
 (The SSE4.2 program was also compiled with `OptimizationPreference=Speed`, which by itself brought nothing: 648 seconds for the first line.)
-Every picture is the same to the bit in all three, but for the demosaiced stack made with AVX2, whose last digits differ.
+The stacks, the planet, the demosaiced photos and the flattened one were compared: with SSE4.2 every one is the same to the bit as before. With AVX2 the last digits of
+both stacks differ.
 
 **Why there is no second download for AVX2.** It is on top only where the AHD demosaic runs, by a seventh. That demosaic asks for fused multiply-adds, which
 are one instruction with AVX2 and a function call each without it, whatever else the processor has (14 ns instead of 0.3); written without them it does not
