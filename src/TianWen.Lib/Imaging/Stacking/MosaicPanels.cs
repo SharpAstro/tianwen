@@ -46,8 +46,9 @@ internal static class MosaicPanels
     /// <param name="Panels">In the order in which they were found.</param>
     /// <param name="Centre">The number of the middle one; -1 where there are no panels at all.</param>
     /// <param name="TooFewStars">The lights that have too few stars to be placed.</param>
+    /// <param name="StarsTwice">The lights that show their stars twice, since the telescope moved while they were exposed (<see cref="FrameRegistration.TwiceBy"/>).</param>
     /// <param name="Matches">How many times two lights' stars were held against each other.</param>
-    internal sealed record Layout(ImmutableArray<Panel> Panels, int Centre, ImmutableArray<int> TooFewStars, int Matches)
+    internal sealed record Layout(ImmutableArray<Panel> Panels, int Centre, ImmutableArray<int> TooFewStars, ImmutableArray<int> StarsTwice, int Matches)
     {
         /// <summary>
         /// The same panels, each lying on the light with the highest <paramref name="score"/> instead of the one that came first, which a night often begins badly with: the others' places, and the
@@ -116,6 +117,7 @@ internal static class MosaicPanels
     {
         var found = new List<Found>();
         var tooFew = ImmutableArray.CreateBuilder<int>();
+        var twice = ImmutableArray.CreateBuilder<int>();
         var matches = 0;
         try
         {
@@ -144,6 +146,12 @@ internal static class MosaicPanels
                         mine = panel;
                     }
                 }
+                if (mine < 0 && FrameRegistration.TwiceBy(stars) is not null)
+                {
+                    // It would be a panel of its own, for none is like it.
+                    twice.Add(i);
+                    continue;
+                }
                 if (mine < 0)
                 {
                     mine = found.Count;
@@ -169,7 +177,7 @@ internal static class MosaicPanels
                 }
                 last = mine;
             }
-            return new Layout(Arrange(found, out var centre), centre, tooFew.ToImmutable(), matches);
+            return new Layout(Arrange(found, out var centre), centre, tooFew.ToImmutable(), twice.ToImmutable(), matches);
         }
         finally
         {

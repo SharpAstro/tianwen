@@ -1193,17 +1193,9 @@ public sealed partial class StackingPipeline(
             }
             reference = frameCandidates[mosaic.Panels[mosaic.Middle].Best].Frame;
         }
-        if (reference is null)
+        if (reference is null && FrameRegistration.TryPickReference(frameCandidates.Where(c => !IsHandOut(c.Frame)), static c => c.Score, static c => c.Stars, out var picked))
         {
-            var bestScore = float.NegativeInfinity;
-            foreach (var c in frameCandidates)
-            {
-                if (IsHandOut(c.Frame))
-                {
-                    continue;
-                }
-                if (c.Score > bestScore) { bestScore = c.Score; reference = c.Frame; }
-            }
+            reference = picked.Frame;
         }
         if (reference is null)
         {
@@ -1432,6 +1424,10 @@ public sealed partial class StackingPipeline(
                     case RegisterLoop.SkipCause.TooFewStars:
                         logger.LogInformation("  [{Name}] stars={Stars} -> SKIP (too few stars)",
                             name, candidate.Stars.Count);
+                        break;
+                    case RegisterLoop.SkipCause.NoQuadFit when attempt.TwiceBy is { } apart:
+                        logger.LogInformation("  [{Name}] stars={Stars} -> SKIP (it shows its stars twice, {Off:F0} px apart: the telescope moved while it was exposed)",
+                            name, candidate.Stars.Count, apart.Length());
                         break;
                     case RegisterLoop.SkipCause.NoQuadFit:
                         logger.LogInformation(

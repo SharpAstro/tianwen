@@ -93,6 +93,10 @@ public sealed partial class StackingPipeline
         var groups = layout.Groups();
         logger.LogInformation("  [mosaic] {Lights} lights show {Panels} panels, found by {Matches} matches in {ElapsedMs} ms; {TooFew} have too few stars", lights.Count, panels.Length, layout.Matches,
             (long)Stopwatch.GetElapsedTime(start).TotalMilliseconds, layout.TooFewStars.Length);
+        foreach (var light in layout.StarsTwice)
+        {
+            logger.LogInformation("  [mosaic] {File} is left out: it shows its stars twice, the telescope moved while it was exposed", Path.GetFileName(lights[light].Frame.Path));
+        }
         for (var p = 0; p < panels.Length; p++)
         {
             logger.LogInformation("  [mosaic] panel {Panel}{Middle}: {Count} lights of {Name}, placed by {Best}; it touches {Touching}", p + 1, p == layout.Centre ? " (the middle one)" : "",

@@ -619,25 +619,18 @@ public static class SessionRegistrar
         var survivors = gate.Kept;
 
         // 3. Reference pick: composite PSF-quality score over the RETAINED metrics (no reload,
-        //    no re-detection). Same formula as StackingPipeline -- most stars, penalised by broad
+        //    no re-detection). Same pick as StackingPipeline -- most stars, penalised by broad
         //    PSF (HFD) and elongation (ellipticity). Rewards sharp-round-many simultaneously.
-        var reference = survivors[0];
-        var bestScore = float.NegativeInfinity;
-        foreach (var f in survivors)
+        if (!FrameRegistration.TryPickReference(survivors, static f => FrameRegistration.ReferenceScore(f.Metrics), static f => f.Stars, out var reference))
         {
-            var score = FrameRegistration.ReferenceScore(f.Metrics);
-            if (score > bestScore)
-            {
-                bestScore = score;
-                reference = f;
-            }
+            reference = survivors[0];
         }
         var refW = reference.Frame.Width;
         var refH = reference.Frame.Height;
         logger?.LogInformation(
             "  [{Session}] reference {File} (stars={Stars} hfd={Hfd:F2} ecc={Ecc:F3} score={Score:F1})",
             session.Id, Path.GetFileName(reference.Frame.Path),
-            reference.Metrics.StarCount, reference.Metrics.MedianHfd, reference.Metrics.MedianEllipticity, bestScore);
+            reference.Metrics.StarCount, reference.Metrics.MedianHfd, reference.Metrics.MedianEllipticity, FrameRegistration.ReferenceScore(reference.Metrics));
 
         // 4. Register each survivor against the reference from the RETAINED star lists, through the
         //    shared RegisterLoop -- the SAME loop body StackingPipeline runs (min-stars floor ->
@@ -689,6 +682,11 @@ public static class SessionRegistrar
                 {
                     logger?.LogInformation("  [{Session}] {File} stars={Stars} -> skip (it shares {InCommon:F0} % of its picture with the reference, under the {Least:F0} % a stack takes)",
                         session.Id, Path.GetFileName(f.Frame.Path), f.Stars.Count, 100f * attempt.InCommon, 100f * FrameRegistration.LeastInCommon);
+                }
+                else if (attempt.TwiceBy is { } apart)
+                {
+                    logger?.LogInformation("  [{Session}] {File} stars={Stars} -> skip (it shows its stars twice, {Off:F0} px apart: the telescope moved while it was exposed)",
+                        session.Id, Path.GetFileName(f.Frame.Path), f.Stars.Count, apart.Length());
                 }
                 else
                 {

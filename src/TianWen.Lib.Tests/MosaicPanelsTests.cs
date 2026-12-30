@@ -182,6 +182,24 @@ public class MosaicPanelsTests
         layout.Panels.Sum(static panel => panel.Lights.Length).ShouldBe(15);
     }
 
+    /// <summary>A light that shows its stars twice is like no other one, and would be a panel of its own.</summary>
+    [Fact]
+    public async Task ALightThatShowsItsStarsTwiceIsNoPanel()
+    {
+        var night = new Night(seed: 9, Strip);
+        night.Take(3, panelAfterPanel: true);
+        foreach (var at in (int[])[0, 8])
+        {
+            night.Lights.Insert(at, new MosaicPanels.Light(FrameThatShowsItsStarsTwiceTests.Twice(night.Lights[at].Stars, new Vector2(2.4f, -2.6f))));
+        }
+
+        var layout = await night.FindAsync();
+
+        layout.StarsTwice.ShouldBe([0, 8]);
+        layout.Panels.Length.ShouldBe(Strip.Length);
+        layout.Panels.Sum(static panel => panel.Lights.Length).ShouldBe(15);
+    }
+
     [Fact]
     public async Task WithoutLightsThereIsNothing()
     {
