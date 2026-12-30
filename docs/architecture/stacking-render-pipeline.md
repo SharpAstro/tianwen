@@ -980,7 +980,8 @@ each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with t
 
 **Several frames are prepared at once, and each of their steps is done once** (2026-12-30). Since the deposit runs on all cores, what comes before it
 is most of a drizzle's time: a frame is loaded and calibrated, and its colours' medians and its own sky are read off it. `DrizzleStrategy` does that for several
-frames side by side (`SideBySide`, as many as `LightsAtOnce` says) and deposits them one after the other in the stack's order, so every cell's sums are
+frames side by side (`SideBySide`, as many as `LightsAtOnce` says but never fewer than two, so that one is prepared while another deposits, also on a
+small computer) and deposits them one after the other in the stack's order, so every cell's sums are
 formed as they are with one frame at a time, to the bit. What it rests on:
 
 - **A producer loads a frame by its number and looks at no other** (`IntegrationJob.RawBayerFrameAt`, a stream until then).

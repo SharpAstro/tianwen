@@ -134,6 +134,11 @@ more, since it places no photo. `--centroid-debayer` has changed nothing for a l
 of 9 megapixels are measured in 56 seconds instead of 100. A smaller computer, or one that is short of memory, takes fewer at once, and the log says how many. A
 drizzled stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
 
+**Drizzled photos are combined in less time** (#3046). Before a photo is added to the stack it is loaded and calibrated, and its brightness and its own sky are
+read. That went one photo after another, and some of it twice. Several photos are prepared at the same time now, each step is done once, and the sky, the slowest of
+them, takes about half as long to read. Every pixel comes out as before: in a stack of 80 real photos the picture, its maps and the calibration frames are the same in
+all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number.
+
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
 another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
 from the lights. Finished darks, dark flats, flats and bias frames of another program, Astro Pixel Processor's for example, are taken beside the raw ones. Lights are

@@ -369,7 +369,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // What puts a frame's photosites on the stack's level, its sky with it: found in the first pass, and the second one's too.
         var levels = new OntoTheLevel[n];
         // The targets' planes are in memory by now, so what is free is what the frames under way may take. The canvas stands for a frame here: it is never the smaller by much.
-        var atOnce = job.FramesAtOnce ?? StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        var atOnce = job.FramesAtOnce ?? FramesAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
         int[] stream = [.. Enumerable.Range(0, n)];
         await foreach (var read in SideBySide.SelectAsync(stream, atOnce, ReadAsync, ct))
         {
@@ -494,6 +494,13 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             return meta.SensorType.GetBayerPatternMatrix(meta.BayerOffsetX, meta.BayerOffsetY);
         }
     }
+
+    /// <summary>
+    /// How many frames are under way at once: as many as <see cref="StackingPipeline.LightsAtOnce"/> says, but never fewer than two, the one depositing and the one prepared
+    /// behind it. <see cref="SideBySide"/> starts the next item only when it is asked, so with one nothing would be loaded while a frame deposits.
+    /// </summary>
+    internal static int FramesAtOnce(int width, int height, int processors, long freeBytes)
+        => Math.Max(2, StackingPipeline.LightsAtOnce(width, height, processors, freeBytes));
 
     /// <summary>One frame of the first pass, and what was read off it before it is deposited: its colours' <paramref name="Whole"/> level, and its blocks' <paramref name="Sky"/> (null
     /// where the frames are not levelled place by place).</summary>

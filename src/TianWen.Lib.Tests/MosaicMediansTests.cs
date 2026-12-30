@@ -17,6 +17,9 @@ public class MosaicMediansTests
         { "sky", 640, 480 }, { "sky", 203, 157 }, { "sky", 6, 4 }, { "sky", 7, 5 }, { "sky", 2, 2 }, { "sky", 9, 1 }, { "sky", 1, 9 }, { "sky", 1, 1 },
         { "stars and gaps", 640, 480 }, { "infinities", 203, 157 }, { "around zero", 203, 157 }, { "tiny", 203, 157 },
         { "one value", 203, 157 }, { "two values", 640, 480 }, { "far apart", 640, 480 }, { "gaps alone", 203, 157 },
+        // The middle of a colour is infinite: its bin reaches into the NaNs.
+        { "mostly plus infinity", 203, 157 }, { "mostly minus infinity", 203, 157 }, { "half plus infinity", 640, 480 }, { "half minus infinity", 640, 480 },
+        { "both infinities", 640, 480 },
     };
 
     [Theory]
@@ -58,6 +61,11 @@ public class MosaicMediansTests
             // Exactly half and half of each colour, so the two in the middle are not in one bin.
             "far apart" => i / 2 % 2 == 0 ? -100f + (i % 7) : 900f + (i % 7),
             "gaps alone" => float.NaN,
+            "mostly plus infinity" => random.Next(3) == 0 ? sky : float.PositiveInfinity,
+            "mostly minus infinity" => random.Next(3) == 0 ? sky : float.NegativeInfinity,
+            "half plus infinity" => i / 2 % 2 == 0 ? sky : float.PositiveInfinity,
+            "half minus infinity" => i / 2 % 2 == 0 ? float.NegativeInfinity : sky,
+            "both infinities" => i / 2 % 2 == 0 ? float.NegativeInfinity : float.PositiveInfinity,
             _ => sky,
         };
     }
