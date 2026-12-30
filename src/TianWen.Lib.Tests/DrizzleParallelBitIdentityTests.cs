@@ -69,7 +69,7 @@ public class DrizzleParallelBitIdentityTests
         return ((int)maxX - 3, (int)maxY - 3);
     }
 
-    private static Image Frame(int seed)
+    private static Image Frame(int seed, int bayerX = 0, int bayerY = 0)
     {
         var rng = new Random(seed);
         var plane = new float[H, W];
@@ -88,7 +88,7 @@ public class DrizzleParallelBitIdentityTests
         plane[10, 10] = float.NaN;
         plane[H - 1, W - 1] = float.NaN;
         plane[77, 3] = float.NaN;
-        var meta = new ImageMeta { Instrument = "synth-drizzle-bits", SensorType = SensorType.RGGB };
+        var meta = new ImageMeta { Instrument = "synth-drizzle-bits", SensorType = SensorType.RGGB, BayerOffsetX = bayerX, BayerOffsetY = bayerY };
         return new Image([plane], BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f, imageMeta: meta);
     }
 
@@ -154,7 +154,7 @@ public class DrizzleParallelBitIdentityTests
         var mask = Mask();
         var serialMoments = new DrizzleMoments(3, ch, cw);
         var parallelMoments = new DrizzleMoments(3, ch, cw);
-        var frames = Enumerable.Range(0, Frames).Select(Frame).ToArray();
+        var frames = Enumerable.Range(0, Frames).Select(static f => Frame(f)).ToArray();
         for (var f = 0; f < Frames; f++)
         {
             DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, serialMoments,
@@ -247,6 +247,122 @@ public class DrizzleParallelBitIdentityTests
         ShouldBeBitIdentical(flux, expected, "divided flux");
     }
 
+    /// <summary>
+    /// A frame that is put on the stack's level, and has its own sky taken off, WHILE it is deposited gives the sums of one that was levelled in a plane of its own before. The planes the
+    /// strategy used to write first are gone, and nothing else may be: the tiled drizzle still writes them, and the two have to agree.
+    /// </summary>
+    [Theory]
+    [InlineData("shift", true, 0, 0)]
+    [InlineData("rotation", true, 1, 0)]
+    [InlineData("flip", false, 0, 1)]
+    [InlineData("double", false, 1, 1)]
+    public void AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore(string transform, bool normalised, int bayerX, int bayerY)
+    {
+        const float Target = 0.5f;
+        var (cw, ch) = CanvasFor(transform, 3);
+        var mask = Mask();
+        // Each colour off from green by another way, so a level or a sky taken at the wrong place shows.
+        var shifts = new ChannelShifts(new Vector2(0.31f, -0.22f), Vector2.Zero, new Vector2(-0.27f, 0.18f));
+        var clip = new DrizzleClip(3f, 5f);
+        var (before, now) = (new DrizzleMoments(3, ch, cw), new DrizzleMoments(3, ch, cw));
+        var (steepBefore, steepNow) = (new LocalSky.SteepBlocks(), new LocalSky.SteepBlocks());
+        var levelled = new List<Image>();
+        var levels = new List<OntoTheLevel>();
+        Normalizer.CfaNormalizationStats? reference = null;
+        for (var f = 0; f < 3; f++)
+        {
+            var raw = Frame(f, bayerX, bayerY);
+            var t = TransformFor(transform, f);
+            var pattern = SensorType.RGGB.GetBayerPatternMatrix(bayerX, bayerY);
+            var stats = Normalizer.ComputeCfaStats(raw);
+            reference ??= Normalizer.ComputeCfaStats(Frame(7, bayerX, bayerY));
+
+            var plane = normalised ? Normalizer.ApplyCfa(raw, stats, Target) : Normalizer.OffsetCfaToReference(raw, stats, reference);
+            levelled.Add(LocalSky.Measure(plane, pattern, t, shifts, cw, ch, steepBefore).TakeOffInPlace(plane));
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(levelled[f], t, pattern, HalfP, before, cw, ch, mask, true, shifts);
+
+            var whole = normalised ? CfaLevel.Normalised(stats, Target, pattern) : CfaLevel.OnReference(stats, reference, pattern);
+            levels.Add(new OntoTheLevel(whole, LocalSky.Of(LocalSky.Read(raw, whole, pattern, t, shifts, cw, ch), steepNow)));
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(raw, levels[f], t, pattern, HalfP, now, cw, ch, mask, true, shifts);
+        }
+        ShouldBeBitIdentical(now.Sum, before.Sum, "sum");
+        ShouldBeBitIdentical(now.Weight, before.Weight, "weight");
+        ShouldBeBitIdentical(now.Squares, before.Squares, "squares");
+
+        before.ComputeSlope();
+        now.ComputeSlope();
+        var (flux, weight, fluxNow, weightNow) = (Planes(ch, cw), Planes(ch, cw), Planes(ch, cw), Planes(ch, cw));
+        var (plain, plainWeight, plainNow, plainWeightNow) = (Planes(ch, cw), Planes(ch, cw), Planes(ch, cw), Planes(ch, cw));
+        for (var f = 0; f < 3; f++)
+        {
+            var raw = Frame(f, bayerX, bayerY);
+            var t = TransformFor(transform, f);
+            var pattern = SensorType.RGGB.GetBayerPatternMatrix(bayerX, bayerY);
+            var was = DrizzleKernel.IterateAndDepositClippedParallel(levelled[f], t, pattern, HalfP, before, clip, flux, weight, cw, ch, mask, true, null, shifts);
+            DrizzleKernel.IterateAndDepositClippedParallel(raw, levels[f], t, pattern, HalfP, now, clip, fluxNow, weightNow, cw, ch, mask, true, null, shifts).ShouldBe(was);
+            DrizzleKernel.IterateAndDepositParallel(levelled[f], t, pattern, HalfP, plain, plainWeight, cw, ch, mask, true, shifts);
+            DrizzleKernel.IterateAndDepositParallel(raw, levels[f], t, pattern, HalfP, plainNow, plainWeightNow, cw, ch, mask, true, shifts);
+        }
+        ShouldBeBitIdentical(fluxNow, flux, "clipped flux");
+        ShouldBeBitIdentical(weightNow, weight, "clipped weight");
+        ShouldBeBitIdentical(plainNow, plain, "plain flux");
+        ShouldBeBitIdentical(plainWeightNow, plainWeight, "plain weight");
+    }
+
+    /// <summary>
+    /// Frames prepared four at a time, the last of each four ready first, make the master of frames prepared one after the other, bit for bit: they are deposited in the stack's order, and
+    /// it is the stack's first frame that says which blocks are not read for a giant star, not the first one to be ready. Each frame is loaded once a pass.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task FramesThatComeInTheWrongWayRound_MakeTheMasterOfFramesOneAtATime()
+    {
+        const int Frames = 60;
+        var ct = TestContext.Current.CancellationToken;
+        var (cw, ch) = CanvasFor("rotation", Frames);
+        // The last frame of each four, the first of them to be ready, has a steep patch where the others have none, so the two orders disagree about its block.
+        var frames = Enumerable.Range(0, Frames).Select(f => new RawBayerFrame(f % 4 == 3 ? WithASteepPatch(Frame(f)) : Frame(f), TransformFor("rotation", f))).ToList();
+        var alone = await new DrizzleStrategy().RunAsync(Job(frames, StackingPipeline.BuildRejector(Frames), cw, ch) with { FramesAtOnce = 1 }, ct);
+
+        var loads = new int[Frames];
+        TaskCompletionSource[][] ready = [.. Enumerable.Range(0, 2).Select(_ => Enumerable.Range(0, Frames).Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray())];
+        async Task<RawBayerFrame> LastOfFourFirst(int i, CancellationToken token)
+        {
+            var pass = Interlocked.Increment(ref loads[i]) - 1;
+            pass.ShouldBeLessThan(2, $"frame {i} is loaded once a pass");
+            if (i % 4 != 3)
+            {
+                await ready[pass][i + 1].Task.WaitAsync(token);
+            }
+            ready[pass][i].TrySetResult();
+            return frames[i];
+        }
+        var together = await new DrizzleStrategy().RunAsync(
+            Job(frames, StackingPipeline.BuildRejector(Frames), cw, ch) with { FramesAtOnce = 4, RawBayerFrameAt = LastOfFourFirst }, ct);
+
+        loads.ShouldAllBe(static n => n == 2);
+        together.DrizzleTotalDeposits.ShouldBe(alone.DrizzleTotalDeposits);
+        together.DrizzleRejectedDeposits.ShouldBe(alone.DrizzleRejectedDeposits);
+        for (var c = 0; c < 3; c++)
+        {
+            ShouldBeBitIdentical(together.Master.GetChannelArray(c), alone.Master.GetChannelArray(c), $"master channel {c}");
+            ShouldBeBitIdentical(together.Coverage.ShouldNotBeNull().GetChannelArray(c), alone.Coverage.ShouldNotBeNull().GetChannelArray(c), $"coverage channel {c}");
+        }
+    }
+
+    /// <summary>A frame whose photosites lie on no plane in one block's middle, as a giant star's do.</summary>
+    private static Image WithASteepPatch(Image frame)
+    {
+        var plane = frame.GetChannelArray(0);
+        for (var y = 80; y < 120; y++)
+        {
+            for (var x = 80; x < 120; x++)
+            {
+                plane[y, x] += 900_000f / (4f + Vector2.DistanceSquared(new Vector2(x, y), new Vector2(100f, 100f)));
+            }
+        }
+        return frame;
+    }
+
     [Fact]
     public async Task AFusedRun_IsEachSeparateRunBitForBit()
     {
@@ -303,16 +419,6 @@ public class DrizzleParallelBitIdentityTests
 
     private static IntegrationJob Job(List<RawBayerFrame> frames, IPixelRejector? rejector, int cw, int ch)
     {
-        async IAsyncEnumerable<RawBayerFrame> Producer([EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return frame;
-                await Task.Yield();
-            }
-        }
-
         static async IAsyncEnumerable<Image> NoWarped([EnumeratorCancellation] CancellationToken token)
         {
             await Task.CompletedTask;
@@ -325,7 +431,7 @@ public class DrizzleParallelBitIdentityTests
             Options: new IntegrationOptions(Rejector: rejector, ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),
             StatsRect: PixelRect.Empty,
-            RawBayerFrames: Producer,
+            RawBayerFrameAt: (i, _) => Task.FromResult(frames[i]),
             DrizzleOptions: new DrizzleOptions(),
             CanvasWidth: cw,
             CanvasHeight: ch,

@@ -116,7 +116,7 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         ChannelShifts shifts = default)
-        => Iterate(raw, new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
+        => Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
             xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
 
     /// <summary>
@@ -141,7 +141,7 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask)
         where TMap : struct, ISourceToCanvas
-        => Iterate(raw, map, pattern, halfP, new FluxWeightSink(flux, weight),
+        => Iterate(raw, default(AlreadyLevel), map, pattern, halfP, new FluxWeightSink(flux, weight),
             xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, default);
 
     /// <summary>
@@ -163,7 +163,7 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         ChannelShifts shifts = default)
-        => Iterate(raw, new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
+        => Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
             xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
 
     /// <summary>
@@ -193,14 +193,15 @@ internal static class DrizzleKernel
         ChannelShifts shifts = default)
     {
         var counts = new long[2];
-        Iterate(raw, new AffineMap(transform), pattern, halfP,
+        Iterate(raw, default(AlreadyLevel), new AffineMap(transform), pattern, halfP,
             new ClippedSink(moments, clip, flux, weight, counts, scatter),
             xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, ChannelDeltas.For(shifts, transform));
         return (counts[0], counts[1]);
     }
 
-    private static void Iterate<TMap, TSink>(
+    private static void Iterate<TLevel, TMap, TSink>(
         Image raw,
+        TLevel level,
         TMap map,
         int[,] pattern,
         float halfP,
@@ -213,9 +214,10 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         ChannelDeltas deltas)
+        where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
         where TSink : struct, IDropSink
-        => Iterate(raw, map, pattern, halfP, sink, xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, deltas,
+        => Iterate(raw, level, map, pattern, halfP, sink, xStart, xEnd, yStart, yEnd, sourceRect, badPixelMask, hasBadPixelMask, deltas,
             clampY0: yStart, clampY1: yEnd);
 
     /// <summary>Canvas rows one worker owns in a parallel deposit (<see cref="ForEachStrip"/>). Small
@@ -232,10 +234,18 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
+        => IterateAndDepositParallel(raw, default(AlreadyLevel), transform, pattern, halfP, flux, weight, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
+
+    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    public static void IterateAndDepositParallel<TLevel>(
+        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        float[][,] flux, float[][,] weight, int canvasW, int canvasH,
+        BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
+        where TLevel : struct, IDropLevel
     {
         var deltas = ChannelDeltas.For(shifts, transform);
         ForEachStrip(raw, transform, canvasW, canvasH, shifts, (y0, y1, source) =>
-            Iterate(raw, new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
+            Iterate(raw, level, new AffineMap(transform), pattern, halfP, new FluxWeightSink(flux, weight),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
     }
 
@@ -245,10 +255,18 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
+        => IterateAndAccumulateMomentsParallel(raw, default(AlreadyLevel), transform, pattern, halfP, moments, canvasW, canvasH, badPixelMask, hasBadPixelMask, shifts);
+
+    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    public static void IterateAndAccumulateMomentsParallel<TLevel>(
+        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        DrizzleMoments moments, int canvasW, int canvasH,
+        BitMatrix badPixelMask, bool hasBadPixelMask, ChannelShifts shifts = default)
+        where TLevel : struct, IDropLevel
     {
         var deltas = ChannelDeltas.For(shifts, transform);
         ForEachStrip(raw, transform, canvasW, canvasH, shifts, (y0, y1, source) =>
-            Iterate(raw, new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
+            Iterate(raw, level, new AffineMap(transform), pattern, halfP, new MomentsSink(moments),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1));
     }
 
@@ -258,6 +276,14 @@ internal static class DrizzleKernel
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
         BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
+        => IterateAndDepositClippedParallel(raw, default(AlreadyLevel), transform, pattern, halfP, moments, clip, flux, weight, canvasW, canvasH, badPixelMask, hasBadPixelMask, scatter, shifts);
+
+    /// <summary>The same of a frame whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
+    public static (long Rejected, long Total) IterateAndDepositClippedParallel<TLevel>(
+        Image raw, TLevel level, Matrix3x2 transform, int[,] pattern, float halfP,
+        DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
+        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
+        where TLevel : struct, IDropLevel
     {
         long rejected = 0, total = 0;
         var deltas = ChannelDeltas.For(shifts, transform);
@@ -265,7 +291,7 @@ internal static class DrizzleKernel
         {
             // Per strip: a counter shared between workers would be a race, not a count.
             var counts = new long[2];
-            Iterate(raw, new AffineMap(transform), pattern, halfP,
+            Iterate(raw, level, new AffineMap(transform), pattern, halfP,
                 new ClippedSink(moments, clip, flux, weight, counts, scatter),
                 0, canvasW, 0, canvasH, source, badPixelMask, hasBadPixelMask, deltas, y0, y1);
             Interlocked.Add(ref rejected, counts[0]);
@@ -344,8 +370,9 @@ internal static class DrizzleKernel
     /// that is what makes a parallel deposit bit-identical to a serial one. Each source row is read as
     /// one span, resolved once per call, rather than through the image's per-sample indexer.
     /// </remarks>
-    private static void Iterate<TMap, TSink>(
+    private static void Iterate<TLevel, TMap, TSink>(
         Image raw,
+        TLevel level,
         TMap map,
         int[,] pattern,
         float halfP,
@@ -360,6 +387,7 @@ internal static class DrizzleKernel
         ChannelDeltas deltas,
         int clampY0,
         int clampY1)
+        where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
         where TSink : struct, IDropSink
     {
@@ -375,6 +403,7 @@ internal static class DrizzleKernel
             var row = plane.Slice(ySrc * width, width);
             var chEven = pattern[ySrc & 1, 0];
             var chOdd = pattern[ySrc & 1, 1];
+            var rowPlace = (ySrc & 1) << 1;
             var xSrc = srcX0;
             while (xSrc < srcX1)
             {
@@ -391,7 +420,7 @@ internal static class DrizzleKernel
                     {
                         var v = row[xSrc];
                         if (float.IsNaN(v)) continue;
-                        DepositOne(v, (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
+                        DepositOne(v, level, rowPlace | (xSrc & 1), (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
                             xStart, xEnd, yStart, clampY0, clampY1);
                     }
                 }
@@ -404,7 +433,7 @@ internal static class DrizzleKernel
                         if ((maskWord & (1UL << (xSrc & 63))) != 0UL) continue;
                         var v = row[xSrc];
                         if (float.IsNaN(v)) continue;
-                        DepositOne(v, (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
+                        DepositOne(v, level, rowPlace | (xSrc & 1), (xSrc & 1) == 0 ? chEven : chOdd, xSrc, ySrc, map, deltas, halfP, sink,
                             xStart, xEnd, yStart, clampY0, clampY1);
                     }
                 }
@@ -424,11 +453,12 @@ internal static class DrizzleKernel
     /// the per-frame rotation residuals will reappear as visible artifacts.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void DepositOne<TMap, TSink>(
-        float v, int ch, int xSrc, int ySrc,
+    private static void DepositOne<TLevel, TMap, TSink>(
+        float value, TLevel level, int place, int ch, int xSrc, int ySrc,
         TMap map, ChannelDeltas deltas, float halfP,
         TSink sink,
         int xStart, int xEnd, int yStart, int clampY0, int clampY1)
+        where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
         where TSink : struct, IDropSink
     {
@@ -448,6 +478,7 @@ internal static class DrizzleKernel
         var y0 = Math.Max(clampY0, (int)MathF.Floor(yLo + 0.5f));
         var y1 = Math.Min(clampY1 - 1, (int)MathF.Ceiling(yHi - 0.5f));
         if (x1 < x0 || y1 < y0) return;
+        var v = level.Of(value, place, p);
 
         for (var yc = y0; yc <= y1; yc++)
         {

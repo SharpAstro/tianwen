@@ -478,7 +478,7 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// A drizzled session writes no warped scratch, because nothing in it reads one:
-        /// <see cref="DrizzleStrategy"/> forward-projects the raw CFA (<c>RawBayerFrames</c>), both
+        /// <see cref="DrizzleStrategy"/> forward-projects the raw CFA (<c>RawBayerFrameAt</c>), both
         /// half-masters take the master's strategy, and the tiler re-warps what it needs. The cost
         /// avoided is the whole session at once: a canvas-sized float32 FITS per sub, ~117 MB each on
         /// a 24 MP OSC frame, which is what put the 861-sub ASI294MC eta Car session at ~120 GB and

@@ -220,17 +220,6 @@ public class DrizzlePerFrameNormalizationTests
 
     private static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions? options = null, bool levelsLocalSky = false)
     {
-        async IAsyncEnumerable<RawBayerFrame> RawBayerFramesProducer(
-            [EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return frame;
-                await Task.Yield();
-            }
-        }
-
         static async IAsyncEnumerable<Image> EmptyWarpedFrames(
             [EnumeratorCancellation] CancellationToken token)
         {
@@ -246,7 +235,7 @@ public class DrizzlePerFrameNormalizationTests
             Options: options ?? new IntegrationOptions(),
             StagingDir: Path.GetTempPath(),
             StatsRect: PixelRect.Empty,
-            RawBayerFrames: RawBayerFramesProducer,
+            RawBayerFrameAt: (i, _) => Task.FromResult(frames[i]),
             DrizzleOptions: new DrizzleOptions { LevelsLocalSky = levelsLocalSky },
             CanvasWidth: CanvasSize,
             CanvasHeight: CanvasSize);

@@ -147,16 +147,6 @@ public class IntegratedMasterLabelTests : IDisposable
             sources.Add(new RawLightSource(path, Matrix3x2.Identity));
         }
 
-        async IAsyncEnumerable<RawBayerFrame> RawFrames([EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return new RawBayerFrame(frame, Matrix3x2.Identity);
-                await Task.Yield();
-            }
-        }
-
         var job = new IntegrationJob(
             WarpedFrames: _ => Enumerate(new List<Image>(), CancellationToken.None),
             ExpectedFrameCount: frameCount,
@@ -168,7 +158,7 @@ public class IntegratedMasterLabelTests : IDisposable
             CanvasWidth: Size,
             CanvasHeight: Size,
             DrizzleOptions: new DrizzleOptions(),
-            RawBayerFrames: tiled ? null : RawFrames);
+            RawBayerFrameAt: tiled ? null : (i, _) => Task.FromResult(new RawBayerFrame(frames[i], Matrix3x2.Identity)));
 
         IIntegrationStrategy strategy = tiled
             ? new TilePipelinedDrizzleStrategy(minFrameCount: 1)
@@ -251,16 +241,6 @@ public class IntegratedMasterLabelTests : IDisposable
                     pedestal: UnitPedestal, imageMeta: new ImageMeta { Instrument = "synth-label", SensorType = SensorType.Monochrome }));
         }
 
-        async IAsyncEnumerable<RawBayerFrame> RawFrames([EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var frame in frames)
-            {
-                token.ThrowIfCancellationRequested();
-                yield return new RawBayerFrame(frame, Matrix3x2.Identity);
-                await Task.Yield();
-            }
-        }
-
         var ticks = new List<IntegrationProgress>();
         var job = new IntegrationJob(
             WarpedFrames: token => Enumerate(drizzle ? new List<Image>() : frames, token),
@@ -272,7 +252,7 @@ public class IntegratedMasterLabelTests : IDisposable
             CanvasHeight: Size,
             Progress: new SynchronousProgress<IntegrationProgress>(ticks.Add),
             DrizzleOptions: drizzle ? new DrizzleOptions() : null,
-            RawBayerFrames: drizzle ? RawFrames : null);
+            RawBayerFrameAt: drizzle ? (i, _) => Task.FromResult(new RawBayerFrame(frames[i], Matrix3x2.Identity)) : null);
 
         IIntegrationStrategy strategy = drizzle ? new DrizzleStrategy(minFrameCount: 1) : new InRamAllFramesStrategy();
         await strategy.RunAsync(job, ct);

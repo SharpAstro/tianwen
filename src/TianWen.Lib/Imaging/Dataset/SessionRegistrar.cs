@@ -863,7 +863,7 @@ public static class SessionRegistrar
         var cfaSkies = new List<Normalizer.CfaNormalizationStats>(matched.Count);
         // The STRATEGY is decided here, one raw load in, rather than between this pass and the
         // integration where it used to sit -- because it decides whether this pass has to write
-        // anything at all. DrizzleStrategy consumes IntegrationJob.RawBayerFrames only (it
+        // anything at all. DrizzleStrategy consumes IntegrationJob.RawBayerFrameAt only (it
         // forward-projects the raw CFA, which is the whole point of it) and both half-masters take
         // the master's strategy, so on a drizzled session the warped scratch has exactly ONE reader:
         // the tiler's per-sub pass, which runs after the master exists and can re-warp a sub from its
@@ -1211,7 +1211,7 @@ public static class SessionRegistrar
                 FrameFootprints: [.. pick.Select(i => footprints[i])],
                 CanvasWidth: canvasW,
                 CanvasHeight: canvasH,
-                RawBayerFrames: useDrizzle ? token => RawBayerProducer(pick, token) : null,
+                RawBayerFrameAt: useDrizzle ? (i, token) => RawBayerFrameAsync(pick[i], token) : null,
                 DrizzleOptions: useDrizzle ? new DrizzleOptions() : null,
                 BadPixelMask: badPixelMask);
             return useDrizzle
@@ -1255,7 +1255,7 @@ public static class SessionRegistrar
                     FrameFootprints: [.. union.Select(i => footprints[i])],
                     CanvasWidth: canvasW,
                     CanvasHeight: canvasH,
-                    RawBayerFrames: token => RawBayerProducer(union, token),
+                    RawBayerFrameAt: (i, token) => RawBayerFrameAsync(union[i], token),
                     DrizzleOptions: new DrizzleOptions(),
                     BadPixelMask: badPixelMask);
                 // Each target's own rejector, as IntegrateSubsetAsync builds it: the clip thresholds
@@ -1289,17 +1289,13 @@ public static class SessionRegistrar
         // Drizzle forward-projects the RAW CFA itself, so it cannot consume the warped scratch
         // FITS (those are debayered, which is the whole thing being avoided). That costs one extra
         // load+calibrate pass over the session's lights; the registration work is not repeated
-        // because RegisteredSub already carries the composed source-to-canvas affine.
-        async IAsyncEnumerable<RawBayerFrame> RawBayerProducer(
-            ImmutableArray<int> pick, [EnumeratorCancellation] CancellationToken token)
+        // because RegisteredSub already carries the composed source-to-canvas affine. The strategy
+        // asks for several at once, and each looks at nothing but its own sub.
+        async Task<RawBayerFrame> RawBayerFrameAsync(int i, CancellationToken token)
         {
-            foreach (var i in pick)
-            {
-                token.ThrowIfCancellationRequested();
-                var sub = subsList[i];
-                var raw = await sub.Source.LoadFullAsync(token);
-                yield return new RawBayerFrame((calibrator ?? Calibrator.NoMasters).Apply(raw), sub.TransformToCanvas);
-            }
+            var sub = subsList[i];
+            var raw = await sub.Source.LoadFullAsync(token);
+            return new RawBayerFrame((calibrator ?? Calibrator.NoMasters).Apply(raw), sub.TransformToCanvas);
         }
     }
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using TianWen.Lib.Geometry;
 using System.Numerics;
 using System.Threading;
+using System.Threading.Tasks;
 using TianWen.Lib.Imaging.Calibration;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -101,19 +102,21 @@ public sealed record IntegrationJob(
     // Reject map stays ArraySink across the board -- it's 1-channel and
     // small, not the target of Phase 10's mmap optimisation.
     Func<int, int, int, IIntegrationSink>? MasterSinkFactory = null,
-    // Raw-CFA producer for DrizzleStrategy ONLY. Yields calibrated 1-channel
-    // Bayer planes + per-frame source->canvas affine; the strategy applies
-    // the transform itself (forward, no inversion) when projecting drops
-    // onto the output grid. Other strategies leave this null and consume
-    // WarpedFrames instead. Kept separate (rather than overloading
-    // WarpedFrames) so the contracts stay distinct and a misuse would
-    // surface as a NullReferenceException rather than as a silent
-    // "we got 1-channel where 3-channel was expected" miscompare.
     // Optional diagnostic sink for per-frame intermediates (--save-calibrated /
     // --save-normalized). Null (default) writes nothing, which is the behaviour every
     // existing caller gets. Strategies pass it into RawLightDecoder.DecodeCalibrate.
     IntermediateFrameWriter? Intermediates = null,
-    Func<CancellationToken, IAsyncEnumerable<RawBayerFrame>>? RawBayerFrames = null,
+    // Raw-CFA producer for DrizzleStrategy ONLY. Loads one of the ExpectedFrameCount
+    // frames by its number: a calibrated 1-channel Bayer plane + its source->canvas
+    // affine; the strategy applies the transform itself (forward, no inversion) when
+    // projecting drops onto the output grid. By number and not as a stream, because
+    // SEVERAL ARE ASKED FOR AT ONCE, and each once a pass: a load looks at no other
+    // frame and writes nothing that another one reads. Other strategies leave this null
+    // and consume WarpedFrames instead. Kept separate (rather than overloading
+    // WarpedFrames) so the contracts stay distinct and a misuse would
+    // surface as a NullReferenceException rather than as a silent
+    // "we got 1-channel where 3-channel was expected" miscompare.
+    Func<int, CancellationToken, Task<RawBayerFrame>>? RawBayerFrameAt = null,
     // Drizzle parameters (pixfrac, output scale, min frame count). Only
     // read by DrizzleStrategy; other strategies ignore. Null means the
     // strategy receives DrizzleOptions defaults if it runs at all.
@@ -131,7 +134,14 @@ public sealed record IntegrationJob(
     WarpInterpolation WarpInterpolation = WarpInterpolation.Lanczos3Clamped,
     // Optional diagnostics log for the strategies that debayer a frame themselves (TilePipelined): handed to
     // the debayer, which says at Debug when a frame's CFA gain was left at unity (#1991). Null says nothing.
-    ILogger? Logger = null);
+    ILogger? Logger = null)
+{
+    /// <summary>
+    /// How many frames <see cref="DrizzleStrategy"/> prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>). Never a part
+    /// of a result: the tests state it to show that.
+    /// </summary>
+    internal int? FramesAtOnce { get; init; }
+}
 
 /// <summary>
 /// Coarse-grained pipeline phase reported by integration strategies. Phases

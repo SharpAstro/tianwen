@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -17,7 +19,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// ceiling has to be judged on the RAW photosite before any of them runs. A pass that reads each raw light once and
 /// carries the clipped photosites through the SAME source-to-canvas transform every strategy uses
 /// (<see cref="RawLightSource.TransformToCanvas"/>) gives all of them one answer, linear in frames, with nothing for a
-/// parallel strip to disagree about. The price is one extra read of each raw light.</para>
+/// parallel strip to disagree about. The price is one extra read of each raw light, several of them at once.</para>
 ///
 /// <para><b>Geometry.</b> A clipped photosite lands on the canvas pixel its centre maps to, and the pixel inherits the
 /// mark across the demosaic's one-pixel footprint (a debayered pixel is built from its neighbours; a drizzle deposit
@@ -27,9 +29,11 @@ namespace TianWen.Lib.Imaging.Stacking;
 internal static class SaturationCounter
 {
     /// <summary>
-    /// The count image on the canvas, or null when no light had a clipped photosite (nothing is then written).
+    /// The count image on the canvas, or null when no light had a clipped photosite (nothing is then written). At most <paramref name="atOnce"/> lights are read at a time; a count does
+    /// not depend on it.
     /// </summary>
-    public static Image? Count(IReadOnlyList<RawLightSource> sources, int canvasWidth, int canvasHeight, ILogger logger, CancellationToken ct)
+    public static async Task<Image?> CountAsync(
+        IReadOnlyList<RawLightSource> sources, int canvasWidth, int canvasHeight, int atOnce, ILogger logger, CancellationToken ct)
     {
         if (canvasWidth <= 0 || canvasHeight <= 0)
         {
@@ -37,52 +41,15 @@ internal static class SaturationCounter
         }
 
         int[]? counts = null;
-        byte[]? mark = null;
+        int[]? lastBy = null;
         var clippedFrames = 0;
-        foreach (var source in sources)
+        await foreach (var clipped in SideBySide.SelectAsync(sources, atOnce, (source, _) => Task.FromResult(ClippedOf(source, logger)), ct))
         {
-            ct.ThrowIfCancellationRequested();
-            Image? raw;
-            try
+            if (clipped.Count > 0)
             {
-                if (!Image.TryReadFitsFile(source.Path, out raw))
-                {
-                    continue;
-                }
-            }
-            catch (IOException ex)
-            {
-                logger.LogDebug(ex, "  [saturation] could not read {Path}", source.Path);
-                continue;
-            }
-
-            try
-            {
-                // What the RAW frame states, never the observed peak of a calibrated one.
-                var ceiling = CeilingOf(raw);
-                if (ceiling is not { } limit || raw.ChannelCount != 1)
-                {
-                    continue;
-                }
-
-                mark ??= new byte[canvasWidth * canvasHeight];
-                var any = MarkFrame(raw.GetChannelArray(0), limit, source.TransformToCanvas, canvasWidth, canvasHeight, mark);
-                if (!any)
-                {
-                    continue;
-                }
-
                 counts ??= new int[canvasWidth * canvasHeight];
-                for (var i = 0; i < mark.Length; i++)
-                {
-                    counts[i] += mark[i];
-                }
-                Array.Clear(mark);
-                clippedFrames++;
-            }
-            finally
-            {
-                raw.Release();
+                lastBy ??= new int[canvasWidth * canvasHeight];
+                CountFrame(clipped, ++clippedFrames, canvasWidth, canvasHeight, lastBy, counts);
             }
         }
 
@@ -122,43 +89,83 @@ internal static class SaturationCounter
             ? declared
             : raw.BitDepth.UnsignedFullScale is { } container ? container * ContainerCeilingFraction : null;
 
-    /// <summary>Marks, on a canvas-sized plane, the pixels reached by a photosite at or above
-    /// <paramref name="ceiling"/>. True when there was any.</summary>
-    internal static bool MarkFrame(float[,] plane, float ceiling, Matrix3x2 toCanvas, int canvasWidth, int canvasHeight, byte[] mark)
+    /// <summary>Where on the canvas one light's clipped photosites land; none for a light that cannot be read, states no ceiling or is no raw frame.</summary>
+    private static List<(int X, int Y)> ClippedOf(RawLightSource source, ILogger logger)
     {
-        var any = false;
-        var h = plane.GetLength(0);
-        var w = plane.GetLength(1);
-        for (var y = 0; y < h; y++)
+        Image? raw;
+        try
         {
-            for (var x = 0; x < w; x++)
+            // Pooled: the frame is this method's alone and is given back below.
+            if (!Image.TryReadFitsFile(source.Path, out raw, out _, pooled: true))
             {
-                if (plane[y, x] < ceiling)
+                return [];
+            }
+        }
+        catch (IOException ex)
+        {
+            logger.LogDebug(ex, "  [saturation] could not read {Path}", source.Path);
+            return [];
+        }
+
+        try
+        {
+            // What the RAW frame states, never the observed peak of a calibrated one.
+            return CeilingOf(raw) is { } limit && raw.ChannelCount == 1 ? ClippedOn(raw.GetChannelArray(0), limit, source.TransformToCanvas) : [];
+        }
+        finally
+        {
+            raw.Release();
+        }
+    }
+
+    /// <summary>The canvas pixels that the centres of <paramref name="plane"/>'s photosites at or above <paramref name="ceiling"/> map to.</summary>
+    internal static List<(int X, int Y)> ClippedOn(float[,] plane, float ceiling, Matrix3x2 toCanvas)
+    {
+        var clipped = new List<(int X, int Y)>();
+        var width = plane.GetLength(1);
+        var limit = new Vector<float>(ceiling);
+        for (var y = 0; y < plane.GetLength(0); y++)
+        {
+            var row = MemoryMarshal.CreateReadOnlySpan(ref plane[y, 0], width);
+            for (var x = 0; x < width;)
+            {
+                // Nearly every photosite is far below the ceiling, so whole lanes of them are passed over.
+                if (x <= width - Vector<float>.Count && Vector.LessThanAll(new Vector<float>(row[x..]), limit))
                 {
+                    x += Vector<float>.Count;
                     continue;
                 }
-                any = true;
-                var p = Vector2.Transform(new Vector2(x, y), toCanvas);
-                var cx = (int)MathF.Round(p.X);
-                var cy = (int)MathF.Round(p.Y);
-                for (var dy = -1; dy <= 1; dy++)
+                if (!(row[x] < ceiling))
                 {
-                    var yy = cy + dy;
-                    if ((uint)yy >= (uint)canvasHeight)
+                    var p = Vector2.Transform(new Vector2(x, y), toCanvas);
+                    clipped.Add(((int)MathF.Round(p.X), (int)MathF.Round(p.Y)));
+                }
+                x++;
+            }
+        }
+        return clipped;
+    }
+
+    /// <summary>
+    /// Adds one frame to <paramref name="counts"/>: 1 on every canvas pixel that is one of <paramref name="clipped"/> or beside one, however many of them reach it.
+    /// <paramref name="lastBy"/> holds the frame that counted last on each pixel, as its <paramref name="number"/> from 1.
+    /// </summary>
+    internal static void CountFrame(List<(int X, int Y)> clipped, int number, int canvasWidth, int canvasHeight, int[] lastBy, int[] counts)
+    {
+        foreach (var (cx, cy) in clipped)
+        {
+            for (var y = Math.Max(0, cy - 1); y <= Math.Min(canvasHeight - 1, cy + 1); y++)
+            {
+                for (var x = Math.Max(0, cx - 1); x <= Math.Min(canvasWidth - 1, cx + 1); x++)
+                {
+                    var at = (y * canvasWidth) + x;
+                    if (lastBy[at] != number)
                     {
-                        continue;
-                    }
-                    for (var dx = -1; dx <= 1; dx++)
-                    {
-                        var xx = cx + dx;
-                        if ((uint)xx < (uint)canvasWidth)
-                        {
-                            mark[(yy * canvasWidth) + xx] = 1;
-                        }
+                        lastBy[at] = number;
+                        counts[at]++;
                     }
                 }
             }
         }
-        return any;
     }
 }

@@ -19,7 +19,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// producer which yields debayered + warped 3-channel <see cref="Image"/>s.
 /// Only <see cref="DrizzleStrategy"/> consumes <see cref="RawBayerFrame"/>;
 /// other strategies should never see it (the
-/// <see cref="IntegrationJob.RawBayerFrames"/> producer stays null when a
+/// <see cref="IntegrationJob.RawBayerFrameAt"/> producer stays null when a
 /// non-drizzle strategy runs).
 /// </remarks>
 public sealed record RawBayerFrame(

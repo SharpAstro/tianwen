@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
@@ -43,7 +44,7 @@ internal sealed class LocalSky
     internal const int BlockPx = 32;
 
     /// <summary>A photosite's place in the pattern is 2 times its row's parity and its column's.</summary>
-    private const int Places = 4;
+    private const int Places = CfaLevel.Places;
 
     private readonly float[][] _read;   // [place][block], NaN where the frame has too little of the block
     private readonly float[][] _spread; // the same, how far the block's photosites spread about it
@@ -71,6 +72,17 @@ internal sealed class LocalSky
     /// stack, leaves out (null leaves out none).
     /// </summary>
     public static LocalSky Measure(Image raw, int[,] pattern, Matrix3x2 toCanvas, ChannelShifts shifts, int canvasWidth, int canvasHeight, SteepBlocks? steep = null)
+        => Of(Read(raw, CfaLevel.Unchanged, pattern, toCanvas, shifts, canvasWidth, canvasHeight), steep);
+
+    /// <summary>What a frame's photosites say of its sky, block by block, before any block is left out (<see cref="Read"/>).</summary>
+    internal sealed record Readings(
+        Image Raw, CfaLevel Level, float[][] Values, float[][] Spread, float[][] AtX, float[][] AtY, BlockGrid Grid, int[] Colours, Matrix3x2 ToCanvas, ChannelDeltas Deltas);
+
+    /// <summary>
+    /// The part of <see cref="Measure"/> that looks at no other frame, which is nearly all of its work: several frames are read at once, and <see cref="Of"/> makes a sky of each, one after
+    /// the other in the stack's order. Every photosite is taken through <paramref name="level"/> as it is read, so the frame itself need not be on the stack's level.
+    /// </summary>
+    public static Readings Read(Image raw, CfaLevel level, int[,] pattern, Matrix3x2 toCanvas, ChannelShifts shifts, int canvasWidth, int canvasHeight)
     {
         // How many canvas pixels a photosite's own side is.
         var scale = MathF.Sqrt(MathF.Abs(toCanvas.GetDeterminant()));
@@ -95,7 +107,7 @@ internal sealed class LocalSky
             for (var column = 0; column < grid.Columns; column++)
             {
                 var block = (row * grid.Columns) + column;
-                samples.Gather(raw, colours, toCanvas, deltas, grid, column, row, scale, halo);
+                samples.Gather(raw, level, colours, toCanvas, deltas, grid, column, row, scale, halo);
                 for (var p = 0; p < Places; p++)
                 {
                     (read[p][block], spread[p][block], atX[p][block], atY[p][block]) = samples.Read(p, enough);
@@ -103,6 +115,16 @@ internal sealed class LocalSky
             }
             return samples;
         }, static _ => { });
+        return new Readings(raw, level, read, spread, atX, atY, grid, colours, toCanvas, deltas);
+    }
+
+    /// <summary>
+    /// The sky that <paramref name="readings"/> make, less the blocks that <paramref name="steep"/> leaves out of every frame. The first frame that reaches a block says for all whether it is
+    /// one of those, so <b>the frames of a stack come here in the stack's order</b>, however many of them were read at once.
+    /// </summary>
+    public static LocalSky Of(Readings readings, SteepBlocks? steep)
+    {
+        var (raw, level, read, spread, atX, atY, grid, colours, toCanvas, deltas) = readings;
         steep?.LeaveOut(read, spread);
 
         var held = new float[Places][];
@@ -114,44 +136,34 @@ internal sealed class LocalSky
             if (!grid.Hold(held[p]))
             {
                 // A frame of a few pixels, or one that is nearly all holes: no block to go by, so its colour's whole sky.
-                whole ??= Normalizer.ComputeCfaStats(raw);
+                whole ??= Normalizer.ComputeCfaStats(level.Applied(raw));
                 Array.Fill(held[p], (colours[p] switch { 0 => whole.Red, 1 => whole.Green, _ => whole.Blue }).PerChannelMedian[0]);
             }
         }
         return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, toCanvas, deltas);
     }
 
-    /// <summary><paramref name="raw"/> less this sky, in a plane of its own.</summary>
-    public Image TakeOff(Image raw)
-    {
-        var plane = new float[raw.Height, raw.Width];
-        TakeOff(raw.GetChannelArray(0), plane);
-        return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);
-    }
+    /// <summary>The sky at <paramref name="at"/> on the canvas, for the photosites at <paramref name="place"/> of the pattern: what one that lands there is deposited less of.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float At(int place, Vector2 at) => _sky.At(place, at.X, at.Y);
 
-    /// <summary><see cref="TakeOff(Image)"/> written into <paramref name="raw"/>'s own plane. <b>Consumes</b> it, as
-    /// <see cref="Normalizer.OffsetCfaToReferenceInPlace"/> does: for a caller that owns the frame and keeps only the result.</summary>
+    /// <summary><paramref name="raw"/> less this sky, written into its own plane. <b>Consumes</b> it, as
+    /// <see cref="Normalizer.OffsetCfaToReferenceInPlace"/> does: for a caller that owns the frame, keeps only the result and reads it more than once. One that deposits it
+    /// once takes the sky off as it goes (<see cref="OntoTheLevel"/>).</summary>
     public Image TakeOffInPlace(Image raw)
     {
         var plane = raw.GetChannelArray(0);
-        TakeOff(plane, plane);
-        return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);
-    }
-
-    private void TakeOff(float[,] source, float[,] target)
-    {
-        var width = source.GetLength(1);
-        Parallel.For(0, source.GetLength(0), y =>
+        var width = plane.GetLength(1);
+        Parallel.For(0, plane.GetLength(0), y =>
         {
-            var from = MemoryMarshal.CreateReadOnlySpan(ref source[y, 0], width);
-            var to = MemoryMarshal.CreateSpan(ref target[y, 0], width);
+            var row = MemoryMarshal.CreateSpan(ref plane[y, 0], width);
             for (var x = 0; x < width; x++)
             {
                 var place = PlaceOf(x, y);
-                var p = _deltas.Place(_colours[place], Vector2.Transform(new Vector2(x, y), _toCanvas));
-                to[x] = from[x] - _sky.At(place, p.X, p.Y);
+                row[x] -= At(place, _deltas.Place(_colours[place], Vector2.Transform(new Vector2(x, y), _toCanvas)));
             }
         });
+        return new Image([plane], BitDepth.Float32, raw.MaxValue, raw.MinValue, raw.Pedestal, raw.ImageMeta);
     }
 
     /// <summary>What the skies of <paramref name="frames"/> come to per colour (<see cref="BlockSurface.LevelOf"/>): what a master made of those
@@ -338,9 +350,10 @@ internal sealed class LocalSky
         private readonly double[] _weight = new double[Places];
         private readonly double[] _sumX = new double[Places];
         private readonly double[] _sumY = new double[Places];
-        private float[] _scratch = [];
+        private readonly RobustPlane _plane = new(Places);
+        private int _room;
 
-        public void Gather(Image raw, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas, BlockGrid grid, int column, int row, float scale, int halo)
+        public void Gather(Image raw, CfaLevel level, int[] colours, Matrix3x2 toCanvas, ChannelDeltas deltas, BlockGrid grid, int column, int row, float scale, int halo)
         {
             Array.Clear(_count);
             Array.Clear(_weight);
@@ -354,9 +367,9 @@ internal sealed class LocalSky
             var source = CanvasGeometry.ProjectCanvasRectToSourceRect(
                 new PixelRect(x0, y0, (int)MathF.Ceiling(right) - x0, (int)MathF.Ceiling(bottom) - y0), toCanvas, raw.Width, raw.Height, halo);
             var most = ((source.Width / 2) + 1) * ((source.Height / 2) + 1);
-            if (_scratch.Length < most)
+            if (_room < most)
             {
-                _scratch = new float[most];
+                _room = most;
                 for (var p = 0; p < Places; p++)
                 {
                     _values[p] = new float[most];
@@ -377,15 +390,16 @@ internal sealed class LocalSky
                     var v = line[x];
                     var place = PlaceOf(x, y);
                     var p = deltas.Place(colours[place], Vector2.Transform(new Vector2(x, y), toCanvas));
-                    var across = MathF.Min(p.X + reach, right) - MathF.Max(p.X - reach, left);
-                    var down = MathF.Min(p.Y + reach, bottom) - MathF.Max(p.Y - reach, top);
+                    // A place on the canvas is never NaN, so the plain minimum and maximum will do, which is a fifth to a third of the time of this loop.
+                    var across = float.MinNative(p.X + reach, right) - float.MaxNative(p.X - reach, left);
+                    var down = float.MinNative(p.Y + reach, bottom) - float.MaxNative(p.Y - reach, top);
                     if (float.IsNaN(v) || across <= 0f || down <= 0f)
                     {
                         continue;
                     }
                     var weight = across * down * perCell;
                     var at = _count[place]++;
-                    _values[place][at] = v;
+                    _values[place][at] = level.Of(v, place);
                     _weights[place][at] = weight;
                     _at[place][at] = p;
                     _weight[place] += weight;
@@ -405,66 +419,8 @@ internal sealed class LocalSky
                 return (float.NaN, float.NaN, float.NaN, float.NaN);
             }
             var middle = new Vector2((float)(_sumX[place] / weight), (float)(_sumY[place] / weight));
-            var (sky, spread) = RobustPlaneAt(middle, _values[place].AsSpan(0, n), _weights[place].AsSpan(0, n), _at[place].AsSpan(0, n), _scratch.AsSpan(0, n));
+            var (sky, spread) = _plane.At(middle, _values[place].AsSpan(0, n), _weights[place].AsSpan(0, n), _at[place].AsSpan(0, n), place);
             return (sky, spread, middle.X, middle.Y);
-        }
-
-        /// <summary>
-        /// The height at <paramref name="middle"/> of the plane through the values, each weighted by its share times Tukey's biweight of how far it
-        /// stands off the plane, in five steps from a level at the median, and how far the values spread about it (a robust sigma). After the first step
-        /// the plane has the slope and the spread is no longer the slope's.
-        /// </summary>
-        private static (float Height, float Spread) RobustPlaneAt(Vector2 middle, ReadOnlySpan<float> values, ReadOnlySpan<float> weights, ReadOnlySpan<Vector2> at, Span<float> off)
-        {
-            values.CopyTo(off);
-            var (median, sigma) = StatisticsHelper.RobustSigma(off);
-            var (height, slopeX, slopeY) = ((double)median, 0d, 0d);
-            for (var step = 0; step < 5 && sigma > 0; step++)
-            {
-                var perReach = 1.0 / (StatisticsHelper.BiweightReach * sigma);
-                double w = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0, v = 0, xv = 0, yv = 0;
-                for (var i = 0; i < values.Length; i++)
-                {
-                    double dx = at[i].X - middle.X, dy = at[i].Y - middle.Y;
-                    var residual = values[i] - height - (slopeX * dx) - (slopeY * dy);
-                    var u = residual * perReach;
-                    var inside = 1.0 - (u * u);
-                    if (inside <= 0)
-                    {
-                        continue;
-                    }
-                    var share = inside * inside * weights[i];
-                    w += share;
-                    x += share * dx;
-                    y += share * dy;
-                    xx += share * dx * dx;
-                    xy += share * dx * dy;
-                    yy += share * dy * dy;
-                    v += share * residual;
-                    xv += share * dx * residual;
-                    yv += share * dy * residual;
-                }
-                if (!(w > 0))
-                {
-                    break;
-                }
-                // What is left of the values, fitted: 3 by 3 and symmetric, solved about their own middle.
-                var (cxx, cxy, cyy) = (xx - (x * x / w), xy - (x * y / w), yy - (y * y / w));
-                var (cxv, cyv) = (xv - (x * v / w), yv - (y * v / w));
-                var determinant = (cxx * cyy) - (cxy * cxy);
-                // Photosites on one line say nothing across it.
-                var (bx, by) = determinant > 1e-6 * w * w ? (((cxv * cyy) - (cyv * cxy)) / determinant, ((cyv * cxx) - (cxv * cxy)) / determinant) : (0d, 0d);
-                height += (v - (bx * x) - (by * y)) / w;
-                slopeX += bx;
-                slopeY += by;
-
-                for (var i = 0; i < values.Length; i++)
-                {
-                    off[i] = (float)(values[i] - height - (slopeX * (at[i].X - middle.X)) - (slopeY * (at[i].Y - middle.Y)));
-                }
-                sigma = StatisticsHelper.RobustSigma(off).Sigma;
-            }
-            return ((float)height, (float)sigma);
         }
     }
 }

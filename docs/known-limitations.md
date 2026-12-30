@@ -816,8 +816,9 @@ redo its 58 finished sessions:
   the same order: the slope 715 to 17 ms per target.
 - **One stream builds every integration** (`DrizzleStrategy.RunSubsetsAsync`), each with its own
   accumulators and its own rejector (`BuildRejector` follows the frame count), so a flipped session's
-  nine integrations cost two passes over its lights instead of eighteen. Frames are prepared one ahead
-  on a background task while the current one deposits.
+  nine integrations cost two passes over its lights instead of eighteen. Frames were prepared one ahead
+  on a background task while the current one deposited; since 2026-12-30 several are prepared at once
+  (`docs/architecture/stacking-render-pipeline.md`, "Several frames are prepared at once").
 
 **Measured end to end** on SV605CC Lagoon-and-Trifid 2026-08-01 (140 lights, flipped), re-baked with
 the fix beside the stopped bake's store: all 8,700 tiles (the combined master's and both sides')
