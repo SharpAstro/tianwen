@@ -450,7 +450,7 @@ public sealed partial class StackingPipeline
             {
                 return parts;
             }
-            logger.LogInformation("  [mosaic] the lights of {Part} were not moved enough from one to the next to be drizzled by themselves,so their panel is one stack, in which the stars of its nights and camera settings differ a little",
+            logger.LogInformation("  [mosaic] the lights of {Part} were not moved enough from one to the next to be drizzled by themselves, so their panel is one stack, in which the stars of its nights and camera settings differ a little",
                 unmoved.Name);
             return [panel];
         }
