@@ -23,6 +23,16 @@ public readonly record struct StretchUniforms(
     /// GPU applies: out = norm * g + (1-g) per channel, which neutralizes the background to the mean of its per-channel medians.</summary>
     public (float R, float G, float B) BackgroundNeutralization { get; init; } = (1f, 1f, 1f);
 
+    /// <summary>
+    /// Whether green is mixed from hydrogen and oxygen right after the stretch (<see cref="Image.Foraxx"/>), off by default. Only
+    /// <see cref="StretchMode.Foraxx"/> asks for it, whose uniforms are otherwise <see cref="StretchMode.Unlinked"/>'s. The render and the
+    /// shader's <c>foraxx</c> must agree. Ignored on a mono frame.
+    /// </summary>
+    public bool IsForaxx { get; init; }
+
+    /// <summary>The mode as a person chooses it: <see cref="Mode"/>, but for the Foraxx palette, which the shader reads as an unlinked stretch and a word beside it.</summary>
+    public StretchMode ShownMode => IsForaxx ? StretchMode.Foraxx : Mode;
+
     /// <summary>Curve mode: 0 = power-law boost (ApplyBoost), 1 = Fritsch-Carlson spline LUT.</summary>
     public int CurvesMode { get; init; }
 

@@ -46,10 +46,11 @@ public static class ViewerActions
     // Cycle order for stretch link: excludes None. Internal so the dropdown
     // selector in <see cref="ImageRendererBase{TSurface}"/> can reuse the same
     // mode list (single source of truth: cycle order matches dropdown order).
-    // Auto leads, and is the default (see DefaultStretchMode). Planetary last: a planet's frame opens in it
-    // (StretchMode.ForFrame), and any other frame may be shown in it by choice.
+    // Auto leads, and is the default (see DefaultStretchMode). Foraxx, the palette for a hydrogen and oxygen filter, follows the
+    // modes it is made of. Planetary last: a planet's frame opens in it (StretchMode.ForFrame), and any other frame may be shown
+    // in it by choice.
     internal static readonly StretchMode[] StretchLinkModes =
-        [StretchMode.Auto, StretchMode.Linked, StretchMode.Unlinked, StretchMode.Luma, StretchMode.Planetary];
+        [StretchMode.Auto, StretchMode.Linked, StretchMode.Unlinked, StretchMode.Luma, StretchMode.Foraxx, StretchMode.Planetary];
 
     /// <summary>
     /// What a viewer shows when it has to pick a stretch for itself: first entry of

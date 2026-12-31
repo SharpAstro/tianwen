@@ -463,19 +463,20 @@ public sealed class AstroImageDocument : IPreviewSource
 
     /// <summary>
     /// The calibration the AI enhance multiplies into the linear pixels before any enhancer runs
-    /// (<see cref="TianWen.Lib.Imaging.Enhancement.LinearEnhanceProgram.WhiteBalance"/>): this document's SPCC fit, when it has one and it is
-    /// PHOTOMETRIC (fitted through a broadband filter), else null. The sky-background estimate and a fit through a
-    /// line-selective filter stay display multipliers, and a frame whose balance is already in its pixels has
+    /// (<see cref="TianWen.Lib.Imaging.Enhancement.LinearEnhanceProgram.WhiteBalance"/>): this document's SPCC fit, when it has one,
+    /// else null. The sky-background estimate stays a display multiplier, and a frame whose balance is already in its pixels has
     /// none left to apply.
     /// </summary>
     public ColourCalibration? PhotometricColorCalibration
-        => ColorCalibration is { } wb && ColorCalibrationSummary is { Method: SpccMethod or StatedSpccMethod } && !IsNarrowbandColorCalibration && !IsColourInPixels
-            ? new ColourCalibration(wb.R, wb.G, wb.B, ColourCalibrationSource.Spcc)
+        => ColorCalibration is { } wb && ColorCalibrationSummary is { Method: SpccMethod or StatedSpccMethod } summary && !IsColourInPixels
+            ? new ColourCalibration(wb.R, wb.G, wb.B, ColourCalibrationSource.Spcc) { White = summary.White ?? default }
             : null;
 
     /// <summary>
-    /// Whether <see cref="ColorCalibration"/> was fitted through a LINE-SELECTIVE filter, i.e. one that
-    /// passes emission lines rather than a stellar continuum.
+    /// Whether <see cref="ColorCalibration"/> was made through a LINE-SELECTIVE filter, i.e. one that
+    /// passes emission lines only. The stars shine through its windows too, so a fit on them is a measurement
+    /// there as well (<c>docs/plans/narrowband-colour.md</c>, ADR-14); a guess from the sky is not
+    /// (<see cref="CalibrationIsAGuess"/>).
     /// </summary>
     /// <remarks>
     /// Read through <see cref="Basis"/> exactly as the calibration itself is, so a blink run shows every
@@ -487,8 +488,15 @@ public sealed class AstroImageDocument : IPreviewSource
     private bool _isNarrowbandColorCalibration;
 
     /// <summary>
-    /// Whether this frame's colour can be read as a measurement of the sky at all: false for a frame
-    /// calibrated through a line-selective filter, and false for one whose channels are not independent.
+    /// Whether the calibration on show says nothing about colour: guessed from the sky of a frame that came through a line-selective
+    /// filter, which a nebula's lines fill.
+    /// </summary>
+    public bool CalibrationIsAGuess
+        => IsNarrowbandColorCalibration && !IsColourInPixels && ColorCalibrationSummary is not { Method: SpccMethod or StatedSpccMethod };
+
+    /// <summary>
+    /// Whether this frame's colour CANNOT be read as a measurement of the sky: its calibration is a guess
+    /// (<see cref="CalibrationIsAGuess"/>), or its channels are not independent.
     /// </summary>
     /// <remarks>
     /// The second half is what reaches real files. An HOO composite assigns OIII to green AND blue, so a
@@ -501,7 +509,7 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </para>
     /// </remarks>
     public bool ColourIsNotPhotometric
-        => IsNarrowbandColorCalibration || CalibrationBasis._hasDuplicateChannels || _hasDuplicateChannels;
+        => CalibrationIsAGuess || CalibrationBasis._hasDuplicateChannels || _hasDuplicateChannels;
 
     /// <summary>
     /// Whether this frame's per-channel backgrounds are already level, so nothing downstream should
@@ -786,8 +794,7 @@ public sealed class AstroImageDocument : IPreviewSource
         if (image.ImageMeta.ColourCalibration is { Applied: true } inPixels)
         {
             _colorCalibration = (1f, 1f, 1f);
-            _colorCalibrationSummary = new ColorCalibrationSummary(
-                $"{ColourCalibration.CardOf(inPixels.Source)}, in the pixels", inPixels.R, inPixels.G, inPixels.B, StarCount: 0, WhiteReference: null);
+            _colorCalibrationSummary = SummaryOf($"{ColourCalibration.CardOf(inPixels.Source)}, in the pixels", inPixels);
         }
 
         // The planetary stretch reads two percentiles off every pixel, so it is taken once, and here, off the render thread, for a
@@ -925,8 +932,7 @@ public sealed class AstroImageDocument : IPreviewSource
     /// The balance the FILE states becomes this document's calibration, as a fit made here would: ONE source for the
     /// balance a frame is shown with and an enhance puts into its pixels. A master stacked with SPCC (its <c>WB*</c> cards)
     /// therefore opens calibrated, as the CLI's render shows it, and the calibration button reads "SPCC on"; a balance
-    /// already in the pixels was installed as identity by the constructor. A stated fit through a line-selective filter is
-    /// carried as what it is, a display multiplier (<see cref="IsNarrowbandColorCalibration"/>).
+    /// already in the pixels was installed as identity by the constructor.
     /// </summary>
     private async Task AdoptStatedBalanceAsync(CancellationToken cancellationToken)
     {
@@ -936,8 +942,61 @@ public sealed class AstroImageDocument : IPreviewSource
             return;
         }
         var lineSelective = await MasterPreviewRenderer.IsLineSelectiveAsync(meta, UnstretchedImage.ChannelCount, cancellationToken).ConfigureAwait(false);
-        InheritColorCalibration((stated.R, stated.G, stated.B),
-            new ColorCalibrationSummary(StatedSpccMethod, stated.R, stated.G, stated.B, StarCount: 0, WhiteReference: null), lineSelective);
+        InheritColorCalibration((stated.R, stated.G, stated.B), SummaryOf(StatedSpccMethod, stated), lineSelective);
+    }
+
+    // What the colour popover says of a balance a file states: how it was made, and the white it holds where stars were asked.
+    private static ColorCalibrationSummary SummaryOf(string method, ColourCalibration balance)
+        => balance.Source is ColourCalibrationSource.Spcc
+            ? new ColorCalibrationSummary(method, balance.R, balance.G, balance.B, StarCount: 0, Tycho2ColorCalibration.WhiteReference.Of(balance.White).Name) { White = balance.White }
+            : new ColorCalibrationSummary(method, balance.R, balance.G, balance.B, StarCount: 0, WhiteReference: null);
+
+    /// <summary>
+    /// Whether the balance on show can be brought to another white (<see cref="ChangeWhiteAsync"/>): one that was measured from stars and is
+    /// a display multiplier. One that is in the pixels already is in the stars of an enhance's split too, which a display multiplier does not reach.
+    /// </summary>
+    public bool CanChangeWhite => !IsColourInPixels && ColorCalibration is not null && ColorCalibrationSummary is { White: not null };
+
+    /// <summary>
+    /// Brings the balance on show to <paramref name="white"/>, or for null back to the one it has by itself: the white the file states, else the
+    /// one its filter asks for (<see cref="ColourWhite.For"/>). No star is looked at again (<see cref="Tycho2ColorCalibration.WithWhite"/>). Every
+    /// frame that shares the balance (<see cref="DisplayAnchor"/>) shows the new one.
+    /// </summary>
+    /// <returns>Whether anything changed.</returns>
+    public async Task<bool> ChangeWhiteAsync(ColourWhite? white, CancellationToken cancellationToken = default)
+    {
+        if (!CanChangeWhite || ColorCalibration is not { } now || ColorCalibrationSummary is not { White: { } held } summary)
+        {
+            return false;
+        }
+
+        var meta = UnstretchedImage.ImageMeta;
+        var wanted = white
+            ?? (meta.ColourCalibration is { Source: ColourCalibrationSource.Spcc } own ? own.White : ColourWhite.For(IsNarrowbandColorCalibration));
+        if (wanted == held)
+        {
+            return false;
+        }
+
+        var measured = new ColourCalibration(now.R, now.G, now.B, ColourCalibrationSource.Spcc) { White = held };
+        var moved = await MasterPreviewRenderer.AgainstWhiteAsync(measured, wanted, meta, cancellationToken).ConfigureAwait(false);
+        if (moved.White != wanted)
+        {
+            return false;
+        }
+
+        var basis = CalibrationBasis;
+        basis._colorCalibration = _colorCalibration = moved.Gains;
+        basis._colorCalibrationSummary = _colorCalibrationSummary = summary with
+        {
+            R = moved.R,
+            G = moved.G,
+            B = moved.B,
+            White = wanted,
+            WhiteReference = Tycho2ColorCalibration.WhiteReference.Of(wanted).Name,
+        };
+        NeutraliseBackgroundAfterCalibration();
+        return true;
     }
 
     /// <summary>
@@ -1228,7 +1287,7 @@ public sealed class AstroImageDocument : IPreviewSource
         var isColour = UnstretchedImage.ChannelCount >= 3
             || UnstretchedImage.ImageMeta.SensorType is SensorType.RGGB;
         mode = mode.ResolveAuto(isColour, autoWb is not null || IsColourInPixels, ColourIsNotPhotometric,
-            ChannelsAlreadyAgree);
+            ChannelsAlreadyAgree, UnstretchedImage.ImageMeta.Colours);
 
         if (UseIterativeConvergence && Basis.StarMaskedStats is { } masked)
         {
@@ -1649,8 +1708,11 @@ public sealed class AstroImageDocument : IPreviewSource
     /// Computes spectrophotometric color calibration via Pickles SEDs + system throughput.
     /// Falls back to sky-background method if SPCC can't run (no plate solve, no filter data).
     /// </summary>
+    /// <param name="db">The star catalogue.</param>
+    /// <param name="white">What the balance is to hold to be white; null goes by the filter (<see cref="ColourWhite.For"/>).</param>
+    /// <param name="cancellationToken">Cancels the fit.</param>
     public async Task<(int MatchCount, string? Diag)> ComputeSpccColorCalibrationAsync(
-        ICelestialObjectDB db, CancellationToken cancellationToken = default)
+        ICelestialObjectDB db, ColourWhite? white = null, CancellationToken cancellationToken = default)
     {
         if (ColorCalibration.HasValue) return (0, null);
         var findings = Findings;
@@ -1682,16 +1744,17 @@ public sealed class AstroImageDocument : IPreviewSource
             return (0, $"No throughput for {meta.Instrument}/{meta.SensorModel}/{meta.Filter.FilterNameForFits}");
         var (tsysR, tsysG, tsysB) = channels.Value;
 
-        // Measured here, from the very curves the fit is about to use, rather than from the filter's name:
-        // through an Ha + OIII filter a photometric white balance has no continuum to measure and the
-        // triple it returns is a fit of nothing. It is still computed and still shown, because the user
-        // asked for it and because the manual sliders sit on top of it; what changes is that Auto will not
-        // ASSERT it as colour (StretchModeExtensions.ResolveAuto).
+        // Measured here, from the very curves the fit is about to use, rather than from the filter's name. Through an
+        // Ha + OIII filter the stars are measured against a star like the Sun where nobody chose a white, and where the fit
+        // fails the guess from the sky that follows says nothing (CalibrationIsAGuess), so Auto will not ASSERT it as colour
+        // (StretchModeExtensions.ResolveAuto).
         _isNarrowbandColorCalibration = FilterCurveDatabase.IsLineSelective(tsysR, tsysG, tsysB);
+        var against = white ?? ColourWhite.For(_isNarrowbandColorCalibration);
 
         var result = await Task.Run(() =>
             Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance(
-                calibrateImage, starList, wcs, db, tsysR, tsysG, tsysB, minStars: 3),
+                calibrateImage, starList, wcs, db, tsysR, tsysG, tsysB,
+                whiteReference: Tycho2ColorCalibration.WhiteReference.Of(against), minStars: 3),
             cancellationToken);
 
         if (result is not { } r)
@@ -1699,7 +1762,7 @@ public sealed class AstroImageDocument : IPreviewSource
 
         _colorCalibration = (r.R, r.G, r.B);
         var summary = new ColorCalibrationSummary(
-            SpccMethod, r.R, r.G, r.B, r.MatchCount, r.WhiteReferenceName);
+            SpccMethod, r.R, r.G, r.B, r.MatchCount, r.WhiteReferenceName) { White = against };
         _colorCalibrationSummary = summary;
         NeutraliseBackgroundAfterCalibration();
         return (r.MatchCount, summary.Describe());

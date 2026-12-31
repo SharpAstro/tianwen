@@ -10,7 +10,7 @@ namespace TianWen.Lib.Imaging.ColorCalibration;
 /// white reference is a different answer (Sa / Sb / Sc span 4 % in R and 6 % in B), so a number
 /// shown on its own invites exactly the comparison it cannot support.</para>
 ///
-/// <para>Purely descriptive: nothing reads this back to drive the pipeline. The multipliers that
+/// <para>Descriptive, but for <see cref="White"/>. The multipliers that
 /// render live on the document as the calibration triple; this is the provenance beside them.</para>
 /// </summary>
 /// <param name="Method">Short algorithm name, e.g. <c>SPCC</c> or <c>Sky background</c>.</param>
@@ -33,6 +33,12 @@ public readonly record struct ColorCalibrationSummary(
     int StarCount,
     string? WhiteReference)
 {
+    /// <summary>
+    /// The white the triple holds, as a person chooses it, or null for a method that has no such notion. The one part of this that is read
+    /// back: another white is other multipliers for the same stars (<see cref="Tycho2ColorCalibration.WithWhite"/>).
+    /// </summary>
+    public ColourWhite? White { get; init; }
+
     /// <summary>
     /// One line, sized for a tooltip: method, the full triple, and what backs it.
     /// <para>

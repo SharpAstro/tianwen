@@ -111,6 +111,35 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
         IntegrationFitsWriter.TryReadSaturationMap(step.Output, out _).ShouldBeTrue("and the counts go on with the result");
     }
 
+    [Theory(Timeout = 300_000)]
+    [InlineData(null, ColourWhite.SunLikeStar)]
+    [InlineData("AverageSpiralGalaxy", ColourWhite.AverageSpiralGalaxy)]
+    public async Task AMasterBehindALineFilterIsBalancedOnItsStarsAgainstTheWhiteThatIsAskedFor(string? white, ColourWhite expected)
+    {
+        // Refused until 2026-12-31: the stars shine through the filter's windows too, and say how strongly the camera sees each.
+        var ct = TestContext.Current.CancellationToken;
+        var (file, image, catalogue, _, _) = Field(filter: LineSelective);
+        var settings = new JsonObject();
+        if (white is not null)
+        {
+            settings["white"] = white;
+        }
+
+        var solver = new FixedPlateSolver(solution: null);
+        var project = await ProjectAsync(file, WorkbenchFixtures.Edit(WhiteBalanceOperation.Id, settings));
+
+        var report = await new WorkbenchRunner(new OperationCatalog([new WhiteBalanceOperation(solver, catalogue)]))
+            .RunAsync(project, new WorkbenchRunOptions { Say = output.WriteLine }, ct);
+
+        report.Succeeded.ShouldBeTrue(Said(report));
+        var step = report.Images.Single().Steps.Single();
+        var written = WorkbenchFixtures.Read(step.Output.ShouldNotBeNull());
+        var stated = written.ImageMeta.ColourCalibration.ShouldNotBeNull();
+        (stated.Source, stated.Applied, stated.White).ShouldBe((ColourCalibrationSource.Spcc, true, expected));
+        written.GetChannelSpan(0).SequenceEqual(image.GetChannelSpan(0)).ShouldBeFalse("the balance is in the pixels");
+        ShouldBeTheSameFile(await ByItsVerbAsync(step, catalogue, solver, ct), step.Output, "the verb writes the step's file");
+    }
+
     [Fact(Timeout = 300_000)]
     public async Task AMasterWithNoPlateSolutionIsSolvedFirstAndTheResultIsWhatASolveAndThenABalanceMake()
     {
@@ -137,7 +166,6 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
     /// <summary>What stands in the way of a balance.</summary>
     public enum Obstacle
     {
-        LineSelectiveFilter,
         NoCatalogue,
         NoSolver,
         CannotBeSolved,
@@ -145,7 +173,6 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
     }
 
     [Theory(Timeout = 300_000)]
-    [InlineData(Obstacle.LineSelectiveFilter, "its filter passes only emission lines")]
     [InlineData(Obstacle.NoCatalogue, "there is no star catalogue here")]
     [InlineData(Obstacle.NoSolver, "it has no plate solution, and nothing here can solve it")]
     [InlineData(Obstacle.CannotBeSolved, "it could not be plate solved")]
@@ -155,7 +182,6 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
         var ct = TestContext.Current.CancellationToken;
         // The catalogue holds this field's stars alone, so a plate solution of another part of the sky finds none of them.
         var (file, image, stars, _, _) = Field(
-            filter: obstacle is Obstacle.LineSelectiveFilter ? LineSelective : Broadband,
             solved: obstacle is not (Obstacle.NoSolver or Obstacle.CannotBeSolved),
             hoursOff: obstacle is Obstacle.StarsNobodyKnows ? 2 : 0);
         var catalogue = obstacle is Obstacle.NoCatalogue ? null : stars;
@@ -200,8 +226,8 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
 
         step.State.ShouldBe(StepState.Refused);
         step.Message.ShouldNotBeNull().ShouldContain("its white balance is in its pixels already");
-        (await EnhanceOperation.WhiteBalanceToApplyAsync(balanced.ImageMeta, [1.5f, 1f, 0.75f], say: null, ct)).ShouldBeNull("nor does the enhance put it in again");
-        (await EnhanceOperation.WhiteBalanceToApplyAsync(image.ImageMeta, [1.5f, 1f, 0.75f], say: null, ct)).ShouldNotBeNull("where it is not in yet, it does");
+        (await EnhanceOperation.WhiteBalanceToApplyAsync(balanced.ImageMeta, [1.5f, 1f, 0.75f], white: null, say: null, ct)).ShouldBeNull("nor does the enhance put it in again");
+        (await EnhanceOperation.WhiteBalanceToApplyAsync(image.ImageMeta, [1.5f, 1f, 0.75f], white: null, say: null, ct)).ShouldNotBeNull("where it is not in yet, it does");
     }
 
     [Fact]

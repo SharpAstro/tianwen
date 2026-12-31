@@ -563,7 +563,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             starBeta: stars?.CurveParameter ?? 0f,
             starMethod: stars?.Method ?? StarStretchMethod.Arcsinh,
             starSaturation: stars?.Saturation ?? 1f,
-            backgroundSky: u.BackgroundSky);
+            backgroundSky: u.BackgroundSky,
+            foraxx: u.IsForaxx);
 
         // RecordImageDraw's last two args are the orthographic projection's viewport size, not
         // the draw-rect size -- they have to match the actual framebuffer the GPU is rendering
@@ -839,6 +840,45 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
 
         // The default tolerance for the reduce alone; with the finish on top the worst pixel is relaxed as in the finish case.
         AssertCpuGpuParity(cpuRgba, gpuRgba, $"29_gpu_background_reduce_{skyLevel:0.00}", maxAllowed: finishContrast > 0f ? 36 : 16);
+    }
+
+    /// <summary>
+    /// GPU/CPU parity for the Foraxx palette (StretchMode.Foraxx, <c>stack --colours foraxx</c>): the shader's foraxx against
+    /// Image.Foraxx, straight after a stretch of each colour by itself.
+    /// </summary>
+    [Fact]
+    public async Task GpuMatchesCpuForTheForaxxPalette()
+    {
+        if (!_gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({_gpu.UnavailableReason})");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var fitsImage = await SharedTestData.ExtractGZippedFitsImageAsync(VelaFixture, cancellationToken: ct);
+        var doc = await AstroImageDocument.AdoptImageAsync(fitsImage, DebayerAlgorithm.None, cancellationToken: ct);
+        await doc.DetectStarsAsync(ct);
+
+        var uniforms = doc.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
+        uniforms.IsForaxx.ShouldBeTrue("premise: the mode asks for the palette");
+        var background = uniforms.ComputePostStretchBackground(doc.PerChannelBackground, doc.LumaBackground);
+
+        var img = doc.UnstretchedImage;
+        var w = img.Width;
+        var h = img.Height;
+
+        var plain = new byte[w * h * 4];
+        img.RenderStretchedRgba(uniforms with { IsForaxx = false }, plain, curvesMidpoint: background);
+        var cpuRgba = new byte[w * h * 4];
+        img.RenderStretchedRgba(uniforms, cpuRgba, curvesMidpoint: background);
+        plain.AsSpan().SequenceEqual(cpuRgba).ShouldBeFalse("the palette moved the CPU render");
+
+        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, 0f, background), ct);
+        foreach (var line in _formatDiagBag) output.WriteLine(line);
+        _formatDiagBag.Clear();
+
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_foraxx");
     }
 
     /// <summary>

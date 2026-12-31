@@ -412,6 +412,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             starMethod: rendition.StarMethod,
             starSaturation: rendition.StarSaturation,
             backgroundSky: stretch.BackgroundSky,
+            foraxx: stretch.IsForaxx,
             slot: uboSlotOverride >= 0 ? uboSlotOverride : (int)slot);
     }
 

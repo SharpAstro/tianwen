@@ -315,7 +315,7 @@ public partial class Image
             min = MathF.Min(min, ((channel.MinValue - pedestal) * gain) + pedestal);
         }
 
-        var applied = new ColourCalibration(gains[0], gains[1], gains[2], calibration.Source, Applied: true);
+        var applied = new ColourCalibration(gains[0], gains[1], gains[2], calibration.Source, Applied: true) { White = calibration.White };
         return new Image(dst, BitDepth.Float32, max, min, pedestal, imageMeta with { ColourCalibration = applied });
     }
 

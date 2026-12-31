@@ -46,6 +46,13 @@ public enum StarStretchMethod
 public sealed record ScreenedStars(Image Stars, float Beta, float Saturation,
     StarStretchMethod Method = StarStretchMethod.Arcsinh, float Amount = ScreenedStars.DefaultAmount)
 {
+    /// <summary>
+    /// These stars in the balance the picture beneath them is drawn with, for a plate that has none in its pixels: a display balance goes to
+    /// the picture's own stretch, which the plate never sees, so without this the stars keep the camera's raw colours over a balanced nebula.
+    /// </summary>
+    public ScreenedStars Balanced(ColourCalibration balance)
+        => Stars is { ChannelCount: >= 3, ImageMeta.ColourCalibration: not { Applied: true } } ? this with { Stars = Stars.WithWhiteBalanceApplied(balance) } : this;
+
     /// <summary>The Star Stretch's default amount, SETI's own.</summary>
     public const float DefaultAmount = 5f;
 

@@ -82,6 +82,9 @@ public sealed record EnhanceSettings
     /// <summary>An SPCC white balance for the input as red, green, blue (<c>--white-balance</c>), winning over one the
     /// input states; empty for the input's own.</summary>
     public ImmutableArray<float> WhiteBalance { get; set; } = [];
+
+    /// <summary>What that balance holds to be white (<c>--white</c>), which the input's own is brought to; null takes the input's as it is.</summary>
+    public ColourWhite? White { get; set; }
 }
 
 /// <summary>What an enhance starts from, before its program is chosen.</summary>
@@ -130,10 +133,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// remover sees the photo (<see cref="StarRemoval.GiantStarRemoval"/>); the same settings give other pixels on a photo with one.
     /// Version 10 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays. Version 11 (2026-12-24, #2913): beside a
     /// bright neighbour of a giant no hard edge stays and no small star loses a part of itself. Version 12 (2026-12-25, #2919): what a telescope
-    /// draws at the same place beside all giants of a photo goes with them.</remarks>
+    /// draws at the same place beside all giants of a photo goes with them. Version 13 (2026-12-31, #534): a balance measured from the stars
+    /// through a filter that passes emission lines only goes into the pixels too, where it was left a display multiplier.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 12,
+        Version: 13,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,
@@ -162,6 +166,8 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             new OperationSetting("deconvBeta", "The Moffat beta of the kernel."),
             new OperationSetting("deconvResample", "The scale the frame is deconvolved at."),
             new OperationSetting("whiteBalance", "An SPCC white balance for the input as red, green, blue; it wins over one the input states."),
+            new OperationSetting("white", "What the balance holds to be white: the light of an average spiral galaxy, or a star like the Sun. The "
+                + "input's own balance is brought to it. Left out, that one is taken as it is."),
         ])
     {
         Summary = "Runs the sharpening program on the image, one step after another: it takes out the background gradient, "
@@ -347,6 +353,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         Add(line, "--deconv-beta", settings.DeconvBeta is { } beta ? StepCommandLine.Number(beta) : null);
         Add(line, "--deconv-resample", settings.DeconvResample is { } resample ? StepCommandLine.Number(resample) : null);
         Add(line, "--white-balance", settings.WhiteBalance.IsDefaultOrEmpty ? null : string.Join(',', settings.WhiteBalance.Select(StepCommandLine.Number)));
+        Add(line, "--white", settings.White?.Option);
         return line.ToImmutable();
     }
 
@@ -538,9 +545,9 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             say?.Invoke("scnr ignored: it works on the stars plate, and with no star remover the program is whole-frame.");
         }
 
-        // A broadband SPCC balance the input states, or the one the settings give, goes into the linear data first, as
+        // An SPCC balance the input states, or the one the settings give, goes into the linear data first, as
         // stack --enhance and the viewer apply theirs.
-        var whiteBalance = await WhiteBalanceToApplyAsync(start.Normalised.ImageMeta, settings.WhiteBalance, say, cancellationToken);
+        var whiteBalance = await WhiteBalanceToApplyAsync(start.Normalised.ImageMeta, settings.WhiteBalance, settings.White, say, cancellationToken);
 
         // THE STEP ORDER IS NOT WRITTEN HERE. LinearEnhanceProgram.For is the one place it lives, and the viewer's
         // Enhance button, the hosted endpoint and MasterPostProcessor all read it from there too; this only says which
@@ -556,7 +563,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         //  - Scnr follows whichever canonical program applies unless a mode is stated, and a program that stretches in
         //    the pipeline wants it either way (green stars are a stretched-space artefact).
         //  - Recombine is cleared by a caller that writes each plate separately (--no-recombine).
-        //  - WhiteBalance multiplies a broadband SPCC balance the input states (a stacked master's WB cards), or the
+        //  - WhiteBalance multiplies an SPCC balance the input states (a stacked master's WB cards), or the
         //    one the settings give for an input that states none, into the linear data first, as `stack --enhance`
         //    and the viewer apply theirs.
         var program = LinearEnhanceProgram.For(capabilities) with
@@ -599,12 +606,13 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// <summary>
     /// The balance multiplied into the linear input before anything else, or null for none: the one rule for the enhance's
     /// <see cref="WhiteBalanceStep"/> and the white-balance step (<see cref="WhiteBalanceOperation"/>). A stated triple wins
-    /// over the input's own WB cards (<see cref="ResolveWhiteBalance"/>), and only a broadband SPCC balance is applied
-    /// (<see cref="MasterPreviewRenderer.StatedToApplyAsync"/>): the sky-background fallback and a fit through a
-    /// line-selective filter stay display multipliers. Nothing is applied to an input whose balance is in its pixels already,
-    /// a stated triple included: it would be the second one there.
+    /// over the input's own WB cards (<see cref="ResolveWhiteBalance"/>), and only an SPCC balance is applied
+    /// (<see cref="MasterPreviewRenderer.StatedToApplyAsync"/>): the sky-background fallback stays a display multiplier. Nothing is applied
+    /// to an input whose balance is in its pixels already, a stated triple included: it would be the second one there.
     /// </summary>
-    public static async Task<ColourCalibration?> WhiteBalanceToApplyAsync(ImageMeta meta, ImmutableArray<float> stated, Action<string>? say,
+    /// <remarks>The input's own balance is brought to <paramref name="white"/>. A stated triple is taken as it was given, and holds that white, or
+    /// where none is asked for the one a measurement takes behind this filter, which is what <c>image render</c> prints.</remarks>
+    public static async Task<ColourCalibration?> WhiteBalanceToApplyAsync(ImageMeta meta, ImmutableArray<float> stated, ColourWhite? white, Action<string>? say,
         CancellationToken cancellationToken)
     {
         if (meta.ColourCalibration is { Applied: true } own)
@@ -623,10 +631,16 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             say?.Invoke(note);
         }
 
-        var applying = await MasterPreviewRenderer.StatedToApplyAsync(chosen, meta, cancellationToken);
+        if (!stated.IsDefaultOrEmpty && chosen is { } given)
+        {
+            chosen = given with { White = white ?? ColourWhite.For(await MasterPreviewRenderer.IsLineSelectiveAsync(meta, 3, cancellationToken)) };
+        }
+
+        var applying = await MasterPreviewRenderer.StatedToApplyAsync(chosen, meta, cancellationToken, white);
         if (applying is { } balance)
         {
-            say?.Invoke($"{ColourCalibration.CardOf(balance.Source)} white balance ({balance.R:F3}, {balance.G:F3}, {balance.B:F3}) applied to the linear input");
+            say?.Invoke($"{ColourCalibration.CardOf(balance.Source)} white balance ({balance.R:F3}, {balance.G:F3}, {balance.B:F3}), white is "
+                + $"{balance.White.Words}, applied to the linear input");
         }
 
         return applying;

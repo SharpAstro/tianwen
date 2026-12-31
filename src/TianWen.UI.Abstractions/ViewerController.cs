@@ -494,6 +494,12 @@ public sealed class ViewerController(
                 remembered = await LoadRememberedDisplayAsync(requestedPath, loadToken);
             }
 
+            // The balance the file states, or one measured on an earlier visit, against the white chosen for it, before anything is drawn with it.
+            if (newDoc is not null)
+            {
+                await newDoc.ChangeWhiteAsync(remembered is null ? state.CalibrationWhite : remembered.CalibrationWhite, loadToken);
+            }
+
             if (loadToken.IsCancellationRequested)
             {
                 // Superseded after the load completed; don't clobber the newer selection.
@@ -589,10 +595,10 @@ public sealed class ViewerController(
                 {
                     state.StretchMode = StretchMode.Planetary;
                 }
-                else if (state.StretchMode is StretchMode.Linked or StretchMode.Luma
+                else if (state.StretchMode is StretchMode.Linked or StretchMode.Luma or StretchMode.Foraxx
                     && newDoc.UnstretchedImage.ChannelCount < 3)
                 {
-                    // Switch from color to mono: Linked/Luma need 3+ channels
+                    // Switch from color to mono: Linked/Luma/Foraxx need 3+ channels
                     state.StretchMode = StretchMode.Unlinked;
                 }
                 else if (state.StretchMode is StretchMode.None or StretchMode.Planetary)
@@ -849,7 +855,7 @@ public sealed class ViewerController(
             debayerAlgorithm: state.DebayerAlgorithm.ResolveAuto(image),
             crop: ViewerState.ResolveDisplayCrop(state.DisplayCrop, image.Width, image.Height),
             starScreen: split?.ScreenFor(rendition),
-            text: RenditionText(saveDoc, state, rendition.Stretch.Mode, split is not null),
+            text: RenditionText(saveDoc, state, rendition.Stretch.ShownMode, split is not null),
             cancellationToken: cancellationToken);
     }
 
@@ -880,7 +886,7 @@ public sealed class ViewerController(
     /// (<see cref="RenditionFileName.Suffix"/>), so a second save under other settings does not land on the first.
     /// </summary>
     internal static string SuggestedDisplayedFileName(AstroImageDocument saveDoc, ViewerState state, string stem)
-        => stem + RenditionFileName.Suffix(state, DisplayedRendition(saveDoc, state).Stretch.Mode,
+        => stem + RenditionFileName.Suffix(state, DisplayedRendition(saveDoc, state).Stretch.ShownMode,
             enhanced: saveDoc.IsEnhanceResult, starSplitShown: ShownStarSplit(saveDoc, state) is not null);
 
     /// <summary>
@@ -2793,6 +2799,16 @@ public sealed class ViewerController(
         state.ManualWhiteBalanceBeforeCalibration = null;
         state.DisplayCrop = null;
         _rememberedCrop = null;
+        // The balance goes back to the white it has by itself, which the document holds and not the state.
+        tracker.RunGuarded(async token =>
+        {
+            if (await document.ChangeWhiteAsync(null, token))
+            {
+                ViewerActions.NeutraliseBackground(document, state);
+                state.NeedsRedraw = true;
+            }
+        }, CancellationToken.None, logger, "White balance reset",
+            onError: ex => state.StatusMessage = $"The white balance could not be reset: {StatusText.FromException(ex)}");
 
         if (external is not null && _displayPath is { } path)
         {

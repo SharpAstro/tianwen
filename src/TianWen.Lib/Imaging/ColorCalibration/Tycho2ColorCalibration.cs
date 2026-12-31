@@ -143,6 +143,9 @@ public static class Tycho2ColorCalibration
         /// deliberately anchors on G2V rather than on a galaxy.</summary>
         public static WhiteReference SunG2V => new("Sun (G2V)", "G2V");
 
+        /// <summary>The reference spectrum behind a picture's choice of white.</summary>
+        public static WhiteReference Of(ColourWhite white) => white is ColourWhite.SunLikeStar ? SunG2V : AverageSpiralGalaxy;
+
         /// <summary>Early-type spiral, the red end of the spiral sequence.</summary>
         public static WhiteReference SpiralSa => new("Spiral Sa (SWIRE)", "GALAXY_SA");
 
@@ -440,6 +443,33 @@ public static class Tycho2ColorCalibration
         return (FilterCurve.IntegrateSedThroughput(sed, tsysR) / fluxG,
                 1.0,
                 FilterCurve.IntegrateSedThroughput(sed, tsysB) / fluxG);
+    }
+
+    /// <summary>
+    /// <paramref name="balance"/> as it would have come out against <paramref name="white"/>, through the same camera and filter, with no star
+    /// looked at again. What a star should show is its own band ratio over the white's, so two whites give gains that differ by the ratio of
+    /// THEIR band ratios, the same for every star. A white is therefore a choice that can be changed at any time, on a master that has no stars
+    /// left too.
+    /// </summary>
+    /// <param name="balance">A balance measured from stars. One guessed from the sky holds nothing to be white and comes back as it is.</param>
+    /// <param name="white">The white wanted.</param>
+    /// <param name="throughputs">What reaches each colour through the camera and its filter (<see cref="FilterCurveDatabase.BuildChannelThroughputs"/>).</param>
+    /// <returns>The balance, or null where one of the two whites has no light in one of the bands, so nothing can be said.</returns>
+    public static ColourCalibration? WithWhite(ColourCalibration balance, ColourWhite white, (FilterCurve R, FilterCurve G, FilterCurve B) throughputs)
+    {
+        if (balance.White == white || balance.Source is not ColourCalibrationSource.Spcc)
+        {
+            return balance;
+        }
+
+        return RatiosOf(balance.White) is { R: > 0, B: > 0 } from && RatiosOf(white) is { R: > 0, B: > 0 } to
+            ? balance with { R = (float)(balance.R * from.R / to.R), B = (float)(balance.B * from.B / to.B), White = white }
+            : null;
+
+        (double R, double G, double B)? RatiosOf(ColourWhite which)
+            => FilterCurveDatabase.TryGetSedByName(WhiteReference.Of(which).SedName, out var sed)
+                ? IntegrateBandRatios(sed, throughputs.R, throughputs.G, throughputs.B)
+                : null;
     }
 
     /// <summary>

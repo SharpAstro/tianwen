@@ -157,7 +157,7 @@ namespace TianWen.Lib.Imaging
                 return small.ComputePlanetaryStretchUniforms();
             }
             var channels = small.ChannelCount;
-            var mode = StretchMode.Auto.ResolveAuto(isColour: channels >= 3, calibrationActive: false);
+            var mode = StretchMode.Auto.ResolveAuto(isColour: channels >= 3, calibrationActive: false, colours: meta.Colours);
             var stats = StretchSolver.CollectPerChannelStats(small, channels);
             return StretchSolver.ComputeStretchUniforms(
                 mode,

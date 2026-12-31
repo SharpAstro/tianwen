@@ -5,6 +5,7 @@ using NSubstitute;
 using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
@@ -104,6 +105,20 @@ public sealed class StackOptionDefaultsTests : IDisposable
             DrizzleOptions = defaults.DrizzleOptions ?? new DrizzleOptions(),
             EnhanceOptions = defaults.EnhanceOptions ?? EnhanceOptions.Default,
         });
+    }
+
+    /// <summary>How the picture is coloured, and what its balance holds to be white: left to the filter unless the line says (#534).</summary>
+    [Fact]
+    public async Task ThePicturesColoursAreTheLinesChoiceAndLeftOpenWhereItMakesNone()
+    {
+        var bare = await ResolveAsync();
+        (bare.Colours, bare.White).ShouldBe((PictureColours.Auto, null));
+
+        var typed = await ResolveAsync("--colours", "foraxx", "--white", "galaxy");
+        (typed.Colours, typed.White).ShouldBe((PictureColours.Foraxx, ColourWhite.AverageSpiralGalaxy));
+
+        var spelt = await ResolveAsync("--colors", "Separate", "--white", "SUN");
+        (spelt.Colours, spelt.White).ShouldBe((PictureColours.Separate, ColourWhite.SunLikeStar));
     }
 
     /// <summary>

@@ -1,0 +1,50 @@
+using System;
+using System.CommandLine;
+using System.CommandLine.Parsing;
+using TianWen.Lib.Imaging;
+
+namespace TianWen.Cli;
+
+/// <summary>
+/// The two options that say how a picture gets its colours, <c>--colours</c> and <c>--white</c>, written once for every verb that has them
+/// (<c>stack</c>, <c>image render</c>, <c>image sharpen</c>, <c>image white-balance</c>), so one word means one thing (#534).
+/// </summary>
+internal static class PictureColoursOption
+{
+    /// <summary>How the picture is coloured (<see cref="PictureColours"/>).</summary>
+    public static Option<PictureColours> Colours(string more) => new("--colours", "--colors")
+    {
+        Description = "How the picture is coloured: 'measured' shows the balance measured from the stars, one stretch for all colours, so a nebula "
+            + "has the colour the camera saw; 'separate' stretches each colour by itself, which brings the faint light of every colour up equally "
+            + "far and cancels any balance; 'foraxx' is a made-up palette for a filter that passes hydrogen and oxygen (gold where both are strong, "
+            + "blue where the oxygen is alone), by the formula of The Coldest Nights (thecoldestnights.com). Left out ('auto') it is measured where "
+            + "there is a balance to show, else separate." + more,
+        DefaultValueFactory = static _ => PictureColours.Auto,
+    };
+
+    /// <summary>What the balance holds to be white (<see cref="ColourWhite"/>); null where the line leaves it out.</summary>
+    public static Option<ColourWhite?> White(string more) => new("--white")
+    {
+        Description = "What the balance measured from the stars holds to be white: 'galaxy', the light of an average spiral galaxy, or 'sun', a star "
+            + "like the Sun. Left out it is the galaxy, and the Sun behind a filter that passes emission lines only." + more,
+        HelpName = "galaxy|sun",
+        CustomParser = Parse,
+    };
+
+    private static ColourWhite? Parse(ArgumentResult result)
+    {
+        var word = result.Tokens.Count == 1 ? result.Tokens[0].Value : string.Empty;
+        if (string.Equals(word, "galaxy", StringComparison.OrdinalIgnoreCase))
+        {
+            return ColourWhite.AverageSpiralGalaxy;
+        }
+
+        if (string.Equals(word, "sun", StringComparison.OrdinalIgnoreCase))
+        {
+            return ColourWhite.SunLikeStar;
+        }
+
+        result.AddError($"--white is galaxy or sun, not '{word}'");
+        return null;
+    }
+}
