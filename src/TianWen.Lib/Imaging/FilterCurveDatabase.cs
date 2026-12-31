@@ -551,6 +551,46 @@ public static class FilterCurveDatabase
         && g.PassbandWidthNm() is > 0 and <= LineSelectiveMaxWidthNm
         && b.PassbandWidthNm() is > 0 and <= LineSelectiveMaxWidthNm;
 
+    /// <summary>
+    /// How strongly a colour camera's red, green and blue see each wavelength with no filter before them: the camera's own three curves where the
+    /// data has them (a Canon), else those of Sony's colour sensors, which the astronomical cameras hold. False for a picture of no colour camera.
+    /// </summary>
+    /// <remarks>
+    /// Nothing goes on top for the sensor: the three curves hold its sensitivity already. <see cref="BuildChannelThroughputs"/> counts it a second
+    /// time, which hardly moves a balance but moves the white between two lines far apart by an eighth, so what the colours see of each other's
+    /// line (<see cref="LineLeak"/>) is read off these.
+    /// </remarks>
+    internal static bool TryGetColourCurves(ImageMeta meta, out (FilterCurve R, FilterCurve G, FilterCurve B) curves)
+    {
+        curves = default;
+        if (!IsLoaded || meta.SensorType is not (SensorType.RGGB or SensorType.Color))
+        {
+            return false;
+        }
+
+        foreach (var model in (ReadOnlySpan<string?>)[meta.SensorModel, meta.Instrument])
+        {
+            if (model is { Length: > 0 } && TryGetTriple(NormaliseModelForFilterLookup(model), out curves))
+            {
+                return true;
+            }
+        }
+
+        return TryGetTriple("SONY_COLOR_SENSOR", out curves);
+
+        static bool TryGetTriple(string camera, out (FilterCurve R, FilterCurve G, FilterCurve B) three)
+        {
+            three = default;
+            if (camera.Length == 0 || !TryGetFilter($"{camera}_R", out var r) || !TryGetFilter($"{camera}_G", out var g) || !TryGetFilter($"{camera}_B", out var b))
+            {
+                return false;
+            }
+
+            three = (r, g, b);
+            return true;
+        }
+    }
+
     public static FilterCurve? ComputeSystemThroughput(string sensorModel, params string[] filterNames)
     {
         if (!TryGetSensor(sensorModel, out var qe))

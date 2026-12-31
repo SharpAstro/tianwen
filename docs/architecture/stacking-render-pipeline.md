@@ -1581,7 +1581,7 @@ master and then cancelled by stretching each colour by itself. What is still ref
 from the sky (`WhiteBalanceSolve.ColourIsAGuess`, `ResolveAuto` under the stretch pipeline). **Per-star spectra would make it
 better and are BLOCKED on data, not maths** (Gaia DR3 `xp_sampled`, ADR-3): a Pickles SED is a spectral type average and cannot
 tell Ha absorption from emission over 3 nm. **Naive HOO is rank-deficient** (`G = B = OIII` renders uniformly
-teal by construction). Algorithms + fifteen ADRs: `docs/plans/narrowband-colour.md`.
+teal by construction). Algorithms + seventeen ADRs: `docs/plans/narrowband-colour.md`.
 
 **The filter-curve matcher must never answer with a brand, nor a MORE SPECIFIC product.**
 `FilterCurveDatabase` matches by token overlap over 183 curves; three gates -- a two-token

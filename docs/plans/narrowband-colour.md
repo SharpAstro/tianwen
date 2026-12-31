@@ -9,7 +9,8 @@ means the familiar red-dominated HOO.
 **A colour camera behind a filter for lines has one since 2026-12-31** (#3062): the balance measured from its
 stars is shown and goes into the pixels (ADR-14), or each colour is stretched by itself, or the picture is coloured by
 the Foraxx palette (ADR-15). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
-the workbench's White balance and Foraxx steps.
+the workbench's White balance and Foraxx steps. Before the palette its two lines can be taken apart, by what the camera's
+colours see of each other's line (ADR-16, `image separate-lines`), and made equally bright (ADR-17, `image normalize-lines`).
 
 Research source: five saved videos plus their transcripts, which turned out to cover **seven
 different techniques** rather than one. Investigated 2026-08-02. Only one of the seven has published
@@ -162,8 +163,9 @@ subtraction ([Phase 0 as built](#phase-0-as-built-2026-10-05-874)), and phase 2'
 composition around it whose every step is its own `image` verb and whose recipe is `image combine`
 ([Every step is a verb of its own](#every-step-is-a-verb-of-its-own-and-image-combine-runs-them-in-order)). Built 2026-12-31 for a
 colour camera behind a filter for lines: how its picture gets its colours is a choice, with the balance measured from its stars
-(ADR-14) and the Foraxx palette for two lines (ADR-15). Not started: phase 1 (robust normalization), the palettes of mono masters
-beyond HaRGB, phases 3 to 5.
+(ADR-14) and the Foraxx palette for two lines (ADR-15); then phase 3 for its two lines (ADR-16) and technique F's
+normalization for a stretched picture (ADR-17), each a step of its own. Not started: phase 1 on linear planes, the palettes of
+mono masters beyond HaRGB, phase 3 for three lines and for a pair of filters, phases 4 and 5.
 
 Tracked by #874, #875, #876, #534, #535, #536, #684, and #3062 for the choice.
 
@@ -178,7 +180,7 @@ why).
 | Phase | What | Where | Status |
 |-------|------|-------|--------|
 | **0** | **Continuum subtraction.** Remove the broadband starlight a narrowband filter also passes, via a photometric star-flux fit against a matched broadband frame. Prerequisite for everything below: without it the "line" images are line + continuum. #874 | `TianWen.Lib/Imaging/` `ContinuumSubtractor`, `MasterAlignment`; `tianwen image align`, `tianwen image continuum` | BUILT 2026-10-05, first light on LDN 1622 ("Phase 0 as built" below) |
-| 1 | **Robust plane normalization.** Align each weak line plane to the reference plane (usually Ha) by median offset then MAD/percentile gain, about the background. No catalog, no spectra, no new data. Works for any N. | `TianWen.Lib/Imaging/`, new `NarrowbandNormalizer` | NOT STARTED |
+| 1 | **Robust plane normalization.** Align each weak line plane to the reference plane (usually Ha) by median offset then MAD/percentile gain, about the background. No catalog, no spectra, no new data. Works for any N. | `TianWen.Lib/Imaging/`, new `NarrowbandNormalizer` | NOT STARTED on linear planes; on a stretched picture BUILT 2026-12-31 by technique F's curve (`image normalize-lines`, ADR-17) |
 | 2 | **Palette mixer + named presets.** `Ha`/`OIII` to RGB as a per-channel lerp, applied globally. Presets name which effect they apply (H-beta vs hue rotation). | same; `NarrowbandCombination`, `tianwen image combine` | HaRGB case BUILT 2026-10-05 ("Phase 0 as built" below); Foraxx for a colour camera's two lines BUILT 2026-12-31, after the stretch (ADR-15); OIII and the presets of mono masters NOT STARTED |
 | 3 | **Line unmixing: the OSC on-ramp only.** Recovers mono line planes from one dual/tri-band RGB frame, via DBXtract algebra + per-sensor crosstalk coefficients. **Mono imagers skip this entirely** and start at phase 1. **3a: the three-line Ha/Hb/OIII solve is the high-value variant** (exactly determined, the only source of *measured* blue). Gated on a known sensor. | same, plus a coefficient table asset | NOT STARTED |
 | **3b** | **DUO-BAND PAIR: the OSC path to real SHO, and the one to build.** Two sessions of one target through `Ha/OIII` and `SII/OIII`, paired by target across filters, normalised to each other through the **shared OIII** plane. Over-determined (6 channels, 3 lines) and the Ha-vs-SII separation is optical, so phase 3's crosstalk table and sensor gating do not apply. Needs: both curves digitised, a filter-pair declaration, and phase 1 extended across masters. | same, plus a filter-pair asset | NOT STARTED |
@@ -651,8 +653,8 @@ softening of the highlights and a brightness curve end it.
 **Beside what we have.** `--colours separate` gives every colour a curve of its own as well, chosen so that the SKIES agree;
 this one chooses it so that the LIGHT above the sky agrees, so a weak line is lifted further. It measures nothing: a picture
 with twice the oxygen comes out no bluer. Foraxx answers another question, how green is mixed once the lines are commensurate,
-so the two go together: this step first, then the palette. As a step of ours it would sit between `stretch` and `foraxx`, and
-for three mono masters it is what brings SHO out of its green.
+so the two go together: this step first, then the palette. As a step of ours it stands between `stretch` and `foraxx`
+(`image normalize-lines`, ADR-17, which says what it does otherwise), and for three mono masters it is what brings SHO out of its green.
 
 **Scope note from the author, which maps cleanly onto our phases:** this "complements the existing
 free script called VeraLux Alchemy which is more for HOO type of images with one-shot color cameras.
@@ -785,9 +787,14 @@ Defaults: `y0 = c0 = 0.2`, `y1 = c1 = 0.7`, each share held in [0, 1], and a dep
 is divided by its largest value.
 Its help asks for the leak between the lines to be taken out first (phase 3), which is right: green sees a fifth of the hydrogen.
 
-**The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): the leak out on the linear picture
-(phase 3 for two lines), the normalization (technique F's curves and technique B's linear gains, both tried on real nights), then the
-palettes of I and J beside Foraxx, chosen by preview in the workbench.
+**The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): ~~the leak out on the linear picture
+(phase 3 for two lines)~~ (ADR-16), ~~the normalization~~ (ADR-17), then the palettes of I and J beside Foraxx, chosen by preview in
+the workbench; the leak as a matrix in the stretch itself, so that `--colours foraxx`, the viewer and the thumbnails show a picture
+with its lines apart without a step; and a workflow for a colour camera behind a filter for lines.
+
+**What was tried on real nights** (six stacks of open nights, 2026-12-31): the palette alone; with the leak taken out before it; with
+oxygen lifted by a straight gain too; with it lifted by technique F's curve. The leak makes the largest difference: pale reds become red
+and gold. A straight gain lifts the sky's own unevenness with the oxygen (Orion's sky turned teal), which the curve does not.
 
 **The leak can be taken off by the camera's curves** (measured 2026-12-31 on 13 drizzled stacks of open nights through the 3 nm
 L-Ultimate, two cameras). What pure hydrogen shows in green and blue beside red follows from the curves (0.19 and 0.06) and from how
@@ -1703,7 +1710,7 @@ expression asks for stretched masters with equal backgrounds, and a stretch of e
 thirds of the photosites that see it are green, so `O = (2 G + B) / 3`. The two are not cleanly apart: by the curves of our own
 database a Sony camera's green sees 19 % as much of the hydrogen line as its red does, its blue 6 %, and its red 4 % as much of
 the oxygen line as its green. No filter changes that, for the leak is in the camera's own colours. So where a nebula is hydrogen
-alone the palette still finds a little oxygen. Taking the leak out first is phase 3 (#535), and belongs on the linear picture.
+alone the palette still finds a little oxygen. Taking the leak out first is a step of its own, on the linear picture (ADR-16).
 
 **Consequence.**
 
@@ -1713,6 +1720,65 @@ alone the palette still finds a little oxygen. Taking the leak out first is phas
   names no filter is coloured as asked.
 - The step takes the wish off the header once the palette is in the pixels, or a viewer would mix a second time.
 - Three lines (mono masters through three filters) are the same formula with sulphur, and wait for phase 1's equal planes.
+
+### ADR-16: A colour camera's two lines are taken apart by its curves, on the linear picture
+
+**Decision (2026-12-31).** Behind ONE filter that passes hydrogen (or sulphur) and oxygen, what green and blue see of the red line comes
+out of them, and the little that red sees of oxygen out of red: `image separate-lines` (`LineLeak`, `Image.WithLinesApart`), a step on
+the linear picture. This is phase 3 for two lines (#535), with no table of coefficients per sensor: the shares are read off the curves
+we ship.
+
+**Why the curves are enough.** What two colours see of one line is the ratio of their curves at its wavelength, whatever the filter lets
+through of it. How strongly the pixels hold each colour is another matter; a flat alone moves it by up to 2.4 times. A balance measured on
+the stars says that, so the shares are told for colours in which the balance's white is equally bright, and the step asks for such a
+balance. Then pure hydrogen is `(1, u, v)` beside a white star's `(1, 1, 1)`, and
+
+```
+g' = sky + ((g - sky) - u (r - sky)) / (1 - u)        # blue with v, red with w against green
+```
+
+holds none of the first and all of the second. White stars stay as white and as bright as they were, and so does the sky. Through the
+3 nm L-Ultimate on a Sony sensor, against a star like the Sun: `u` = 0.13, `v` = 0.09, `w` = 0.06; against the galaxy 0.17, 0.12, 0.04.
+
+**Never more than is there.** In 13 drizzled stacks the least green a nebula shows beside its red is 1.22 times the curves' share or more,
+and its least blue 1.05 times or more. Three of 7 demosaiced ones lay below it, down to 0.63 in blue, for their balance is the wrong one
+(#2787). So the picture is asked too: the lower edge of its small blocks, one colour drawn over the other (`PictureBlocks.LeastBeside`),
+and where it shows less than the curves say, what it shows counts, and the step says so.
+
+**Consequence.**
+
+- It refuses, and says why, a picture without a measured balance, one of no colour camera, a filter whose curve is not known or that does
+  not pass both, one that passes more than lines, and a picture whose lines are apart already (`LINESEP`).
+- It asks for the camera's own three curves where the data has them, and nothing on top: a sensor's sensitivity is in them, and counted
+  twice, as `BuildChannelThroughputs` does, it moves the white between the two lines by an eighth.
+- Oxygen's blue beside its green is the camera's own and stays; the palettes weigh the two, `(2 G + B) / 3`.
+- A filter that passes H-beta with oxygen (L-eNhance) keeps that in green and blue. How bright it is hangs on the dust, so no curve says it;
+  that is phase 3a.
+- The noise of green grows by what it is divided by and by red's share of it: 1.15 and 0.15 times red's, for `u` = 0.13.
+
+### ADR-17: Lines are made equally bright by their light above the sky, read off blocks
+
+**Decision (2026-12-31, the owner's yes to "narrowband normalization as its own step").** Technique F as a step between the stretch and the
+palette: `image normalize-lines` (`Image.WithLinesEquallyBright`). Hydrogen is the yardstick and stays as it is; every other line gets a
+midtones curve of its own above its sky that makes it as bright as hydrogen on average, or a part of the way (`--strength`). Written from
+what the script does, not from its text (ADR-2).
+
+**What is done otherwise, and why.**
+
+- **How bright a line is.** The script takes the mean over all pixels, and how far they lie from it. Stars and noise count there as the
+  line's own light, and they are equally strong in every colour. On a made-up picture of half a megapixel whose oxygen is a third as
+  bright as its hydrogen, that measure asks for a lift of 3.3 times with no star in the field, 2.7 with 400 and 2.0 with 1,500; and with
+  no oxygen at all for 10, 5.5 and 2.7 times, which would lift noise and starlight. Here it is the mean over blocks of 12 by 12 pixels in
+  which one of the two lines stands out of the sky, each told by its lower quartile, which a star hardly changes: 3.36, 3.37 and 3.44
+  times, and no lift where there is no oxygen.
+- **Where the sky is.** The darkest tenth of the blocks, not the middle: a nebula can fill a picture.
+- **Where the curve begins.** At the sky, and gently over three times the noise, or a grainy sky takes on the line's colour.
+- **How far.** At most four times at the sky, for the noise grows as much. A line less than a tenth as bright as hydrogen is left alone.
+  Both are said in words.
+- **Green and blue hold one oxygen** behind a colour camera's filter, so they get one curve, told by both.
+
+**Consequence.** It measures nothing: a picture with twice the oxygen comes out no bluer, and nothing is to call it a measurement. The step
+says it when the lines were not taken apart before the stretch, for then it lifts green's share of the hydrogen with the oxygen.
 
 ## Invariants
 

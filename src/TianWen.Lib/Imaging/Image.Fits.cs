@@ -780,6 +780,8 @@ public partial class Image
             NoiseReduction = hdu.Header.GetDoubleValue("NOISERED", double.NaN) is var noiseReduction && noiseReduction >= 1 ? noiseReduction : null,
             // Ours (ImageMeta.Colours): absent is no choice made.
             Colours = PictureColours.FromCard(hdu.Header.GetStringValue(PictureColoursExtensions.Card)),
+            // Ours (ImageMeta.LinesApart, #535): absent is not done.
+            LinesApart = hdu.Header.GetBooleanValue(LineLeak.Card, false),
             // Ours (ImageMeta.LimbEdge, #1349): absent, or not a number, is none read.
             LimbEdge = hdu.Header.GetDoubleValue("LIMBEDGE", double.NaN) is var limbEdge && double.IsFinite(limbEdge) ? limbEdge : null,
             // N.I.N.A. states it without an APTDIA, so the focal length by the aperture does not give it back.
@@ -1306,6 +1308,10 @@ public partial class Image
         if (imageMeta.Colours.CardValue is { } colours)
         {
             AddHeaderValueIfHasValue(PictureColoursExtensions.Card, colours, "How a picture of this is to be coloured");
+        }
+        if (imageMeta.LinesApart)
+        {
+            AddHeaderValueIfHasValue(LineLeak.Card, true, "Each colour holds its own emission line alone");
         }
         if (imageMeta.Guiding is { } guiding)
         {

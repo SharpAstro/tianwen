@@ -164,6 +164,16 @@ public sealed record SaturateSettings
     public bool Everywhere { get; set; }
 }
 
+/// <summary>The settings of <see cref="NormalizeLinesOperation"/>.</summary>
+public sealed record NormalizeLinesSettings
+{
+    /// <summary>How far the other lines are brought to hydrogen's brightness (<c>--strength</c>): 1 all the way.</summary>
+    public double Strength { get; set; } = 1.0;
+
+    /// <summary>The colour that holds hydrogen, which the others are measured by (<c>--hydrogen</c>): red behind a colour camera's filter.</summary>
+    public ColourChannel Hydrogen { get; set; } = ColourChannel.Red;
+}
+
 /// <summary>The settings of <see cref="CompressHighlightsOperation"/>; the defaults are the enhance's step's.</summary>
 public sealed record CompressHighlightsSettings
 {
@@ -358,6 +368,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(ResizeSettings))]
 [JsonSerializable(typeof(RotateSettings))]
 [JsonSerializable(typeof(SaturateSettings))]
+[JsonSerializable(typeof(NormalizeLinesSettings))]
 [JsonSerializable(typeof(CompressHighlightsSettings))]
 [JsonSerializable(typeof(ReduceBackgroundSettings))]
 [JsonSerializable(typeof(MixSettings))]

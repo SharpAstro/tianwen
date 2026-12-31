@@ -384,6 +384,13 @@ public record struct ImageMeta(
     public PictureColours Colours { get; init; }
 
     /// <summary>
+    /// Whether the two emission lines of a colour camera's picture have been taken apart, so that each colour holds its own line and none of the
+    /// other's (<see cref="Image.WithLinesApart"/>, #535); FITS card <c>LINESEP</c> (<see cref="LineLeak.Card"/>). It is done once, and a step that
+    /// wants it done can say so.
+    /// </summary>
+    public bool LinesApart { get; init; }
+
+    /// <summary>
     /// The <see cref="NoiseReduction"/> an image carries after a step took its noise from <paramref name="before"/> to
     /// <paramref name="after"/> (<see cref="Image.EstimateNoiseProfile"/>, each the mean over its channels), compounding over
     /// <paramref name="earlier"/>, the step's input's own; never below 1, so a step that adds noise (a deblur) leaves it as

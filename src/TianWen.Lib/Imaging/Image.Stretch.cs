@@ -1901,7 +1901,7 @@ public partial class Image
             });
         }
 
-        return new Image(planes, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Colours = PictureColours.Auto }, SamplesAreUnitReferred);
+        return new Image(planes, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Colours = PictureColours.Auto, LinesApart = false }, SamplesAreUnitReferred);
     }
 
     private static float PickChannel((float R, float G, float B) v, int ch) => ch switch

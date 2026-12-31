@@ -188,6 +188,9 @@ internal sealed partial class ImageSubCommand(
                 BuildResizeCommand(),
                 BuildRotateCommand(),
                 BuildSaturateCommand(),
+                // The steps of a picture through a filter for emission lines (ImageSubCommand.Lines.cs), then the palette.
+                BuildSeparateLinesCommand(),
+                BuildNormalizeLinesCommand(),
                 BuildForaxxCommand(),
                 BuildCompressHighlightsCommand(),
                 BuildReduceBackgroundCommand(),
