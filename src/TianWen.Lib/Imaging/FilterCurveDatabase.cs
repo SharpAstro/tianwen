@@ -106,7 +106,8 @@ public static class FilterCurveDatabase
     /// <remarks>
     /// <para><b>A K5 giant is the last.</b> From there to M6 the B-V of a giant stays at 1.5 to 1.6 while its green falls to a third of its red, so
     /// the colour of a redder star no longer says which it is, and reddened ones stand there too. Of K5, M0, M1 and M2 as the last one, K5 agrees
-    /// best with the other stars, in 30 stacks through a 3 nm filter with 47,788 stars (2026-12-31).</para>
+    /// best with the other stars, in 30 stacks through a 3 nm filter with 47,788 stars, and in 25 through wide filters with 28,845 no other does
+    /// better (2026-12-31).</para>
     /// <para><b>The colour is not looked up by type any more</b> (until 2026-12-31). That table held the M giants 0.16 to 0.32 too blue, so an
     /// orange giant, the most common red star, was given an M giant's spectrum, with nearly twice the red through a 3 nm filter; and it read the
     /// name of the average galaxy's spectrum as an A star's, and gave it to some of those.</para>

@@ -1654,7 +1654,8 @@ nights, 47,788 stars; three cameras).
 - **The stars of a stack agree.** Beside the fitted balance, stars between B-V 0.1 and 1.25 ask for 0.99 to 1.05 of its red, redder
   ones for up to 1.13 and hot ones, below 0.1, for 0.90. In blue every kind is within 3 %. One star scatters by 18 % in red and by
   8 % in blue, and a stack has 650 to 3,400 of them. It takes a red giant's spectrum for a red giant's colour: by the table used
-  until then the reddest stars asked for 2.3 times the red (`FilterCurveDatabase.StarsByColour`).
+  until then the reddest stars asked for 2.3 times the red (`FilterCurveDatabase.StarsByColour`). The same table serves wide
+  filters, and is better there too: `docs/known-limitations.md`, "SPCC's remaining error budget".
 - **Two cameras come together.** The Orion nebula's red beside its green was 36 % apart between an SV605CC and an ASI533MC Pro, and
   1.3 % once each stack was balanced by its own stars; its blue 3 % and 4 %.
 - **Nights of one camera do not come closer.** Three stacks of the Rim nebula lay 0.5 to 9 % apart in red as the camera saw them, and

@@ -196,6 +196,11 @@ and *Foraxx palette* (`image foraxx`) is a step that saves its picture. Stars th
 extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync`, `EnhanceOperation.WhiteBalanceToApplyAsync` and
 `AstroImageDocument.ComputeSpccColorCalibrationAsync` take one more argument.
 
+**A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
+giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
+redder: by about 6 % through a 3 nm filter for hydrogen and oxygen, and by about 4 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
+viewer and the workbench alike. A master keeps the balance that is written in it; stack it again, or balance it again in the viewer, for the new one.
+
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
 measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is

@@ -189,6 +189,17 @@ SWIRE galaxy templates (Polletta et al.) are already embedded in `pickles_sed.gs
 colour index -- and that is also what hid them: a white reference carried as a B-V could not reach
 them, so it had to stand a B-V-matched star in for the galaxy.
 
+**The stars' own spectra count for more than that, and were wrong until 2026-12-31** (#3062). The table that
+says which spectrum a star of a given B-V gets held the M giants 0.16 to 0.32 too blue, so an orange giant
+got an M giant's spectrum. Measured on the star lists of 25 finished stacks of open nights through wide
+filters (28,845 stars, five cameras: L-Quad Enhance, IDAS LPS-D3, UV/IR cut, Semi-APO), old table against
+`StarsByColour`: the reddest stars ask for 1.34 against 0.99 times the red the others do, 91 against 95 % of
+the stars are kept, and one star scatters by 16.1 against 14.2 % in red and 16.4 against 14.5 % in blue. The
+balance's red moves by +3.7 % (-1.5 to +8.1) and its blue by -3.2 % (-5.8 to +1.6). **What is left is a slope
+in blue**: hot stars ask for 1.11 of the balance's blue and stars redder than B-V 1.1 for 0.90 to 0.96, as if
+the camera's blue began at longer waves than the curves say. The air and the lens's glass, which take the
+shortest of them, are in no curve.
+
 Everything below was measured on one SMC OSC master (QHY294C / IMX492, 221x60s, 3837x2619), and the
 ordering is the point -- it says where accuracy actually comes from:
 
