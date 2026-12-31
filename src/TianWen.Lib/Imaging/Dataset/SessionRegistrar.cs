@@ -87,7 +87,7 @@ public static class SessionRegistrar
     /// <list type="number">
     /// <item><see cref="DrizzleStrategy.Evaluate"/> must report <c>CanRun</c>: RGGB sensor,
     /// enough matched frames for a clip, frames that were moved enough to feed every cell of R and B from
-    /// several photosites (<see cref="DrizzleStrategy.ThinReason"/>), and
+    /// several photosites (<see cref="DrizzleStrategy.FeedReason"/>), and
     /// the flux + weight planes inside the RAM budget. Its <c>Rationale</c> is logged when it refuses, so a
     /// session that silently fell back can be explained after the fact.</item>
     /// <item><b>A matched dark master must exist.</b> The bad-pixel mask
@@ -889,8 +889,8 @@ public static class SessionRegistrar
             canvasHeight: canvasH,
             stagingDir: sessionScratch,
             sensorType: sensorType,
-            thinlyCovered: sensorType == SensorType.RGGB
-                ? dueDrizzled.Max(master => DrizzleCoverage.ThinShare([.. master.Pick.Select(i => transforms[i])], refW, refH, new DrizzleOptions().Pixfrac))
+            feed: sensorType == SensorType.RGGB
+                ? dueDrizzled.Select(master => DrizzleCoverage.Of([.. master.Pick.Select(i => transforms[i])], refW, refH, new DrizzleOptions().Pixfrac)).Aggregate(DrizzleFeed.WorseOf)
                 : null);
         var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
         // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp

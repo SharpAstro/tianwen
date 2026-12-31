@@ -31,8 +31,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="CentroidDebayerAlg">Changes nothing: a frame's stars are found on its mosaic
 /// (<see cref="FrameRegistration.FindStarsAsync"/>). Kept for the command lines and the
 /// stored workbench steps that state it.</param>
-/// <param name="StackDebayerAlg">Debayer algorithm for the integration pass
-/// (color fidelity matters; per-frame cost stacks up).</param>
+/// <param name="StackDebayerAlg">Debayer algorithm for the integration pass of colour lights that
+/// are not drizzled (<see cref="DefaultDebayer"/>).</param>
 /// <param name="SnrMin">FindStarsAsync SNR floor.</param>
 /// <param name="MinStars">FindStarsAsync retry floor -- forces a second
 /// pass at a lower detection level when the first returns fewer than this.</param>
@@ -184,7 +184,7 @@ public sealed record StackingOptions(
     string GroupExclude = "",
     IntegrationStrategyKind? ForcedStrategy = null,
     DebayerAlgorithm CentroidDebayerAlg = DebayerAlgorithm.VNG,
-    DebayerAlgorithm StackDebayerAlg = DebayerAlgorithm.AHD,
+    DebayerAlgorithm StackDebayerAlg = StackingOptions.DefaultDebayer,
     float SnrMin = 5f,
     int MinStars = 2000,
     int QuadStars = FrameRegistration.DefaultQuadStars,
@@ -322,6 +322,13 @@ public sealed record StackingOptions(
     // change with altitude do not fringe the stars. ON by default; off integrates every colour by the frame's transform alone.
     bool AlignColours = true)
 {
+    /// <summary>
+    /// The demosaic of colour lights that are not drizzled, for they are too few or lie on each other: MHC, each value held between its neighbours (#2787). A stack's colours are measured on its
+    /// stars, so the demosaic has to leave each star its colour. AHD, which was the default until 2027, levels red and blue against green by the sky and smooths the differences between the colours
+    /// away: over three nights it kept 20 to 76 % of those between the bright stars, held MHC 91 to 122 %, a drizzle being 100.
+    /// </summary>
+    public const DebayerAlgorithm DefaultDebayer = DebayerAlgorithm.MHCHeld;
+
     /// <summary>
     /// Files the person says are another kind of frame than the scan took them for (#2553, <see cref="FrameReassignment"/>):
     /// the scan sets each one's kind before any group or calibration is made. Empty (the default) leaves every file as the

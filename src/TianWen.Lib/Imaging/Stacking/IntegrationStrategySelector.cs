@@ -60,7 +60,7 @@ public static class IntegrationStrategySelector
     /// Why this computer cannot run the strategy picked against the nominal host (a workbench step, #2467), or null
     /// when it can. <paramref name="stated"/> is the strategy the person said, when they said one: the refusal then
     /// names it as theirs, not as the stack's choice. A stated strategy is not refused for frames that hardly moved
-    /// (<see cref="DrizzleStrategy.ThinReason"/>): that says what the stack chooses by itself, not what this computer can run.
+    /// (<see cref="DrizzleStrategy.FeedReason"/>): that says what the stack chooses by itself, not what this computer can run.
     /// </summary>
     /// <param name="selection">The pick, made against <see cref="IntegrationProbe.ToNominalHost"/>.</param>
     /// <param name="host">This computer's own probe.</param>
@@ -70,7 +70,7 @@ public static class IntegrationStrategySelector
     public static string? NominalHostRefusal(
         Selection selection, IntegrationProbe host, int frames, IntegrationStrategyKind? stated, ResourceBudget? budget = null)
     {
-        var fit = selection.Chosen.Evaluate(stated == selection.Chosen.Kind ? host with { ThinlyCovered = null } : host, budget ?? new ResourceBudget());
+        var fit = selection.Chosen.Evaluate(stated == selection.Chosen.Kind ? host with { Feed = null } : host, budget ?? new ResourceBudget());
         if (fit.CanRun)
         {
             return null;

@@ -115,9 +115,9 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                 Rationale: $"TilePipelinedDrizzle needs >= {_minFrameCount} matched frames (got {probe.FrameCount})")
             { FloorRamBytes = floor };
         }
-        if (DrizzleStrategy.ThinReason(Kind, probe) is { } thin)
+        if (DrizzleStrategy.FeedReason(Kind, probe) is { } poorlyFed)
         {
-            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: thin) { FloorRamBytes = floor };
+            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: poorlyFed) { FloorRamBytes = floor };
         }
         if (floor > budget.AllowedRam(probe))
         {
@@ -210,15 +210,28 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         // Then less its own local sky, as DrizzleStrategy does and for the same reason (LocalSky, #2815); read when the frame
         // is first loaded, and the master is given back what they come to at the end.
         var skies = new LocalSky?[n];
+        // What puts a frame at the contrast of the others and says what it counts, found when it is first loaded; null for one that goes in by its sky and counts like any other.
+        var atContrast = new CfaLevel?[n];
         var steep = options.LeavesSteepBlocksOut ? new LocalSky.SteepBlocks() : null;
         Image LoadLevelled(int f)
         {
             var calibrated = DecodeCalibrate(sources[f], calibrator, job.Intermediates);
-            var level = applyNormalization
-                ? Normalizer.ApplyCfaInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), normalizationTarget)
-                : job.Options.DrizzleSkyReference is { } skyReference
-                    ? Normalizer.OffsetCfaToReferenceInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), skyReference)
-                    : calibrated;
+            Image level;
+            if (applyNormalization && sources[f].Contrast is { } contrast)
+            {
+                var raw = calibrated.ImageMeta;
+                var whole = atContrast[f] ??= CfaLevel.AtContrast(
+                    Normalizer.ComputeCfaStats(calibrated), contrast, normalizationTarget, raw.SensorType.GetBayerPatternMatrix(raw.BayerOffsetX, raw.BayerOffsetY));
+                level = whole.AppliedInPlace(calibrated);
+            }
+            else
+            {
+                level = applyNormalization
+                    ? Normalizer.ApplyCfaInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), normalizationTarget)
+                    : job.Options.DrizzleSkyReference is { } skyReference
+                        ? Normalizer.OffsetCfaToReferenceInPlace(calibrated, Normalizer.ComputeCfaStats(calibrated), skyReference)
+                        : calibrated;
+            }
             if (!options.LevelsLocalSky)
             {
                 return level;
@@ -387,7 +400,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, badPixelMask, hasBadPixelMask, shifts);
+                            sourceRect, badPixelMask, hasBadPixelMask, shifts, atContrast[f]);
                     }
                     else if (pass == 0)
                     {
@@ -410,7 +423,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts, stripOthers);
+                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts, stripOthers, atContrast[f]);
                         rejectedDeposits += rejected;
                         totalDeposits += total;
                     }
@@ -419,7 +432,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                         calibrated, transform, pattern, halfP, into,
                         xStart: 0, xEnd: canvasW,
                         yStart: momentsRect.Y, yEnd: momentsRect.Y + momentsRect.Height,
-                        source, badPixelMask, hasBadPixelMask, shifts);
+                        source, badPixelMask, hasBadPixelMask, shifts, atContrast[f]);
                 }
             }
 

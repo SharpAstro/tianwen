@@ -785,7 +785,7 @@ public sealed partial class StackingPipeline(
         // construction since grouping keys on SensorType, but the group
         // key is the source of truth for the whole group's invariants.
         // Drizzle strategies key CanRun off this in their Evaluate.
-        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, float? thinlyCovered) => IntegrationProbe.Snapshot(
+        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, DrizzleFeed? feed) => IntegrationProbe.Snapshot(
             frameCount: frames,
             frameWidth: frameWidth,
             frameHeight: frameHeight,
@@ -797,13 +797,13 @@ public sealed partial class StackingPipeline(
             stagingDiskKind: DiskKind.Ssd,
             interpolation: options.WarpInterpolation,
             debayer: options.StackDebayerAlg,
-            thinlyCovered: thinlyCovered);
+            feed: feed);
 
         // Whether the pick will be a drizzle, as far as it can be told before a light is registered: with every light of the group, a canvas of one frame's size, and
         // frames that were moved until they are seen not to have been.
         bool ADrizzleIsLikely()
         {
-            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, thinlyCovered: null);
+            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, feed: null);
             return IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var likely, out _, pool: StrategyPool(options, drizzleMinFrames))
                 && DrizzleStrategy.Is(likely.Chosen.Kind);
         }
@@ -913,11 +913,15 @@ public sealed partial class StackingPipeline(
         var colourFromManifest = 0;
         // What is darker on each light than its darkest sky, which the registered lights together tell to be on the sensor or in the sky (SensorDroplets, #2573).
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
+        // How bright each colour light shows its sky and its stars, and how much of the stars' light that is beside the others', which a drizzle's lights are brought to one contrast by
+        // (SharedContrast). By path, as the colours' offsets are.
+        var brightness = new Dictionary<string, FrameBrightness>(StringComparer.OrdinalIgnoreCase);
+        var starlight = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
         // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
         // their own order, so that no result depends on how many are under way or on which is done first.
         var said = new Dictionary<string, LightSays>(StringComparer.OrdinalIgnoreCase);
         var measuring = new Measuring(calibration, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
-            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
+            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ReadsBrightness: !options.MeasureOnly, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
         // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
         logger.LogInformation("  measuring {Count} lights, {AtOnce} at a time", lightList.Count, lightsAtOnce);
@@ -983,6 +987,10 @@ public sealed partial class StackingPipeline(
                 {
                     TakeDemosaiced(lf, left);
                 }
+            }
+            if (measured.Brightness is { } shown)
+            {
+                brightness[lf.Path] = shown;
             }
             if (cloudGrades is not null && measured.Grade is { } grade)
             {
@@ -1333,6 +1341,11 @@ public sealed partial class StackingPipeline(
                 {
                     transform = fromManifest;
                     manifestFates.Add((candidate.Frame, FrameFate.Matched, fromManifest));
+                    // What the light's stars said, for a plate without them has none to ask: what a star remover leaves of a star passes for one, and is not one.
+                    if (entry.Starlight is [var red, var green, var blue])
+                    {
+                        starlight[candidate.Frame.Path] = new Vector3(red, green, blue);
+                    }
                 }
                 else
                 {
@@ -1442,6 +1455,10 @@ public sealed partial class StackingPipeline(
                 Item = $"{name}: registered, {candidate.Stars.Count} stars, shift {transform.Value.M31:+0.0;-0.0} {transform.Value.M32:+0.0;-0.0} px, "
                     + $"rotation {MathF.Atan2(transform.Value.M12, transform.Value.M11) * 180f / MathF.PI:0.00} deg",
             });
+        }
+        if (manifestByDigest is null)
+        {
+            CompareStarlight(matched, brightness, referenceRaw.Width, referenceRaw.Height, starlight);
         }
         // One census, reused by the summary line here and the collapse warning below -- two
         // renderings of the same numbers is how one of them ends up stale (the registrar learned
@@ -1844,6 +1861,9 @@ public sealed partial class StackingPipeline(
             logger.LogInformation("  [canvas] union bbox = {W}x{H} (origin {X},{Y} {In})",
                 outWidth, outHeight, outOriginX, outOriginY, bent is null ? "in ref space" : "on the mosaic's canvas");
 
+            // What brings each light to the contrast of the others where the layer is drizzled. A plate without stars has its light's: it is that light, with its stars taken out.
+            var contrasts = ContrastsOf(lights, brightness, starlight);
+
             // One preparation for BOTH producers: load, calibrate for this layer, and take the body
             // out of the raw CFA frame (subtract it, or blank it) before anything debayers or warps.
             // Doing it on the raw mosaic is what lets one implementation serve both integration
@@ -1941,11 +1961,11 @@ public sealed partial class StackingPipeline(
             async Task<RawBayerFrame> RawBayerFrameAsync(int fi, CancellationToken token)
             {
                 var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
-                return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(lights[fi].Light.Path)) { Bent = bent?.Places[fi] };
+                return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(lights[fi].Light.Path)) { Bent = bent?.Places[fi], Contrast = contrasts[fi] };
             }
 
             // Snapshot host + pick strategy.
-            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, ThinlyCoveredBy(bent is null ? transforms : layerTransforms));
+            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, FeedOf(bent is null ? transforms : layerTransforms));
             IEnumerable<IIntegrationStrategy>? pool = StrategyPool(options, drizzleMinFrames);
             // A masked layer needs a strategy that (a) consumes the producers above and (b) normalises
             // per frame. Two kinds still fail (a); BayerDrizzle no longer fails (b) (see below) but
@@ -2012,9 +2032,9 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, lights.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
-            if (selection.Chosen.Kind == preferredStrategy && DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.ThinReason(selection.Chosen.Kind, probe) is { } thin)
+            if (selection.Chosen.Kind == preferredStrategy && DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.FeedReason(selection.Chosen.Kind, probe) is { } poorlyFed)
             {
-                logger.LogWarning("  [drizzle] asked for, so it runs, but {Reason}: where that photosite is a defect the picture has a hole", thin);
+                logger.LogWarning("  [drizzle] asked for, so it runs, but {Reason}", poorlyFed);
             }
             if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
@@ -2068,7 +2088,7 @@ public sealed partial class StackingPipeline(
                 // taken out, and its colours still sit where the lens put them.
                 ColourShifts: ColourShiftsOf(lights[fi].Light.Path),
                 DemosaicedColourShifts: DemosaicedColourShiftsOf(lights[fi].Light.Path))
-                { Bent = bent?.Places[fi] });
+                { Bent = bent?.Places[fi], Contrast = contrasts[fi] });
             }
 
             // Forward strategy progress into the StackingProgress channel.
@@ -2085,6 +2105,10 @@ public sealed partial class StackingPipeline(
             var isStreamingDrizzle = selection.Chosen.Kind == IntegrationStrategyKind.BayerDrizzle;
             var isTiledDrizzle = selection.Chosen.Kind == IntegrationStrategyKind.TilePipelinedDrizzle;
             var isDrizzle = isStreamingDrizzle || isTiledDrizzle;
+            if (isDrizzle)
+            {
+                SayContrasts(lights, contrasts, brightness, starlight);
+            }
             var job = new IntegrationJob(
                 WarpedFrameAt: WarpedFrameAsync,
                 ExpectedFrameCount: lights.Count,
@@ -2252,12 +2276,12 @@ public sealed partial class StackingPipeline(
             return (masterPath, postResult, blanked, intResult, canvasShift, reachedRect, strategyKind);
         }
 
-        // How much of a drizzle of lights that land so would hang on one photosite; null for a camera without a colour mosaic, which is never drizzled.
-        float? ThinlyCoveredBy(IReadOnlyList<Matrix3x2> places) => calKey.SensorType == SensorType.RGGB
-            ? DrizzleCoverage.ThinShare(places, referenceRaw.Width, referenceRaw.Height, (options.DrizzleOptions ?? new DrizzleOptions()).Pixfrac)
+        // How lights that land so would feed the cells of a drizzle; null for a camera without a colour mosaic, which is never drizzled.
+        DrizzleFeed? FeedOf(IReadOnlyList<Matrix3x2> places) => calKey.SensorType == SensorType.RGGB
+            ? DrizzleCoverage.Of(places, referenceRaw.Width, referenceRaw.Height, (options.DrizzleOptions ?? new DrizzleOptions()).Pixfrac)
             : null;
 
-        float? ThinlyCovered(IReadOnlyList<LightPatches> places) => ThinlyCoveredBy([.. places.Select(static place => place.Whole)]);
+        DrizzleFeed? FeedOfPart(IReadOnlyList<LightPatches> places) => FeedOf([.. places.Select(static place => place.Whole)]);
 
         // Whether a person said what combines a mosaic's lights, and it is something that can.
         bool StatesAMosaicStrategy() => options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated);
@@ -2273,7 +2297,7 @@ public sealed partial class StackingPipeline(
             var (drizzled, whyNot) = (0, "");
             foreach (var (number, _, lights, places, window) in panels)
             {
-                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, ThinlyCovered(places));
+                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, FeedOfPart(places));
                 if (!IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var pick, out _, pool: pool))
                 {
                     return false;
@@ -2315,7 +2339,7 @@ public sealed partial class StackingPipeline(
             var isDrizzled = DrizzleAllPanels(plan, panels);
             // A drizzle that was asked for is not refused for lights that were hardly moved, and one that the stack chose is.
             var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3,
-                isDrizzled && !StatesAMosaicStrategy() ? part => ThinlyCovered(part.Places) > DrizzleStrategy.MostThinlyCovered : null);
+                isDrizzled && !StatesAMosaicStrategy() ? part => FeedOfPart(part.Places) is { } feed && DrizzleStrategy.IsPoorlyFed(feed) : null);
 
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
             foreach (var part in parts)
@@ -2676,7 +2700,10 @@ public sealed partial class StackingPipeline(
                     colourShifts is not null && colourShifts.TryGetValue(frame.Path, out var sized)
                         ? ManifestFrame.MagnificationFrom(
                             sized, demosaicedShifts is not null && demosaicedShifts.TryGetValue(frame.Path, out var sizedDemosaiced) ? sizedDemosaiced : null)
-                        : null);
+                        : null)
+                {
+                    Starlight = starlight.TryGetValue(frame.Path, out var share) ? [share.X, share.Y, share.Z] : null,
+                };
             }
             var referenceDigest = "";
             for (var i = 0; i < manifestFates.Count; i++)

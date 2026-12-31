@@ -103,8 +103,9 @@ internal sealed class StackSubCommand(
         };
         var stackDebayerOpt = new Option<DebayerAlgorithm>("--stack-debayer")
         {
-            Description = "Debayer algorithm for the integration pass (colour fidelity).",
-            DefaultValueFactory = _ => DebayerAlgorithm.AHD,
+            Description = "How the two missing colours of each pixel are found where the photos of a colour camera are not drizzled: MHCHeld (the default: "
+                        + "it leaves the stars their colours), MHC, AHD (smoother; it washes the stars' colours out) or VNG.",
+            DefaultValueFactory = _ => StackingOptions.DefaultDebayer,
         };
         var warpInterpolationOpt = new Option<WarpInterpolation>("--warp-interpolation")
         {

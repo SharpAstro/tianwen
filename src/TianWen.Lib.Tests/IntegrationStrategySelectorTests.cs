@@ -60,13 +60,11 @@ public class IntegrationStrategySelectorTests
     }
 
     /// <summary>
-    /// The strip strategy demosaics a strip at a time, which only AHD can (#2929). Chosen for another demosaic it registered every frame and then ended
+    /// The strip strategy demosaics a strip at a time, which only MHC and AHD can (#2929). Chosen for another demosaic it registered every frame and then ended
     /// the run in an unhandled exception. Lights that need no demosaic have no such limit.
     /// </summary>
     [Theory]
     [InlineData(DebayerAlgorithm.VNG)]
-    [InlineData(DebayerAlgorithm.MHC)]
-    [InlineData(DebayerAlgorithm.MHCHeld)]
     [InlineData(DebayerAlgorithm.BilinearMono)]
     [InlineData(DebayerAlgorithm.Auto)]
     public void TheStripStrategyIsPassedOverForADemosaicItCannotDo(DebayerAlgorithm debayer)
@@ -74,7 +72,11 @@ public class IntegrationStrategySelectorTests
         var strips = new TilePipelinedStrategy();
         var budget = new ResourceBudget();
         var probe = BigGroup(sensor: SensorType.RGGB);
-        strips.Evaluate(probe, budget).CanRun.ShouldBeTrue("AHD is the stack's own default");
+        probe.Debayer.ShouldBe(StackingOptions.DefaultDebayer);
+        foreach (var can in new[] { StackingOptions.DefaultDebayer, DebayerAlgorithm.MHC, DebayerAlgorithm.AHD })
+        {
+            strips.Evaluate(probe with { Debayer = can }, budget).CanRun.ShouldBeTrue($"{can}");
+        }
 
         var refused = strips.Evaluate(probe with { Debayer = debayer }, budget);
 
@@ -136,26 +138,29 @@ public class IntegrationStrategySelectorTests
     }
 
     /// <summary>
-    /// A colour of a cell comes from one photosite in every frame of a night that never moved, so a photosite left out for a defect leaves a hole. Such a night is demosaiced; whoever
-    /// asks for a drizzle by name gets it.
+    /// A colour of a cell comes from one photosite in every frame of a night that never moved, so a photosite left out for a defect leaves a hole. And where the frames are few or lie in a few
+    /// places, it comes from beside the cell's middle, and a star's edge gets pixels of other colours. Such a night is demosaiced; whoever asks for a drizzle by name gets it.
     /// </summary>
-    [Fact]
-    public void FramesThatWereHardlyMovedAreNotDrizzledUnasked()
+    [Theory]
+    [InlineData(0.75f, 0.70f, "needs frames that were moved from one to the next (75 % of the red and blue would come from one photosite alone, at most 1 % may)")]
+    [InlineData(0f, 0.32f, "needs more frames, or frames that were moved further (a pixel's red and blue would come from 0.32 px beside it, at most 0.25 may)")]
+    public void FramesThatFeedTheCellsPoorlyAreNotDrizzledUnasked(float thinShare, float offMiddle, string because)
     {
         var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB);
 
-        IntegrationStrategySelector.Pick(probe with { ThinlyCovered = DrizzleStrategy.MostThinlyCovered }).Chosen.Kind
+        IntegrationStrategySelector.Pick(probe with { Feed = new DrizzleFeed(DrizzleStrategy.MostThinlyCovered, DrizzleStrategy.MostOffMiddle) }).Chosen.Kind
             .ShouldBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
-        var still = IntegrationStrategySelector.Pick(probe with { ThinlyCovered = 0.75f });
+        var poorly = probe with { Feed = new DrizzleFeed(thinShare, offMiddle) };
+        var still = IntegrationStrategySelector.Pick(poorly);
 
         still.Chosen.Kind.ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
         foreach (var kind in (IntegrationStrategyKind[])[IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle])
         {
             var drizzle = still.Considered.Single(c => c.Strategy.Kind == kind);
             drizzle.Fit.CanRun.ShouldBeFalse();
-            drizzle.Fit.Rationale.ShouldContain("needs frames that were moved from one to the next (75 % of the red and blue would come from one photosite alone, at most 1 % may)");
+            drizzle.Fit.Rationale.ShouldContain(because);
         }
-        IntegrationStrategySelector.Pick(probe with { ThinlyCovered = 0.75f }, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
+        IntegrationStrategySelector.Pick(poorly, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
     }
 
     /// <summary>A workbench step, and a run with <c>--nominal-host</c>, asks this computer about the strategy a second time; a drizzle asked for by name runs there too.</summary>
@@ -164,7 +169,7 @@ public class IntegrationStrategySelectorTests
     [InlineData(IntegrationStrategyKind.TilePipelinedDrizzle)]
     public void ADrizzleStatedForFramesThatWereHardlyMovedRunsOnTheNominalHostPath(IntegrationStrategyKind kind)
     {
-        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB) with { ThinlyCovered = 1f };
+        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB) with { Feed = new DrizzleFeed(1f, 1f) };
 
         IntegrationStrategySelector.PickForHost(probe, nominalHost: true, frames: probe.FrameCount, preferred: kind).Chosen.Kind.ShouldBe(kind);
     }

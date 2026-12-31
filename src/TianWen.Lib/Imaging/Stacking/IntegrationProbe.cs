@@ -80,9 +80,9 @@ public enum DiskKind
 /// Filters the strategy set down to live-capable implementations.</param>
 /// <param name="Debayer">The demosaic a colour mosaic is stacked with. Not every strategy can do every one
 /// (<see cref="TilePipelinedStrategy.RefusalFor"/>).</param>
-/// <param name="ThinlyCovered">The share of a drizzle's cells that would hang on one photosite
-/// (<see cref="DrizzleCoverage.ThinShare"/>), null where nobody asked. A mosaic is drizzled only from frames
-/// that lie apart enough (<see cref="DrizzleStrategy.ThinReason"/>).</param>
+/// <param name="Feed">How the frames would feed the cells of a drizzle (<see cref="DrizzleCoverage.Of"/>), null
+/// where nobody asked. A mosaic is drizzled only from frames that feed them well
+/// (<see cref="DrizzleStrategy.FeedReason"/>).</param>
 public sealed record IntegrationProbe(
     int FrameCount,
     int FrameWidth,
@@ -110,8 +110,8 @@ public sealed record IntegrationProbe(
     bool LiveStacking = false,
     long FreeRamBytes = 0,
     WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped,
-    DebayerAlgorithm Debayer = DebayerAlgorithm.AHD,
-    float? ThinlyCovered = null)
+    DebayerAlgorithm Debayer = StackingOptions.DefaultDebayer,
+    DrizzleFeed? Feed = null)
 {
     /// <summary>Bytes one frame occupies as float32 in RAM.</summary>
     public long FrameBytes => (long)FrameWidth * FrameHeight * ChannelCount * sizeof(float);
@@ -168,8 +168,8 @@ public sealed record IntegrationProbe(
         bool emitRejectionMap = true,
         bool liveStacking = false,
         WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD,
-        float? thinlyCovered = null)
+        DebayerAlgorithm debayer = StackingOptions.DefaultDebayer,
+        DrizzleFeed? feed = null)
     {
         var budget = MemoryBudget.Current;
         var physicalRam = budget.TotalBytes;
@@ -195,7 +195,7 @@ public sealed record IntegrationProbe(
             SensorType: sensorType,
             Interpolation: interpolation,
             Debayer: debayer,
-            ThinlyCovered: thinlyCovered);
+            Feed: feed);
     }
 }
 

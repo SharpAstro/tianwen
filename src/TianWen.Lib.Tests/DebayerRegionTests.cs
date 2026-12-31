@@ -1,5 +1,6 @@
-using TianWen.Lib.Geometry;
+using System;
 using System.Threading.Tasks;
+using TianWen.Lib.Geometry;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using Xunit;
@@ -104,6 +105,71 @@ public class DebayerRegionTests
                     region[c, y, x].ShouldBe(full[c, y, x]);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Every demosaic that a strip can be done by writes the strip as it writes the frame, at the frame's rim too, and nothing beside it: the stacker's strips meet each other there
+    /// (<see cref="Image.HasRegionForm"/>).
+    /// </summary>
+    [Theory]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    public async Task APartOfAFrameIsDemosaicedAsInTheWhole(DebayerAlgorithm debayer)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var image = await SharedTestData.ExtractGZippedFitsImageAsync(BayerFixture, cancellationToken: ct);
+        var (width, height) = (image.Width, image.Height);
+        Image.HasRegionForm(debayer).ShouldBeTrue();
+        var full = await image.DebayerAsync(debayer, cancellationToken: ct);
+        var written = new Channel[3];
+        for (var c = 0; c < 3; c++)
+        {
+            written[c] = Channel.Create(height, width);
+        }
+
+        foreach (var (part, rect) in new[]
+        {
+            ("a strip", new PixelRect(0, 200, width, 64)),
+            ("the top", new PixelRect(0, 0, width, 3)),
+            ("the bottom", new PixelRect(0, height - 3, width, 3)),
+            ("the left edge", new PixelRect(0, 101, 1, 20)),
+            ("a box inside", new PixelRect(133, 77, 41, 30)),
+            ("the last corner", new PixelRect(width - 7, height - 5, 7, 5)),
+            ("one pixel", new PixelRect(width - 2, 50, 1, 1)),
+            ("over the rim", new PixelRect(-10, -20, 40, 50)),
+        })
+        {
+            foreach (var channel in written)
+            {
+                channel.AsMutableSpan().Fill(float.NaN);
+            }
+
+            var region = await image.DebayerRegionIntoAsync(written, debayer, rect, ct);
+
+            var (inside, wrong, outside) = (0, 0, 0);
+            for (var c = 0; c < 3; c++)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = 0; x < width; x++)
+                    {
+                        if (x >= rect.X && x < rect.X + rect.Width && y >= rect.Y && y < rect.Y + rect.Height)
+                        {
+                            inside++;
+                            wrong += BitConverter.SingleToInt32Bits(region[c, y, x]) == BitConverter.SingleToInt32Bits(full[c, y, x]) ? 0 : 1;
+                        }
+                        else
+                        {
+                            outside += float.IsNaN(region[c, y, x]) ? 0 : 1;
+                        }
+                    }
+                }
+            }
+            inside.ShouldBeGreaterThan(0, part);
+            wrong.ShouldBe(0, $"{part}: of {inside} values");
+            outside.ShouldBe(0, $"{part}: beside it nothing is written");
         }
     }
 }

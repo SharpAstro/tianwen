@@ -167,7 +167,7 @@ public sealed record DatasetBuildOptions
         => debayer is DebayerAlgorithm.VNG or DebayerAlgorithm.AHD or DebayerAlgorithm.MHC or DebayerAlgorithm.MHCHeld;
 
     /// <summary>The fewest registered subs a colour session is Bayer-drizzled from, beside a matched dark; under it the session is
-    /// demosaiced and warped, and so is one whose subs were hardly moved (<see cref="DrizzleStrategy.ThinReason"/>). The default is the stacker's own
+    /// demosaiced and warped, and so is one whose subs were hardly moved (<see cref="DrizzleStrategy.FeedReason"/>). The default is the stacker's own
     /// (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>). It was 60 until January 2027, and a bake could say fewer (#1996): training wants photosites, not interpolated values.</summary>
     public int DrizzleMinFrames { get; init; } = DrizzleStrategy.AutoSelectMinFrameCount;
 

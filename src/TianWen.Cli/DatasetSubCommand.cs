@@ -214,7 +214,7 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         {
             Description = "The demosaic a colour session is measured and warped by when it is not Bayer-drizzled. VNG (the default, " +
                           "as every store so far) widens a small star's red and blue by about a fifth against green, a purple rim " +
-                          "round it in the master; MHCHeld stays near the photosites (#2787). AHD is what 'tianwen stack' takes. " +
+                          "round it in the master; MHCHeld stays near the photosites (#2787), and is what 'tianwen stack' takes. " +
                           "VNG, AHD, MHC or MHCHeld. A store baked without the option keeps its sessions' keys.",
             DefaultValueFactory = _ => DebayerAlgorithm.VNG,
         };

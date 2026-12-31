@@ -160,8 +160,9 @@ internal static class DrizzleKernel
         PixelRect sourceRect,
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
-        ChannelShifts shifts = default)
-        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+        ChannelShifts shifts = default,
+        CfaLevel? levelledBy = null)
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, new AlreadyLevel(levelledBy), new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
             xStart, xEnd, yStart, yStart, yEnd), flux, weight);
 
     /// <summary>
@@ -206,8 +207,9 @@ internal static class DrizzleKernel
         PixelRect sourceRect,
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
-        ChannelShifts shifts = default)
-        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+        ChannelShifts shifts = default,
+        CfaLevel? levelledBy = null)
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, new AlreadyLevel(levelledBy), new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
             xStart, xEnd, yStart, yStart, yEnd), moments);
 
     /// <summary>
@@ -235,8 +237,9 @@ internal static class DrizzleKernel
         bool hasBadPixelMask,
         DrizzleScatter? scatter = null,
         ChannelShifts shifts = default,
-        DrizzleMoments? others = null)
-        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
+        DrizzleMoments? others = null,
+        CfaLevel? levelledBy = null)
+        => Deposit(new Part<AlreadyLevel, AffineMap>(raw, new AlreadyLevel(levelledBy), new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
             xStart, xEnd, yStart, yStart, yEnd), moments, clip, flux, weight, scatter, others);
 
     /// <summary>
@@ -568,6 +571,7 @@ internal static class DrizzleKernel
         var y1 = Math.Min(clampY1 - 1, DrizzleMath.lastCell(yHi));
         if (x1 < x0 || y1 < y0) return;
         var v = level.Of(value, place, p);
+        var counts = level.Counts(place);
 
         for (var yc = y0; yc <= y1; yc++)
         {
@@ -578,7 +582,7 @@ internal static class DrizzleKernel
             {
                 var dx = DrizzleMath.covered(xLo, xHi, xc);
                 if (dx <= 0f) continue;
-                sink.Add(first + xc, v, dx * dy);
+                sink.Add(first + xc, v, dx * dy * counts);
             }
         }
     }
@@ -623,6 +627,7 @@ internal static class DrizzleKernel
         var (inLeft, inRight) = (DrizzleLanes.Covered(xLo, xHi, left), DrizzleLanes.Covered(xLo, xHi, right));
         var (hasLeft, hasRight) = (DrizzleLanes.Over(inLeft, Vector<float>.Zero), DrizzleLanes.Over(inRight, Vector<float>.Zero));
         var (v1, v2) = EverySecond.InTurn(v, v);
+        var counts = new Vector<float>(level.Counts(place));
         for (var yc = y0; yc <= y1; yc++)
         {
             var row = new Vector<float>(yc);
@@ -630,7 +635,7 @@ internal static class DrizzleKernel
             // One by one, a photosite never asks about a row before its first or after its last, though by a rounding its drop may cover a sliver of it.
             var has = DrizzleLanes.Over(dy, Vector<float>.Zero) & DrizzleLanes.NotOver(top, row) & DrizzleLanes.NotOver(row, bottom);
             if (DrizzleLanes.Nowhere(has)) continue;
-            var (area1, area2) = EverySecond.InTurn(inLeft * dy, inRight * dy);
+            var (area1, area2) = EverySecond.InTurn(inLeft * dy * counts, inRight * dy * counts);
             var (touched1, touched2) = EverySecond.InTurn(has & hasLeft, has & hasRight);
             var first = ((yc - yStart) * sink.Width) + (int)x0 - xStart;
             sink.Add(first, v1, area1, touched1);

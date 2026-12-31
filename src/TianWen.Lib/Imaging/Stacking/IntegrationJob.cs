@@ -33,6 +33,9 @@ public sealed record RawLightSource(
 {
     /// <summary>Where the light lies on the canvas patch by patch, for one that lies bent, as in a mosaic; null where <see cref="TransformToCanvas"/> says it for all of it.</summary>
     internal LightPatches? Bent { get; init; }
+
+    /// <summary>What brings the light to the contrast of its stack's others in a drizzle, and what it counts there; null where that is not known (<see cref="SharedContrast"/>).</summary>
+    internal FrameContrast? Contrast { get; init; }
 }
 
 /// <summary>

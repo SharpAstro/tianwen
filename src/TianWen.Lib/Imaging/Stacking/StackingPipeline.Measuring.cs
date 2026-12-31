@@ -15,6 +15,7 @@ public sealed partial class StackingPipeline
     /// <param name="Grades">Whether each light is graded (<see cref="LightGrading"/>).</param>
     /// <param name="ReadsColours">Whether each light's colour offsets are read.</param>
     /// <param name="ReadsDemosaiced">Whether what the stack's demosaic leaves of them is read at once: not where that waits for the pick of a strategy, nor where no colours are read.</param>
+    /// <param name="ReadsBrightness">Whether it is read how bright each light shows its sky and its stars, colour by colour (<see cref="SharedContrast"/>).</param>
     /// <param name="ManifestEntryOf">A light's entry in the manifest that drives the run, by the light and its data's digest; null where no manifest does.</param>
     private sealed record Measuring(
         GroupCalibration Calibration,
@@ -22,6 +23,7 @@ public sealed partial class StackingPipeline
         bool Grades,
         bool ReadsColours,
         bool ReadsDemosaiced,
+        bool ReadsBrightness,
         Func<FrameInfo, string, ManifestFrame?>? ManifestEntryOf);
 
     /// <summary>What one light says by itself. It keeps no picture, only what was read off it.</summary>
@@ -56,6 +58,9 @@ public sealed partial class StackingPipeline
 
         /// <summary>What the stack's demosaic leaves of them; null where that is not read, or not yet.</summary>
         public DemosaicedReading? Demosaiced { get; init; }
+
+        /// <summary>How bright it shows its sky and its stars, colour by colour; null where nobody asks, or it is no mosaic.</summary>
+        public FrameBrightness? Brightness { get; init; }
 
         /// <summary>Its grade; null where nobody asks, or it has none.</summary>
         public LightGrade? Grade { get; init; }
@@ -148,6 +153,7 @@ public sealed partial class StackingPipeline
         }
         StarList stars;
         ChannelOffsetsResult? mosaic = null;
+        FrameBrightness? brightness = null;
         using (var hidden = BadPixelDetection.Hide(calibrated, own.KnownBad))
         {
             (stars, _) = await FrameRegistration.FindStarsAsync(hidden.Image, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
@@ -156,6 +162,10 @@ public sealed partial class StackingPipeline
                 // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
                 // otherwise pull its colour's centroid.
                 mosaic = hidden.Image.ChannelOffsets(stars);
+            }
+            if (setup.ReadsBrightness && calibrated.IsCfaMosaic)
+            {
+                brightness = hidden.Image.BrightnessOf(stars);
             }
         }
         DemosaicedReading? demosaiced = null;
@@ -189,6 +199,7 @@ public sealed partial class StackingPipeline
             OffsetsFrom = offsetsFrom,
             Mosaic = mosaic,
             Demosaiced = demosaiced,
+            Brightness = brightness,
             Grade = grade,
         };
     }

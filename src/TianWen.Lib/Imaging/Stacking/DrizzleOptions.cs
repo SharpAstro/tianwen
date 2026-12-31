@@ -29,7 +29,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// nothing finds an outlier, so a null <see cref="StackingOptions.DrizzleOptions"/>
 /// and a default-constructed one gate alike. Whether the frames feed every
 /// cell of R and B (each only 25% of input pixels under RGGB) is asked of
-/// where they lie, not of how many they are (<see cref="DrizzleStrategy.ThinReason"/>).
+/// where they lie, not of how many they are (<see cref="DrizzleStrategy.FeedReason"/>).
 /// Tests override to 4 to exercise the code path on small synthetic fixtures.</param>
 public sealed record DrizzleOptions(
     float Pixfrac = 1.0f,

@@ -145,9 +145,9 @@ namespace TianWen.Lib.Tests
             var logger = new XunitLogger(output);
             Directory.CreateDirectory(_dir);
 
-            IntegrationProbe Probe(int frameCount, SensorType sensor, float? thinlyCovered = null) => IntegrationProbe.Snapshot(
+            IntegrationProbe Probe(int frameCount, SensorType sensor, DrizzleFeed? feed = null) => IntegrationProbe.Snapshot(
                 frameCount: frameCount, frameWidth: 512, frameHeight: 512, channelCount: 3,
-                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor, thinlyCovered: thinlyCovered);
+                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor, feed: feed);
 
             var deep = Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.RGGB);
             SessionRegistrar.TryDrizzle(deep, calibrator, logger, "deep+dark").ShouldBeTrue();
@@ -169,9 +169,11 @@ namespace TianWen.Lib.Tests
             SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), null, logger, "45 at 20, no dark", minFrames: 20).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.Monochrome),
                 calibrator, logger, "mono").ShouldBeFalse();
-            // Frames that were hardly moved leave a hole wherever a photosite is left out.
-            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, thinlyCovered: 0.004f), calibrator, logger, "moved").ShouldBeTrue();
-            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, thinlyCovered: 0.75f), calibrator, logger, "two clumps").ShouldBeFalse();
+            // Frames that were hardly moved leave a hole wherever a photosite is left out, and those that lie in a few places
+            // give a star's edge pixels of other colours.
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.004f, 0.07f)), calibrator, logger, "moved").ShouldBeTrue();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.75f, 0.2f)), calibrator, logger, "two clumps").ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0f, 0.32f)), calibrator, logger, "a few places").ShouldBeFalse();
         }
 
         /// <summary>

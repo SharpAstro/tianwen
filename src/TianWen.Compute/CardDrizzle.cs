@@ -301,7 +301,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         }
         for (var place = 0; place < CfaLevel.Places; place++)
         {
-            (words.Subtract[place], words.Multiply[place]) = (frame.Level.Whole.Subtract[place], frame.Level.Whole.Multiply[place]);
+            (words.Subtract[place], words.Multiply[place], words.Counts[place]) = (frame.Level.Whole.Subtract[place], frame.Level.Whole.Multiply[place], frame.Level.Whole.Counts[place]);
             words.Colours[place] = frame.Pattern[place >> 1, place & 1];
         }
         return words;
@@ -529,7 +529,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         public Vector2 Reach;
         public Three<float> Less;
         public float HalfDrop;
-        public Four<float> Subtract, Multiply;
+        public Four<float> Subtract, Multiply, Counts;
         public Four<int> Colours;
         public int HasSky, BadWordsPerRow;
         public uint Nothing;
