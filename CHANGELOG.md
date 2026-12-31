@@ -170,7 +170,7 @@ The released x64 programs were a seventh slower still at the first, because it u
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
 Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
 time for 8 photos and a twelfth for 60. It leaves out the same values as before. Several photos are made ready at the same time now, as a drizzled stack does it, and the rows of the picture are combined
-without the threads waiting for one another: on a laptop 24 photos of 5.8 megapixels are ready in 7 to 10 seconds instead of 12 to 16, and combined in a third to half of the time. A stack that keeps its photos in half precision to save room (`Float16Staged`) could differ in its last digits from one time to the next, by how much memory was free;
+without the threads waiting for one another: on a laptop 24 photos of 5.8 megapixels are ready in 7 to 10 seconds instead of 12 to 16. The combining alone, measured on 24 photos of 3 x 2 megapixels, takes about a quarter to seven tenths of the time. A stack that keeps its photos in half precision to save room (`Float16Staged`) could differ in its last digits from one time to the next, by how much memory was free;
 it comes out the same every time now.
 
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
