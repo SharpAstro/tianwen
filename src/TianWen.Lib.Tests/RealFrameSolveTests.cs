@@ -178,8 +178,32 @@ public class RealFrameSolveTests(ITestOutputHelper output)
 
         (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct)).Solution.ShouldBeNull();
         solver.LastStarPattern.ShouldBeNull();
+        solver.LastSeedHypotheses.ShouldBeGreaterThan(1_000_000, "no photo is given up before the race has tried every pair, not only those of its short first go");
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
         within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
+
+        image.Release();
+    }
+
+    /// <summary>
+    /// A wrong place where the sky is full of stars is given up soon. The race tries every pair of stars that there is about it: nine million in the Carina Nebula, 12 seconds and more, where the
+    /// photo's own stars say where it lies in less than a tenth of one.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task AWrongPlaceAmongManyStarsIsGivenUpSoon()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var image = await SharedTestData.ExtractGZippedFitsImageAsync("eta-Carinae-2022-12-24-hole-sweep-crop", isReadOnly: false, cancellationToken: ct);
+        var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), NullLogger<CatalogPlateSolver>.Instance);
+
+        var result = await solver.SolveImageAsync(image, new ImageDim(5.976, image.Width, image.Height), searchOrigin: new Astrometry.WCS(10.7327, -56.55), cancellationToken: ct);
+
+        output.WriteLine($"{solver.LastSeedHypotheses:N0} pairs tried");
+        var solution = result.Solution.ShouldNotBeNull();
+        (Astrometry.CoordinateUtils.AngularSeparationDeg(solution.CenterRA, solution.CenterDec, 10.7327, -59.548) * 3600.0).ShouldBeLessThan(6.0, "arc seconds, so a pixel");
+        solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns);
+        // Two parities with three pools of pairs each, and each at the end of what it has.
+        solver.LastSeedHypotheses.ShouldBeInRange(6 * CatalogPlateSolver.QuickRaceHypothesisBudget, 7 * CatalogPlateSolver.QuickRaceHypothesisBudget);
 
         image.Release();
     }
