@@ -120,11 +120,11 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
         public const double MountWordRadiusDeg = 15.0;
 
         /// <summary>
-        /// The radius that a frame of <paramref name="exposure"/> is solved within, about <see cref="SearchOrigin"/>. Under a second there is one: where such a frame does not solve near the mount's
-        /// word it shows too little yet, and a look over the whole sky takes 8 to 14 seconds of processor time (2026-12-31), which a mini PC does not have in a rung of the ramp. From a second on
-        /// the rung has ten and more, and there is none, so that a mount whose word is wrong by more is aligned too.
+        /// The radius that this frame is solved within, about <see cref="SearchOrigin"/>, or null for the whole sky. An exposure under a second has one: where such a frame does not solve near the
+        /// mount's word it shows too little yet, and a look over the whole sky takes 8 to 14 seconds of processor time (2026-12-31), which a mini PC does not have in a rung of the ramp. From a
+        /// second on the rung has ten and more, and there is none, so that a mount whose word is wrong by more is aligned too.
         /// </summary>
-        public static double? SearchRadiusDeg(System.TimeSpan exposure) => exposure < System.TimeSpan.FromSeconds(1) ? MountWordRadiusDeg : null;
+        public double? SearchRadiusDeg => SearchOrigin is not null && ExposureUsed < System.TimeSpan.FromSeconds(1) ? MountWordRadiusDeg : null;
     }
 
     /// <summary>
