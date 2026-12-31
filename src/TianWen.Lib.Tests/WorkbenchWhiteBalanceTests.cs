@@ -136,7 +136,8 @@ public sealed class WorkbenchWhiteBalanceTests(ITestOutputHelper output) : IDisp
         var written = WorkbenchFixtures.Read(step.Output.ShouldNotBeNull());
         var stated = written.ImageMeta.ColourCalibration.ShouldNotBeNull();
         (stated.Source, stated.Applied, stated.White).ShouldBe((ColourCalibrationSource.Spcc, true, expected));
-        written.GetChannelSpan(0).SequenceEqual(image.GetChannelSpan(0)).ShouldBeFalse("the balance is in the pixels");
+        // Asked of green: the colour with the largest gain stays as it is (white must not go above 1), and that is red or blue here.
+        written.GetChannelSpan(1).SequenceEqual(image.GetChannelSpan(1)).ShouldBeFalse("the balance is in the pixels");
         ShouldBeTheSameFile(await ByItsVerbAsync(step, catalogue, solver, ct), step.Output, "the verb writes the step's file");
     }
 
