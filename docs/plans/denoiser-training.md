@@ -3139,8 +3139,8 @@ differ by 53 to 117 times the pair's MAD spread, hundreds of ADU over a sky nois
 demosaic's errors around stars, each sub its own. A tile's plane carries them, so the halves' plane reads its pair's
 noise at 1.14 by the median and 1.78 by the mean, where the model's plane read 1.02 by the mean. Whether a model should
 be told that error is there is S4's and the training read's question, not the measurement's: it is the error N2N's other
-half really has there. A real half has 20 subs or more and a clip (`MinFramesPerRejectedHalfMaster`; a drizzled one
-`DrizzleStrategy.AutoSelectMinFrameCount`), so its tail should be far thinner than the fixture's; S4 measures it.
+half really has there. A real half has 20 subs or more and a clip (`MinFramesPerRejectedHalfMaster`; a drizzled one had 60
+until 2027-01-01, #2787), so its tail should be far thinner than the fixture's; S4 measures it.
 
 **The sidecar's storage.** A map's usual quantisation spans `[0, max]` linearly and reads a non-finite pixel back as 0.
 Under bright star cores that loses a sky-level standard error, and it reads an uncovered pixel as noise known exactly.

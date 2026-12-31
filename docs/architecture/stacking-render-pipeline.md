@@ -43,7 +43,7 @@ flowchart TD
     Cal --> Group[Group lights by<br/>target / exp / gain / temp / pattern]
     Group --> Reg[Register each light<br/>star-quad match vs reference]
     Reg --> Strat{Strategy auto-pick}
-    Strat -->|RGGB and frames gte MinFrameCount| Driz[Bayer drizzle]
+    Strat -->|RGGB, 5 frames or more that feed every cell| Driz[Bayer drizzle]
     Strat -->|else| Ahd[AHD demosaic + sigma-clip reject]
     Driz --> Post[MasterPostProcessor.WriteMasterAsync]
     Ahd --> Post
@@ -930,8 +930,8 @@ run (`--grade-only`) reads no colours at all, since it places no frame.
 **A drizzle does without the second reading** (2026-12-29). It demosaics nothing, so it has no use for what a demosaic leaves of the offsets, and
 reading that was a fifth of the measure pass: 69 of 330 s on 243 lights of 9 megapixels. But which way a stack goes is picked once its lights are
 registered. So the selector is asked before the pass as well, with what is known by then (every light of the group, a canvas of one frame's size, frames that
-lie apart until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
-all, because its frames lie in one place for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
+feed every cell until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
+all, because its frames hardly moved for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
 same to the bit whenever it was read (`ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick`). That costs such a night a second load of every
 light. A comet run does not wait unless a drizzle is forced, since one of its layers is demosaiced as a rule.
 
@@ -1058,7 +1058,7 @@ CLAUDE.md keeps one line per rule; this is the full text, with the measurements 
 
 `StackingPipeline.RunAsync` (CLI `tianwen stack`): scan DataRoot -> build bias/dark/flat masters -> per
 light group register (star-quad match) -> integrate (strategy auto-picked: Bayer drizzle on RGGB with
->= `DrizzleOptions.MinFrameCount`, else AHD + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
+>= `DrizzleOptions.MinFrameCount` (5) frames that feed every cell, else AHD + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
 (plate-solve, SPCC WB, FITS + autocrop + optional enhance + previews). Sibling of, but **completely
 separate from**, the Planetary stacker below. **Full flowcharts, the render model, the two opt-in
 display stages and the parity notes: `docs/architecture/stacking-render-pipeline.md`.**
@@ -1238,6 +1238,12 @@ the full canvas. A rejecting drizzle asks for every frame twice, by its number a
 (`IntegrationJob.RawBayerFrameAt`), so a producer gives the same frame both times and shares nothing
 between two calls. It does NOT replace the dark gate: a hot photosite that tracking lands in the same
 cell every frame is the rest of that cell, not an outlier. Pinned by `DrizzleOutlierRejectionTests`.
+**Of 5 to 29 frames a sample is judged by what the other FRAMES gave its cell and the eight round it** (`DrizzleClip.WithNeighbours`, 2027-01-01, #2787), for a cell of red gets one to seven samples there
+and a test needs four others. The frame's own are taken off the sums of nine cells before it is judged (`DrizzleMoments.TakeFrom`), all of them and in the slope too: of a trail one frame gives nine cells
+two or three samples, which hid behind one another, and with the trail in the slope its flanks were allowed for. That is a third deposit for every frame, and four planes a colour more. From 30 frames on a
+cell is judged alone, as before. The figures are in the remarks of `DrizzleClip`, the tests in `DrizzleOfFewFramesTests`. A cell that has nothing but an outlier is a hole then, never the outlier: with frames that
+lie apart by parts of a pixel each gives every cell something, and no drawn stack had one. **Fewer than 30 frames are the processor's**, also where a card was asked for, which the log then says: the card's programs do
+not know this rule, and a few frames take the processor a few seconds.
 **Its cost is paid in parallel and once per stream, and both are BIT-IDENTICAL to the serial code**
 (2026-09-24; the bake had doubled on drizzled sessions, all of it in the single-threaded deposit
 kernels). A deposit is split across canvas strips (`DrizzleKernel.ForEachStrip`): each strip writes
@@ -1722,10 +1728,14 @@ per rule and points here.
   Judged by the night's own dark, which the lights' map never reads: that night's map held 8,424 photosites with 4,942 known to the dark and holds 4,290 with 4,236; Orion's of 2022-12-03
   went from 4,506 with 768 to 762 with 744.
 - **Whether a night moved is asked of how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`, within 2 px, at the frame's middle, corners and sides), never of how far
-  they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. **A mosaic is drizzled only where at most 0.4 of them do**
-  (`DrizzleStrategy.MostInOnePlace`; asked for by name it still is). Above that a cell's red comes from one photosite in every frame, so a photosite left out leaves a hole, and the four cells of the mosaic are drawn from
-  unequal parts of the frames: of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
-  the four cells. Such a night is demosaiced, with its known defects repaired first.
+  they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. The lights' own map of bad photosites asks it.
+- **A colour camera's lights are drizzled where hardly a cell would hang on one photosite** (`DrizzleCoverage.ThinShare`, at most one in a hundred, `DrizzleStrategy.MostThinlyCovered`; asked for by name they always
+  are; 2027-01-01, #2787). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
+  unequal parts of the lights. Of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
+  the four cells. So of the photosites that reach a cell the best is taken away, and the others have to give it a tenth of one's light. That is worked out from the lights' places before any is added up, at 15 by 15
+  places of the canvas. Until then the question was how many show the sky in one place, at most 0.4 of them, and it refused most small nights with ordinary dithers though every cell was well fed: of drawn nights of 5, 6, 8 and
+  12 lights dithered by 3 px it let 25 to 56 % through, where this one lets 94, 99, 100 and 100 % through, and 0 to 7 % of those that only drift by up to a pixel. Those are demosaiced, with their known defects repaired
+  first, and the log says how many cells would have been thin. **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
 - **A night that no dark can be subtracted from takes its map of hot photosites from another dark of its camera, whatever that one's exposure, gain and
   temperature** (`CalibrationResolver.BestDefectDark`, `GroupCalibrationChoice.DefectDark`; #453, 2026-12-27). It is never subtracted, and such a night is not
   drizzled for it. The Seagull of 2022-02-05 (240 s at -10 C, no dark that fits, two pointings 6 px apart, too near each other for the lights' own map) had no map at

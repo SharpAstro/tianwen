@@ -511,10 +511,10 @@ Over the two nights the stacker and the viewer agree on 490 of 506 frames, so `-
 
 `--reject-cloud false` turns it off.
 
-**A forced drizzle counts the frames the filters kept (#1992, #2419).** `BayerDrizzle` and `TilePipelinedDrizzle` need 60
-matched frames (`--drizzle-min-frames`), counted after the star-quality filter and this one, because a drizzle's coverage is
-made of the frames that are integrated. Both filters are on by default, so a forced drizzle of 60 to 63 lights is skipped
-when a few are left out. The skip says which filter took the group under the minimum, how many each left out, and what keeps
+**A forced drizzle counts the frames the filters kept (#1992, #2419).** `BayerDrizzle` and `TilePipelinedDrizzle` need 5
+matched frames (`--drizzle-min-frames`; 60 until 2027-01-01, section Q), counted after the star-quality filter and this one,
+because a drizzle's coverage is made of the frames that are integrated. Both filters are on by default, so a forced drizzle of just
+as many lights is skipped when a few are left out. The skip says which filter took the group under the minimum, how many each left out, and what keeps
 the frames (`--quality-reject-sigma 0`, `--reject-cloud false`): `DrizzleStrategy.ForcedSkipReason`, driven through the
 pipeline by `StackingCloudEmptiedGroupTest`.
 
@@ -1308,3 +1308,52 @@ state a peak, else on `GUIDERMS`, one choice per session so every light is judge
 unknown: it takes no part in the line and is never rejected for guiding. A light whose `GUIDEN` is under
 `FrameQualityFilter.MinGuideSamples` is not judged either. The stack's reject log names the guiding value (peak or RMS, and its
 sample count) and the line. `SessionFrameAnalyzer.ApplyGate` passes the guiding too. Tests: `GuidingGateTests`.
+
+### Q. A few photos of a colour camera are drizzled too
+
+Done for #2787 (2027-01-01). Until then a colour stack was drizzled from 60 photos on, and fewer were turned into pictures by AHD one by one. An interpolation
+loses more of a small star's red and blue than of its green and none of a nebula's, so the balance that is measured from the stars came out wrong. The same night
+of Eta Carinae, 60 s photos of an ASI533MC Pro through a 3 nm filter, green as 1:
+
+| Photos | Drizzled: red, blue | Demosaiced: red, blue |
+|---|---|---|
+| 33 | 0.532, 1.050 | 0.423, 0.947 |
+| 18 | 0.532, 1.051 | 0.420, 0.953 |
+| 12 | 0.527, 1.054 | 0.419, 0.954 |
+| 8 or 9 | 0.530, 1.053 | 0.420, 0.952 |
+| 6 | 0.528, 1.059 | 0.417, 0.949 |
+
+No drizzled one had a pixel without data. Against a drizzle of 18 other photos of the night, the scatter of its stars' brightness in percent, for the brightest, the middle and the faintest third:
+
+| Photos | Red drizzled | Red demosaiced | Blue drizzled | Blue demosaiced |
+|---|---|---|---|---|
+| 12 | 3.4, 8.0, 15.7 | 21.7, 17.4, 16.9 | 10.0, 12.3, 18.8 | 12.2, 13.8, 19.2 |
+| 9 | 5.5, 12.2, 22.3 | 22.4, 18.7, 21.2 | 16.0, 19.3, 28.6 | 14.8, 17.6, 25.2 |
+| 6 | 6.4, 13.7, 24.4 | 22.4, 18.4, 21.9 | 17.7, 22.7, 33.5 | 14.6, 18.4, 27.0 |
+
+Green's scatter is a quarter to a half less in a drizzle for the brightest and a tenth to none less for the faintest with 6 and 9 photos. An empty sky has about 20 % more grain in red and 13 to 19 % more in blue, since nothing is averaged
+from neighbours any more.
+
+**What it took.**
+- **Fewer photos** (`DrizzleStrategy.AutoSelectMinFrameCount`, 60 to 5; under 5 nothing finds an outlier).
+- **Another question whether the photos were moved enough**: how many cells would hang on one photosite (`DrizzleCoverage`; `docs/architecture/stacking-render-pipeline.md`, "A colour camera's lights are drizzled where
+  hardly a cell would hang on one photosite"). A drawn drizzle whose worst cells got 0.1 to 0.25 of a photosite's light still gave a star's red to 1.6 %, and a grain that differed between the four cells of the mosaic by a
+  factor of 1.2 at most.
+- **An outlier test for few samples** (`DrizzleClip.WithNeighbours`; the same document, "Drizzle rejects per DEPOSITED SAMPLE"). Drawn stacks of the noise, the stars and the cosmic rays of that camera, a trail 2.5 px wide in one
+  photo and 100 times as high as its noise, and what is left of it, in the stack's own noise. The demosaiced stack is judged by the linear fit clip that so few photos get:
+
+| Photos | Drizzled, at the most from its middle to 7 px beside it | Demosaiced, in its middle |
+|---|---|---|
+| 5 | 0.2 (28 if nothing is judged) | all of it |
+| 8 | 0.1 | all of it, 36 |
+| 9 | | nearly all of it, 35 |
+| 10 | | 0.0 |
+| 12 | 0.1 | 0.0 |
+
+  Of a trail that burnt the sensor out a drizzle keeps 0.2 at the most with 5, 8, 12 and 29 photos.
+
+**What was tried on the way and left something.** Leaving out only the judged sample: 7.7 noises of a trail in one of 5 photos stayed. Leaving its photo out of the sums and not out of the slope: two lines along the trail, 1.7 noises high with 5 photos,
+and over a hundred where the trail had burnt the sensor out. Plain differences of sums in single precision: a quarter of a burnt-out trail's samples stayed over a quiet sky (`DrizzleClip.OthersSquares`).
+
+**Left as it is.** From 30 photos on a cell is judged alone, by a slope that holds the judged sample: a burnt-out trail leaves lines of some 3 noises 1 to 3 px from its middle in a stack of 33, an ordinary satellite 0.2. The card's programs hold that
+rule, so changing it is a change to both.

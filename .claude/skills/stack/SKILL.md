@@ -76,9 +76,9 @@ Every master also carries `SWCREATE = TianWen.Imaging.Stacking.Integrator` + `ST
 
 | Flag | When to use |
 |---|---|
-| `--strategy <kind>` | Force a specific integrator. Default lets the selector pick. `TilePipelined` for tight RAM, `InRamAllFrames` for max fidelity when N x canvas fits, `ChunkedTwoPass` for huge N. `BayerDrizzle` for RGGB inputs where you want zero-interpolation colour reconstruction (skips AHD entirely, fills "missing" R/G/B at each pixel from real Bayer samples in other dithered frames; needs >= 60 matched frames by default). |
+| `--strategy <kind>` | Force a specific integrator. Default lets the selector pick. `TilePipelined` for tight RAM, `InRamAllFrames` for max fidelity when N x canvas fits, `ChunkedTwoPass` for huge N. `BayerDrizzle` for RGGB inputs where you want zero-interpolation colour reconstruction (skips AHD entirely, fills "missing" R/G/B at each pixel from real Bayer samples in other dithered frames). The selector picks it by itself from 5 matched frames on, wherever the frames were moved enough to feed every cell. |
 | `--drizzle-pixfrac <float>` | BayerDrizzle: linear drop size in `(0, 1]`. Default `1.0` (full unit-square drop -- forward-bilinear coverage). Lower = sharper output, needs more frames to fill cells. Ignored unless `--strategy BayerDrizzle`. |
-| `--drizzle-min-frames <int>` | BayerDrizzle: matched-frame floor before the strategy runs. Default `60`. Drop only if you accept NaN holes in R/B channels (each Bayer colour is only ~25% of input pixels). Ignored unless `--strategy BayerDrizzle`. |
+| `--drizzle-min-frames <int>` | BayerDrizzle: matched-frame floor before the strategy runs, picked or forced. Default `5`: of fewer nothing finds a satellite trail. Raise it to have small stacks demosaiced. |
 | `--group-filter <pat>` | Substring on the group slug; only matching groups run. Useful when one session has multiple targets and you only want one. |
 | `--group-exclude <pat>` | Inverse of `--group-filter`. |
 | `--output-format <fmt>` | Companion written beside the FITS: `png` (default), `uhdr` (Ultra HDR gain-map JPEG), `exr` (float-true linear HDR), or `none` to skip it. **There is no `--no-png`** -- use `--output-format none`. |

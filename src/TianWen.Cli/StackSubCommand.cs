@@ -295,7 +295,7 @@ internal sealed class StackSubCommand(
 
         var noBayerDrizzleOpt = new Option<bool>("--no-bayer-drizzle")
         {
-            Description = "Opt out of drizzle auto-selection. On RGGB sensors with >= 60 matched frames the selector picks BayerDrizzle / TilePipelinedDrizzle by default (3-5x faster than the standard AHD-debayer path on big-N sessions); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
+            Description = "Opt out of drizzle auto-selection. The photos of a colour camera are drizzled by default, from 5 on, wherever they were moved from one to the next (BayerDrizzle / TilePipelinedDrizzle; faster than the standard AHD-debayer path, and truer in red and blue); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
         };
         var noColourAlignOpt = new Option<bool>("--no-colour-align")
         {

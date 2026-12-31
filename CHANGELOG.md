@@ -159,7 +159,12 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
-**A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
+**A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, wherever they were moved from one to the next; until now that took 60. Fewer were
+turned into colour one by one first, which made red a fifth too weak and blue a tenth: of one night of Eta Carinae 33, 18, 12, 8 and 6 photos all come out with the same balance now. A satellite's trail in one of
+5 photos is gone, where it used to stay whole in a stack of up to 9. An empty sky has a little more grain in red and blue, about a fifth. Photos that hardly moved are still demosaiced, and the log says so.
+`--drizzle-min-frames 60` brings the old choice back. A workbench project stacks again once.
+
+**A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
 time for 8 photos and a twelfth for 60. It leaves out the same values as before. Several photos are made ready at the same time now, as a drizzled stack does it, and the rows of the picture are combined
