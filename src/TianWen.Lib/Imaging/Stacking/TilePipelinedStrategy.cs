@@ -264,10 +264,10 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         var stripOpts = opts with { ApplyNormalization = false };
 
         // Pre-allocate full-canvas destination channels for sub-region debayer.
-        // The sub-region debayer fills only the strip-footprint rows + halo;
-        // the rest stays as pool garbage (harmless because WarpRegionAsync
-        // only samples inside the rect by construction). Reused across all
-        // strip-frame calls -- one alloc instead of N * stripsTotal allocs.
+        // A sub-region debayer writes the strip's source rect and nothing else; the
+        // rest keeps what an earlier strip or another frame left there, so the rect
+        // must hold every pixel the warp reads. Reused across all strip-frame calls:
+        // one alloc instead of N * stripsTotal allocs.
         var rawW = firstCalibrated.Width;
         var rawH = firstCalibrated.Height;
         var debayerDestArrays = Image.CreateChannelData(channelCount, rawH, rawW);
@@ -276,13 +276,12 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         {
             debayerDestChannels[c] = new Channel(debayerDestArrays[c], default, 0f, 0f, (byte)c);
         }
-        // Halo for projecting the canvas-strip back to source: 2 pixels.
-        // WarpRegionAsync's SubpixelValue does 4-tap bilinear, so 1 px is the
-        // strict minimum; +1 cushions floating-point round-off + small
-        // rotation in the transform. AHD's internal halo (radius +
-        // homogeneity + 1 for Phase 4 = 5 pixels) is added inside
-        // DebayerRegionIntoAsync.
-        const int projectionHalo = 2;
+        // Halo for projecting the canvas strip back to source: how far the widest
+        // warp kernel reads. Lanczos-3 takes the six taps from floor(p) - 2 to
+        // floor(p) + 3, and the rect ends before ceil(max) + halo, so 3 covers the
+        // far side. The demosaic needs none of its own: it reads the source as far
+        // as it has to and writes the rect alone.
+        const int projectionHalo = 3;
 
         for (var stripY0 = 0; stripY0 < canvasH; stripY0 += StripHeight)
         {
@@ -315,11 +314,9 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
                 var sourceRect = CanvasGeometry.ProjectCanvasRectToSourceRect(stripRect, transform, rawW, rawH, projectionHalo + shifts.HaloPx);
 
                 // Sub-region debayer of the strip's source footprint (plus
-                // halo) into the pre-allocated full-canvas dest. Only the
-                // sourceRect rows hold valid AHD output; WarpRegionAsync
-                // samples only inside that region by construction (its
-                // bounds-check converts out-of-rect samples to NaN, which
-                // the rejector ignores).
+                // halo) into the pre-allocated full-size dest. Only sourceRect
+                // holds this frame's values: WarpRegionAsync bounds-checks against
+                // the frame, not the rect, so the halo is what keeps it inside.
                 var debayered = await calibrated.DebayerRegionIntoAsync(debayerDestChannels, debayerAlg, sourceRect, job.Logger, ct);
                 var strip = await debayered.WarpRegionAsync(transform, stripRect, canvasW, canvasH, job.WarpInterpolation, shifts, ct);
                 if (perFrameStats is not null)
