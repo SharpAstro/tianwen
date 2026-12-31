@@ -1,6 +1,9 @@
 using System;
 using System.Buffers;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -25,11 +28,16 @@ internal static class StarPatternFinder
     /// <param name="RaHours">Right ascension of the frame's middle, in hours.</param>
     /// <param name="DecDeg">Its declination, in degrees.</param>
     /// <param name="ScaleArcsec">Arc seconds per pixel.</param>
-    /// <param name="Mirrored">Whether the frame shows the sky the wrong way round, its first row taken for the top one.</param>
+    /// <param name="East">Which way east lies in the frame, as a step of one pixel to the right and down.</param>
+    /// <param name="North">And north.</param>
     /// <param name="Matched">How many of the catalogue's stars that should be in the frame are there, besides the pattern's own four.</param>
     /// <param name="Expected">How many should be.</param>
     /// <param name="Score">How unlikely that many are by chance: the natural logarithm of one in so many.</param>
-    internal readonly record struct Found(double RaHours, double DecDeg, double ScaleArcsec, bool Mirrored, int Matched, int Expected, double Score);
+    internal readonly record struct Found(double RaHours, double DecDeg, double ScaleArcsec, Vector2 East, Vector2 North, int Matched, int Expected, double Score)
+    {
+        /// <summary>Whether the frame shows the sky the wrong way round, its first row taken for the top one.</summary>
+        public bool Mirrored => (East.Y * North.X) - (East.X * North.Y) > 0f;
+    }
 
     /// <summary>So many of the frame's brightest stars make its patterns.</summary>
     private const int PatternStars = 60;
@@ -145,6 +153,7 @@ internal static class StarPatternFinder
     // One size of patterns, over the whole sky or as much of it as is allowed.
     private static Found? Ask(Sky sky, Frame frame, double sizeDegrees, (float Least, float Most) scales, (Vector3 Middle, float Angle)? within, ILogger? logger, CancellationToken cancellationToken)
     {
+        var started = Stopwatch.GetTimestamp();
         // A frame reaches as far from its middle as to its corner, and what is looked up may lie there.
         var reach = MathF.Atan(frame.ToTheCorner * frame.RadiansPerPixel * scales.Most) + (float)double.DegreesToRadians(2.0 * sizeDegrees);
         using var patches = new Patches(sky, sizeDegrees, within is { } part && part.Angle + reach < 1.2f ? (part.Middle, part.Angle + reach) : null);
@@ -166,22 +175,26 @@ internal static class StarPatternFinder
             });
         // Out of so many places asked about, one has to stand out by as much as that, and by a good deal more.
         var needed = Math.Log(asked + 1) + 9.0;
-        logger?.LogDebug("StarPatternFinder: {Patterns} patterns of the frame, those of the sky {Size:F2} deg long: {Asked} places asked about, the best has {Matched} of {Expected} stars (score {Score:F1}, {Needed:F1} needed)",
-            frame.Count, sizeDegrees, asked, best.Matched, best.Expected, best.Score, needed);
-        return best.Score > needed ? best.ToFound(frame) : null;
+        logger?.LogDebug("StarPatternFinder: {Patterns} patterns of the frame, those of the sky {Size:F2} deg long: {Asked} places asked about, the best has {Matched} of {Expected} stars (score {Score:F1}, {Needed:F1} needed), in {Ms:F0} ms",
+            frame.Count, sizeDegrees, asked, best.Matched, best.Expected, best.Score, needed, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        return best.Score > needed ? new Search(patches, frame, scales, within).Refined(best).ToFound(frame) : null;
     }
 
     /// <summary>A place that a pattern of the sky and one of the frame gave: which directions of the sky are the frame's right, down and forward, and how many of the stars there are in it.</summary>
-    private readonly record struct Candidate(double Score, int Matched, int Expected, Vector3 Right, Vector3 Down, Vector3 Forward, float Scale, bool Mirrored, int Patch)
+    private readonly record struct Candidate(double Score, int Matched, int Expected, Vector3 Right, Vector3 Down, Vector3 Forward, float Scale, int Patch)
     {
         // The patch only breaks a tie, so that the order in which the threads are done does not.
         public bool IsBetterThan(in Candidate other) => Score > other.Score || (Score == other.Score && Score > 0 && Patch < other.Patch);
 
         public Found ToFound(Frame frame)
         {
-            var ra = Math.Atan2(Forward.Y, Forward.X) * (12.0 / Math.PI);
-            return new Found(ra < 0 ? ra + 24.0 : ra, double.RadiansToDegrees(Math.Asin(Math.Clamp((double)Forward.Z, -1.0, 1.0))), double.RadiansToDegrees(Scale * (double)frame.RadiansPerPixel) * 3600.0, Mirrored,
-                Matched, Expected, Score);
+            var (ra, dec) = (Math.Atan2(Forward.Y, Forward.X), Math.Asin(Math.Clamp((double)Forward.Z, -1.0, 1.0)));
+            var ((sinRa, cosRa), (sinDec, cosDec)) = (Math.SinCos(ra), Math.SinCos(dec));
+            var east = new Vector3((float)-sinRa, (float)cosRa, 0f);
+            var north = new Vector3((float)(-sinDec * cosRa), (float)(-sinDec * sinRa), (float)cosDec);
+            var hours = ra * (12.0 / Math.PI);
+            return new Found(hours < 0 ? hours + 24.0 : hours, double.RadiansToDegrees(dec), double.RadiansToDegrees(Scale * (double)frame.RadiansPerPixel) * 3600.0,
+                new Vector2(Vector3.Dot(east, Right), Vector3.Dot(east, Down)), new Vector2(Vector3.Dot(north, Right), Vector3.Dot(north, Down)), Matched, Expected, Score);
         }
     }
 
@@ -191,9 +204,10 @@ internal static class StarPatternFinder
         private readonly Vector2[] _stars;
         private readonly int _width, _height;
 
-        // The table: where each cell's patterns begin, and the patterns cell by cell.
+        // The table: where each cell's entries begin, the entries cell by cell, which are numbers of patterns, and the patterns.
         private readonly ScratchMemory<int> _first = ScratchMemory.Rent<int>((Steps * Steps * Steps * Steps) + 1);
-        private readonly ScratchMemory<Pattern> _patterns;
+        private readonly ScratchMemory<int> _entries;
+        private readonly Pattern[] _patterns;
 
         // The stars by squares of the frame.
         private readonly int _square, _across, _down;
@@ -235,19 +249,20 @@ internal static class StarPatternFinder
             }
 
             _patterns = PatternsOf(shortest, longest);
+            _entries = Entered();
         }
 
         public void Dispose()
         {
             ((IDisposable)_first).Dispose();
-            ((IDisposable)_patterns).Dispose();
+            ((IDisposable)_entries).Dispose();
         }
 
         /// <summary>The scale that it is taken to have.</summary>
         public float RadiansPerPixel { get; }
 
         /// <summary>How many patterns it has.</summary>
-        public int Count { get; private set; }
+        public int Count => _patterns.Length;
 
         /// <summary>How many of its stars are asked whether they are some of the catalogue's, when so many of those should be in it. The catalogue has the brightest of the sky, so they are among the
         /// frame's brightest too, and the fewer are asked the less is there by chance.</summary>
@@ -259,30 +274,49 @@ internal static class StarPatternFinder
         /// <summary>From its middle to its corner, in pixels.</summary>
         public float ToTheCorner => 0.5f * MathF.Sqrt(((float)_width * _width) + ((float)_height * _height));
 
-        /// <summary>The table: where the patterns of each cell begin, and the patterns cell by cell.</summary>
-        public (ReadOnlyMemory<int> First, ReadOnlyMemory<Pattern> Patterns) Table => (_first.AsMemory(), _patterns.AsMemory());
+        /// <summary>The patterns by their cells, for as long as one walk lasts.</summary>
+        public readonly ref struct Table(ReadOnlySpan<int> first, ReadOnlySpan<int> entries, ReadOnlySpan<Pattern> patterns)
+        {
+            private readonly ReadOnlySpan<int> _first = first;
+            private readonly ReadOnlySpan<int> _entries = entries;
+            private readonly ReadOnlySpan<Pattern> _patterns = patterns;
+
+            /// <summary>The numbers of the patterns that may be the like of one with these numbers.</summary>
+            public ReadOnlySpan<int> Near(Vector4 numbers)
+            {
+                var cell = CellOf(Step(numbers.X), Step(numbers.Y + 0.5f), Step(numbers.Z), Step(numbers.W + 0.5f));
+                var first = _first[cell];
+                return _entries[first.._first[cell + 1]];
+            }
+
+            public ref readonly Pattern this[int number] => ref _patterns[number];
+        }
+
+        public Table Patterns => new(_first.AsSpan(), _entries.AsSpan(), _patterns);
 
         public Vector2 Star(int number) => _stars[number];
 
         public bool Holds(Vector2 place) => MathF.Abs(place.X) * 2f < _width && MathF.Abs(place.Y) * 2f < _height;
 
-        /// <summary>Whether one of its <paramref name="brightest"/> stars lies within <paramref name="distance"/> pixels of a place, which is no more than a square.</summary>
-        public bool HasStarAt(Vector2 place, float distance, int brightest)
+        /// <summary>The nearest of its <paramref name="brightest"/> stars to a place, if one lies within <paramref name="distance"/> pixels of it, which is no more than a square.</summary>
+        public bool HasStarAt(Vector2 place, float distance, int brightest, out Vector2 nearest)
         {
             var (x, y) = (place.X + (_width / 2f), place.Y + (_height / 2f));
             var (left, right) = (Math.Max(0, (int)((x - distance) / _square)), Math.Min(_across - 1, (int)((x + distance) / _square)));
             var (top, bottom) = (Math.Max(0, (int)((y - distance) / _square)), Math.Min(_down - 1, (int)((y + distance) / _square)));
+            var (closest, found) = (distance * distance, false);
+            nearest = default;
             for (var row = top; row <= bottom; row++)
             {
                 for (var i = _firstInSquare[(row * _across) + left]; i < _firstInSquare[(row * _across) + right + 1]; i++)
                 {
-                    if (_inSquare[i] < brightest && Vector2.DistanceSquared(_stars[_inSquare[i]], place) <= distance * distance)
+                    if (_inSquare[i] < brightest && Vector2.DistanceSquared(_stars[_inSquare[i]], place) is var off && off <= closest)
                     {
-                        return true;
+                        (closest, nearest, found) = (off, _stars[_inSquare[i]], true);
                     }
                 }
             }
-            return false;
+            return found;
         }
 
         /// <summary>The most a star may be off to be looked for, by the size of a square.</summary>
@@ -294,7 +328,7 @@ internal static class StarPatternFinder
         private int SquareOf(Vector2 star)
             => (Math.Clamp((int)((star.Y + (_height / 2f)) / _square), 0, _down - 1) * _across) + Math.Clamp((int)((star.X + (_width / 2f)) / _square), 0, _across - 1);
 
-        private ScratchMemory<Pattern> PatternsOf(double shortest, double longest)
+        private Pattern[] PatternsOf(double shortest, double longest)
         {
             var count = Math.Min(_stars.Length, PatternStars);
             var directions = new Vector3[count];
@@ -302,7 +336,7 @@ internal static class StarPatternFinder
             {
                 directions[i] = DirectionOf(_stars[i], 1f);
             }
-            var (patterns, cells) = (new System.Collections.Generic.List<Pattern>(), new System.Collections.Generic.List<int>());
+            var patterns = new List<Pattern>();
             Span<Vector2> inside = stackalloc Vector2[count];
             for (var a = 0; a < count; a++)
             {
@@ -328,17 +362,24 @@ internal static class StarPatternFinder
                         {
                             var (numbers, turned) = InOrder(inside[c], inside[d]);
                             patterns.Add(new Pattern(numbers, ruler.Length, off, (byte)(turned ? b : a), (byte)(turned ? a : b)));
-                            cells.Add(CellOf(numbers));
                         }
                     }
                 }
             }
-            Count = patterns.Count;
+            return [.. patterns];
+        }
+
+        // Every pattern is entered in each cell that one of the sky's may fall into that is its like: two or three of them. So what is looked up is looked for in one cell, and that is done many million times.
+        private ScratchMemory<int> Entered()
+        {
             var first = _first.AsSpan();
             first.Clear();
-            foreach (var cell in cells)
+            foreach (ref readonly var pattern in _patterns.AsSpan())
             {
-                first[cell + 1]++;
+                foreach (var cell in new CellsOf(pattern))
+                {
+                    first[cell + 1]++;
+                }
             }
             for (var i = 1; i < first.Length; i++)
             {
@@ -347,19 +388,67 @@ internal static class StarPatternFinder
             using var places = ScratchMemory.Rent<int>(first.Length);
             var next = places.AsSpan();
             first.CopyTo(next);
-            var table = ScratchMemory.Rent<Pattern>(patterns.Count);
-            var sorted = table.AsSpan();
-            for (var i = 0; i < patterns.Count; i++)
+            var entered = ScratchMemory.Rent<int>(first[^1]);
+            var entries = entered.AsSpan();
+            for (var i = 0; i < _patterns.Length; i++)
             {
-                sorted[next[cells[i]]++] = patterns[i];
+                foreach (var cell in new CellsOf(_patterns[i]))
+                {
+                    entries[next[cell]++] = i;
+                }
             }
-            return table;
+            return entered;
         }
 
-        private static int CellOf(Vector4 numbers) => (((((Step(numbers.X) * Steps) + Step(numbers.Y + 0.5f)) * Steps) + Step(numbers.Z)) * Steps) + Step(numbers.W + 0.5f);
+        /// <summary>The cells that a pattern's like may fall into.</summary>
+        private ref struct CellsOf(in Pattern pattern)
+        {
+            private readonly (int X, int Y, int Z, int W) _low = (Step(pattern.Numbers.X - pattern.Off), Step(pattern.Numbers.Y + 0.5f - pattern.Off), Step(pattern.Numbers.Z - pattern.Off),
+                Step(pattern.Numbers.W + 0.5f - pattern.Off));
+
+            private readonly (int X, int Y, int Z, int W) _high = (Step(pattern.Numbers.X + pattern.Off), Step(pattern.Numbers.Y + 0.5f + pattern.Off), Step(pattern.Numbers.Z + pattern.Off),
+                Step(pattern.Numbers.W + 0.5f + pattern.Off));
+
+            private (int X, int Y, int Z, int W) _at;
+            private bool _begun;
+
+            public readonly CellsOf GetEnumerator() => this;
+
+            public readonly int Current => CellOf(_at.X, _at.Y, _at.Z, _at.W);
+
+            public bool MoveNext()
+            {
+                if (!_begun)
+                {
+                    (_begun, _at) = (true, _low);
+                    return true;
+                }
+                if (_at.W < _high.W)
+                {
+                    _at.W++;
+                    return true;
+                }
+                _at.W = _low.W;
+                if (_at.Z < _high.Z)
+                {
+                    _at.Z++;
+                    return true;
+                }
+                _at.Z = _low.Z;
+                if (_at.Y < _high.Y)
+                {
+                    _at.Y++;
+                    return true;
+                }
+                _at.Y = _low.Y;
+                return ++_at.X <= _high.X;
+            }
+        }
+
+        private static int CellOf(int x, int y, int z, int w) => (((((x * Steps) + y) * Steps) + z) * Steps) + w;
 
         /// <summary>The cell of a number that runs from 0 to 1.</summary>
-        public static int Step(float number) => Math.Clamp((int)(number * Steps), 0, Steps - 1);
+        private static int Step(float number) => Math.Clamp((int)(number * Steps), 0, Steps - 1);
     }
 
     /// <summary>
@@ -401,40 +490,76 @@ internal static class StarPatternFinder
         }
     }
 
-    /// <summary>The catalogue's stars, read once a search.</summary>
+    /// <summary>The catalogue's stars, read once a search and sorted into narrow strips of declination, so that every band of patches finds its own.</summary>
     private sealed class Sky : IDisposable
     {
-        private const int Part = 8192;
-        private readonly ScratchMemory<float> _ra, _dec, _magnitude;
+        private const int Strips = 720, PartsOfTheCatalogue = 32;
+        private readonly ScratchMemory<float> _turn, _dec, _magnitude;
+        private readonly int[] _firstOfStrip = new int[Strips + 1];
 
         public Sky(ICelestialObjectDB db)
         {
-            Count = db.Tycho2StarCount;
-            (_ra, _dec, _magnitude) = (ScratchMemory.Rent<float>(Count), ScratchMemory.Rent<float>(Count), ScratchMemory.Rent<float>(Count));
-            Parallel.For(0, (Count + Part - 1) / Part, part =>
+            var count = db.Tycho2StarCount;
+            var part = (count + PartsOfTheCatalogue - 1) / PartsOfTheCatalogue;
+            (_turn, _dec, _magnitude) = (ScratchMemory.Rent<float>(count), ScratchMemory.Rent<float>(count), ScratchMemory.Rent<float>(count));
+            var read = new ScratchMemory<Tycho2StarLite>?[PartsOfTheCatalogue];
+            var places = new int[PartsOfTheCatalogue, Strips];
+            try
             {
-                var (first, stars) = (part * Part, ArrayPool<Tycho2StarLite>.Shared.Rent(Part));
-                var there = db.CopyTycho2Stars(stars.AsSpan(0, Math.Min(Part, Count - first)), first);
-                var ra = _ra.AsSpan()[first..];
-                var dec = _dec.AsSpan()[first..];
-                var magnitude = _magnitude.AsSpan()[first..];
-                for (var i = 0; i < Math.Min(Part, Count - first); i++)
+                Parallel.For(0, PartsOfTheCatalogue, number =>
                 {
-                    // Of a star without a magnitude nobody knows how bright it is in a frame.
-                    (ra[i], dec[i], magnitude[i]) = i < there ? (stars[i].RaHours, stars[i].DecDeg, stars[i].VMag) : (0f, 0f, float.NaN);
+                    var stars = ScratchMemory.Rent<Tycho2StarLite>(Math.Clamp(count - (number * part), 0, part));
+                    read[number] = stars;
+                    var span = stars.AsSpan();
+                    span[db.CopyTycho2Stars(span, number * part)..].Fill(new Tycho2StarLite(0f, 0f, float.NaN, 0f, 0, 0));
+                    foreach (ref readonly var star in span)
+                    {
+                        places[number, StripAt(star.DecDeg)]++;
+                    }
+                });
+                // Where each part's stars of each strip go.
+                var next = 0;
+                for (var strip = 0; strip < Strips; strip++)
+                {
+                    _firstOfStrip[strip] = next;
+                    for (var number = 0; number < PartsOfTheCatalogue; number++)
+                    {
+                        (places[number, strip], next) = (next, next + places[number, strip]);
+                    }
                 }
-                ArrayPool<Tycho2StarLite>.Shared.Return(stars);
-            });
+                _firstOfStrip[Strips] = next;
+                Parallel.For(0, PartsOfTheCatalogue, number =>
+                {
+                    var turn = _turn.AsSpan();
+                    var dec = _dec.AsSpan();
+                    var magnitude = _magnitude.AsSpan();
+                    foreach (ref readonly var star in read[number] is { } stars ? stars.AsSpan() : [])
+                    {
+                        var place = places[number, StripAt(star.DecDeg)]++;
+                        (turn[place], dec[place], magnitude[place]) = (star.RaHours / 24f, star.DecDeg, star.VMag);
+                    }
+                });
+            }
+            finally
+            {
+                foreach (IDisposable? stars in read)
+                {
+                    stars?.Dispose();
+                }
+            }
         }
 
-        public int Count { get; }
+        /// <summary>Right ascensions as parts of the whole turn, declinations in degrees, and magnitudes, which are NaN where nobody knows how bright a star is.</summary>
+        public (Memory<float> Turn, Memory<float> DecDeg, Memory<float> Magnitude) Stars => (_turn.AsMemory(), _dec.AsMemory(), _magnitude.AsMemory());
 
-        /// <summary>Right ascensions in hours, declinations in degrees, and magnitudes, which may be NaN.</summary>
-        public (Memory<float> RaHours, Memory<float> DecDeg, Memory<float> Magnitude) Stars => (_ra.AsMemory(), _dec.AsMemory(), _magnitude.AsMemory());
+        /// <summary>The stars from one declination to another, with some on either side.</summary>
+        public Range Between(double lowest, double highest) => _firstOfStrip[StripAt(lowest)].._firstOfStrip[StripAt(highest) + 1];
+
+        private static int StripAt(double decDeg) => Math.Clamp((int)((decDeg + 90.0) * (Strips / 180.0)), 0, Strips - 1);
 
         public void Dispose()
         {
-            ((IDisposable)_ra).Dispose();
+            ((IDisposable)_turn).Dispose();
             ((IDisposable)_dec).Dispose();
             ((IDisposable)_magnitude).Dispose();
         }
@@ -481,30 +606,32 @@ internal static class StarPatternFinder
             }
             var count = _firstOfBand[Bands];
             (_stars, _magnitudes) = (ScratchMemory.Rent<Vector3>(count * StarsOfEach), ScratchMemory.Rent<float>(count * StarsOfEach));
-            using var rented = ScratchMemory.Rent<int>(count * StarsOfEach);
-            var stars = _stars.AsSpan();
-            var kept = _magnitudes.AsSpan();
+            Parallel.For(lowest, highest + 1, band => Keep(sky, band));
+        }
+
+        // The brightest stars of a band's patches.
+        private void Keep(Sky sky, int band)
+        {
+            var (firstPatch, inBand) = (_firstOfBand[band], _firstOfBand[band + 1] - _firstOfBand[band]);
+            var kept = _magnitudes.AsSpan().Slice(firstPatch * StarsOfEach, inBand * StarsOfEach);
+            var stars = _stars.AsSpan().Slice(firstPatch * StarsOfEach, inBand * StarsOfEach);
+            using var rented = ScratchMemory.Rent<int>(kept.Length);
             var numbers = rented.AsSpan();
             // A place no star took stays infinitely faint, and nothing else is ever read of it.
             kept.Fill(float.PositiveInfinity);
 
-            var (raHours, decDeg, magnitude) = sky.Stars;
-            var ras = raHours.Span;
-            var decs = decDeg.Span;
-            var magnitudes = magnitude.Span;
+            var inStrips = sky.Between((band * _height) - 90.0, ((band + 1) * _height) - 90.0);
+            var turns = sky.Stars.Turn.Span[inStrips];
+            var decs = sky.Stars.DecDeg.Span[inStrips];
+            var magnitudes = sky.Stars.Magnitude.Span[inStrips];
             for (var i = 0; i < magnitudes.Length; i++)
             {
                 var bright = magnitudes[i];
-                if (float.IsNaN(bright))
+                if (float.IsNaN(bright) || BandAt(decs[i]) != band)
                 {
                     continue;
                 }
-                var patch = PatchAt(ras[i] / 24.0, decs[i]);
-                if (patch < 0)
-                {
-                    continue;
-                }
-                var first = patch * StarsOfEach;
+                var first = Math.Min((int)(turns[i] * inBand), inBand - 1) * StarsOfEach;
                 var place = first + StarsOfEach - 1;
                 if (bright >= kept[place])
                 {
@@ -520,10 +647,15 @@ internal static class StarPatternFinder
             {
                 if (float.IsFinite(kept[place]))
                 {
-                    var ((sinDec, cosDec), (sinRa, cosRa)) = (Math.SinCos(double.DegreesToRadians(decs[numbers[place]])), Math.SinCos(ras[numbers[place]] * (Math.PI / 12.0)));
-                    stars[place] = new Vector3((float)(cosDec * cosRa), (float)(cosDec * sinRa), (float)sinDec);
+                    stars[place] = DirectionOf(turns[numbers[place]], decs[numbers[place]]);
                 }
             }
+        }
+
+        public static Vector3 DirectionOf(double turn, double decDeg)
+        {
+            var ((sinDec, cosDec), (sinRa, cosRa)) = (Math.SinCos(double.DegreesToRadians(decDeg)), Math.SinCos(turn * (2.0 * Math.PI)));
+            return new Vector3((float)(cosDec * cosRa), (float)(cosDec * sinRa), (float)sinDec);
         }
 
         /// <summary>The size of a patch, in radians.</summary>
@@ -533,36 +665,42 @@ internal static class StarPatternFinder
 
         public (int First, int End) OfBand(int band) => (_firstOfBand[band], _firstOfBand[band + 1]);
 
-        /// <summary>The middle of a patch.</summary>
-        public Vector3 MiddleOf(int band, int patch)
+        /// <summary>The middle of a patch, as a part of the whole turn and a declination in degrees.</summary>
+        public (double Turn, double DecDeg) MiddleOf(int band, int patch) => ((patch - _firstOfBand[band] + 0.5) / (_firstOfBand[band + 1] - _firstOfBand[band]), ((band + 0.5) * _height) - 90.0);
+
+        /// <summary>A patch's four edges.</summary>
+        public Edges EdgesOf(int band, int patch)
         {
-            var ((sinDec, cosDec), (sinRa, cosRa)) = (Math.SinCos(double.DegreesToRadians(((band + 0.5) * _height) - 90.0)),
-                Math.SinCos((patch - _firstOfBand[band] + 0.5) / (_firstOfBand[band + 1] - _firstOfBand[band]) * (2.0 * Math.PI)));
-            return new Vector3((float)(cosDec * cosRa), (float)(cosDec * sinRa), (float)sinDec);
+            var (inBand, number) = (_firstOfBand[band + 1] - _firstOfBand[band], patch - _firstOfBand[band]);
+            var ((sinFrom, cosFrom), (sinTo, cosTo)) = (Math.SinCos(2.0 * Math.PI * number / inBand), Math.SinCos(2.0 * Math.PI * (number + 1) / inBand));
+            return new Edges(band == 0 ? -2f : (float)Math.Sin(double.DegreesToRadians((band * _height) - 90.0)), band == Bands - 1 ? 2f : (float)Math.Sin(double.DegreesToRadians(((band + 1) * _height) - 90.0)),
+                new Vector2((float)cosFrom, (float)sinFrom), new Vector2((float)cosTo, (float)sinTo), inBand);
+        }
+
+        /// <param name="Lowest">The sine of the lowest declination.</param>
+        /// <param name="Highest">And of the highest.</param>
+        /// <param name="From">Which way the first right ascension lies from the pole.</param>
+        /// <param name="To">And the last.</param>
+        /// <param name="InBand">How many patches go once round.</param>
+        public readonly record struct Edges(float Lowest, float Highest, Vector2 From, Vector2 To, int InBand)
+        {
+            /// <summary>Whether a direction, of any length, lies between them.</summary>
+            public bool Hold(Vector3 direction)
+            {
+                var height = direction.Z / direction.Length();
+                var (past, before) = ((From.X * direction.Y) - (From.Y * direction.X) >= 0f, (direction.X * To.Y) - (direction.Y * To.X) > 0f);
+                // Two patches are half a turn each, where being before the one edge is being past the other; one is all of it.
+                return height >= Lowest && height < Highest && (InBand == 1 || (past && (before || InBand == 2)));
+            }
         }
 
         /// <summary>Whether a patch's middle lies in the part of the sky that is wanted.</summary>
         public bool Covers(Vector3 middle) => _part is not { } part || Vector3.Dot(middle, part.Middle) >= part.Cosine;
 
-        /// <summary>The patch that a direction lies in, or -1 where there is none, outside the part that is wanted.</summary>
-        public int PatchAt(Vector3 direction)
-        {
-            var (turn, dec) = TurnAndDeclination(direction);
-            return PatchAt(turn, dec);
-        }
-
         private static (double Turn, double DecDeg) TurnAndDeclination(Vector3 direction)
         {
             var turn = Math.Atan2(direction.Y, direction.X) / (2.0 * Math.PI);
             return (turn < 0 ? turn + 1.0 : turn, double.RadiansToDegrees(Math.Asin(Math.Clamp((double)direction.Z, -1.0, 1.0))));
-        }
-
-        // Right ascension as a part of the whole turn.
-        private int PatchAt(double turn, double decDeg)
-        {
-            var band = BandAt(decDeg);
-            var inBand = _firstOfBand[band + 1] - _firstOfBand[band];
-            return inBand == 0 ? -1 : _firstOfBand[band] + Math.Clamp((int)(turn * inBand), 0, inBand - 1);
         }
 
         private int BandAt(double decDeg) => Math.Clamp((int)((decDeg + 90.0) / _height), 0, Bands - 1);
@@ -576,14 +714,22 @@ internal static class StarPatternFinder
             ((IDisposable)_magnitudes).Dispose();
         }
 
+        /// <summary>The bands that a circle reaches, and how far it reaches to either side, as a part of the whole turn.</summary>
+        public (int From, int To, double Aside) Reach(double decDeg, double degrees)
+            => (BandAt(decDeg - degrees), BandAt(decDeg + degrees),
+                // All round where a pole lies in it.
+                Math.Abs(decDeg) + degrees >= 89.9 ? 0.5 : Math.Asin(Math.Min(1.0, Math.Sin(double.DegreesToRadians(degrees)) / Math.Cos(double.DegreesToRadians(decDeg)))) / (2.0 * Math.PI));
+
         /// <summary>The patches that a circle about a direction may reach, as runs of their numbers. Returns how many runs there are; <paramref name="runs"/> has room for two of each band.</summary>
         public int Around(Vector3 middle, float angle, Span<(int First, int End)> runs)
         {
             var (turn, dec) = TurnAndDeclination(middle);
-            var degrees = double.RadiansToDegrees(angle);
-            var (from, to) = (BandAt(dec - degrees), BandAt(dec + degrees));
-            // How far the circle reaches to either side; all round where a pole lies in it.
-            var aside = Math.Abs(dec) + degrees >= 89.9 ? 0.5 : Math.Asin(Math.Min(1.0, Math.Sin(angle) / Math.Cos(double.DegreesToRadians(dec)))) / (2.0 * Math.PI);
+            return Around(turn, Reach(dec, double.RadiansToDegrees(angle)), runs);
+        }
+
+        public int Around(double turn, (int From, int To, double Aside) reach, Span<(int First, int End)> runs)
+        {
+            var (from, to, aside) = reach;
             var count = 0;
             for (var band = from; band <= to && count + 2 <= runs.Length; band++)
             {
@@ -623,8 +769,10 @@ internal static class StarPatternFinder
         private readonly float[] _magnitudes = new float[BrightestAboutAPatch];
         private readonly Vector2[] _inside = new Vector2[BrightestAboutAPatch];
         private readonly (int, int)[] _runs = new (int, int)[2 * (patches.Bands + 1)];
-        private readonly System.Collections.Generic.List<Vector2> _places = [];
-        private readonly float _shortest = 2f * MathF.Tan(patches.Size / 2f), _longest = 2f * MathF.Tan(LongestRuler * patches.Size / 2f);
+        private readonly List<Vector2> _places = [];
+
+        // The shortest and the longest ruler, as squares of the way straight from star to star.
+        private readonly float _shortest = 4f * MathF.Pow(MathF.Sin(patches.Size / 2f), 2f), _longest = 4f * MathF.Pow(MathF.Sin(LongestRuler * patches.Size / 2f), 2f);
 
         /// <summary>The best place so far.</summary>
         public Candidate Best { get; private set; }
@@ -634,19 +782,30 @@ internal static class StarPatternFinder
 
         public void Walk(int band)
         {
+            var table = frame.Patterns;
             var (first, end) = patches.OfBand(band);
+            var reach = patches.Size * (0.72f + (LongestRuler / 2f));
+            var (_, dec) = patches.MiddleOf(band, first);
+            var neighbours = patches.Reach(dec, double.RadiansToDegrees(reach));
             for (var patch = first; patch < end; patch++)
             {
-                var middle = patches.MiddleOf(band, patch);
-                var count = patches.Covers(middle) ? Brightest(middle) : 0;
+                var (turn, _) = patches.MiddleOf(band, patch);
+                var middle = Patches.DirectionOf(turn, dec);
+                if (!patches.Covers(middle))
+                {
+                    continue;
+                }
+                var count = Brightest(middle, MathF.Cos(reach), patches.Around(turn, neighbours, _runs));
+                var edges = patches.EdgesOf(band, patch);
                 for (var a = 0; a < count; a++)
                 {
                     for (var b = a + 1; b < count; b++)
                     {
                         // Each ruler once, by the patch that its middle lies in.
-                        if (Ruler.Between(_bright[a], _bright[b]) is { } ruler && ruler.Length >= _shortest && ruler.Length <= _longest && patches.PatchAt(ruler.Middle) == patch)
+                        var chord = (_bright[b] - _bright[a]).LengthSquared();
+                        if (chord >= _shortest && chord <= _longest && edges.Hold(_bright[a] + _bright[b]))
                         {
-                            Patterns(ruler, a, b, count, patch);
+                            Patterns(table, Ruler.Between(_bright[a], _bright[b]), a, b, count, patch);
                         }
                     }
                 }
@@ -654,34 +813,36 @@ internal static class StarPatternFinder
         }
 
         // The brightest stars about a patch, as far off as a ruler whose middle lies in it can reach.
-        private int Brightest(Vector3 middle)
+        private int Brightest(Vector3 middle, float nearest, int runs)
         {
-            var reach = patches.Size * (0.72f + (LongestRuler / 2f));
-            var (nearest, count) = (MathF.Cos(reach), 0);
+            var count = 0;
             var stars = patches.Kept.Stars.Span;
             var magnitudes = patches.Kept.Magnitudes.Span;
-            foreach (var (first, end) in _runs.AsSpan(0, patches.Around(middle, reach, _runs)))
+            foreach (var (first, end) in _runs.AsSpan(0, runs))
             {
-                for (var i = first * Patches.StarsOfEach; i < end * Patches.StarsOfEach; i++)
+                for (var patch = first; patch < end; patch++)
                 {
-                    var magnitude = magnitudes[i];
-                    if (!float.IsFinite(magnitude) || (count == _bright.Length && magnitude >= _magnitudes[count - 1]) || Vector3.Dot(stars[i], middle) < nearest)
+                    // A patch's stars are sorted: after one that is too faint, or none, there is nothing.
+                    for (var i = patch * Patches.StarsOfEach; i < (patch + 1) * Patches.StarsOfEach && magnitudes[i] is var magnitude && magnitude < (count < _bright.Length ? float.MaxValue : _magnitudes[count - 1]); i++)
                     {
-                        continue;
+                        if (Vector3.Dot(stars[i], middle) < nearest)
+                        {
+                            continue;
+                        }
+                        var place = count < _bright.Length ? count++ : count - 1;
+                        for (; place > 0 && magnitude < _magnitudes[place - 1]; place--)
+                        {
+                            (_magnitudes[place], _bright[place]) = (_magnitudes[place - 1], _bright[place - 1]);
+                        }
+                        (_magnitudes[place], _bright[place]) = (magnitude, stars[i]);
                     }
-                    var place = count < _bright.Length ? count++ : count - 1;
-                    for (; place > 0 && magnitude < _magnitudes[place - 1]; place--)
-                    {
-                        (_magnitudes[place], _bright[place]) = (_magnitudes[place - 1], _bright[place - 1]);
-                    }
-                    (_magnitudes[place], _bright[place]) = (magnitude, stars[i]);
                 }
             }
             return count;
         }
 
         // Every two stars in the ruler's circle, looked up as they are and the other way round.
-        private void Patterns(in Ruler ruler, int from, int to, int count, int patch)
+        private void Patterns(in Frame.Table table, in Ruler ruler, int from, int to, int count, int patch)
         {
             var n = 0;
             for (var c = 0; c < count; c++)
@@ -696,38 +857,20 @@ internal static class StarPatternFinder
                 for (var d = c + 1; d < n; d++)
                 {
                     var (numbers, turned) = InOrder(_inside[c], _inside[d]);
-                    LookUp(ruler, numbers, turned, mirrored: false, patch);
-                    LookUp(ruler, numbers * new Vector4(1f, -1f, 1f, -1f), turned, mirrored: true, patch);
+                    LookUp(table, ruler, numbers, turned, mirrored: false, patch);
+                    LookUp(table, ruler, numbers * new Vector4(1f, -1f, 1f, -1f), turned, mirrored: true, patch);
                 }
             }
         }
 
-        private void LookUp(in Ruler ruler, Vector4 numbers, bool turned, bool mirrored, int patch)
+        private void LookUp(in Frame.Table table, in Ruler ruler, Vector4 numbers, bool turned, bool mirrored, int patch)
         {
-            // As far as the shortest of the frame's rulers may be off.
-            const float Widest = 0.012f;
-            var (low, high) = (numbers - new Vector4(Widest), numbers + new Vector4(Widest));
-            var first = frame.Table.First.Span;
-            var patterns = frame.Table.Patterns.Span;
-            for (var x = Frame.Step(low.X); x <= Frame.Step(high.X); x++)
+            foreach (var number in table.Near(numbers))
             {
-                for (var y = Frame.Step(low.Y + 0.5f); y <= Frame.Step(high.Y + 0.5f); y++)
+                ref readonly var pattern = ref table[number];
+                if (Vector4.LessThanOrEqualAll(Vector4.Abs(pattern.Numbers - numbers), new Vector4(pattern.Off)))
                 {
-                    for (var z = Frame.Step(low.Z); z <= Frame.Step(high.Z); z++)
-                    {
-                        for (var w = Frame.Step(low.W + 0.5f); w <= Frame.Step(high.W + 0.5f); w++)
-                        {
-                            var cell = (((((x * Steps) + y) * Steps) + z) * Steps) + w;
-                            foreach (ref readonly var pattern in patterns[first[cell]..first[cell + 1]])
-                            {
-                                var off = Vector4.Abs(pattern.Numbers - numbers);
-                                if (Vector4.LessThanOrEqualAll(off, new Vector4(pattern.Off)))
-                                {
-                                    AskAbout(ruler, pattern, turned, mirrored, patch);
-                                }
-                            }
-                        }
-                    }
+                    AskAbout(ruler, pattern, turned, mirrored, patch);
                 }
             }
         }
@@ -757,6 +900,34 @@ internal static class StarPatternFinder
 
             var perPixel = frame.RadiansPerPixel * scale;
             var about = (frame.Star(pattern.From) + frame.Star(pattern.To)) / 2f;
+            PlacesIn(right, down, forward, perPixel);
+            var asked = frame.AskedFor(_places.Count);
+            var (matched, expected, byChance, density) = (0, 0, 0.0, frame.DensityOf(asked));
+            foreach (var place in _places)
+            {
+                // The farther from the ruler, the more its own two stars' places turn and stretch.
+                var distance = MathF.Min(frame.Farthest, 2.5f + (0.006f * Vector2.Distance(place, about)));
+                expected++;
+                byChance += Math.Min(1.0, MathF.PI * distance * distance * density);
+                matched += frame.HasStarAt(place, distance, asked, out _) ? 1 : 0;
+                // The pattern's own four are there by themselves.
+                if (expected >= 18 && matched <= 5)
+                {
+                    return;
+                }
+            }
+            var others = matched - 4;
+            if (others <= byChance)
+            {
+                return;
+            }
+            var candidate = new Candidate((others * Math.Log(others / byChance)) - (others - byChance), others, expected - 4, right, down, forward, scale, patch);
+            Best = candidate.IsBetterThan(Best) ? candidate : Best;
+        }
+
+        // Where the catalogue's kept stars would be in a frame that lies so.
+        private void PlacesIn(Vector3 right, Vector3 down, Vector3 forward, float perPixel)
+        {
             _places.Clear();
             var stars = patches.Kept.Stars.Span;
             var magnitudes = patches.Kept.Magnitudes.Span;
@@ -774,28 +945,42 @@ internal static class StarPatternFinder
                     }
                 }
             }
-            var asked = frame.AskedFor(_places.Count);
-            var (matched, expected, byChance, density) = (0, 0, 0.0, frame.DensityOf(asked));
-            foreach (var place in _places)
+        }
+
+        /// <summary>A place as all of its stars say it, and not the two of its ruler: shift, turn and scale once more by least squares, over the stars that are there.</summary>
+        public Candidate Refined(Candidate candidate)
+        {
+            var (right, down, forward, perPixel) = (candidate.Right, candidate.Down, candidate.Forward, frame.RadiansPerPixel * candidate.Scale);
+            foreach (var (atTheMiddle, perPixelOut) in (ReadOnlySpan<(float, float)>)[(3f, 0.006f), (2.5f, 0.003f), (2.5f, 0.002f)])
             {
-                // The farther from the ruler, the more its own two stars' places turn and stretch.
-                var distance = MathF.Min(frame.Farthest, 2.5f + (0.006f * Vector2.Distance(place, about)));
-                expected++;
-                byChance += Math.Min(1.0, MathF.PI * distance * distance * density);
-                matched += frame.HasStarAt(place, distance, asked) ? 1 : 0;
-                // The pattern's own four are there by themselves.
-                if (expected >= 18 && matched <= 5)
+                PlacesIn(right, down, forward, perPixel);
+                var (from, to) = (new List<Vector2>(_places.Count), new List<Vector2>(_places.Count));
+                foreach (var place in _places)
                 {
-                    return;
+                    if (frame.HasStarAt(place, MathF.Min(frame.Farthest, atTheMiddle + (perPixelOut * place.Length())), frame.AskedFor(_places.Count), out var star))
+                    {
+                        from.Add(place);
+                        to.Add(star);
+                    }
                 }
+                if (from.Count < 4 || Matrix3x2.FitSimilarityTransform(CollectionsMarshal.AsSpan(from), CollectionsMarshal.AsSpan(to)) is not { } fit
+                    || !Matrix3x2.Invert(fit, out var back))
+                {
+                    break;
+                }
+
+                // Where the frame's middle and two steps from it lie on the plane as it was.
+                var (oldRight, oldDown, oldForward, was) = (right, down, forward, perPixel);
+                Vector3 At(float x, float y) => Vector2.Transform(new Vector2(x, y), back) is var place ? oldForward + (((place.X * oldRight) + (place.Y * oldDown)) * was) : default;
+                var step = frame.ToTheCorner / 2f;
+                forward = Vector3.Normalize(At(0f, 0f));
+                right = At(step, 0f) - At(-step, 0f);
+                right = Vector3.Normalize(right - (Vector3.Dot(right, forward) * forward));
+                down = At(0f, step) - At(0f, -step);
+                down = Vector3.Normalize(down - (Vector3.Dot(down, forward) * forward) - (Vector3.Dot(down, right) * right));
+                perPixel /= MathF.Sqrt(MathF.Abs(fit.GetDeterminant()));
             }
-            var others = matched - 4;
-            if (others <= byChance)
-            {
-                return;
-            }
-            var candidate = new Candidate((others * Math.Log(others / byChance)) - (others - byChance), others, expected - 4, right, down, forward, scale, mirrored, patch);
-            Best = candidate.IsBetterThan(Best) ? candidate : Best;
+            return candidate with { Right = right, Down = down, Forward = forward, Scale = perPixel / frame.RadiansPerPixel };
         }
     }
 }

@@ -517,7 +517,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         double? searchRadius,
         bool allowPositionalSearch,
         bool scaleFromStars,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        StarPatternFinder.Found? given = null
     )
     {
         var sw = Stopwatch.StartNew();
@@ -764,6 +765,14 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         var pixelScaleRad = double.DegreesToRadians(dim.PixelScale / 3600.0);
         var cx = image.Width / 2.0;
         var cy = image.Height / 2.0;
+
+        // Where the frame's stars said how it lies, nothing is left to look for: the fit starts from there, in the one parity that they were found in, and the gate decides as it does for any other.
+        if (given is { } lies)
+        {
+            var fromThere = TrySolveWithProximityMatching(detectedStars, catalogCoords, origin, pixelScaleRad, cx, cy, dim, xSign: lies.Mirrored ? 1.0 : -1.0, range, scalePrior: null,
+                onSeedClearOfChance: null, effortCap: null, seedHypothesisBudget: int.MaxValue, cancellationToken, given: lies);
+            return Result(ApplyAcceptanceGate(fromThere, empty, catalogCoords, detectedStars, dim, Math.Max(GateTolerancePx, GateTolerancePx * detectionScale)));
+        }
 
         // Recover the plate scale from the stars, ONCE for both parities. A quad descriptor is five
         // scale-free ratios, so this needs no prior -- and it is parity-BLIND, because reflection
@@ -1062,7 +1071,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
 
             LastOriginSource = OriginSource.StarPatterns;
             var fromThere = await SolveFromOriginAsync(image, new ImageDim(found.ScaleArcsec, image.Width, image.Height), range, new WCS(found.RaHours, found.DecDeg), searchRadius: null,
-                allowPositionalSearch: false, scaleFromStars: true, cancellationToken);
+                allowPositionalSearch: false, scaleFromStars: true, cancellationToken, given: found);
             return fromThere.Solution is null ? null : fromThere;
         }
     }
@@ -1661,7 +1670,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         Action<long>? onSeedClearOfChance,
         ParityEffortCap? effortCap,
         int seedHypothesisBudget,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        StarPatternFinder.Found? given = null
     )
     {
         // The scale this attempt WORKS in. It starts as the header's and becomes the star-recovered
@@ -1714,12 +1724,13 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             // A star-recovered scale earns a window 20x narrower than a typed focal length does
             // (see RecoveredScaleTolerance), and the window's width multiplies the candidate pairs
             // every hypothesis is drawn from. When it locks, this attempt adopts that scale.
-            PairRansacLock.LockResult? seedLock = null;
+            // A frame whose stars said how it lies needs neither: that is the seed (LockOf).
+            PairRansacLock.LockResult? seedLock = given is { } lies ? LockOf(lies, cx, cy, xSign) : null;
             // What this attempt's seed has spent over both tiers: what it claims with, and what a
             // claim by the other parity is compared against (ParityEffortCap).
             var seedSpent = 0L;
             Func<int, bool>? giveUpAfter = effortCap is null ? null : spent => effortCap.GiveUp(seedSpent + spent);
-            if (scalePrior is { } recovery)
+            if (seedLock is null && scalePrior is { } recovery)
             {
                 var recoveredPixelScaleRad = hintPixelScaleRad / recovery.Ratio;
                 seedLock = TrySeedPairLock(catalogCoords, detPts, currentOrigin, recoveredPixelScaleRad,
@@ -2391,6 +2402,18 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         return candidate;
     }
 
+
+    /// <summary>
+    /// What the frame's stars said of how it lies as the lock a seed gives: from where a star is projected to, about the frame's own middle and at its own scale with east to the right where
+    /// <paramref name="xSign"/> is 1 and north up, to where it is in the frame. Nothing is left of it but a turn.
+    /// </summary>
+    internal static PairRansacLock.LockResult LockOf(StarPatternFinder.Found lies, double cx, double cy, double xSign)
+    {
+        var turn = new Matrix3x2((float)xSign * lies.East.X, (float)xSign * lies.East.Y, -lies.North.X, -lies.North.Y, 0f, 0f);
+        var middle = new Vector2((float)cx, (float)cy);
+        turn.Translation = middle - Vector2.Transform(middle, turn);
+        return new PairRansacLock.LockResult(turn, Hits: lies.Matched + 4, Census: lies.Expected + 4, ExpectedChanceHits: 0, Hypotheses: 0);
+    }
 
     /// <summary>
     /// Computes the FITS CD matrix from the inverse affine transform and attaches it to the WCS.
