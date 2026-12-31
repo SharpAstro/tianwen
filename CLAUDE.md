@@ -50,6 +50,8 @@ TianWen is a .NET 10 library for astronomical device management, image processin
   `tianwen-edit`, `tianwen-mcp` and `TianWen.Shell.Thumbnails`, the Explorer thumbnail handler);
   **only `tianwen`, `tianwen-server`, `tianwen-gui`, `tianwen-fits` are release assets**
   (`.github/workflows/dotnet.yml`; a new one needs its upload steps there).
+- **An x64 program we publish is made for processors with SSE4.2** (`x86-64-v2`, `src/Directory.Build.targets`), no less and no more. What a released program costs is
+  timed on a published one, never on a build (`docs/architecture/sibling-builds-and-releases.md`, "What processor an x64 program asks for").
 - **A program another one starts ships beside it** (`src/ExeBeside.targets`, `<ExeBesideThis>`); never find a sibling's
   build output by walking up to the solution.
 
@@ -217,7 +219,8 @@ Full rules: `docs/plans/plate-solver-performance.md`.
 - A remembered parity (`SolveHintCache`) is a hypothesis budget, never a skip. The quad seed answers where the frame is,
   never a solution; the scale ladder (`ScaleLadder`, for a frame that states no scale) answers a scale, never a
   solution. `MinSampledFwhmPx` only un-does a bin.
-- **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`).
+- **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`), and a solver is asked whether it is there only when its turn
+  comes (`PlateSolverFactory`), a question that runs on when its caller stops waiting.
 
 ### Sky objects, planner, atlas
 

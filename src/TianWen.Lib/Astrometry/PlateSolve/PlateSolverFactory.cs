@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,51 +14,80 @@ public interface IPlateSolverFactory : IPlateSolver
     IPlateSolver? SelectedPlateSolver { get; }
 }
 
+/// <summary>The solvers there are, the best first. Each is asked whether it is there only when its turn comes, so a picture that the first one solves asks no other.</summary>
+/// <remarks>
+/// An outside program is asked by starting it (<see cref="ExternalProcessPlateSolverBase.CheckSupportAsync"/>), and one that lives in WSL has to wait until that has started. All of them used to be asked before
+/// anything was solved, so the first solution of a program waited for the slowest answer, though our own solver is always there and needs a second for the picture.
+/// </remarks>
 internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILogger<PlateSolverFactory> logger) : IPlateSolverFactory
 {
     private readonly SemaphoreSlim _initSem = new SemaphoreSlim(1, 1);
 
-    private IPlateSolver[]? _sortedSolvers;
+    private readonly IPlateSolver[] _solvers = [.. solvers.Where(static solver => solver is not PlateSolverFactory).OrderByDescending(static solver => solver.Priority)];
 
-    public IPlateSolver? SelectedPlateSolver => Interlocked.CompareExchange(ref _sortedSolvers, null, null) is { Length: > 0 } s ? s[0] : null;
+    private Answers _answers = Answers.None;
+
+    /// <summary>The question to the next of <see cref="_solvers"/> while it has no answer. Only who holds <see cref="_initSem"/> reads or writes it.</summary>
+    private Task<bool>? _asking;
+
+    /// <param name="There">The solvers that are there, the best first.</param>
+    /// <param name="Asked">How many of <see cref="_solvers"/> were asked, from the best on.</param>
+    private sealed record Answers(ImmutableArray<IPlateSolver> There, int Asked)
+    {
+        public static readonly Answers None = new([], 0);
+    }
+
+    public IPlateSolver? SelectedPlateSolver => Volatile.Read(ref _answers).There is { IsEmpty: false } there ? there[0] : null;
 
     public string Name => SelectedPlateSolver?.Name ?? throw new InvalidOperationException("No plate solver selected");
 
     public float Priority => SelectedPlateSolver?.Priority ?? throw new InvalidOperationException("No plate solver selected");
 
-    public async ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken = default)
+    public async ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken = default) => await ThereAsync(0, cancellationToken).ConfigureAwait(false) is not null;
+
+    /// <summary>The solver at <paramref name="place"/> among those that are there, for which no more are asked than that takes; null where there are not so many.</summary>
+    private async ValueTask<IPlateSolver?> ThereAsync(int place, CancellationToken cancellationToken)
     {
-        if (_sortedSolvers is { Length: > 0 })
+        var answers = Volatile.Read(ref _answers);
+        if (place < answers.There.Length)
         {
-            return true;
+            return answers.There[place];
         }
 
-        using var @lock = await _initSem.AcquireLockAsync(cancellationToken);
+        using var @lock = await _initSem.AcquireLockAsync(cancellationToken).ConfigureAwait(false);
 
-        // double check after lock acquisition
-        if (_sortedSolvers is { Length: > 0 })
+        answers = Volatile.Read(ref _answers);
+        while (place >= answers.There.Length && answers.Asked < _solvers.Length)
         {
-            return true;
+            var solver = _solvers[answers.Asked];
+            // The question is not asked under the caller's token. A caller's budget can be shorter than the start of a program (a rung of polar alignment has seconds, a WSL
+            // that hangs takes ProbeTimeout to be given up), and a question cut short leaves no answer, so every call would ask anew and wait out its budget again. The
+            // caller only stops waiting; the question ends by itself, and the next caller takes it up.
+            var asking = _asking ??= solver.CheckSupportAsync(CancellationToken.None).AsTask();
+            bool isThere;
+            try
+            {
+                isThere = await asking.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch when (asking.IsFaulted || asking.IsCanceled)
+            {
+                _asking = null;
+                throw;
+            }
+            _asking = null;
+            answers = new Answers(isThere ? answers.There.Add(solver) : answers.There, answers.Asked + 1);
+            Volatile.Write(ref _answers, answers);
         }
-
-        var supportedSolvers = new ConcurrentBag<IPlateSolver>();
-
-        await Parallel.ForEachAsync(solvers, cancellationToken, async (solver, cancellationToken) =>
+        if (place < answers.There.Length)
         {
-            if (solver.GetType() is { IsSealed: true } type && type == typeof(PlateSolverFactory))
-            {
-                return;
-            }
-
-            if (await solver.CheckSupportAsync(cancellationToken))
-            {
-                supportedSolvers.Add(solver);
-            }
-        });
-
-        _ = Interlocked.Exchange(ref _sortedSolvers, supportedSolvers.OrderByDescending(solver => solver.Priority).ToArray());
-
-        return _sortedSolvers.Length > 0;
+            return answers.There[place];
+        }
+        if (answers.There.IsEmpty)
+        {
+            // Not one: they are asked again the next time, when one may have been installed.
+            Volatile.Write(ref _answers, Answers.None);
+        }
+        return null;
     }
 
     public async Task<PlateSolveResult> SolveFileAsync(string fitsFile, ImageDim? imageDim = null, float range = 0.03F, WCS? searchOrigin = null, double? searchRadius = null, CancellationToken cancellationToken = default)
@@ -67,7 +96,7 @@ internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILog
             fitsFile, imageDim, searchOrigin, searchRadius);
 
         var attempts = new List<string>();
-        foreach (var solver in await EnsureSolversAsync(cancellationToken).ConfigureAwait(false))
+        for (var place = 0; await ThereAsync(place, cancellationToken).ConfigureAwait(false) is { } solver; place++)
         {
             try
             {
@@ -111,7 +140,7 @@ internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILog
             image.Width, image.Height, imageDim, searchOrigin, searchRadius);
 
         var attempts = new List<string>();
-        foreach (var solver in await EnsureSolversAsync(cancellationToken).ConfigureAwait(false))
+        for (var place = 0; await ThereAsync(place, cancellationToken).ConfigureAwait(false) is { } solver; place++)
         {
             try
             {
@@ -159,16 +188,5 @@ internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILog
             firstLine = firstLine[..newline];
         }
         return firstLine.Length > 200 ? string.Concat(firstLine[..200], "...") : firstLine.ToString();
-    }
-
-    private async ValueTask<IPlateSolver[]> EnsureSolversAsync(CancellationToken cancellationToken)
-    {
-        if (_sortedSolvers is not { Length: > 0 })
-        {
-            await CheckSupportAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        return Interlocked.CompareExchange(ref _sortedSolvers, null, null)
-            ?? throw new InvalidOperationException("No plate solver supported");
     }
 }
