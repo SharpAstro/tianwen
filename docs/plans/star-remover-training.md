@@ -5057,7 +5057,9 @@ whole, over the star's own glow (read 6 to 8 px from the star, falling with the 
 by a noise at least and by 2.5 times what the step differs from side to side; to be no higher in the middle than at the rim; to leave little beyond; and to be
 gone some 12 px beyond the edge. The last rule is what a nebula taught that is flat round its star, in the field of the Horsehead: 15 to 28 % of its light was still there
 at that distance, of the discs' 1 to 5 %. A disc that holds more than half of its star's light is not the star's, as a planetary nebula's is not. The middle is
-looked for up to 7 px beside the star. A bright neighbour in one or two directions has no say.
+looked for up to 7 px beside the star. A bright neighbour in one or two directions has no say. Both rules on the sides are
+needed: on the eight stacks below three places show an edge, all of them discs. Without the rule on what the step differs from side to side 108 would, and 62 of those are gone further out as a disc is;
+without the one on the weaker sides 10 would, and 7 of them.
 
 **What it was judged on.** Eight stacks of open nights, split by our remover. Round 6,542 stars bright enough for a disc to be seen three were found, and all three are discs
 (orange and red stars, the 3 nm filter); in the starless pictures, 2,982 stars, none was. Of discs drawn round the 40 brightest stars of each stack it finds 124 of 155 that hold
@@ -5067,11 +5069,14 @@ removers, while its brightest star, which has none, comes back as it was.
 
 **What comes off, and what goes back.** The light comes off the starless picture as far as it stands over the sky beyond, and then off the stars as far as it stands
 over the star's own glow, so neither is left with a hole. What the remover put into the wrong picture goes back at the same time: the glow that is the star's to the
-stars, the grain that went with the disc to the sky. The two put together do not change by that.
+stars, the grain that went with the disc to the sky. The two put together do not change by that. A picture of 9 megapixels with 800 bright
+stars and four discs takes half a second (laptop, 12 threads).
 
 **What it leaves.** A soft glow without an edge, as E6 left one round the stars of Andromeda: nothing tells it from a nebula round the star, and "a halo option must
 not buy halo removal with nebula" (#1659). A disc whose edge lies further out than some 40 px. One that is lower than the noise. And a faint one over a sky about as uneven as it is high:
 whether a tenth of it is still there further out is then not to be read. A floor of up to 0.7 noises for that question was tried on the eight stacks, and it brought next to nothing.
+And two bright stars close together that each have a disc. With the discs in the starless picture neither comes off up to 16 px between the stars, one from 20 px and both from 30 px on, the brighter
+one's first, for the other star is asked again without it. With the discs among the stars, whose glows run into each other there, both come off from 55 px on, and under that hardly one.
 
 #### R2n's read: the deeper net blew up at step 12,200 and never recovered, so reach is untested (2026-10-19)
 

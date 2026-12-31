@@ -336,6 +336,8 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         RisesTowardsTheStar,
         SoftGlow,
         FlatRoundTheStarAndFades,
+        TwoWings,
+        ShellWithAGap,
     }
 
     [Theory]
@@ -345,16 +347,20 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
     [InlineData(NotAHalo.RisesTowardsTheStar, Holder.Starless)]
     [InlineData(NotAHalo.SoftGlow, Holder.Starless)]
     [InlineData(NotAHalo.FlatRoundTheStarAndFades, Holder.Starless)]
+    [InlineData(NotAHalo.TwoWings, Holder.Starless)]
+    [InlineData(NotAHalo.ShellWithAGap, Holder.Starless)]
     [InlineData(NotAHalo.CloudThatEndsAtTheStar, Holder.Stars)]
     [InlineData(NotAHalo.ThreadThroughTheStar, Holder.Stars)]
     [InlineData(NotAHalo.Slope, Holder.Stars)]
     [InlineData(NotAHalo.RisesTowardsTheStar, Holder.Stars)]
     [InlineData(NotAHalo.SoftGlow, Holder.Stars)]
     [InlineData(NotAHalo.FlatRoundTheStarAndFades, Holder.Stars)]
+    [InlineData(NotAHalo.TwoWings, Holder.Stars)]
+    [InlineData(NotAHalo.ShellWithAGap, Holder.Stars)]
     public void ANebulaIsNoHalo(NotAHalo what, Holder holder)
     {
         // The light of NGC 2023 round its star, as it stands in a stack: how high at how many pixels from it, against the noise. And that of a nebula in the Horsehead's field that is
-        // flat round its star, all colours together.
+        // flat round its star, all colours together. The last two end as sharply as a halo does, and only their sides tell: two of them nine times as high as the two others, or a quarter of it half as high.
         double[] at = [0, 5, 9, 13, 17, 21, 25, 29, 33, 37, 42, 48, 60], high = [120, 110, 80.6, 61, 47.2, 36.1, 32.8, 28.2, 21.2, 12.4, 6.4, 2.4, 0];
         double[] atFlat = [0, 27, 29, 31, 33, 35, 37, 39, 42, 48, 54, 64, 80], highFlat = [8, 7.7, 6.5, 5.7, 5.1, 4.5, 3.7, 3.2, 2.5, 2.2, 1.4, 0.8, 0];
         var field = Drawn(holder, 3, cloudsInNoises: 0.5, glow: 40, Bright(WithHalo));
@@ -365,6 +371,7 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
                 for (var x = Middle.X - 100; x < Middle.X + 100; x++)
                 {
                     var (dx, dy, r) = (x - Middle.X, y - Middle.Y, Distance((x, y), Middle));
+                    var edge = 1 / (1 + Math.Exp((r - 24) / 1.2));
                     var fades = Math.Clamp((100 - Math.Max(Math.Abs(dx), Math.Abs(dy))) / 30.0, 0, 1);
                     plane[y, x] += (float)(Noise * fades * (what switch
                     {
@@ -373,6 +380,8 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
                         NotAHalo.Slope => 0.15 * dx,
                         NotAHalo.RisesTowardsTheStar => GiantMath.Read(at, high, r),
                         NotAHalo.FlatRoundTheStarAndFades => 3 * GiantMath.Read(atFlat, highFlat, r) / Math.Sqrt(3),
+                        NotAHalo.TwoWings => 25 * edge * (1 + (0.8 * Math.Cos(2 * Math.Atan2(dy, dx)))),
+                        NotAHalo.ShellWithAGap => 15 * edge * (dx > 0 && dy > 0 ? 0.45 : 1),
                         _ => 30 * Math.Exp(-Math.Pow(r / 16, 1.3)),
                     }));
                 }
@@ -429,7 +438,7 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
     [Theory]
     [InlineData(Holder.Starless)]
     [InlineData(Holder.Stars)]
-    public void AStarInABrighterOnesHaloHasNoneOfItsOwnAndKeepsItsLight(Holder holder)
+    public void AStarInABrighterOnesHaloKeepsItsLight(Holder holder)
     {
         var neighbour = (X: Middle.X + 14, Y: Middle.Y + 6);
         var field = Drawn(holder, 3, cloudsInNoises: 0.5, glow: 40, [(Middle.X, Middle.Y, 1e6), (neighbour.X, neighbour.Y, 5e5), .. Bright(Without)]);
@@ -442,6 +451,29 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         LeftOver(plate, light, field, Middle).ShouldBeInRange(-0.7, 1.7);
         // It has some 4,000 noises on each of these pixels.
         LeftOver(plate, light, field, neighbour, 6).ShouldBeInRange(-6, 6);
+    }
+
+    /// <summary>The brighter one's halo hides the other's edge on one side. Asked only in the pictures as they came, the other kept its own.</summary>
+    [Theory]
+    [InlineData(28, 12)]
+    [InlineData(37, 16)]
+    [InlineData(40, 17)]
+    public void OfTwoStarsCloseTogetherBothLoseTheirHalos(int right, int down)
+    {
+        var other = (X: Middle.X + right, Y: Middle.Y + down);
+        var field = Drawn(Holder.Starless, 3, cloudsInNoises: 0.5, glow: 40, [(Middle.X, Middle.Y, 1e6), (other.X, other.Y, 5e5), .. Bright(Without)]);
+        AddHalo(field.Starless, Middle, Kind.Flat, 12);
+        AddHalo(field.Starless, other, Kind.Flat, 12);
+
+        var (starless, stars) = field.Pictures();
+        var (plate, light, halos) = HaloRemoval.Apply(starless, stars, TestContext.Current.CancellationToken);
+
+        halos.Select(static halo => ((int)halo.X, (int)halo.Y)).ShouldBe([Middle, other]);
+        foreach (var star in new[] { Middle, other })
+        {
+            output.WriteLine($"{star}: {LeftOver(starless, stars, field, star, 22):0.0} noises over the truth, then {LeftOver(plate, light, field, star, 22):0.00}");
+            LeftOver(plate, light, field, star, 22).ShouldBeInRange(-1, 3);
+        }
     }
 
     [Fact]

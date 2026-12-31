@@ -31,7 +31,8 @@ public sealed record RemovedHalo(double X, double Y, double RadiusPx, double Rea
 /// <para><b>What is a halo and what is nebula</b> is for its shape to say (<see cref="HaloEdge"/>): a disc is as high at its rim as in its middle, steps down on all sides and ends. A
 /// nebula round its star rises towards it, a cloud ends on one side, a thread runs through. A soft glow without an edge is left, for nothing tells it from such a nebula.</para>
 /// <para><b>Never more than a star can throw</b>: a disc that holds more than half of its star's light is not the star's, and stays, as a planetary nebula round its faint star
-/// does. Never darker than the sky beyond, or than the star's own glow. And a star that stands in a brighter one's halo has none of its own.</para>
+/// does. Never darker than the sky beyond, or than the star's own glow.</para>
+/// <para><b>The brightest star comes first</b>, and one near it is asked in the pictures without that one's halo, which may have hidden its own.</para>
 /// <para>The light is gone from both pictures, so it does not come back when they are put together.</para>
 /// </remarks>
 public static class HaloRemoval
@@ -77,13 +78,13 @@ public static class HaloRemoval
             return around;
         }, static _ => { });
 
-        // The brightest first, for a fainter one that stands in its halo has none.
-        var (taken, reached) = (ImmutableArray.CreateBuilder<RemovedHalo>(), new List<(int X, int Y, double Px)>());
+        // The brightest first. Where one was taken off within a star's board, that star is asked anew.
+        var (taken, changed) = (ImmutableArray.CreateBuilder<RemovedHalo>(), new List<(int X, int Y, double Px)>());
         var surroundings = new HaloSurroundings(channels);
         for (var i = 0; i < bright.Count; i++)
         {
             var (x, y, light) = bright[i];
-            if (!showsOne[i] || reached.Exists(halo => Math.Pow(halo.X - x, 2) + Math.Pow(halo.Y - y, 2) < halo.Px * halo.Px))
+            if (!showsOne[i] && !changed.Exists(halo => Math.Pow(halo.X - x, 2) + Math.Pow(halo.Y - y, 2) < Math.Pow(halo.Px + HaloBoard.ReachPx, 2)))
             {
                 continue;
             }
@@ -97,7 +98,7 @@ public static class HaloRemoval
 
             surroundings.TakeOff(found);
             pair.Change(x, y, surroundings);
-            reached.Add((x + found.X, y + found.Y, found.Halo.ReachPx));
+            changed.Add((x + found.X, y + found.Y, found.Halo.ReachPx));
             taken.Add(new RemovedHalo(x, y, found.Halo.RadiusPx, found.Halo.ReachPx, found.Halo.Edge.Height));
         }
 
