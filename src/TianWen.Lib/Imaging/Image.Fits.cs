@@ -282,7 +282,7 @@ public partial class Image
 
             image = rented is null
                 ? new Image(planes, bitDepth, maxValue, minValue, pedestal, imageMeta)
-                : new Image(WrapPooledPlanes(planes, rented, minValue, maxValue), bitDepth, pedestal, imageMeta);
+                : OfRented(planes, bitDepth, maxValue, minValue, pedestal, imageMeta);
             wcs = WCS.FromHeader(hdu.Header);
             return true;
         }
