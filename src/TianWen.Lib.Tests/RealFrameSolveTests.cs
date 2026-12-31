@@ -119,6 +119,8 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         [
             ("neither a place nor a scale", null, null), ("no place", null, 1.0), ("no scale", pointed, null),
             ("a wrong place", elsewhere, 1.0), ("a wrong place and no scale", elsewhere, null), ("a wrong place and a wrong scale", elsewhere, 1.6),
+            // By the galactic pole a frame a tenth as wide would show fewer stars of the catalogue than a solve needs.
+            ("a place with hardly a star and a tenth of the scale", new Astrometry.WCS(12.86, 27.1), 0.1),
         ])
         {
             var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);

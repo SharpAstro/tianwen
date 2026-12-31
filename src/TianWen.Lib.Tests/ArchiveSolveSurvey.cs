@@ -24,9 +24,13 @@ namespace TianWen.Lib.Tests
 {
     /// <summary>
     /// Sweeps an on-disk archive and reports, per capture session, how many of its light frames
-    /// <see cref="CatalogPlateSolver"/> actually solves and what each stage costs. This is a
-    /// MEASUREMENT harness, not an assertion suite: the pass/fail bar for a real archive belongs
-    /// to whoever reads the report, because a session shot through cloud is allowed to fail.
+    /// <see cref="CatalogPlateSolver"/> actually solves, by which way, and what each stage costs.
+    ///
+    /// <para><b>The bar is the owner's (2026-12-31): no light that is properly exposed and free of cloud may fail
+    /// TianWen's own solver</b>, whatever its header leaves out or states wrong, and what another program solves does not
+    /// count. A frame shot through cloud is allowed to fail, so the solver owes a place to every light that shows at
+    /// least half as many stars as its folder's lights usually do (<see cref="Owed"/>), and the run fails, once its
+    /// reports are written, where one of those has none.</para>
     ///
     /// <para><b>Read-only by construction</b>, same rule as <see cref="VelaMosaicStarListExport"/>:
     /// every archive path is opened for reading and the only write goes to a caller-named output
@@ -40,7 +44,7 @@ namespace TianWen.Lib.Tests
     /// dotnet test TianWen.Lib.Tests -c Release --filter FullyQualifiedName~SurveyArchive
     /// </code>
     /// <c>TIANWEN_SOLVE_SURVEY</c> takes one or more roots separated by <c>;</c>.
-    /// <c>TIANWEN_SOLVE_SURVEY_LIMIT</c> caps frames per session (0 = every frame, the default);
+    /// <c>TIANWEN_SOLVE_SURVEY_LIMIT</c> caps frames per session, spread over it (0 = every frame, the default);
     /// <c>TIANWEN_SOLVE_SURVEY_PARALLEL</c> overrides the worker count;
     /// <c>TIANWEN_SOLVE_SURVEY_EXCLUDE</c> drops paths containing any of its <c>;</c>-separated
     /// substrings; <c>TIANWEN_SOLVE_SURVEY_INCLUDE_UNTYPED=1</c> also attempts frames whose header
@@ -50,22 +54,15 @@ namespace TianWen.Lib.Tests
     public class ArchiveSolveSurvey(ITestOutputHelper output)
     {
         /// <summary>
-        /// Detection arguments shared with <see cref="VelaMosaicStarListExport"/> and with what the
-        /// solver itself asks for, so the star list is computed once and cached on the
-        /// <see cref="Image"/> rather than twice with different parameters.
-        /// </summary>
-        private const float SnrMin = 5f;
-        private const int MaxStars = 500;
-        private const int MinStars = 50;
-
-        /// <summary>
         /// Default worker count. Each worker holds one 3008x3008 float frame plus detection
         /// scratch (~150 MB peak measured), and the archive lives on a USB spinning disk, so
         /// beyond ~8 the run is seek-bound rather than CPU-bound.
         /// </summary>
         private const int DefaultParallel = 8;
 
+        /// <param name="Way">What a solved frame was solved from: its hint, the quad seed, or its stars alone.</param>
         private sealed record FrameOutcome(
+            string Folder,
             string Session,
             string File,
             string ObjectName,
@@ -80,6 +77,7 @@ namespace TianWen.Lib.Tests
             float MedianEllipticity,
             bool Solved,
             string Verdict,
+            string Way,
             int MatchedStars,
             int CatalogStars,
             int SipOrder,
@@ -186,7 +184,10 @@ namespace TianWen.Lib.Tests
             var work = new List<string>();
             foreach (var (_, files) in bySession)
             {
-                work.AddRange(perSessionLimit > 0 && files.Count > perSessionLimit ? files.Take(perSessionLimit) : files);
+                // Spread over the folder, its first and its last among them: clouds come up, and a series after the meridian or of another evening hour may state another place.
+                work.AddRange(perSessionLimit > 0 && files.Count > perSessionLimit
+                    ? Enumerable.Range(0, perSessionLimit).Select(i => files[(int)((long)i * (files.Count - 1) / Math.Max(1, perSessionLimit - 1))])
+                    : files);
             }
 
             // Header pre-pass. A full read pulls 36 MB per 3008^2 frame off a USB spinning disk
@@ -319,7 +320,17 @@ namespace TianWen.Lib.Tests
             var summary = prePass + Environment.NewLine + Environment.NewLine + BuildSummary(all, swAll.Elapsed);
             output.WriteLine(summary);
             await File.WriteAllTextAsync(Path.ChangeExtension(outPath, ".summary.txt"), summary, cancellationToken);
+
+            Owed(all).ShouldBeEmpty("each of these lights shows as many stars as its folder's others, and the solver found no place for it");
         }
+
+        /// <summary>
+        /// The lights that have no place although they show at least half as many stars as the lights of their folder usually do: neither cloud nor a wrong exposure is to blame, so the solver is.
+        /// </summary>
+        private static string[] Owed(List<FrameOutcome> all) =>
+            [.. all.GroupBy(static o => o.Folder, StringComparer.OrdinalIgnoreCase)
+                .SelectMany(static folder => folder.Where(o => !o.Solved && o.DetectedStars >= 0.5 * Median(folder, static each => each.DetectedStars)))
+                .Select(static o => $"{o.Session}/{o.File} ({o.Instrument}, {o.DetectedStars} stars, {o.Verdict})")];
 
         private async Task<FrameOutcome?> SurveyFrameAsync(CatalogPlateSolver solver, string path, bool includeUntyped, float range, CancellationToken ct)
         {
@@ -352,33 +363,28 @@ namespace TianWen.Lib.Tests
                 return null;
             }
 
+            // The solver's own call, so that a solve on the whole frame reads this detection back from the image's cache.
             var swDetect = Stopwatch.StartNew();
-            var stars = await image.FindStarsAsync(0, snrMin: SnrMin, maxStars: MaxStars, minStars: MinStars, maxRetries: 0, cancellationToken: ct);
+            var stars = await solver.DetectStarsAsync(image, ct);
             swDetect.Stop();
 
             var hfd = stars.MapReduceStarProperty(SampleKind.HFD, AggregationMethod.Median);
             var ecc = stars.MapReduceStarProperty(SampleKind.Ellipticity, AggregationMethod.Median);
 
+            var dim = image.GetImageDim(fileWcs);
             var partial = new FrameOutcome(
-                session, file, meta.ObjectName ?? "", meta.Instrument ?? "", meta.ExposureDuration.TotalSeconds,
-                image.Width, image.Height, double.NaN, fileWcs is not null,
+                Path.GetDirectoryName(path) ?? "", session, file, meta.ObjectName ?? "", meta.Instrument ?? "", meta.ExposureDuration.TotalSeconds,
+                image.Width, image.Height, dim?.PixelScale ?? double.NaN, fileWcs is not null,
                 stars.Count, hfd, ecc,
-                false, "", 0, 0, 0, double.NaN,
+                false, "", "", 0, 0, 0, double.NaN,
                 swRead.Elapsed.TotalMilliseconds, swDetect.Elapsed.TotalMilliseconds, 0);
 
-            if (image.GetImageDim() is not { } dim)
-            {
-                // No FOCALLEN / XPIXSZ: the solver has no scale to search around. That is a
-                // header problem, not a solver failure, and is reported as its own verdict.
-                return partial with { Verdict = "no-scale" };
-            }
-            partial = partial with { PixelScale = dim.PixelScale };
-
+            // From here as SolveFileAsync goes on with a file it has read: what its header states, and nothing where it states nothing.
             var swSolve = Stopwatch.StartNew();
             PlateSolveResult result;
             try
             {
-                result = await solver.SolveImageAsync(image, dim, range, searchOrigin: fileWcs, cancellationToken: ct);
+                result = await solver.SolveImageAsync(image, imageDim: null, range, searchOrigin: fileWcs, cancellationToken: ct);
             }
             catch (PlateSolverException ex)
             {
@@ -390,7 +396,7 @@ namespace TianWen.Lib.Tests
             {
                 return partial with
                 {
-                    Verdict = fileWcs is null ? "no-lock-blind" : "no-lock",
+                    Verdict = (fileWcs, dim) switch { (null, null) => "none, told nothing", (null, _) => "none, told no place", (_, null) => "none, told no scale", _ => "none" },
                     CatalogStars = result.CatalogStars,
                     SolveMs = swSolve.Elapsed.TotalMilliseconds,
                 };
@@ -402,6 +408,7 @@ namespace TianWen.Lib.Tests
             {
                 Solved = true,
                 Verdict = "solved",
+                Way = solver.LastOriginSource.ToString(),
                 MatchedStars = result.MatchedStars,
                 CatalogStars = result.CatalogStars,
                 SipOrder = wcs.HasSip ? wcs.SipOrder : 0,
@@ -415,7 +422,7 @@ namespace TianWen.Lib.Tests
             var inv = CultureInfo.InvariantCulture;
             var sb = new StringBuilder(all.Count * 160);
             sb.AppendLine("session\tfile\tobject\tinstrument\texposure_s\twidth\theight\tscale_arcsec\thas_hint\t" +
-                "stars\thfd\tecc\tsolved\tverdict\tmatched\tcatalog\tsip_order\thint_off_arcmin\tread_ms\tdetect_ms\tsolve_ms");
+                "stars\thfd\tecc\tsolved\tverdict\tway\tmatched\tcatalog\tsip_order\thint_off_arcmin\tread_ms\tdetect_ms\tsolve_ms");
             foreach (var o in all)
             {
                 sb.Append(o.Session).Append('\t').Append(o.File).Append('\t').Append(o.ObjectName).Append('\t')
@@ -424,7 +431,7 @@ namespace TianWen.Lib.Tests
                     .Append(o.PixelScale.ToString("F4", inv)).Append('\t').Append(o.HasHint ? 1 : 0).Append('\t')
                     .Append(o.DetectedStars).Append('\t').Append(o.MedianHfd.ToString("F3", inv)).Append('\t')
                     .Append(o.MedianEllipticity.ToString("F3", inv)).Append('\t').Append(o.Solved ? 1 : 0).Append('\t')
-                    .Append(o.Verdict).Append('\t').Append(o.MatchedStars).Append('\t').Append(o.CatalogStars).Append('\t')
+                    .Append(o.Verdict).Append('\t').Append(o.Way).Append('\t').Append(o.MatchedStars).Append('\t').Append(o.CatalogStars).Append('\t')
                     .Append(o.SipOrder).Append('\t').Append(o.HintOffsetArcmin.ToString("F2", inv)).Append('\t')
                     .Append(o.ReadMs.ToString("F0", inv)).Append('\t').Append(o.DetectMs.ToString("F0", inv)).Append('\t')
                     .Append(o.SolveMs.ToString("F0", inv)).AppendLine();
@@ -468,6 +475,16 @@ namespace TianWen.Lib.Tests
             foreach (var v in all.GroupBy(static f => f.Verdict).OrderByDescending(static g => g.Count()))
             {
                 sb.AppendLine($"  verdict {v.Key}: {v.Count()}");
+            }
+            foreach (var way in all.Where(static f => f.Solved).GroupBy(static f => f.Way).OrderByDescending(static g => g.Count()))
+            {
+                sb.AppendLine($"  solved from {way.Key}: {way.Count()}, in {Median(way, static f => f.SolveMs):F0} ms (median), {Percentile(way, static f => f.SolveMs, 0.9):F0} ms (p90)");
+            }
+            var owed = Owed(all);
+            sb.AppendLine($"  without a place though they show their folder's usual stars: {owed.Length}");
+            foreach (var light in owed)
+            {
+                sb.AppendLine($"    {light}");
             }
             return sb.ToString();
         }
@@ -582,8 +599,8 @@ namespace TianWen.Lib.Tests
 
         /// <summary>A frame that threw: recorded as a row so the sweep total still accounts for it.</summary>
         private static FrameOutcome ErrorOutcome(string path, Exception ex) => new FrameOutcome(
-            SessionOf(path), Path.GetFileName(path), "", "", double.NaN, 0, 0, double.NaN, false,
-            0, float.NaN, float.NaN, false, "error:" + ex.GetType().Name, 0, 0, 0, double.NaN,
+            Path.GetDirectoryName(path) ?? "", SessionOf(path), Path.GetFileName(path), "", "", double.NaN, 0, 0, double.NaN, false,
+            0, float.NaN, float.NaN, false, "error:" + ex.GetType().Name, "", 0, 0, 0, double.NaN,
             double.NaN, double.NaN, double.NaN);
 
         /// <summary>
