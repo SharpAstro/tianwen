@@ -1691,7 +1691,7 @@ before `WBWHITE`.
 
 **Consequence.**
 
-- The master states the choice (`COLOURS`, `WBWHITE`), so the viewer, a later render, the node's preview and the thumbnail
+- The master states the choice (`COLOURS`, `WBWHITE`), so the viewer, a later render and the thumbnail
   draw it the same way. No linear pixel of a stack depends on it.
 - Another white needs no star looked at again: a balance is the ratio of the white's light through each colour to the
   camera's, so it is brought over by the two whites' own ratios (`Tycho2ColorCalibration.WithWhite`).

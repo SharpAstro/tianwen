@@ -114,6 +114,21 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
     }
 
     [Fact]
+    public async Task AddLineRefusesAMonoLineWhoseColourIsNotKnown()
+    {
+        var (stars, glow) = Field();
+        var line = Write("line.fits", [Plane(stars[0], s_scales[0], glow, 60, 1)], "Antlia ALP-T 5nm");
+        var broadband = Write("broadband.fits", [Plane(stars[0], 1, null, 200, 4), Plane(stars[1], 1, null, 210, 5), Plane(stars[2], 1, null, 190, 6)], "Optolong L-Quad Enhance");
+        var to = Path.Combine(_folders.Create("with-line-").FullName, "with.fits");
+
+        var outcome = await new AddLineOperation().RunAsync(new AddLineSettings { Scale = 0.08 }, [OperationInput.FromFile(broadband), OperationInput.FromFile(line)], to,
+            say: null, TestContext.Current.CancellationToken);
+
+        outcome.Message.ShouldContain("Name the filter on the line master");
+        File.Exists(to).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task EveryColourOfAColourPictureHasAScaleOfItsOwn()
     {
         var (stars, glow) = Field();
@@ -140,6 +155,15 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
     [InlineData("SII", 0)]
     [InlineData("OIII", 1)]
     [InlineData("Hb", 2)]
+    [InlineData("Ha 3nm", 0)]
+    [InlineData("Antlia 3nm Ha", 0)]
+    [InlineData("Ha3nm", 0)]
+    [InlineData("Optolong H-Alpha 7nm", 0)]
+    [InlineData("OIII 3nm", 1)]
+    [InlineData("Antlia O III 3nm", 1)]
+    [InlineData("Ha-3nm", 0)] // a hyphen parts words as a space does
+    [InlineData("OIII-3nm", 1)]
+    [InlineData("Antlia-3nm-Ha", 0)]
     public async Task AMonoLineIsReadAgainstTheColourThatHoldsIt(string filter, int held)
     {
         var (stars, glow) = Field();
@@ -155,17 +179,22 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
         said.ShouldContain(l => l.StartsWith("flattest residual k", StringComparison.Ordinal), "a mono line's report names no colour");
     }
 
-    [Fact]
-    public async Task AMonoLineWithoutANamedLineAsksWhichColourToTake()
+    [Theory]
+    [InlineData("Unknown", "Unknown")]
+    [InlineData("Antlia ALP-T 5nm", "Antlia ALP-T 5nm")]
+    [InlineData("Askar Ha OIII 7nm", "Askar Ha OIII 7nm")] // two lines of two colours
+    [InlineData("Ha+OIII", "H-Alpha + OIII")] // recognised, so its display name is what is said
+    public async Task AMonoLineWithoutANamedLineAsksWhichColourToTake(string filter, string namedAs)
     {
         var (stars, glow) = Field();
-        var line = Write("line.fits", [Plane(stars[0], s_scales[0], glow, 60, 1)], "Unknown");
+        var line = Write("line.fits", [Plane(stars[0], s_scales[0], glow, 60, 1)], filter);
         var continuum = Write("continuum.fits", [Plane(stars[0], 1, null, 200, 4), Plane(stars[1], 1, null, 210, 5), Plane(stars[2], 1, null, 190, 6)], "Optolong L-Quad Enhance");
 
         var (outcome, pure, _) = await SubtractAsync(line, continuum);
 
         outcome.Failure.ShouldNotBe(OperationOutcome.Done.Failure);
         outcome.Message.ShouldContain("Name the filter on the line master");
+        outcome.Message.ShouldContain($"('{namedAs}')", Case.Sensitive, "the filter as a person reads it");
         pure.ShouldBeNull("and nothing is written");
     }
 }

@@ -1229,8 +1229,9 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     internal static float SubpixelValue(ReadOnlySpan<float> plane, int width, int height, float x1, float y1)
     {
         // assumes that maxVal < long.MaxValue
-        var x_trunc = (long)MathF.Truncate(x1);
-        var y_trunc = (long)MathF.Truncate(y1);
+        // The cast cuts off by itself; MathF.Truncate before it is a call to a function in a program made for any x64 processor.
+        var x_trunc = (long)x1;
+        var y_trunc = (long)y1;
 
         if (x_trunc < 0 || x_trunc >= width || y_trunc < 0 || y_trunc >= height)
         {

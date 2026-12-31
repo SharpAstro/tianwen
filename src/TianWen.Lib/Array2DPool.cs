@@ -69,7 +69,7 @@ public static class Array2DPool<T>
     public static long ReturnCount => Shared.ReturnCount;
 
     /// <summary>Maximum arrays to retain per (height, width) bucket.</summary>
-    private const int MaxPerBucket = 8; // AHD debayer uses 6 scratch arrays of the same size
+    private const int MaxPerBucket = 8; // chosen for the AHD debayer's 6 scratch arrays of one size, which it has not needed since 2026-12-31 (AhdTiles)
 
     /// <summary>
     /// Ceiling on the TOTAL bytes retained across every bucket. A per-bucket cap alone bounds

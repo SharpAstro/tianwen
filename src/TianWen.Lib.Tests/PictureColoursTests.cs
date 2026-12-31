@@ -326,24 +326,49 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         palette.B.ShouldBe(b, 0.02f);
         (palette.B - separate.B).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour, its blue is mostly the camera's green");
 
-        async Task<(float R, float G, float B)> ThumbnailAsync(PictureColours colours)
+        Task<(float R, float G, float B)> ThumbnailAsync(PictureColours colours)
+            => ThumbnailShownAsync(Nebula(Osc(LineSelective) with { Colours = colours }, red: 0.03f, green: 0.05f, blue: 0.01f));
+    }
+
+    /// <summary>A balance the master states, or holds in its pixels, is in the thumbnail as it is in the render.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AThumbnailShowsTheBalanceItsMasterStates(bool inThePixels)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+        var image = inThePixels
+            ? Nebula(Osc(LineSelective)).WithWhiteBalanceApplied(Stated)
+            : Nebula(Osc(LineSelective) with { ColourCalibration = Stated });
+
+        var rendered = Shown(image, (await RenderAsync(Renderer(), image)).Uniforms);
+        var thumbnail = await ThumbnailShownAsync(image);
+
+        output.WriteLine($"render {rendered}, thumbnail {thumbnail}");
+        rendered.R.ShouldBeGreaterThan(rendered.G + 0.05f, "premise: one stretch for all colours shows a red nebula");
+        thumbnail.R.ShouldBe(rendered.R, 0.02f);
+        thumbnail.G.ShouldBe(rendered.G, 0.02f);
+        thumbnail.B.ShouldBe(rendered.B, 0.02f);
+    }
+
+    // The nebula's colour in the thumbnail, over the square Shown reads.
+    private static async Task<(float R, float G, float B)> ThumbnailShownAsync(Image image)
+    {
+        var drawn = await ThumbnailRenderer.RenderAsync(image, 256, TestContext.Current.CancellationToken);
+        drawn.Width.ShouldBe(Size, "premise: it is drawn pixel for pixel");
+        double red = 0, green = 0, blue = 0;
+        const int from = (Size / 2) - 8, side = 16;
+        for (var y = from; y < from + side; y++)
         {
-            var drawn = await ThumbnailRenderer.RenderAsync(Nebula(Osc(LineSelective) with { Colours = colours }, red: 0.03f, green: 0.05f, blue: 0.01f), 256, ct);
-            drawn.Width.ShouldBe(Size, "premise: it is drawn pixel for pixel");
-            double red = 0, green = 0, blue = 0;
-            const int from = (Size / 2) - 8, side = 16;
-            for (var y = from; y < from + side; y++)
+            for (var x = from; x < from + side; x++)
             {
-                for (var x = from; x < from + side; x++)
-                {
-                    var at = ((y * drawn.Width) + x) * 4;
-                    red += drawn.Rgba[at] / 255.0;
-                    green += drawn.Rgba[at + 1] / 255.0;
-                    blue += drawn.Rgba[at + 2] / 255.0;
-                }
+                var at = ((y * drawn.Width) + x) * 4;
+                red += drawn.Rgba[at] / 255.0;
+                green += drawn.Rgba[at + 1] / 255.0;
+                blue += drawn.Rgba[at + 2] / 255.0;
             }
-            return ((float)(red / (side * side)), (float)(green / (side * side)), (float)(blue / (side * side)));
         }
+        return ((float)(red / (side * side)), (float)(green / (side * side)), (float)(blue / (side * side)));
     }
 
     // ---- What white is ----
@@ -573,6 +598,15 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     }
 
     // ---- The command line ----
+
+    [Theory]
+    [InlineData(PictureColours.Measured, false, StretchMode.Unlinked)] // over a file that says FORAXX or SEPARATE, too
+    [InlineData(PictureColours.Measured, true, StretchMode.Linked)]
+    [InlineData(PictureColours.Separate, true, StretchMode.Unlinked)]
+    [InlineData(PictureColours.Foraxx, false, StretchMode.Foraxx)]
+    [InlineData(PictureColours.Auto, false, StretchMode.Auto)] // nothing was chosen, so the file decides
+    public void TheViewersRenderTakesTheColoursAskedForOverTheFiles(PictureColours colours, bool hasBalance, StretchMode expected)
+        => PictureColoursOption.ViewerStretch(colours, hasBalance, StretchMode.Auto).ShouldBe(expected);
 
     [Theory]
     [InlineData("moon")]

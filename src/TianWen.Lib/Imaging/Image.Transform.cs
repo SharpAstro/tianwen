@@ -143,12 +143,6 @@ public partial class Image
         const int Block = 32;
         var step = bent ? Block : refWidth;
 
-        var parallelOptions = new ParallelOptions
-        {
-            CancellationToken = cancellationToken,
-            MaxDegreeOfParallelism = Environment.ProcessorCount * 4
-        };
-
         // Residency resolved once for the whole warp rather than once per destination pixel, and note
         // the rows run in PARALLEL: sampling by channel index had every worker re-checking, and against
         // an evicted image every worker would have raced into the rebuild.
@@ -163,27 +157,30 @@ public partial class Image
             // Null for every other kernel, and for a plane with no noise to set the root's scale by: the clamped kernel then, today's.
             var rooted = interpolation == WarpInterpolation.Lanczos3Rooted ? RootedPlane.TryCreate(this, channel, srcPlane) : null;
             var plainKernel = interpolation == WarpInterpolation.Lanczos3Rooted ? WarpInterpolation.Lanczos3Clamped : interpolation;
-            await Parallel.ForAsync(0, refHeight, parallelOptions, async (y, ct) => await Task.Run(() =>
+            // On the pool: the caller has its thread back while the rows are worked out.
+            await Task.Run(() => ParallelFor.RunBands(refHeight, (firstRow, endRow) =>
             {
-                // The source plane's flat view and the destination row, both once per ROW: a span
-                // cannot be captured by the lambda, and once per row is already 1 / width of the
-                // per-sample cost it replaces.
+                // The source plane's flat view, once per band: a span cannot be captured by the lambda.
                 var src = MemoryMarshal.CreateReadOnlySpan(ref srcPlane[0, 0], srcPlane.Length);
-                var dstRow = MemoryMarshal.CreateSpan(ref dstChannel[y, 0], refWidth);
-                for (var first = 0; first < refWidth; first += step)
+                for (var y = firstRow; y < endRow; y++)
                 {
-                    var inverseTransform = back[bent ? place.NumberNear(new Vector2(first + (Block / 2), (y / Block * Block) + (Block / 2))) : 0];
-                    var end = Math.Min(first + step, refWidth);
-                    for (var x = first; x < end; x++)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var dstRow = MemoryMarshal.CreateSpan(ref dstChannel[y, 0], refWidth);
+                    for (var first = 0; first < refWidth; first += step)
                     {
-                        var srcPos = Vector2.Transform(new Vector2(x, y), inverseTransform);
-                        dstRow[x] = srcPos.X >= 0 && srcPos.X < srcW && srcPos.Y >= 0 && srcPos.Y < srcH
-                            ? rooted is null ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, plainKernel) : rooted.Sample(srcW, srcH, srcPos.X, srcPos.Y)
-                            : float.NaN;
+                        var inverseTransform = back[bent ? place.NumberNear(new Vector2(first + (Block / 2), (y / Block * Block) + (Block / 2))) : 0];
+                        var part = dstRow[first..Math.Min(first + step, refWidth)];
+                        if (rooted is null)
+                        {
+                            WarpRow(src, srcW, srcH, inverseTransform, first, y, part, plainKernel);
+                        }
+                        else
+                        {
+                            rooted.WarpRow(srcW, srcH, inverseTransform, first, y, part);
+                        }
                     }
                 }
-                return ValueTask.CompletedTask;
-            }, ct));
+            }), cancellationToken);
         }
 
         // The pixels now sit on the reference grid, not where the input's origin on its own stack's frame said: the card is dropped
@@ -327,29 +324,19 @@ public partial class Image
         // Residency resolved once per operation, not once per sampled pixel.
         var regionPlanes = ResidentPlanes();
 
-        var parallelOptions = new ParallelOptions
-        {
-            CancellationToken = cancellationToken,
-        };
-
         for (var c = 0; c < channelCount; c++)
         {
             var channel = c;
             var dstChannel = output[channel];
             var srcPlane = regionPlanes[channel];
             var inverseTransform = inverses[channel];
-            Parallel.For(0, regionH, parallelOptions, dy =>
+            ParallelFor.RunBands(regionH, (firstRow, endRow) =>
             {
                 var src = MemoryMarshal.CreateReadOnlySpan(ref srcPlane[0, 0], srcPlane.Length);
-                var dstRow = MemoryMarshal.CreateSpan(ref dstChannel[dy, 0], regionW);
-                var canvasY = y0 + dy;
-                for (var dx = 0; dx < regionW; dx++)
+                for (var dy = firstRow; dy < endRow; dy++)
                 {
-                    var canvasX = x0 + dx;
-                    var srcPos = Vector2.Transform(new Vector2(canvasX, canvasY), inverseTransform);
-                    dstRow[dx] = srcPos.X >= 0 && srcPos.X < srcW && srcPos.Y >= 0 && srcPos.Y < srcH
-                        ? Sample(src, srcW, srcH, srcPos.X, srcPos.Y, interpolation)
-                        : float.NaN;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    WarpRow(src, srcW, srcH, inverseTransform, x0, y0 + dy, MemoryMarshal.CreateSpan(ref dstChannel[dy, 0], regionW), interpolation);
                 }
             });
         }
@@ -378,6 +365,25 @@ public partial class Image
             }
         }
         return inverses;
+    }
+
+    /// <summary>
+    /// Some pixels side by side in row <paramref name="y"/> of a grid, from column <paramref name="x"/> on, each read where <paramref name="back"/> puts it in the
+    /// source, by the kernel chosen; not a number where that is outside of it.
+    /// </summary>
+    private static void WarpRow(ReadOnlySpan<float> plane, int width, int height, Matrix3x2 back, int x, int y, Span<float> row, WarpInterpolation interpolation)
+    {
+        if (interpolation is WarpInterpolation.Lanczos3 or WarpInterpolation.Lanczos3Clamped)
+        {
+            LanczosRow.Fill(plane, width, height, back, x, y, row, interpolation == WarpInterpolation.Lanczos3 ? 1f : LanczosClampingThreshold);
+            return;
+        }
+
+        for (var i = 0; i < row.Length; i++)
+        {
+            var at = Vector2.Transform(new Vector2(x + i, y), back);
+            row[i] = at.X >= 0 && at.X < width && at.Y >= 0 && at.Y < height ? Sample(plane, width, height, at.X, at.Y, interpolation) : float.NaN;
+        }
     }
 
     /// <summary>One source sample at a fractional position, by the kernel chosen. The caller has
@@ -440,6 +446,14 @@ public partial class Image
         return Lanczos3Value(MemoryMarshal.CreateReadOnlySpan(ref plane[0, 0], plane.Length), width, height, x, y, clampThreshold);
     }
 
+    /// <summary>The whole number at or below <paramref name="place"/>, a place in a picture: what (int)MathF.Floor gives, which is a call to a function in a program made for any x64 processor.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static int WholeBelow(float place)
+    {
+        var whole = (int)place;
+        return whole > place ? whole - 1 : whole;
+    }
+
     /// <summary>
     /// <see cref="Lanczos3Value(float[,], float, float, float)"/> over a flat row-major view of the
     /// plane, which a loop sampling every destination pixel takes once per row rather than per sample.
@@ -449,8 +463,8 @@ public partial class Image
     /// </summary>
     internal static float Lanczos3Value(ReadOnlySpan<float> flat, int width, int height, float x, float y, float clampThreshold = 1f)
     {
-        var x0 = (int)MathF.Floor(x);
-        var y0 = (int)MathF.Floor(y);
+        var x0 = WholeBelow(x);
+        var y0 = WholeBelow(y);
         Span<float> wx = stackalloc float[6];
         Span<float> wy = stackalloc float[6];
         Lanczos3Weights(x - x0, wx);

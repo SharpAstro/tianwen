@@ -137,9 +137,10 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// model drops the cells that are off, where it dropped cells by where a selection had moved their residuals to
     /// (<see cref="CometModel.SpliceCore"/>).
     /// Version 22 (2026-12-31): lights that do not say where they point have a plate solution too, as in its version 17.
-    /// Version 23 (2026-12-31): the sky past the place where some lights end, as in its version 18.</remarks>
+    /// Version 23 (2026-12-31): the sky past the place where some lights end, as in its version 18.
+    /// Version 24 (2026-12-31): the colour of a pixel beside a place without data, as in its version 19.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 23, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 24, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
