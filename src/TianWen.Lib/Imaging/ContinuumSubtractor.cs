@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
@@ -40,8 +41,9 @@ public static class ContinuumSubtractor
     /// <summary>
     /// The channel of <paramref name="continuum"/> that holds the light of <paramref name="line"/>'s channel <paramref name="lineChannel"/>: the one
     /// plane of a mono continuum, the same colour of a colour line picture, and for a mono line the colour its filter's line falls into, red for
-    /// H-alpha and SII, green for OIII, blue for H-beta. -1 for a mono line whose filter names no such line: which colour of a colour continuum it
-    /// is read from is then not to be known.
+    /// H-alpha and SII, green for OIII, blue for H-beta. The line is the filter's own, else the one named in the text of a filter nothing else
+    /// recognises ("Antlia 3nm Ha"). -1 for a mono line whose filter names no such line, or lines of different colours: which colour of a colour
+    /// continuum it is read from is then not to be known.
     /// </summary>
     public static int ContinuumChannel(Image line, int lineChannel, Image continuum)
     {
@@ -53,13 +55,60 @@ public static class ContinuumSubtractor
         {
             return Math.Min(lineChannel, continuum.ChannelCount - 1);
         }
-        return line.ImageMeta.Filter.Bandpass switch
+        var filter = line.ImageMeta.Filter;
+        if (ColourOf(filter.Bandpass) is var known and >= 0)
         {
-            Bandpass.Ha or Bandpass.SII => 0,
-            Bandpass.OIII => 1,
-            Bandpass.Hb => 2,
-            _ => -1,
-        };
+            return known;
+        }
+        return filter.IsUnknown && filter.RawName is { } text ? ColourNamedIn(text) : -1;
+    }
+
+    private static int ColourOf(Bandpass bandpass) => bandpass switch
+    {
+        Bandpass.Ha or Bandpass.SII => 0,
+        Bandpass.OIII => 1,
+        Bandpass.Hb => 2,
+        _ => -1,
+    };
+
+    private static readonly char[] s_wordSeparators = [' ', '\t', '_', '-', ',', ';', '/', '(', ')', '[', ']', '+', '&', '|'];
+
+    // The one colour every line named in a descriptive filter name falls into, else -1. Each word is asked of Filter.FromName, and so is
+    // each pair of neighbours ("H alpha", "O III"); a hyphen parts words as a space does ("Ha-3nm"), and a width ("3nm", also glued as in "Ha3nm") is no part of a name.
+    private static int ColourNamedIn(string text)
+    {
+        var words = Regex.Replace(text, @"\d+(?:[.,]\d+)?\s*nm", " ", RegexOptions.IgnoreCase)
+            .Split(s_wordSeparators, StringSplitOptions.RemoveEmptyEntries);
+        var colour = -1;
+        for (var i = 0; i < words.Length; i++)
+        {
+            var found = ColourOf(Filter.FromName(words[i]).Bandpass);
+            if (found < 0 && i + 1 < words.Length)
+            {
+                found = ColourOf(Filter.FromName(words[i] + " " + words[i + 1]).Bandpass);
+            }
+            if (found < 0)
+            {
+                continue;
+            }
+            if (colour >= 0 && colour != found)
+            {
+                return -1;
+            }
+            colour = found;
+        }
+        return colour;
+    }
+
+    /// <summary>What is said of a mono line whose colour <see cref="ContinuumChannel"/> cannot tell, with the filter's text as the file states it, or a recognised filter's display name.</summary>
+    public static string UnknownColourRefusal(Image line)
+    {
+        var filter = line.ImageMeta.Filter;
+        // A recognised filter keeps no text of its own, and its identity key is a code name ("HydrogenAlphaOxygenIII").
+        var named = filter.IsUnknown || filter.IdentityKey.Length == 0 ? filter.IdentityKey : filter.DisplayName;
+        named = named.Length > 0 ? named : "none";
+        return $"the continuum is a colour picture, and the line master's filter ('{named}') does not say in which of its colours the line lies. "
+            + "Name the filter on the line master (Ha, SII, OIII or Hb), or give that one colour as a mono picture.";
     }
 
     /// <summary>
@@ -219,8 +268,7 @@ public static class ContinuumSubtractor
         {
             if (ContinuumChannel(line, c, continuum) is not (>= 0 and var held))
             {
-                throw new ArgumentException(
-                    $"the filter '{line.ImageMeta.Filter.DisplayName}' names no line, so which colour of the continuum holds its light is not known", nameof(line));
+                throw new ArgumentException(UnknownColourRefusal(line), nameof(line));
             }
             var k = scales[c];
             var x = line.GetChannelSpan(c);

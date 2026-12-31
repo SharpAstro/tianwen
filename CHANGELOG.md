@@ -158,6 +158,11 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
+**A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
+itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
+The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
+different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
 processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
 seconds of it instead of 2.0 to 2.3, and to find its place on the sky 2.2 instead of 3.5. On an older computer a program ends at its start and says that the processor does not have
@@ -197,7 +202,7 @@ that is measured from the stars, for everything in the picture. `separate` brigh
 emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
 is gold. That one is a look and no measurement; its formula is from
 [The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
-balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer, a rig's preview and the thumbnails draw it
+balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it
 the same way; the stacked pixels do not depend on them. **Left out, a picture through a line filter looks different from before**: its balance was measured and
 then cancelled, so a hydrogen nebula was orange. Now the balance counts, against a star like the Sun, and the nebula is red. `--colours separate` gives the old look. In the viewer
 the choice is the Stretch menu, with *Foraxx* in it, and the white is two buttons under the colour button. In the workbench the White balance step has the white,
@@ -220,7 +225,7 @@ viewer and the workbench alike. A master keeps the balance that is written in it
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
 measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is
-read against the colour that holds it, red for hydrogen and sulphur, green for oxygen III and blue for H-beta. Where the filter does not say which, the step asks.
+read against the colour that holds it, red for hydrogen and sulphur, green for oxygen III and blue for H-beta. The line is read out of a longer filter name too (`Antlia 3nm Ha`). Where the filter does not say which, the step asks.
 So a colour camera's stack through a two-line filter and one without it are a pair now. The help and the step say what the second picture has to be.
 
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of

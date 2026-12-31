@@ -238,7 +238,7 @@ stray Auto to Linked as a backstop.
 
 Resolution is the pure extension `mode.ResolveAuto(isColour, calibrationActive,
 colourIsNotPhotometric, channelsAlreadyAgree, colours)` (`StretchModeExtensions`, TianWen.Lib, shared with the
-Explorer thumbnail renderer). The fifth input is what the person chose for the picture, or the file states
+Explorer thumbnail renderer, which counts a calibration where the header states a balance measured from stars or one in the pixels). The fifth input is what the person chose for the picture, or the file states
 (`PictureColours`, card `COLOURS`, `tianwen stack --colours`): it decides where it was made, and only while the mode is Auto.
 A mode picked by hand is what is seen.
 

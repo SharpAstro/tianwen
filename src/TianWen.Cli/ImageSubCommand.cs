@@ -2227,13 +2227,7 @@ internal sealed partial class ImageSubCommand(
         // The stretch IS the viewer's choice of colours; one named outright wins over --colours.
         if (stretch is null)
         {
-            state.StretchMode = colours switch
-            {
-                PictureColours.Foraxx => StretchMode.Foraxx,
-                PictureColours.Separate => StretchMode.Unlinked,
-                PictureColours.Measured when document.ColorCalibration is not null => StretchMode.Linked,
-                _ => state.StretchMode,
-            };
+            state.StretchMode = PictureColoursOption.ViewerStretch(colours, hasBalance: document.ColorCalibration is not null, state.StretchMode);
         }
         if (enhance)
         {

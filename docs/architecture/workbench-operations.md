@@ -202,7 +202,7 @@ its own image, and every setting at its default. An edit names an operation by i
 | `gradient` | stored | `image flatten` | |
 | `linear-fit` | stored | `image linear-fit` | `reference`: the master whose scale it is put on |
 | `align` | stored | `image align` | `reference`: the master whose grid it is put on |
-| `continuum` | stored | `image continuum` | `continuum`: the broadband master the continuum is read from. A colour camera's line master takes a colour one, and every colour is measured and subtracted with a scale of its own; a mono line takes, of a colour one, the colour its filter's line lies in, and is refused where the filter names none (`ContinuumSubtractor.ContinuumChannel`) |
+| `continuum` | stored | `image continuum` | `continuum`: the broadband master the continuum is read from. A colour camera's line master takes a colour one, and every colour is measured and subtracted with a scale of its own; a mono line takes, of a colour one, the colour its filter's line lies in (read out of a longer filter name too), and is refused where the filter names none (`ContinuumSubtractor.ContinuumChannel`) |
 | `add-line` | stored | `image add-line` | `line`: the narrowband master whose emission goes in |
 | `luminance` | stored | `image luminance` | `red`, `blue`, and optionally a measure copy of red, green and blue. Its own image is green |
 | `lrgb` | stored | `image lrgb` | `luminance`: the luminance whose detail it is given |

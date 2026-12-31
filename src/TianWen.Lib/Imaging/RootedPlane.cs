@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -70,22 +71,31 @@ internal sealed class RootedPlane
         return new RootedPlane(plane, rooted, sky, scale);
     }
 
-    /// <summary>The plane's value at (<paramref name="x"/>, <paramref name="y"/>), which the caller has checked lies inside it. A whole-pixel
-    /// position is that pixel, to the bit.</summary>
-    public float Sample(int width, int height, float x, float y)
+    /// <summary>
+    /// Some pixels side by side in row <paramref name="y"/> of a grid, from column <paramref name="x"/> on, each read where <paramref name="back"/> puts it in the
+    /// plane, and not a number where that is outside of it. A whole-pixel position is that pixel, to the bit.
+    /// </summary>
+    public void WarpRow(int width, int height, Matrix3x2 back, int x, int y, Span<float> row)
     {
-        var (x0, y0) = ((int)MathF.Floor(x), (int)MathF.Floor(y));
-        if (x == x0 && y == y0)
-        {
-            return _original[y0, x0];
-        }
-
         var original = MemoryMarshal.CreateReadOnlySpan(ref _original[0, 0], _original.Length);
-        if (!IsSteep(original, width, height, x0, y0))
+        // The clamped kernel for all of them, which is right for every one but those beside a star.
+        LanczosRow.Fill(original, width, height, back, x, y, row, Image.LanczosClampingThreshold);
+        for (var i = 0; i < row.Length; i++)
         {
-            return Image.Lanczos3Value(original, width, height, x, y, Image.LanczosClampingThreshold);
+            var at = Vector2.Transform(new Vector2(x + i, y), back);
+            if (at.X >= 0 && at.X < width && at.Y >= 0 && at.Y < height)
+            {
+                var (x0, y0) = (Image.WholeBelow(at.X), Image.WholeBelow(at.Y));
+                if ((at.X != x0 || at.Y != y0) && IsSteep(original, width, height, x0, y0))
+                {
+                    row[i] = OnTheRoot(width, height, at.X, at.Y, x0, y0);
+                }
+            }
         }
+    }
 
+    private float OnTheRoot(int width, int height, float x, float y, int x0, int y0)
+    {
         var rooted = MemoryMarshal.CreateReadOnlySpan(ref _rooted[0, 0], _rooted.Length);
         var value = Image.Lanczos3Value(rooted, width, height, x, y);
         var lowest = float.PositiveInfinity;

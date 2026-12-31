@@ -190,11 +190,10 @@ public sealed class ContinuumOperation : Operation<ContinuumSettings>
 
         if (ContinuumSubtractor.ContinuumChannel(line, 0, continuum) < 0)
         {
-            var named = line.ImageMeta.Filter.DisplayName;
+            var said = ContinuumSubtractor.UnknownColourRefusal(line);
             line.Release();
             continuum.Release();
-            return OperationOutcome.BadInput($"the continuum is a colour picture, and the line master's filter ('{named}') does not say in which of its colours "
-                + "the line lies. Name the filter on the line master (Ha, SII, OIII or Hb), or give that one colour as a mono picture.");
+            return OperationOutcome.BadInput(said);
         }
 
         var maskedLine = MasterAlignment.MaskAbsent(line);

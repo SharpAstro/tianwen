@@ -17,7 +17,7 @@ public class DebayerRegionTests
     /// interior strip (away from the canvas edges by AHD's totalRadius=4
     /// plus the homogeneityRadius=2 halo grown into Phase 1) so every pixel
     /// in the strip is produced by the algorithm proper, not by
-    /// <c>ProcessEdgePixels</c>. The whole point of Phase 10.x is that the
+    /// the means that fill the frame's rim. The whole point of Phase 10.x is that the
     /// sub-region path stays a single AHD impl with one set of correctness
     /// guarantees -- this test enforces that invariant.
     /// </summary>
