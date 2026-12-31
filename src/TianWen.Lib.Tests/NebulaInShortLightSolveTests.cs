@@ -27,18 +27,21 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
     /// <param name="size">The photo's side in pixels.</param>
     /// <param name="sigma">How wide its stars are drawn, in pixels.</param>
     /// <param name="binned">How many pixels a side the solve reads as one: more than one where a pixel is under 1.5 arc seconds and the stars are wide enough.</param>
+    /// <param name="sensor">With a colour sensor each photosite has its colour's share of the light.</param>
     [Theory(Timeout = 120_000)]
-    [InlineData(3.6, 1000, 1.4f, 1)]
-    [InlineData(1.4, 2300, 1.4f, 1)]
-    [InlineData(0.9, 2800, 2.8f, 2)]
-    public async Task ANebulaInShortLightIsFoundByEveryStarThatItShows(double scaleArcsec, int size, float sigma, int binned)
+    [InlineData(3.6, 1000, 1.4f, 1, SensorType.Monochrome)]
+    [InlineData(1.4, 2300, 1.4f, 1, SensorType.Monochrome)]
+    [InlineData(0.9, 2800, 2.8f, 2, SensorType.Monochrome)]
+    [InlineData(3.6, 1000, 1.4f, 1, SensorType.RGGB)]
+    [InlineData(0.9, 2800, 2.8f, 2, SensorType.RGGB)]
+    public async Task ANebulaInShortLightIsFoundByEveryStarThatItShows(double scaleArcsec, int size, float sigma, int binned, SensorType sensor)
     {
-        var (_, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7, sigma);
+        var (_, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7, sigma, sensor);
         var said = new RecordingLogger();
         var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken), said);
         var outside = await SolveAsync(solver, frame, truth, scaleArcsec, within: 1.0);
         outside.Solution.ShouldBeNull("it lies three degrees off");
-        outside.DetectedStars.ShouldBeInRange(6, 7, "premise: enough for a solve, and fewer than the eight that the search asks for");
+        outside.DetectedStars.ShouldBe(7, "premise: enough for a solve, and fewer than the eight that the search asks for");
         solver.LastDetectionBinning.Used.ShouldBe(binned, "premise: how the solve reads it, and so every star is looked for");
 
         var result = await SolveAsync(solver, frame, truth, scaleArcsec);
@@ -86,7 +89,8 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
             cancellationToken: TestContext.Current.CancellationToken);
 
     /// <summary>The photo, a solver for it, how it lies, and how many stars of the catalogue lie in it.</summary>
-    private static async Task<(CatalogPlateSolver Solver, Image Frame, WCS Truth, int Inside)> DrawnAsync(double scaleArcsec, int size, int bright, float sigma = 1.4f)
+    private static async Task<(CatalogPlateSolver Solver, Image Frame, WCS Truth, int Inside)> DrawnAsync(double scaleArcsec, int size, int bright, float sigma = 1.4f,
+        SensorType sensor = SensorType.Monochrome)
     {
         const float Sky = 1000f, Noise = 10f;
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
@@ -104,13 +108,18 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
             }
         }
 
-        // Its stars, the brightest first. Of all but the first few each stands four times the noise over its place, or twice where it is twice as wide: too little for one pixel to tell, and plenty for
-        // a star's pixels together.
+        // Its stars. The brightest few that stand apart are bright here too (three beside the Trapezium run into one at a coarse scale). Each other one stands four times the noise over its place, or
+        // twice where it is twice as wide: too little for one pixel to tell, and plenty for a star's pixels together.
         var stars = StarsIn(db, truth, size);
-        for (var i = 0; i < stars.Length; i++)
+        var apart = new List<(double X, double Y)>();
+        foreach (var (_, atX, atY) in stars)
         {
-            var (_, atX, atY) = stars[i];
-            var peak = i < bright ? 250f * Noise : 5.9f / sigma * Noise * MathF.Sqrt(light[(int)atY, (int)atX] / Sky);
+            var isBright = apart.Count < bright && apart.TrueForAll(other => Math.Abs(other.X - atX) + Math.Abs(other.Y - atY) > 30.0);
+            if (isBright)
+            {
+                apart.Add((atX, atY));
+            }
+            var peak = isBright ? 250f * Noise : 5.9f / sigma * Noise * MathF.Sqrt(light[(int)atY, (int)atX] / Sky);
             var reach = (int)(4.5f * sigma);
             for (var y = (int)atY - reach; y <= (int)atY + reach + 1; y++)
             {
@@ -122,14 +131,16 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
         }
 
         var random = new Random(7);
+        ReadOnlySpan<float> shares = sensor is SensorType.RGGB ? [0.6f, 1f, 1f, 0.8f] : [1f, 1f, 1f, 1f];
         for (var y = 0; y < size; y++)
         {
             for (var x = 0; x < size; x++)
             {
+                light[y, x] *= shares[((y & 1) << 1) | (x & 1)];
                 light[y, x] += Noise * MathF.Sqrt(light[y, x] / Sky) * (float)(Math.Sqrt(-2.0 * Math.Log(1.0 - random.NextDouble())) * Math.Cos(2.0 * Math.PI * random.NextDouble()));
             }
         }
-        var frame = new Image([light], BitDepth.Int16, 65535f, 0f, 0f, new ImageMeta { ExposureDuration = TimeSpan.FromSeconds(8), TargetRA = double.NaN, TargetDec = double.NaN });
+        var frame = new Image([light], BitDepth.Int16, 65535f, 0f, 0f, new ImageMeta { SensorType = sensor, ExposureDuration = TimeSpan.FromSeconds(8), TargetRA = double.NaN, TargetDec = double.NaN });
         return (new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance), frame, truth, stars.Length);
     }
 
