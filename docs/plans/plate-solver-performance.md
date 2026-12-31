@@ -1389,7 +1389,8 @@ mirrored. A hit lays the frame on the sky, and the other stars of that place say
 by 9. It is asked near the hint first, for the fewer places are asked about the fewer stars settle it, then over the whole sky; at the stated scale first, then at any.
 
 **It answers how a frame lies, never a solution.** Place, scale, turn and mirroring together are where the fit starts, one attempt in one parity with nothing left to seek, and the acceptance
-gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and after a solve that failed from the header's.
+gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and where the race from the header's place has not locked after a short first go of 10,000 pairs a
+pool; only then does the race run to its end. Where the stars that a solve detects do not say, every star that the frame shows is asked (`FrameStarFinder`).
 
 | drawn frames of the real sky (one star in twelve missing, 0.4 mag and 0.3 px of noise, one in eight false), nothing stated | found | a search |
 |---|---|---|
@@ -1413,7 +1414,7 @@ seconds of the 5.5 that a step has; it takes 22 ms now (`FirstPassDetectionLevel
 **What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
 a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
 
-**What stays as it was.** The quad seed, the scale recovery and the race run first where the header states a place and a scale, so a photo that solved before is solved as before. A caller's radius
+**What stays as it was.** The quad seed, the scale recovery and the race run first where the header states a place and a scale, so a photo that locks in the race's first go is solved as before. A caller's radius
 is a limit: nothing outside it is looked for or answered, by the quad seed and the race neither, whose answer farther from the hint than the radius is dropped. Of a circle of the sky only the patches
 about it are kept, never all round its declinations (a narrow field rented 600 to 800 MB for that), the whole sky is cut no smaller than 0.2 degrees, and a part of it no smaller than what 2.5 million
 patches hold. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
