@@ -296,17 +296,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     internal StarPatternFinder.Found? LastStarPattern { get; private set; }
 
     /// <summary>
-    /// The scale prior a solve falls back on when the quad recovery gave none: the ratio this light path solved at
-    /// before, or null when nothing is remembered. The remembered ratio is how wrong the light path's TYPED focal
-    /// length is, so only a solve from a stated scale reads it, and only such a one teaches it: a solve from what the
-    /// frame's stars said has its scale from them and is over before either.
-    /// </summary>
-    internal static QuadScaleRecovery.Recovery? RememberedScalePrior(SolveHintCache.Hint? remembered)
-        => remembered is { } hint
-            ? new QuadScaleRecovery.Recovery(hint.ScaleRatio, Candidates: 0, RelativeSpread: 0f)
-            : null;
-
-    /// <summary>
     /// Test seam: what the quad seed did on the most recent solve (the top-level pass; a relocation
     /// retry's own quad seed is not reported). Like <see cref="LastParityRace"/>, its effect is the
     /// parity race STARTING where the frame is rather than where the header says, which the emitted
@@ -584,7 +573,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             // solving; the CLI's `solve` subcommand initialises in the same fashion.
             _logger.LogWarning("CatalogPlateSolver: only {Count} catalog stars in search region (need {Min}); did you forget to InitDBAsync the celestial object DB?",
                 catalogCoords.Count, MinStarsForMatch);
-            return Result(empty);
+            // Or the hint points at a poor patch of the sky and the frame is somewhere else.
+            return await SolveWhereTheStarsSayAsync(dim, origin, detected: null) ?? Result(empty);
         }
 
         // Bin heavily oversampled frames before star detection: FindStarsAsync's per-pass cost scales
@@ -784,11 +774,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // real frames, and it declines through the same starved projection that makes the seed hard.
         //
         // The remembered RATIO is how wrong this light path's typed focal length is. A scale that the frame's stars
-        // gave has no typed focal length behind it: a solve from there never comes this far.
+        // gave has no typed focal length behind it, and a solve from there is over before it comes here (#2279).
         var cachedHint = _hints.TryGet(image.ImageMeta);
-        if (scalePrior is null && RememberedScalePrior(cachedHint) is { } remembered && cachedHint is { } cached)
+        if (scalePrior is null && cachedHint is { } cached)
         {
-            scalePrior = remembered;
+            scalePrior = new QuadScaleRecovery.Recovery(cached.ScaleRatio, Candidates: 0, RelativeSpread: 0f);
             _logger.LogDebug("CatalogPlateSolver: no quad recovery, using the scale this light path solved at before -- ratio {Ratio:F5} (implied {Implied:F4}\"/px against the header's {Header:F4})",
                 cached.ScaleRatio, dim.PixelScale / cached.ScaleRatio, dim.PixelScale);
         }
@@ -1005,10 +995,14 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
                 return null;
             }
 
-            LastOriginSource = OriginSource.StarPatterns;
             var fromThere = await SolveFromOriginAsync(image, new ImageDim(found.ScaleArcsec, image.Width, image.Height), range, new WCS(found.RaHours, found.DecDeg), searchRadius: null,
                 given: found, cancellationToken);
-            return fromThere.Solution is null ? null : fromThere;
+            if (fromThere.Solution is null)
+            {
+                return null;
+            }
+            LastOriginSource = OriginSource.StarPatterns;
+            return fromThere;
         }
     }
 

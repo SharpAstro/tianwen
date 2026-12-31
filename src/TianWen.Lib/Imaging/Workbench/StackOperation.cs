@@ -187,9 +187,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// arithmetic that a graphics card repeats to the bit (<see cref="DrizzleMath"/>), so last digits are others, and a contribution that lies on the very line between left out and kept, one in a
     /// hundred million, can fall to its other side. Version 14 (2026-12-30): a light that its brightest stars did not place is tried again with more of them, and stacked where it shares a third
     /// of its picture with the reference (<see cref="FrameRegistration.MoreQuadStars"/>). Version 15 (2026-12-30): a flat that was shot at another f-number than the lights counts as months further
-    /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them.</remarks>
+    /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them. Version 16 (2026-12-31): lights that do not say where they point, or say it wrong, are placed on the sky by their
+    /// stars alone (<see cref="Astrometry.PlateSolve.StarPatternFinder"/>), so their master has a plate solution, and a mosaic of them is laid on the sky and not flat.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 15, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 16, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

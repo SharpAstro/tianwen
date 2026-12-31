@@ -476,7 +476,9 @@ internal static class StarPatternFinder
             {
                 return default;
             }
-            var (middle, along) = (Vector3.Normalize(from + to), way / chord);
+            var middle = Vector3.Normalize(from + to);
+            // The two directions are as long as each other to seven digits only, and on a short way that tilts it: by 4 arc seconds on one of a tenth of a degree, which is many pixels of a long telescope.
+            var along = Vector3.Normalize(way - (Vector3.Dot(way, middle) * middle));
             return new Ruler(middle, along, Vector3.Cross(middle, along), chord / MathF.Sqrt(1f - (chord * chord / 4f)));
         }
 

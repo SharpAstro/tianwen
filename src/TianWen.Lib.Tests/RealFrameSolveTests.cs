@@ -98,90 +98,118 @@ public class RealFrameSolveTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The same frame with no scale stated anywhere still solves (#2249): told only where it points, the solver asks
-    /// the stars for the scale (<see cref="ScaleLadder"/>) and solves from what they say. Before, it refused such a
-    /// frame without detecting a star, and only an external solver could take it.
+    /// The same photo solves whatever its header says of where it points and at what scale: with neither stated, with only one of them, and with a wrong one. Its stars alone say how it lies
+    /// (<see cref="StarPatternFinder"/>). Before, a photo that states no place was refused without a look at it, and one whose place was off by more than about a frame had no solution.
     /// </summary>
     /// <remarks>
-    /// The three assertions are one claim each: it solves; the scale it lands on is the frame's (the solve with the
-    /// header's scale gives the figure it is held to); and the scale came from the ladder, which is what fails if the
-    /// frame is ever given a scale by another route and the ladder is no longer what is under test.
+    /// Each solution is held to that of the same photo with its own header, by a solver of its own: a solver remembers what a light path answered, and this photo names its telescope and camera, so with
+    /// one for all of them the later solves would have the first one's answers.
     /// </remarks>
     [Fact(Timeout = 600_000)]
-    public async Task TheRealFrameSolvesWithNoScaleStatedAnywhere()
+    public async Task TheRealFrameSolvesWhateverItsHeaderSays()
     {
         var ct = TestContext.Current.CancellationToken;
-        var image = await SharedTestData.ExtractGZippedFitsImageAsync(FixtureName, isReadOnly: false, cancellationToken: ct);
-        var stated = image.GetImageDim();
-        Assert.NotNull(stated);
+        var (image, silent, stated, pointed) = await WithoutAScaleAsync(ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var truth = await _AssertSolves(new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance), image, stated, pointed, ct);
 
-        // The same pixels under a header that names no focal length: nothing derives a scale from it.
+        // As far off as from one side of the sky to somewhere else entirely.
+        var elsewhere = new Astrometry.WCS((pointed.CenterRA + 5.0) % 24.0, pointed.CenterDec + 40.0);
+        foreach (var (says, origin, scale) in ((string, Astrometry.WCS?, double?)[])
+        [
+            ("neither a place nor a scale", null, null), ("no place", null, 1.0), ("no scale", pointed, null),
+            ("a wrong place", elsewhere, 1.0), ("a wrong place and no scale", elsewhere, null), ("a wrong place and a wrong scale", elsewhere, 1.6),
+        ])
+        {
+            var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
+            var sw = Stopwatch.StartNew();
+            var result = await solver.SolveImageAsync(silent, scale is { } times ? new ImageDim(stated.PixelScale * times, silent.Width, silent.Height) : null, searchOrigin: origin, cancellationToken: ct);
+            output.WriteLine($"{says}: {(result.Solution is { } s ? $"({s.CenterRA:F5}h, {s.CenterDec:F4}) at {s.PixelScaleArcsec:F4} arcsec/px by {result.MatchedStars} stars" : "NO SOLUTION")} in {sw.ElapsedMilliseconds} ms");
+
+            var solution = result.Solution.ShouldNotBeNull($"the header states {says}");
+            (Astrometry.CoordinateUtils.AngularSeparationDeg(solution.CenterRA, solution.CenterDec, truth.CenterRA, truth.CenterDec) * 3600.0 / truth.PixelScaleArcsec).ShouldBeLessThan(0.5, says);
+            (solution.PixelScaleArcsec / truth.PixelScaleArcsec).ShouldBe(1.0, 0.0002, says);
+            solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns, says);
+        }
+
+        image.Release();
+    }
+
+    /// <summary>A caller's radius says that the frame lies within it: whatever the stars would say of a place outside, it is not an answer to that question.</summary>
+    [Fact(Timeout = 600_000)]
+    public async Task NothingIsAnsweredOutsideTheCallersRadius()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (image, _, stated, pointed) = await WithoutAScaleAsync(ct);
+        var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), NullLogger<CatalogPlateSolver>.Instance);
+        var tenDegreesOff = new Astrometry.WCS(pointed.CenterRA, pointed.CenterDec + 10.0);
+
+        (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct)).Solution.ShouldBeNull();
+        solver.LastStarPattern.ShouldBeNull();
+        var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
+        within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
+
+        image.Release();
+    }
+
+    /// <summary>
+    /// What a light path remembers is how wrong its TYPED focal length is. A solve whose scale the stars gave has none behind it: it does not take the remembered error for its own, and it teaches nothing,
+    /// for its ratio of about one would be read by the next frame that does carry a focal length as that frame's error (#2279).
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task ASolveByTheStarsAloneNeitherReadsNorTeachesWhatALightPathRemembers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (image, silent, stated, pointed) = await WithoutAScaleAsync(ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
+
+        var taught = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
+        taught.Hints.Store(silent.ImageMeta, scaleRatio: 1.0375f, winnerIsStd: true);
+        (await taught.SolveImageAsync(silent, searchOrigin: pointed, cancellationToken: ct)).Solution.ShouldNotBeNull().PixelScaleArcsec.ShouldBe(stated.PixelScale, stated.PixelScale * 0.01);
+        taught.Hints.TryGet(silent.ImageMeta).ShouldNotBeNull().ScaleRatio.ShouldBe(1.0375f);
+
+        var fresh = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
+        (await fresh.SolveImageAsync(silent, searchOrigin: pointed, cancellationToken: ct)).Solution.ShouldNotBeNull();
+        fresh.Hints.Count.ShouldBe(0);
+        (await fresh.SolveImageAsync(image, stated, searchOrigin: pointed, cancellationToken: ct)).Solution.ShouldNotBeNull();
+        fresh.Hints.Count.ShouldBe(1, "premise: a solve from a stated scale is what teaches the light path");
+
+        image.Release();
+    }
+
+    /// <summary>The photo, the same pixels under a header that names no focal length, so that nothing derives a scale from it, and what the photo's own header says of its scale and its place.</summary>
+    private static async Task<(Image Photo, Image Silent, ImageDim Stated, Astrometry.WCS Pointed)> WithoutAScaleAsync(System.Threading.CancellationToken ct)
+    {
+        var image = await SharedTestData.ExtractGZippedFitsImageAsync(FixtureName, isReadOnly: false, cancellationToken: ct);
         var planes = new float[image.ChannelCount][,];
         for (var c = 0; c < planes.Length; c++)
         {
             planes[c] = image.GetChannelArray(c);
         }
 
-        var unscaled = new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal,
-            image.ImageMeta with { FocalLength = -1 }, image.SamplesAreUnitReferred);
-        var hint = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);
-        Assert.Null(unscaled.GetImageDim(hint));
-
-        var db = await SharedCatalogDB.InitAsync(ct);
-        // The figure the no-scale solve is held to comes from a solver of its own: a solver remembers what a light
-        // path answered (its parity, its scale ratio), and this fixture names its telescope and camera, so one solver
-        // for both would hand the second solve the first one's answers and the no-scale solve would not be a cold one.
-        var withScale = await _AssertSolves(new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance), image, stated.Value, hint, ct);
-
-        var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
-        var sw = Stopwatch.StartNew();
-        var result = await solver.SolveImageAsync(unscaled, imageDim: null, searchOrigin: hint, cancellationToken: ct);
-        sw.Stop();
-        output.WriteLine(result.Solution is { } s
-            ? $"no scale stated: SOLVED in {sw.ElapsedMilliseconds} ms at {s.PixelScaleArcsec:F4} arcsec/px (with the header's scale {withScale.PixelScaleArcsec:F4}); "
-                + $"ladder: {(solver.LastScaleLadder is { } l ? $"{l.ScaleArcsec:F4} at rung {l.RungsAsked}, {l.Candidates} candidates, confirmed by {l.ConfirmCandidates}" : "not asked")}"
-            : $"no scale stated: NO SOLUTION after {sw.ElapsedMilliseconds} ms");
-
-        Assert.NotNull(result.Solution);
-        Shouldly.ShouldBeTestExtensions.ShouldBeLessThan(
-            Math.Abs(result.Solution.Value.PixelScaleArcsec - withScale.PixelScaleArcsec) / withScale.PixelScaleArcsec, 0.001,
-            "told no scale, the solve must land on the scale the same frame solves at when told one");
-        Shouldly.ShouldBeTestExtensions.ShouldBeLessThan(
-            Math.Abs(result.Solution.Value.CenterDec - withScale.CenterDec), 0.01,
-            "and on the same field");
-        Assert.NotNull(solver.LastScaleLadder);
-        Shouldly.ShouldBeTestExtensions.ShouldBeLessThan(
-            Math.Abs(solver.LastScaleLadder.Value.ScaleArcsec - withScale.PixelScaleArcsec) / withScale.PixelScaleArcsec, 0.0025,
-            "the ladder's answer must be inside the window the seed gives a scale read off the stars");
-
-        // What a light path remembers is how wrong its TYPED focal length is. A solve whose scale the ladder supplied
-        // has none behind it, so it teaches the cache nothing: its ratio of about one, stored under this light path,
-        // would be read by the next frame that does carry a focal length as that frame's own error.
-        solver.Hints.Count.ShouldBe(0, "a solve whose scale came from the stars must not be remembered as a typed focal length's error");
-        var afterIt = await solver.SolveImageAsync(image, stated.Value, searchOrigin: hint, cancellationToken: ct);
-        Assert.NotNull(afterIt.Solution);
-        solver.Hints.Count.ShouldBe(1, "premise: a solve from a stated scale is what teaches the light path");
-
-        image.Release();
+        var silent = new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta with { FocalLength = -1 }, image.SamplesAreUnitReferred);
+        var pointed = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);
+        silent.GetImageDim(pointed).ShouldBeNull("premise: nothing in the header says how large the photo is drawn");
+        return (image, silent, image.GetImageDim().ShouldNotBeNull(), pointed);
     }
 
     /// <summary>
     /// A frame whose header points somewhere else entirely still solves. The Vela panel 10 crop
     /// carries its PARENT panel's pointing -- <c>OBJECT = HD 72800</c> is accurate to 0.4 arcmin, but
     /// the pixels are 93 arcmin from it, on a 2.17 deg field -- so the anchor pool the seed projects
-    /// from the hint lands 74% outside the frame and starves. Before the positional search this
-    /// returned no solution at ANY radius out to 12 deg and any scale from 0.5x to 2x; ASTAP solved
-    /// it in 0.7 s, which is what said the gap was ours.
+    /// from the hint lands 74% outside the frame and starves. Before the solver looked for a frame away
+    /// from its hint, this returned no solution at ANY radius out to 12 deg and any scale from 0.5x to 2x;
+    /// ASTAP solved it in 0.7 s, which is what said the gap was ours.
     /// </summary>
     /// <remarks>
     /// <para>The two assertions are deliberately opposed. "It solves" alone would pass on a solver that
     /// simply trusted the hint if the hint were ever fixed; "the answer is far from the hint" alone
     /// would pass on garbage. Together they say the solver went looking and came back with the right
     /// field -- and the second one is what fails if every relocation path is removed.</para>
-    /// <para>The third says WHICH path: the quad seed, ahead of the parity race, not the positional
-    /// search behind it. The search answered this frame in 48 ms; the seconds were the two parities
-    /// failing at the header's pointing before it ran, so a relocation that happens after them saves
-    /// nothing by construction (phase C3, attempt 1). A solve that still reaches the search here is
+    /// <para>The third says WHICH path: the quad seed, ahead of the parity race, not the search by the
+    /// stars alone behind it. A search there answered this frame in 48 ms; the seconds were the two
+    /// parities failing at the header's pointing before it ran, so a relocation that happens after them
+    /// saves nothing by construction (phase C3, attempt 1). A solve that still reaches the search here is
     /// correct and slow, and this is what says so.</para>
     /// </remarks>
     [Fact(Timeout = 600_000)]
@@ -223,7 +251,7 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         output.WriteLine($"quad seed {quadSeed.Inliers}/{quadSeed.RawPairs} moved the origin {60.0 * quadSeed.RelocationDeg:F1} arcmin, "
             + $"scale ratio {quadSeed.ScaleRatio:F5}, {(quadSeed.IsStd ? "standard" : "mirror")} parity; origin source {solver.LastOriginSource}");
         Shouldly.ShouldBeTestExtensions.ShouldBe(solver.LastOriginSource, CatalogPlateSolver.OriginSource.QuadSeed,
-            "the relocation must come from the quad seed AHEAD of the parity race; reaching the positional search means the race ran and failed at the hint first");
+            "the relocation must come from the quad seed AHEAD of the parity race; reaching the search by the stars alone means the race ran and failed at the hint first");
         Shouldly.ShouldBeTestExtensions.ShouldBeGreaterThan(60.0 * quadSeed.RelocationDeg, 60.0,
             "the seed must have moved the origin by the header error, not merely locked where the hint already was");
         Shouldly.ShouldBeTestExtensions.ShouldBe(quadSeed.IsStd, solver.LastParityRace.WinnerIsStd,
