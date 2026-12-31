@@ -22,6 +22,19 @@ internal static class PictureColoursOption
         DefaultValueFactory = static _ => PictureColours.Auto,
     };
 
+    /// <summary>
+    /// The stretch <c>image render --viewer</c> sets for <paramref name="colours"/>, which wins over what the file states.
+    /// <see cref="PictureColours.Measured"/> with no balance to show draws each colour by itself, as the headless render does; only a choice
+    /// left out keeps <paramref name="unchosen"/>.
+    /// </summary>
+    public static StretchMode ViewerStretch(PictureColours colours, bool hasBalance, StretchMode unchosen) => colours switch
+    {
+        PictureColours.Foraxx => StretchMode.Foraxx,
+        PictureColours.Separate => StretchMode.Unlinked,
+        PictureColours.Measured => hasBalance ? StretchMode.Linked : StretchMode.Unlinked,
+        _ => unchosen,
+    };
+
     /// <summary>What the balance holds to be white (<see cref="ColourWhite"/>); null where the line leaves it out.</summary>
     public static Option<ColourWhite?> White(string more) => new("--white")
     {

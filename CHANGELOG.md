@@ -213,7 +213,7 @@ viewer and the workbench alike. A master keeps the balance that is written in it
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
 measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is
-read against the colour that holds it, red for hydrogen and sulphur, green for oxygen III and blue for H-beta. Where the filter does not say which, the step asks.
+read against the colour that holds it, red for hydrogen and sulphur, green for oxygen III and blue for H-beta. The line is read out of a longer filter name too (`Antlia 3nm Ha`). Where the filter does not say which, the step asks.
 So a colour camera's stack through a two-line filter and one without it are a pair now. The help and the step say what the second picture has to be.
 
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of

@@ -451,6 +451,24 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     private static Image WithZeroPedestal(Image img) => img.WithZeroPedestal();
 
     /// <summary>
+    /// <paramref name="stats"/> carried into the coordinates the pixels are in after the background neutralisation
+    /// (<c>norm * bn + (1 - bn)</c>), so a stretch's black point lands where the shader sees the sky. Shared with
+    /// <see cref="ThumbnailRenderer"/>, which draws a calibrated master as this renderer does.
+    /// </summary>
+    internal static ChannelStretchStats[] PreNeutralised(ReadOnlySpan<ChannelStretchStats> stats, (float R, float G, float B)? backgroundNeutralization)
+    {
+        var (bgR, bgG, bgB) = backgroundNeutralization ?? (1f, 1f, 1f);
+        var adjusted = new ChannelStretchStats[stats.Length];
+        for (var c = 0; c < adjusted.Length; c++)
+        {
+            var s = stats[c];
+            var bn = c switch { 0 => bgR, 1 => bgG, 2 => bgB, _ => 1f };
+            adjusted[c] = new ChannelStretchStats(s.Pedestal, s.Median * bn + (1f - bn), s.Mad * MathF.Abs(bn));
+        }
+        return adjusted;
+    }
+
+    /// <summary>
     /// The post-stretch background of <paramref name="stats"/> under <paramref name="uniforms"/>, the level the finish's mask
     /// and the curve boost pivot on: its background region scanned as the solve scans it (zero pedestal), then carried through
     /// the stretch by <see cref="StretchUniforms.ComputePostStretchBackground"/>, the same call the viewer makes.
@@ -600,21 +618,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // ------------------------------------------------------------
         var channelCount = renderImage.ChannelCount;
         var baseStats = StretchSolver.CollectPerChannelStats(stats, channelCount);
-        var perChannelStats = new ChannelStretchStats[channelCount];
-        Span<float> bgPerCh = stackalloc float[3];
-        if (bgGains is { } gIn) { bgPerCh[0] = gIn.R; bgPerCh[1] = gIn.G; bgPerCh[2] = gIn.B; }
-        else { bgPerCh[0] = bgPerCh[1] = bgPerCh[2] = 1f; }
-        for (var c = 0; c < channelCount; c++)
-        {
-            var s = baseStats[c];
-            // Pre-adjust into post-bg-neut coordinate space so the
-            // shadow lands where the shader sees the pixel after
-            // norm = norm * bn + (1 - bn).
-            var bn = c < 3 ? bgPerCh[c] : 1f;
-            var adjMed = s.Median * bn + (1f - bn);
-            var adjMad = s.Mad * MathF.Abs(bn);
-            perChannelStats[c] = new ChannelStretchStats(s.Pedestal, adjMed, adjMad);
-        }
+        var perChannelStats = PreNeutralised(baseStats, bgGains);
         // LINKED for a photometric white balance, so the balance this method just went to the
         // trouble of measuring actually reaches the PNG. Unlinked auto-normalises each channel
         // against its own stats and therefore absorbs any per-channel gain: three very different
