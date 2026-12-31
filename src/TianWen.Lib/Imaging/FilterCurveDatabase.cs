@@ -125,12 +125,28 @@ public static class FilterCurveDatabase
         var builder = ImmutableArray.CreateBuilder<(double Bv, FilterCurve Sed)>(StarsByColour.Length);
         foreach (var (name, bv) in StarsByColour)
         {
-            if (TryGetSedByName(name, out var sed))
+            // Among those read so far: TryGetSedByName answers only once the load that runs this is done.
+            if (TryFindSed(name, out var sed))
             {
                 builder.Add((bv, sed));
             }
         }
         _sedsByBv = builder.ToImmutable();
+    }
+
+    private static bool TryFindSed(string name, out FilterCurve sed)
+    {
+        foreach (var s in _allSeds)
+        {
+            if (string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                sed = s;
+                return true;
+            }
+        }
+
+        sed = default;
+        return false;
     }
 
     private static void LoadResource(
@@ -747,17 +763,7 @@ public static class FilterCurveDatabase
     public static bool TryGetSedByName(string spectralType, [NotNullWhen(true)] out FilterCurve sed)
     {
         sed = default;
-        if (!IsLoaded || string.IsNullOrWhiteSpace(spectralType)) return false;
-        var needle = spectralType.ToUpperInvariant();
-        foreach (var s in _allSeds)
-        {
-            if (string.Equals(s.Name, needle, StringComparison.OrdinalIgnoreCase))
-            {
-                sed = s;
-                return true;
-            }
-        }
-        return false;
+        return IsLoaded && !string.IsNullOrWhiteSpace(spectralType) && TryFindSed(spectralType, out sed);
     }
 
     /// <summary>
