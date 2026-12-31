@@ -324,11 +324,11 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         palette.R.ShouldBe(r, 0.02f);
         palette.G.ShouldBe(g, 0.02f);
         palette.B.ShouldBe(b, 0.02f);
-        MathF.Abs(palette.G - separate.G).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour");
+        (palette.B - separate.B).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour, its blue is mostly the camera's green");
 
         async Task<(float R, float G, float B)> ThumbnailAsync(PictureColours colours)
         {
-            var drawn = await ThumbnailRenderer.RenderAsync(Nebula(Osc(LineSelective) with { Colours = colours }), 256, ct);
+            var drawn = await ThumbnailRenderer.RenderAsync(Nebula(Osc(LineSelective) with { Colours = colours }, red: 0.03f, green: 0.05f, blue: 0.01f), 256, ct);
             drawn.Width.ShouldBe(Size, "premise: it is drawn pixel for pixel");
             double red = 0, green = 0, blue = 0;
             const int from = (Size / 2) - 8, side = 16;
