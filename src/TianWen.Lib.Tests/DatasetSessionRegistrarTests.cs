@@ -616,7 +616,10 @@ namespace TianWen.Lib.Tests
             var ct = TestContext.Current.CancellationToken;
             var lightsDir = Path.Combine(_dir, "LIGHT");
             Directory.CreateDirectory(lightsDir);
-            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, 2 * Side, flipped ? Side : int.MaxValue, static f => f < Side ? (0, 0) : RgbBayerSyntheticFixture.Moved(f));
+            // Half of the subs lie on each other, and the rest by whole pixels round about, two for each place in the pattern: together they feed every cell in its middle, whichever is the reference. None
+            // lies more than 9 px from another, so that all of them reach every place that the drizzle is asked about: without one of two a cell would hang on the other.
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, 2 * Side, flipped ? Side : int.MaxValue,
+                static f => f < Side ? (0, 0) : ((2 * ((f * 3 % 5) - 2)) + (f & 1), (2 * ((f * 2 % 5) - 2)) + ((f >> 1) & 1)));
             var calibrator = await BuildDarkCalibratorAsync(ct);
             var session = new ImagingSession(lightsDir, "synth/rggb-half-moved", "SynthBayer", "SynthRgb", "", [.. ReadFrames(lightsDir, "light_*.fits")]);
 

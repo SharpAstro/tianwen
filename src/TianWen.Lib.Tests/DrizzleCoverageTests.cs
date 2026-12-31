@@ -42,18 +42,21 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
     public void ACellShowsWhereItsLightComesFrom(float[] moves, double squares)
         => Feed(moves.Chunk(2).Select(static move => Matrix3x2.CreateTranslation(move[0], move[1]))).OffMiddle.ShouldBe((float)Math.Sqrt(squares / 4), 1e-4f);
 
-    /// <summary>Not only how far a night is dithered counts, but how often: of 5 frames a third of the nights feeds the cells evenly enough to be drizzled unasked, and nearly all do of 20.</summary>
+    /// <summary>
+    /// Not only how far a night is dithered counts, but how often: of 5 frames a third of the nights feeds the cells evenly enough to be drizzled unasked, and nearly all do of 20. Frames that lie on
+    /// each other but for a twentieth of a pixel give half of their cells light from both sides alike, and next to none of it.
+    /// </summary>
     [Theory]
     [InlineData(5, 3f, 20, 45)]
     [InlineData(10, 3f, 68, 92)]
     [InlineData(20, 3f, 94, 100)]
-    [InlineData(20, 0.05f, 0, 40)]
+    [InlineData(20, 0.05f, 0, 0)]
     public void ANightNeedsFramesInManyPlaces(int frames, float dither, int least, int most)
     {
         var even = Enumerable.Range(0, 100).Count(night =>
         {
             var rng = new Random((1000 * frames) + night);
-            return Feed([.. Enumerable.Range(0, frames).Select(_ => Matrix3x2.CreateTranslation(100f + (dither * Gaussian(rng)), 50f + (dither * Gaussian(rng))))]).OffMiddle <= DrizzleStrategy.MostOffMiddle;
+            return !DrizzleStrategy.IsPoorlyFed(Feed([.. Enumerable.Range(0, frames).Select(_ => Matrix3x2.CreateTranslation(100f + (dither * Gaussian(rng)), 50f + (dither * Gaussian(rng))))]));
         });
         output.WriteLine($"{frames} frames dithered by {dither} px: {even} of 100 nights");
 

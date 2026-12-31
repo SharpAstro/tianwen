@@ -1738,7 +1738,7 @@ per rule and points here.
   the four cells. So of the photosites that reach a cell the best is taken away, and the others have to give it a tenth of one's light. That is worked out from the lights' places before any is added up, at 15 by 15
   places of the canvas. Until then the question was how many show the sky in one place, at most 0.4 of them, and it refused most small nights with ordinary dithers though every cell was well fed: of drawn nights of 5, 6, 8 and
   12 lights dithered by 3 px it let 25 to 56 % through, where this one lets 94, 99, 100 and 100 % through, and 0 to 7 % of those that only drift by up to a pixel. Those are demosaiced, with their known defects repaired
-  first, and the log says how many cells would have been thin. **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
+  first, and the log says what kept them from a drizzle and which demosaic they got (`[drizzle] not used`). **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
 - **A cell shows the place that its light comes from, not its middle** (`DrizzleFeed.OffMiddle`, at most 0.25 px, `DrizzleStrategy.MostOffMiddle`; 2027-01-01). Few lights, or lights in a few places, feed a cell from one side and
   its neighbour from another, each colour from other sides again: on a smooth sky nobody sees it, and at the edge of a star single pixels come out purple, green or red. Drawn stars, 2.4 to 3.9 px wide, put through a drizzle
   with the places of the lights of 29 nights of the archive (which the log of the October 2026 bake holds; no photo was opened), and with 5 to 30 lights of each: the error at a star, root mean square over the pixels

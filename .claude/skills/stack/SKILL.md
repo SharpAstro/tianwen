@@ -90,7 +90,7 @@ Every master also carries `SWCREATE = TianWen.Imaging.Stacking.Integrator` + `ST
 | `--inherit-wb <master.fits>` | Take the white balance from a donor master's `WBRED`/`WBGREEN`/`WBBLUE`. Required for a comet stack: its stars are trailed, so it cannot plate-solve and SPCC has nothing to work with. |
 | `--reference-frame <substr>` | Pin the reference to the first candidate whose path contains this substring. Prefer `--manifest`, which pins the reference along with the frame list and the transforms. |
 | `--no-plate-solve` | Skip plate-solving. Use for synthetic / non-celestial data, or when the catalog DB initialisation is the bottleneck. |
-| `--stack-debayer MHCHeld` (default since 2027-01-01) | The demosaic of colour lights that are not drizzled: it leaves the stars their colours, where `AHD` (the default before) washes out a quarter to four fifths of the differences between them (#2787). `VNG` makes a small star's red and blue wider. Unused where the lights are drizzled (no debayer step happens). |
+| `--stack-debayer MHCHeld` (default since 2027-01-01) | The demosaic of colour lights that are not drizzled: it leaves the stars their colours, where `AHD` (the default before) washes out a quarter to four fifths of the differences between them (#2787). `VNG` makes a small star's red and blue wider. Unused where the lights are drizzled (no debayer step happens); where the stack chose not to, its log says why (`[drizzle] not used`). |
 
 ## Long-running runs
 

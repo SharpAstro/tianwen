@@ -1298,6 +1298,20 @@ public sealed partial class StackingPipeline(
             RegisterLoop.SkipCause? skip = null;
             var matchedAgainst = mosaic is null ? "the reference" : "any panel of the mosaic";
             var frameMetrics = candidate.Metrics;
+            // A DERIVED plate has different pixels by construction, so it can only be matched by
+            // provenance. SRCDGST states it outright and is preferred; failing that, the exposure
+            // epoch is a join that costs nothing, because sxt preserves DATE-OBS and the manifest
+            // already records it. The uniqueness of those epochs is checked ONCE when the map is
+            // built -- a duplicated epoch would silently hand one frame another's transform, so
+            // the map is simply not offered in that case.
+            var entry = manifestByDigest is null ? null : ManifestEntryOf(
+                candidate.Frame,
+                lightDigests is not null && lightDigests.TryGetValue(candidate.Frame.Path, out var digest) ? digest : "");
+            // What the light's stars said, the reference's too, for a plate without them has none to ask: what a star remover leaves of a star passes for one, and is not one.
+            if (entry?.Starlight is [var red, var green, var blue])
+            {
+                starlight[candidate.Frame.Path] = new Vector3(red, green, blue);
+            }
             var inMosaic = mosaic?.Lights[number];
             if (inMosaic is { } laid)
             {
@@ -1328,24 +1342,10 @@ public sealed partial class StackingPipeline(
                 // matched is dropped here rather than registered on its own: the layers must agree on
                 // depth, and a frame the star layer rejected for bad stars is precisely the one that
                 // must not quietly contribute to the comet layer.
-                // A DERIVED plate has different pixels by construction, so it can only be matched by
-                // provenance. SRCDGST states it outright and is preferred; failing that, the exposure
-                // epoch is a join that costs nothing, because sxt preserves DATE-OBS and the manifest
-                // already records it. The uniqueness of those epochs is checked ONCE when the map is
-                // built -- a duplicated epoch would silently hand one frame another's transform, so
-                // the map is simply not offered in that case.
-                var entry = ManifestEntryOf(
-                    candidate.Frame,
-                    lightDigests is not null && lightDigests.TryGetValue(candidate.Frame.Path, out var digest) ? digest : "");
                 if (entry?.AsMatrix() is { } fromManifest)
                 {
                     transform = fromManifest;
                     manifestFates.Add((candidate.Frame, FrameFate.Matched, fromManifest));
-                    // What the light's stars said, for a plate without them has none to ask: what a star remover leaves of a star passes for one, and is not one.
-                    if (entry.Starlight is [var red, var green, var blue])
-                    {
-                        starlight[candidate.Frame.Path] = new Vector3(red, green, blue);
-                    }
                 }
                 else
                 {
@@ -2035,6 +2035,10 @@ public sealed partial class StackingPipeline(
             if (selection.Chosen.Kind == preferredStrategy && DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.FeedReason(selection.Chosen.Kind, probe) is { } poorlyFed)
             {
                 logger.LogWarning("  [drizzle] asked for, so it runs, but {Reason}", poorlyFed);
+            }
+            else if (preferredStrategy is null && cannot is not { Count: > 0 } && !DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.FeedReason(IntegrationStrategyKind.BayerDrizzle, probe) is { } whyNot)
+            {
+                logger.LogInformation("  [drizzle] not used: {Reason}. Every light is demosaiced by itself ({Demosaic})", whyNot, options.StackDebayerAlg.DisplayName);
             }
             if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
