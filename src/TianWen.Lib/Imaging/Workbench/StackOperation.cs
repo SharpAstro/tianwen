@@ -188,7 +188,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// hundred million, can fall to its other side. Version 14 (2026-12-30): a light that its brightest stars did not place is tried again with more of them, and stacked where it shares a third
     /// of its picture with the reference (<see cref="FrameRegistration.MoreQuadStars"/>). Version 15 (2026-12-30): a flat that was shot at another f-number than the lights counts as months further
     /// away (<see cref="Calibration.FocalRatio"/>), so another one may go onto them. Version 16 (2026-12-31): a frame's own sky is fitted in two steps a block (<see cref="RobustPlane"/>), which
-    /// moves it by about two thousandths of the frame's noise, and last digits with it. Version 17 (2026-12-31): past the place where some of the lights end the sky goes on as all of them together
+    /// moves it by about two thousandths of the frame's noise, and last digits with it.
+    /// Version 17 (2026-12-31): past the place where some of the lights end the sky goes on as all of them together
     /// would have it (<see cref="SharedSky"/>), where it stepped to that of those which are left. Version 18 (2026-12-31): a pixel beside a place without data takes its colour from those of its
     /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; every other pixel is as it was, to the bit.</remarks>
     public override OperationDescription Description { get; } = new(
