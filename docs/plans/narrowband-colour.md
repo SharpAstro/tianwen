@@ -1753,6 +1753,8 @@ and where it shows less than the curves say, what it shows counts, and the step 
 
 - It refuses, and says why, a picture without a measured balance, one of no colour camera, a filter whose curve is not known or that does
   not pass both, one that passes more than lines, and a picture whose lines are apart already (`LINESEP`).
+- It reads its input as a master, so the border no frame reached (exact zeros in a stack of ours or of Astro Pixel Processor) has no data
+  after it either. A share of the skies would come out of those zeros, and the next step would take the border for sky.
 - It asks for the camera's own three curves where the data has them, and nothing on top: a sensor's sensitivity is in them, and counted
   twice, as `BuildChannelThroughputs` does, it moves the white between the two lines by an eighth.
 - Oxygen's blue beside its green is the camera's own and stays; the palettes weigh the two, `(2 G + B) / 3`.
