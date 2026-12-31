@@ -174,7 +174,8 @@ public class SharedContrastStackingTests(ITestOutputHelper output)
         var apart = 0;
         for (var c = 0; c < one.ChannelCount; c++)
         {
-            var (a, b) = (one.GetChannelSpan(c), other.GetChannelSpan(c));
+            var a = one.GetChannelSpan(c);
+            var b = other.GetChannelSpan(c);
             for (var i = 0; i < a.Length; i++)
             {
                 apart += BitConverter.SingleToInt32Bits(a[i]) == BitConverter.SingleToInt32Bits(b[i]) || (float.IsNaN(a[i]) && float.IsNaN(b[i])) ? 0 : 1;

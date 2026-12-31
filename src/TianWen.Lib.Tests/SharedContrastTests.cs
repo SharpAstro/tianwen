@@ -238,7 +238,7 @@ public class SharedContrastTests(ITestOutputHelper output)
         var bySky = await StackAsync(frames, levelsLocalSky: false);
         var atOne = AtOneContrast(frames);
         var weighed = await StackAsync(atOne, levelsLocalSky: false);
-        var alike = await StackAsync([.. atOne.Select(static frame => frame with { Contrast = frame.Contrast is { } own ? own with { Counts = Vector3.One } : null })], levelsLocalSky: false);
+        var alike = await StackAsync([.. atOne.Select(static each => (each.Frame with { Contrast = each.Frame.Contrast is { } own ? own with { Counts = Vector3.One } : null }, each.Seen))], levelsLocalSky: false);
 
         // Over the contrast that the stack shows its nebula with, for a stack's scale is its own.
         var (was, now, without) = (NoiseOverContrast(bySky), NoiseOverContrast(weighed), NoiseOverContrast(alike));

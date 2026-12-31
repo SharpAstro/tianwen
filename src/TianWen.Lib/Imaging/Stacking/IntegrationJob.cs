@@ -79,8 +79,10 @@ public sealed record RawLightSource(
 /// <param name="CanvasWidth">Output canvas width. Filled in by the
 /// orchestrator from the same union-BB computation that drives
 /// <see cref="WarpedFrameAt"/>. Used by <see cref="TilePipelinedStrategy"/>
-/// to size its output buffer + tile grid; other strategies infer this
-/// from the warped frames they consume and may leave it as 0.</param>
+/// and the drizzles to size their output buffer + tile grid, and by every
+/// strategy to work out how many frames fit into memory at once
+/// (<see cref="FramesUnderWay"/>). Those that are given warped frames take
+/// the output's size from them, so 0 works there: one frame at a time.</param>
 /// <param name="CanvasHeight">See <see cref="CanvasWidth"/>.</param>
 public sealed record IntegrationJob(
     Func<int, CancellationToken, Task<Image>> WarpedFrameAt,
@@ -159,8 +161,9 @@ public sealed record IntegrationJob(
     internal NormalizationStats StatsOf(Image warped)
         => StatsRect.Width > 0 && StatsRect.Height > 0 ? Normalizer.ComputeStats(warped, StatsRect) : Normalizer.ComputeStats(warped);
 
-    /// <summary>How many of <see cref="WarpedFrameAt"/>'s frames are under way at once where <paramref name="freeBytes"/> are free.</summary>
-    internal int FramesUnderWay(long freeBytes) => FramesAtOnce ?? StackingPipeline.LightsAtOnce(CanvasWidth, CanvasHeight, Environment.ProcessorCount, freeBytes);
+    /// <summary>How many of <see cref="WarpedFrameAt"/>'s frames are under way at once where <paramref name="freeBytes"/> are free. One where the canvas is not stated, for nobody knows what a frame takes then.</summary>
+    internal int FramesUnderWay(long freeBytes)
+        => FramesAtOnce ?? (CanvasWidth > 0 && CanvasHeight > 0 ? StackingPipeline.LightsAtOnce(CanvasWidth, CanvasHeight, Environment.ProcessorCount, freeBytes) : 1);
 }
 
 /// <summary>
