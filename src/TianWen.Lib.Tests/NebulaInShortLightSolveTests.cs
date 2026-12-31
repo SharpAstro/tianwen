@@ -33,7 +33,9 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
     [InlineData(0.9, 2800, 2.8f, 2)]
     public async Task ANebulaInShortLightIsFoundByEveryStarThatItShows(double scaleArcsec, int size, float sigma, int binned)
     {
-        var (solver, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7, sigma);
+        var (_, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7, sigma);
+        var said = new RecordingLogger();
+        var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken), said);
         var outside = await SolveAsync(solver, frame, truth, scaleArcsec, within: 1.0);
         outside.Solution.ShouldBeNull("it lies three degrees off");
         outside.DetectedStars.ShouldBeInRange(6, 7, "premise: enough for a solve, and fewer than the eight that the search asks for");
@@ -44,6 +46,7 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
         var solution = result.Solution.ShouldNotBeNull();
         output.WriteLine($"{inside} stars of the catalogue in the photo, {result.DetectedStars} found, {result.MatchedStars} of them the catalogue's, at {solution.PixelScaleArcsec:F4} arcsec/px");
         solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns);
+        said.Messages.Count(message => message.Contains("FrameStarFinder found") && message.Contains($"({size / binned}x{size / binned})")).ShouldBe(2, "both solves look for every star in the picture as the solve reads it, at a quarter of the work where that is binned");
         result.MatchedStars.ShouldBeGreaterThan(inside / 2, "the solution stands on the faint stars too, and not on the few bright ones alone");
         foreach (var (x, y) in ((double, double)[])[(size / 2.0, size / 2.0), (0.1 * size, 0.1 * size), (0.9 * size, 0.1 * size), (0.1 * size, 0.9 * size), (0.9 * size, 0.9 * size)])
         {
