@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +11,15 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// One frame's sky as it was read on a <see cref="BlockGrid"/>, <c>[channel][block]</c>: its <paramref name="Level"/> in every block, held from the
 /// neighbours of one that says nothing, and the <paramref name="Noise"/> of one pixel there, NaN in a block that was not read.
 /// </summary>
-internal sealed record SkyReading(float[][] Level, float[][] Noise);
+internal sealed record SkyReading(float[][] Level, float[][] Noise)
+{
+    /// <summary>Whether the frame has pixels in a block, <c>[channel][block]</c>; null where it has them in all. One that it has none in holds a level from the blocks beside it, which says nothing of the sky there.</summary>
+    public bool[][]? Reaches { get; init; }
+
+    /// <summary><paramref name="level"/>, this one's or another that was made of it, with NaN in the blocks that the frame has no pixels in.</summary>
+    public float[][] WhereItReaches(float[][] level)
+        => Reaches is { } reaches ? [.. level.Select((channel, c) => (float[])[.. channel.Select((v, i) => reaches[c][i] ? v : float.NaN)])] : level;
+}
 
 /// <summary>
 /// The frames a stack leaves out in one place of the picture, because their sky stands as far off the others' there as the clip lets nothing stand: a

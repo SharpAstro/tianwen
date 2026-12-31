@@ -177,9 +177,10 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// next another group tipped that balance: the master got borders and mottles. On a night of the Orion Nebula it stood up to 10 noises of a pixel off what
     /// the night's clear frames say (99th percentile), the plain mean 1.8 and this one 1.1; on 125 frames of eta Carinae, 69 of them through cloud, 17, 6.9
     /// and 0.7.</para>
-    /// <para><b>Sets of frames that share under half of their blocks can leave an edge</b> where either ends. A frame's height over the shape is the middle one
-    /// of all the blocks it read. Where most of them are reached only by frames framed like it, the shape there came from those same frames, so the middle one
-    /// is the height the frame had already and no round moves it. It can happen on a union canvas with a night framed far off the others.</para>
+    /// <para><b>Where some of the frames end the sky goes on as it was</b> (<see cref="SharedSky"/>, 2026-12-31). Past that place the mean is one of fewer frames, and what they have of their own shows as a
+    /// step: after the meridian flip the camera sees the sky the other way round, so what a flat leaves of the lens's shading lies the other way round on it, and the mount seldom points where it did.</para>
+    /// <para><b>Sets of frames of which all have less than a quarter in common can leave an edge</b> where either ends: what so few blocks say of a frame is not followed. It can happen on a union canvas with a
+    /// night framed far off the others.</para>
     /// </remarks>
     public static float[][] LevelOf(IReadOnlyList<float[][]> readings, BlockGrid grid)
     {
@@ -187,7 +188,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         for (var c = 0; c < level.Length; c++)
         {
             var channel = c;
-            level[c] = LevelOfChannel([.. readings.Select(frame => frame[channel])], grid.Blocks);
+            level[c] = LevelOfChannel([.. readings.Select(frame => frame[channel])], grid);
             grid.Hold(level[c]);
         }
         return level;
@@ -197,13 +198,15 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     /// How many times as far as in the better quarter of the frames a sky's shape may lie off the common one before the frame has less of a part, and from where on it has none. Nearly every frame of a clear
     /// night has the same one that way: what the frames were levelled by holds a giant star's light too, which changes with the seeing, and a mean that left the frames of poor seeing out would take some of it.
     /// </summary>
-    private const double BetterPart = 0.25, AllOfIt = 3.0, NoneOfIt = 6.0;
+    internal const double BetterPart = 0.25;
+    private const double AllOfIt = 3.0, NoneOfIt = 6.0;
 
     /// <summary>How often the weights are taken from the shape and the shape from them. On a night through cloud the last time moves it by a thousandth of a pixel's noise.</summary>
     private const int Rounds = 6;
 
-    private static float[] LevelOfChannel(float[][] frames, int blocks)
+    private static float[] LevelOfChannel(float[][] frames, BlockGrid grid)
     {
+        var blocks = grid.Blocks;
         var shape = new float[blocks];
         var height = HeightsOver(shape, frames);
         // The middle one of the shapes to begin with, so that no cloud has a part in the first one.
@@ -238,6 +241,8 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
             }
         }
 
+        SharedSky.GoOnWhereFramesEnd(shape, frames, height, weight, usual, grid);
+
         // Of the frames that have a part: the others are there for the shape of a block nothing else reached.
         float[] taken = [.. height.Where((_, f) => weight[f] > Least)];
         var at = StatisticsHelper.BiweightMean(FiniteOf(taken), new float[taken.Length]);
@@ -248,7 +253,7 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
         return shape;
     }
 
-    private static Span<float> FiniteOf(float[] values)
+    internal static Span<float> FiniteOf(float[] values)
     {
         var finite = new float[values.Length];
         return finite.AsSpan(0, StatisticsHelper.CompactFinite(values, finite));
@@ -314,9 +319,10 @@ internal sealed class BlockSurface(float[][] values, BlockGrid grid)
     }
 
     // The weight of a frame that has no part. Never quite none, or a block that only such frames reached would have no level.
-    private const double Least = 1e-6;
+    internal const double Least = 1e-6;
 
-    private static double WeightOf(double distance, double ordinary)
+    /// <summary>What a frame counts whose shape lies <paramref name="distance"/> off the common one, <paramref name="ordinary"/> being what the better quarter of them does.</summary>
+    internal static double WeightOf(double distance, double ordinary)
     {
         if (double.IsNaN(distance))
         {
