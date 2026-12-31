@@ -789,6 +789,14 @@ Its help asks for the leak between the lines to be taken out first (phase 3), wh
 (phase 3 for two lines), the normalization (technique F's curves and technique B's linear gains, both tried on real nights), then the
 palettes of I and J beside Foraxx, chosen by preview in the workbench.
 
+**The leak can be taken off by the camera's curves** (measured 2026-12-31 on 13 drizzled stacks of open nights through the 3 nm
+L-Ultimate, two cameras). What pure hydrogen shows in green and blue beside red follows from the curves (0.19 and 0.06) and from how
+strongly the stack holds each colour, which its measured balance says. In every stack the nebula's least green and least blue, the lower
+edge of 40,000 blocks of 12 by 12 pixels set against red, lie above that: green at 1.22 times it in the Helix and 1.41 to 2.8 times
+elsewhere, blue at 1.05 in Orion and 1.07 to 1.16 in the Running Chicken, the Helix and the Lagoon, where hardly any oxygen is left. So what is
+taken off is never more than is there. Of the 7 demosaiced stacks three went below it, down to 0.63 in blue: their balance is the wrong one
+(#2787, ADR-14), so the step needs that repaired first or has to say so.
+
 ## Candidates raised 2026-08-28, not yet researched
 
 Flagged in conversation while diagnosing the wrong SPCC white balance on a real L-Ultimate/OSC
