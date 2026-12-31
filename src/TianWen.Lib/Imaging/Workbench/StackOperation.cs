@@ -192,9 +192,12 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// Version 17 (2026-12-31): lights that do not say where they point, or say it wrong, are placed on the sky by their
     /// stars alone (<see cref="Astrometry.PlateSolve.StarPatternFinder"/>), so their master has a plate solution, and a mosaic of them is laid on the sky and not flat.
     /// Version 18 (2026-12-31): past the place where some of the lights end the sky goes on as all of them together
-    /// would have it (<see cref="SharedSky"/>), where it stepped to that of those which are left.</remarks>
+    /// would have it (<see cref="SharedSky"/>), where it stepped to that of those which are left.
+    /// Version 19 (2026-12-31): a pixel beside a place without data takes its colour from those of its
+    /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it. A sum in the demosaic is rounded differently too, so anywhere a near tie
+    /// between its two directions can fall the other way.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 18, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 19, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

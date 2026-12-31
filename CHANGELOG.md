@@ -158,6 +158,11 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
+**A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
+itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
+The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
+different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
 processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
 seconds of it instead of 2.0 to 2.3, and to find its place on the sky 2.2 instead of 3.5. On an older computer a program ends at its start and says that the processor does not have
