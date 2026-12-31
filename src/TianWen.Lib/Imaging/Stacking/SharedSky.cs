@@ -22,7 +22,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// them look small counted most: of two photos before the meridian and two after it the sky past the edge lay half as far off again. All alike, a few giant stars whose light follows the seeing tilt everything.</para>
 /// <para><b>A frame without a part in the level goes on too.</b> Under a bright sky the shading stands far above the noise of a block, and of 12 photos before the meridian and 4 after it the 4 have no part; past the 12 there is
 /// no other to ask. Its slope is taken off if that takes most of what it lies off by, for a cloud's light is no slope, and followed outwards it would be anything. And it counts by how little it lies off then, so that beside
-/// the 4 a cloud says nothing.</para>
+/// the 4 a cloud says nothing. One that read none of the blocks that all of them read counts next to nothing beside any other, for nothing tells how far off it lies.</para>
 /// </remarks>
 internal static class SharedSky
 {
@@ -43,6 +43,9 @@ internal static class SharedSky
 
     /// <summary>What a frame without a part counts at the most: next to nothing beside one that has a part.</summary>
     private const double WithoutAPart = 1e-3;
+
+    /// <summary>What one of those counts that read none of what all of them read: less than any measured one, of which one that lies 100 times as far off as usual counts 1e-7, and more than nothing, for its own blocks keep a sky.</summary>
+    private const double Unmeasured = 1e-9;
 
     /// <summary>
     /// Gives <paramref name="sky"/>, the mean of the frames less their heights, in every block that some of those with a part did not read the value that it would have with all of them. A block that no frame read stays as it is.
@@ -82,7 +85,8 @@ internal static class SharedSky
             {
                 (slopes[f], rest) = (slope, less);
             }
-            counts[f] = WithoutAPart * (rest > ordinary ? ordinary / rest * (ordinary / rest) : 1.0);
+            // NaN where it read none of the shared blocks: how little it lies off is not known then, and nothing takes its height off the others'.
+            counts[f] = double.IsNaN(rest) ? Unmeasured : WithoutAPart * (rest > ordinary ? ordinary / rest * (ordinary / rest) : 1.0);
         });
 
         // For every block that not all of them read the nearest that they did, and for each of those what lies about it.
