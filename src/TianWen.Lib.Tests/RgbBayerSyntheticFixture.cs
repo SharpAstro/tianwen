@@ -166,6 +166,8 @@ internal static class RgbBayerSyntheticFixture
                 CCDTemperature = -5f,
                 SensorType = SensorType.RGGB,    // drives both debayer + drizzle paths
                 ObjectName = "SynthRgb",
+                TargetRA = double.NaN,           // these stars are no part of the sky; left out, it would say 0 h and 0 degrees
+                TargetDec = double.NaN,
                 Gain = 100,
                 Offset = 25,
             };

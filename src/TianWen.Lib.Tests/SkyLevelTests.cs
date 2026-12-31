@@ -150,6 +150,37 @@ public class SkyLevelTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// A photo without a part that read nothing of what all photos read, as one in cloud that is framed off it, says nothing beside one that is known to lie far off, and yet gives a sky to what it alone reaches.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.001f)]
+    [InlineData(0f)]
+    public void APhotoThatReadNothingOfWhatAllReadSaysNothingBesideAnother(float apart)
+    {
+        // Four with a part read the left two thirds, so much over and under the sky in turn: the less, the farther off the others lie beside them. Past there only the two without one reach: the first lies far off where all look, the second read none of it.
+        const int Shared = 2 * Columns / 3, Alone = Columns - 1;
+        static float[] FrameOf(Func<int, int, float> value) => [.. Enumerable.Range(0, Grid.Blocks).Select(i => value(i % Columns, i / Columns))];
+        static float InTurn(int column, int row) => (column + row) % 2 == 0 ? 1f : -1f;
+
+        float[][] frames =
+        [
+            .. Enumerable.Range(0, 4).Select(f => FrameOf((column, row) => column < Shared ? (f % 2 == 0 ? apart : -apart) * InTurn(column, row) : float.NaN)),
+            FrameOf((column, row) => column < Shared ? 30f * InTurn(column, row) : column < Alone ? 7f : float.NaN),
+            FrameOf((column, _) => column >= Shared ? 500f : float.NaN),
+        ];
+        var sky = new float[Grid.Blocks];
+        double[] weight = [1.0, 1.0, 1.0, 1.0, BlockSurface.Least, BlockSurface.Least];
+
+        SharedSky.GoOnWhereFramesEnd(sky, frames, new float[frames.Length], weight, [.. Enumerable.Repeat(1f, Grid.Blocks)], Grid);
+
+        var (both, alone) = (sky.Where(static (_, i) => i % Columns is >= Shared and < Alone).ToArray(), sky.Where(static (_, i) => i % Columns >= Alone).ToArray());
+        output.WriteLine($"where both reach: {both.Min():F2} to {both.Max():F2}, where the second alone does: {alone.Min():F2} to {alone.Max():F2}");
+        both.ShouldAllBe(v => Math.Abs(v - 7f) < 1f);
+        alone.ShouldAllBe(v => Math.Abs(v - 500f) < 1f);
+    }
+
+    /// <summary>
     /// A strip that all photos share tells little of how one lies far off it, and what is wrong there grows with the distance. So a slope is followed a little way and held: the level never lies further off what the photos
     /// say that reach a place than the two lots lie apart within the strip. Where hardly anything is shared none is followed at all, and the level is what those photos say.
     /// </summary>

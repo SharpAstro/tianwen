@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Guider;
@@ -100,6 +101,36 @@ namespace TianWen.Lib.Tests
 
             result.Success.ShouldBeFalse();
             result.FailureReason.ShouldNotBeNull().ShouldContain("Save Images");
+        }
+
+        /// <summary>
+        /// A short exposure is solved near the mount's word alone, so that a rung of the ramp that shows too little yet is over in the time that it has. From a second on there is time for the whole
+        /// sky, and with no mount to give its word there is nothing to look near to.
+        /// </summary>
+        [Theory]
+        [InlineData(100, true, CaptureResult.MountWordRadiusDeg)]
+        [InlineData(999, true, CaptureResult.MountWordRadiusDeg)]
+        [InlineData(1000, true, null)]
+        [InlineData(5000, true, null)]
+        [InlineData(100, false, null)]
+        public async Task CaptureAndSolveAsync_LooksNearTheMountsWordAloneForAShortExposure(int milliseconds, bool mountSpeaks, double? radius)
+        {
+            var template = WriteGuideFrameTemplate(width: 32, height: 24);
+            try
+            {
+                var source = new GuiderCaptureSource(GuiderSaving(template), "Test Guider", FocalLengthMm, ApertureMm, PixelSizeMicrons, Substitute.For<IExternal>(), NullLogger.Instance,
+                    mountSpeaks ? static _ => ValueTask.FromResult<(double RaHours, double DecDeg)?>((3.5, -88.0)) : null);
+                var solver = Substitute.For<IPlateSolver>();
+
+                await source.CaptureAndSolveAsync(TimeSpan.FromMilliseconds(milliseconds), solver, TestContext.Current.CancellationToken);
+
+                await solver.Received(1).SolveFileAsync(Arg.Any<string>(), Arg.Any<ImageDim?>(), Arg.Any<float>(),
+                    mountSpeaks ? new WCS(3.5, -88.0) : null, radius, Arg.Any<CancellationToken>());
+            }
+            finally
+            {
+                File.Delete(template);
+            }
         }
 
         /// <summary>
