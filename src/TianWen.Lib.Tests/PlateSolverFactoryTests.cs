@@ -79,6 +79,26 @@ public class PlateSolverFactoryTests
         (solver.TimesAsked, solver.Pictures).ShouldBe((1, 4));
     }
 
+    /// <summary>A budget shorter than a program's start must not have it started again by every picture.</summary>
+    [Fact(Timeout = 10_000)]
+    public async Task WhereACallerStopsWaitingForAnAnswerTheNextOneTakesItUp()
+    {
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (best, slow) = (new Solver("best", 0.9f) { Solves = false }, new Solver("slow", 0.5f) { Answer = answer.Task });
+        var factory = Of(best, slow);
+        using var budget = new CancellationTokenSource();
+
+        var first = factory.SolveFileAsync("a.fits", cancellationToken: budget.Token);
+        await budget.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => first);
+
+        var second = factory.SolveFileAsync("a.fits", cancellationToken: TestContext.Current.CancellationToken);
+        answer.SetResult(true);
+
+        (await second).Solution.ShouldNotBeNull();
+        (slow.TimesAsked, slow.Pictures).ShouldBe((1, 1));
+    }
+
     private static PlateSolverFactory Of(params IPlateSolver[] solvers) => new(solvers, NullLogger<PlateSolverFactory>.Instance);
 
     private sealed class Solver(string name, float priority, List<string>? order = null) : IPlateSolver

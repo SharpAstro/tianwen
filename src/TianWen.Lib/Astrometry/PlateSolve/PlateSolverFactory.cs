@@ -27,6 +27,9 @@ internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILog
 
     private Answers _answers = Answers.None;
 
+    /// <summary>The question to the next of <see cref="_solvers"/> while it has no answer. Only who holds <see cref="_initSem"/> reads or writes it.</summary>
+    private Task<bool>? _asking;
+
     /// <param name="There">The solvers that are there, the best first.</param>
     /// <param name="Asked">How many of <see cref="_solvers"/> were asked, from the best on.</param>
     private sealed record Answers(ImmutableArray<IPlateSolver> There, int Asked)
@@ -57,7 +60,21 @@ internal sealed class PlateSolverFactory(IEnumerable<IPlateSolver> solvers, ILog
         while (place >= answers.There.Length && answers.Asked < _solvers.Length)
         {
             var solver = _solvers[answers.Asked];
-            var isThere = await solver.CheckSupportAsync(cancellationToken).ConfigureAwait(false);
+            // The question is not asked under the caller's token. A caller's budget can be shorter than the start of a program (a rung of polar alignment has seconds, a WSL
+            // that hangs takes ProbeTimeout to be given up), and a question cut short leaves no answer, so every call would ask anew and wait out its budget again. The
+            // caller only stops waiting; the question ends by itself, and the next caller takes it up.
+            var asking = _asking ??= solver.CheckSupportAsync(CancellationToken.None).AsTask();
+            bool isThere;
+            try
+            {
+                isThere = await asking.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch when (asking.IsFaulted || asking.IsCanceled)
+            {
+                _asking = null;
+                throw;
+            }
+            _asking = null;
             answers = new Answers(isThere ? answers.There.Add(solver) : answers.There, answers.Asked + 1);
             Volatile.Write(ref _answers, answers);
         }

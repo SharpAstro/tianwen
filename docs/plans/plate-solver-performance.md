@@ -1629,3 +1629,6 @@ this document. Rules that bite:
 - **A solver is asked whether it is there only when its turn comes** (`PlateSolverFactory`, 2026-12-31), the best one first. The bounded probe still
   made the first solution of a program wait for the slowest answer. On the desktop, where astrometry.net is not installed at all, `wsl` answers so after 5 to 7 seconds
   where WSL is asleep and after 0.2 to 0.4 where it is awake: of the 8.5 seconds of a `tianwen solve` 7.0 went by before our own solver, which is always there, was given the picture.
+- **The factory's question outlives a caller that stops waiting** (the one exception to the rule above). It was asked under the solve call's own token, and a polar
+  alignment rung has 5.5 seconds where a hanging WSL is given up after `ProbeTimeout`: the rung cancelled the question, no answer was kept, and the next rung asked and
+  waited again. Now the question runs to its own end, the next caller takes it up, and its process is killed if the program ends first (`ProcessExit`).

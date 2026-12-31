@@ -58,8 +58,18 @@ public abstract class ExternalProcessPlateSolverBase(ITimeProvider timeProvider)
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
-            return await WaitForExitOrKillAsync(proc, ProbeTimeout, cancellationToken).ConfigureAwait(false)
-                && proc.ExitCode == 0;
+            // PlateSolverFactory lets this question run on when its caller stops waiting, so the program may end first: then nothing is left to end the wait, or what it waits for.
+            EventHandler atExit = (_, _) => BoundedProcess.KillTree(proc);
+            AppDomain.CurrentDomain.ProcessExit += atExit;
+            try
+            {
+                return await WaitForExitOrKillAsync(proc, ProbeTimeout, cancellationToken).ConfigureAwait(false)
+                    && proc.ExitCode == 0;
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.ProcessExit -= atExit;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
