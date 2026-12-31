@@ -506,7 +506,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData(0.65, "G")]   // yellow → G-type (G2V = Sun)
     [InlineData(0.90, "K")]   // orange → K-type (K0V = 0.83)
     [InlineData(1.40, "K")]   // orange-red → K-type (K4III)
-    [InlineData(1.60, "M")]   // red → M-type (M0III)
+    [InlineData(1.60, "K")]   // red → the last giant (K5III)
     private async Task TryGetSedByBv_RoughSpectralClass_CorrectClass(double bv, string expectedClass)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
@@ -559,8 +559,8 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData(1.00, "K0III")]
     [InlineData(1.16, "K2III")]
     [InlineData(1.30, "K3III")]
-    [InlineData(1.52, "M0III")]
-    [InlineData(1.90, "M0III")] // a B-V no longer tells the cooler giants apart
+    [InlineData(1.52, "K5III")]
+    [InlineData(1.90, "K5III")] // a B-V no longer tells the cooler giants apart
     public async Task ARedStarIsGivenAGiantsSpectrum(double bv, string expected)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
@@ -596,7 +596,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
             var bv = -0.3 + i * 0.1; // -0.3 to 1.7
             FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
             var klass = sed.Name[0];
-            // As B-V increases, spectral class should move O→B→A→F→G→K→M
+            // As B-V increases, spectral class should move O→B→A→F→G→K
             output.WriteLine($"  B-V={bv:F1} → {sed.Name}");
         }
     }

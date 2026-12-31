@@ -104,8 +104,9 @@ public static class FilterCurveDatabase
     /// of, dwarfs up to K0 and giants beyond. The colour is the one the spectrum itself shows, through Bessell's B and V and zero for an A0 dwarf.
     /// </summary>
     /// <remarks>
-    /// <para><b>An M0 giant is the last.</b> From K5 to M6 the B-V of a giant stays at 1.5 to 1.6 while its green falls to a third of its red, so
-    /// the colour of a redder star no longer says which it is, and reddened ones stand there too. The type most of them are close to serves for all.</para>
+    /// <para><b>A K5 giant is the last.</b> From there to M6 the B-V of a giant stays at 1.5 to 1.6 while its green falls to a third of its red, so
+    /// the colour of a redder star no longer says which it is, and reddened ones stand there too. Of K5, M0, M1 and M2 as the last one, K5 agrees
+    /// best with the other stars, in 30 stacks through a 3 nm filter with 47,788 stars (2026-12-31).</para>
     /// <para><b>The colour is not looked up by type any more</b> (until 2026-12-31). That table held the M giants 0.16 to 0.32 too blue, so an
     /// orange giant, the most common red star, was given an M giant's spectrum, with nearly twice the red through a 3 nm filter; and it read the
     /// name of the average galaxy's spectrum as an A star's, and gave it to some of those.</para>
@@ -115,7 +116,7 @@ public static class FilterCurveDatabase
         ("O5V", -0.40), ("B0V", -0.36), ("O9V", -0.35), ("B1V", -0.26), ("B3V", -0.22), ("B57V", -0.16), ("B8V", -0.12), ("B9V", -0.06),
         ("A0V", 0.00), ("A2V", 0.01), ("A3V", 0.07), ("A5V", 0.14), ("A7V", 0.19), ("F0V", 0.29), ("F2V", 0.38), ("F5V", 0.43), ("F6V", 0.50),
         ("F8V", 0.56), ("G0V", 0.58), ("G2V", 0.62), ("G5V", 0.69), ("G8V", 0.74), ("K0V", 0.83),
-        ("K0III", 0.99), ("K1III", 1.10), ("K2III", 1.19), ("K3III", 1.31), ("K4III", 1.41), ("K5III", 1.50), ("M0III", 1.54),
+        ("K0III", 0.99), ("K1III", 1.10), ("K2III", 1.19), ("K3III", 1.31), ("K4III", 1.41), ("K5III", 1.50),
     ];
 
     private static void IndexStarsByColour()

@@ -172,7 +172,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
         output.WriteLine($"sky {sky}, nebula {nebula}; with a black point sized by what is left of the noise the sky is {blind}");
         measured.Uniforms.Mode.ShouldBe(StretchMode.Linked, "premise: one stretch for all three");
-        blind.R.ShouldBe(0f, 1e-4f, "premise: this is a master that lost its red");
+        blind.R.ShouldBeLessThan(0.01f, "premise: this is a master that lost its red");
         sky.R.ShouldBeGreaterThan(0.05f, "red has a sky");
         nebula.R.ShouldBeGreaterThan(nebula.G + 0.03f, "and the nebula is red");
 
@@ -473,11 +473,23 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
                 starScreen: new ScreenedStars(plate, Beta: 10f, Saturation: 1f), ct: ct);
             var png = PngReader.Decode(await File.ReadAllBytesAsync(path, ct));
             var samples = png.ColorType == 6 ? 4 : 3;
-            var at = ((Size / 2 * png.Width) + (Size / 2)) * samples * 2;
-            return (Sample(0), Sample(1), Sample(2));
+            return (Mean(0), Mean(1), Mean(2));
 
-            // Sixteen bits a sample, the high byte first.
-            float Sample(int colour) => ((png.Pixels[at + (colour * 2)] << 8) | png.Pixels[at + (colour * 2) + 1]) / 65535f;
+            // Over 16 x 16 pixels in the middle, for the sky under the star has grain. Sixteen bits a sample, the high byte first.
+            float Mean(int colour)
+            {
+                var sum = 0L;
+                for (var y = (Size / 2) - 8; y < (Size / 2) + 8; y++)
+                {
+                    for (var x = (Size / 2) - 8; x < (Size / 2) + 8; x++)
+                    {
+                        var at = ((((y * png.Width) + x) * samples) + colour) * 2;
+                        sum += (png.Pixels[at] << 8) | png.Pixels[at + 1];
+                    }
+                }
+
+                return sum / (256f * 65535f);
+            }
         }
     }
 

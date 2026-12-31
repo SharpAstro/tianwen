@@ -1606,7 +1606,20 @@ their measured colours and whose nebula did not: "the SPCC doesn't flow back int
 A star shines through the filter's two windows as well as between them, so what the fit measures there is real: how strongly
 the camera sees each window, against stars of known colour.
 
-@@STARS@@
+**What it is worth, measured** (2026-12-31: 30 stacks of open nights through the 3 nm L-Ultimate, ten of them halves of flipped
+nights, 47,788 stars; three cameras).
+
+- **The stars of a stack agree.** Beside the fitted balance, stars between B-V 0.1 and 1.25 ask for 0.99 to 1.05 of its red, redder
+  ones for up to 1.13 and hot ones, below 0.1, for 0.90. In blue every kind is within 3 %. One star scatters by 18 % in red and by
+  8 % in blue, and a stack has 650 to 3,400 of them. It takes a red giant's spectrum for a red giant's colour: by the table used
+  until then the reddest stars asked for 2.3 times the red (`FilterCurveDatabase.StarsByColour`).
+- **Two cameras come together.** The Orion nebula's red beside its green was 36 % apart between an SV605CC and an ASI533MC Pro, and
+  1.3 % once each stack was balanced by its own stars; its blue 3 % and 4 %.
+- **Nights of one camera do not come closer.** Three stacks of the Rim nebula lay 0.5 to 9 % apart in red as the camera saw them, and
+  2 to 14 % balanced. So a balance is no finer than about a tenth to a seventh.
+- **A stack of few photos that were demosaiced gets a wrong one** (#2787). An interpolation loses more of a small star's red and blue
+  than of its green, and none of a nebula's, so its nebulae come out bluer than in a drizzled stack of the same nebula, by 15 to 38 %,
+  and redder, by 3 to 26 % (nine pairs).
 
 **What it is not.** It is a balance for the light of stars, not a calibrated ratio of two lines. A line sits at the peak of
 its window, and stars fill the whole of it. Of equally many photons in both lines, hydrogen's red comes out 0.83 of oxygen's
@@ -1636,8 +1649,10 @@ linear data both are a few hundredths, the weight is nearly their product, and g
 expression asks for stretched masters with equal backgrounds, and a stretch of each colour by itself gives exactly that.
 
 **Hydrogen and oxygen of a colour camera.** Red is the hydrogen. The oxygen line falls into green and blue alike, and two
-thirds of the photosites that see it are green, so `O = (2 G + B) / 3`. No unmixing (phase 3) comes before it: through a 3 nm
-filter red holds next to no oxygen and green next to no hydrogen.
+thirds of the photosites that see it are green, so `O = (2 G + B) / 3`. The two are not cleanly apart: by the curves of our own
+database a Sony camera's green sees 19 % as much of the hydrogen line as its red does, its blue 6 %, and its red 4 % as much of
+the oxygen line as its green. No filter changes that, for the leak is in the camera's own colours. So where a nebula is hydrogen
+alone the palette still finds a little oxygen. Taking the leak out first is phase 3 (#535), and belongs on the linear picture.
 
 **Consequence.**
 
