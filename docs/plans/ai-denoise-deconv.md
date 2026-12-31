@@ -789,7 +789,7 @@ Bayer drizzle when it can run (`SessionRegistrar.TryDrizzle`), a demosaic (VNG u
 says otherwise; AHD when the measurement below was taken) + sigma-clip otherwise. Two
 independent conditions: the stacker's own `DrizzleStrategy.Evaluate` (RGGB, enough matched frames for
 per-Bayer-position R/B coverage, 5 since 2027-01-01 and 60 before, frames that feed every cell from more than one
-photosite (`DrizzleCoverage`), flux+weight planes inside the RAM budget) **and a matched dark
+photosite and from near its middle (`DrizzleCoverage`), flux+weight planes inside the RAM budget) **and a matched dark
 master**, which is not the stacker's business. Both paths read the bad-pixel mask: a drizzle leaves a
 flagged photosite out of its deposit, and the demosaicing path repairs it in every sub before the
 demosaic (#453). The mask holds only what it flagged, though. Dark subtraction also removes the offset

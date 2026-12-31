@@ -271,7 +271,7 @@ worth touching.
 
 ## The AHD demosaic in tiles, and the Lanczos-3 warp many pixels at a time (2026-12-31)
 
-A stack that is not drizzled (a mono camera, colour photos that hardly moved or fewer than 5 of them, one layer of a comet) turns every colour photo into a picture by AHD and lays every photo on the
+A stack that is not drizzled (a mono camera, colour photos that hardly moved or fewer than 5 of them, one layer of a comet) turns every colour photo into a picture by AHD (since 2027-01-01 by held MHC unless AHD is asked for, `stacking.md` section Q) and lays every photo on the
 stack's grid by Lanczos-3. Both went one value at a time: the demosaic through seven planes of the frame's size that it filled one after another, the warp with twelve
 sines for each pixel of each plane. `AhdTiles` and `LanczosRow` take the same steps for as many pixels at once as the processor has lanes.
 

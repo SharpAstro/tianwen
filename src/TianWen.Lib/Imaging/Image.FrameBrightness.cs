@@ -64,7 +64,8 @@ public partial class Image
             return [];
         }
 
-        var (plane, width, height) = (GetChannelSpan(0), Width, Height);
+        var plane = GetChannelSpan(0);
+        var (width, height) = (Width, Height);
         var taken = Math.Min(candidates.Count, MostStarLights);
         var sizes = new float[taken];
         for (var i = 0; i < taken; i++)
@@ -139,7 +140,8 @@ public partial class Image
     /// <summary>The noise of each colour's photosites, from how far one stands off the next of its colour in the row: a nebula or a sky that slopes adds next to nothing to that, and what is hot is few.</summary>
     private Vector3 NoiseByColour(int[,] pattern)
     {
-        var (plane, width, height) = (GetChannelSpan(0), Width, Height);
+        var plane = GetChannelSpan(0);
+        var (width, height) = (Width, Height);
         var noise = Vector3.Zero;
         // Rows of two, evenly spread, so many that a place of the pattern gives half of the differences of green, and red's or blue's one place all of theirs.
         var pairs = Math.Max(1, height / 2);

@@ -159,10 +159,15 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
-**A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, wherever they were moved from one to the next; until now that took 60. Fewer were
+**A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, where they were moved enough from one to the next; until now that took 60. Fewer were
 turned into colour one by one first, which made red a fifth too weak and blue a tenth: of one night of Eta Carinae 33, 18, 12, 8 and 6 photos all come out with the same balance now. A satellite's trail in one of
-5 photos is gone, where it used to stay whole in a stack of up to 9. An empty sky has a little more grain in red and blue, about a fifth. Photos that hardly moved are still demosaiced, and the log says so.
-`--drizzle-min-frames 60` brings the old choice back. A workbench project stacks again once.
+5 photos is gone, where it used to stay whole in a stack of up to 9. An empty sky has a little more grain in red and blue, about a fifth. Photos that are too few for that or hardly moved, so that a
+pixel would get its red and blue from beside its own place, are still turned into colour one by one, and the log says why. But they keep their stars' colours now: that is done by MHC, held between the neighbours, and no longer
+by AHD, which washed out a quarter to four fifths of the differences between the stars. `--drizzle-min-frames 60 --stack-debayer AHD` brings the old choice back. A workbench project stacks again once.
+
+**The brightest part of a nebula has no grid of dots any more** (#2787). Each photo of a drizzled stack was scaled by how bright its sky was. When the sky got darker through the night the later photos went in with
+more contrast than the first ones, though their stars were as bright, and where neighbouring pixels get their light from different photos, as in the core of Orion on a night of three pointings, that showed. The photos are
+compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should.
 
 **A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.

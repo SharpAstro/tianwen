@@ -44,9 +44,9 @@ flowchart TD
     Group --> Reg[Register each light<br/>star-quad match vs reference]
     Reg --> Strat{Strategy auto-pick}
     Strat -->|RGGB, 5 frames or more that feed every cell| Driz[Bayer drizzle]
-    Strat -->|else| Ahd[AHD demosaic + sigma-clip reject]
+    Strat -->|else| Demo[held MHC demosaic + sigma-clip reject]
     Driz --> Post[MasterPostProcessor.WriteMasterAsync]
-    Ahd --> Post
+    Demo --> Post
     Post --> Yield[yield GroupResult<br/>master path, SPCC, elapsed]
     Yield -->|next group| Group
 ```
@@ -1058,7 +1058,7 @@ CLAUDE.md keeps one line per rule; this is the full text, with the measurements 
 
 `StackingPipeline.RunAsync` (CLI `tianwen stack`): scan DataRoot -> build bias/dark/flat masters -> per
 light group register (star-quad match) -> integrate (strategy auto-picked: Bayer drizzle on RGGB with
->= `DrizzleOptions.MinFrameCount` (5) frames that feed every cell, else AHD + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
+>= `DrizzleOptions.MinFrameCount` (5) frames that feed every cell, else held MHC + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
 (plate-solve, SPCC WB, FITS + autocrop + optional enhance + previews). Sibling of, but **completely
 separate from**, the Planetary stacker below. **Full flowcharts, the render model, the two opt-in
 display stages and the parity notes: `docs/architecture/stacking-render-pipeline.md`.**
@@ -1732,13 +1732,34 @@ per rule and points here.
   went from 4,506 with 768 to 762 with 744.
 - **Whether a night moved is asked of how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`, within 2 px, at the frame's middle, corners and sides), never of how far
   they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. The lights' own map of bad photosites asks it.
-- **A colour camera's lights are drizzled where hardly a cell would hang on one photosite** (`DrizzleCoverage.ThinShare`, at most one in a hundred, `DrizzleStrategy.MostThinlyCovered`; asked for by name they always
-  are; 2027-01-01, #2787). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
+- **A colour camera's lights are drizzled where hardly a cell would hang on one photosite** (`DrizzleCoverage.Of`, `DrizzleFeed.ThinShare`, at most one in a hundred, `DrizzleStrategy.MostThinlyCovered`; asked for by name they always
+  are; 2027-01-01, #2787) **and red and blue would come from at most a quarter of a pixel beside its middle** (the next point). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
   unequal parts of the lights. Of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
   the four cells. So of the photosites that reach a cell the best is taken away, and the others have to give it a tenth of one's light. That is worked out from the lights' places before any is added up, at 15 by 15
   places of the canvas. Until then the question was how many show the sky in one place, at most 0.4 of them, and it refused most small nights with ordinary dithers though every cell was well fed: of drawn nights of 5, 6, 8 and
   12 lights dithered by 3 px it let 25 to 56 % through, where this one lets 94, 99, 100 and 100 % through, and 0 to 7 % of those that only drift by up to a pixel. Those are demosaiced, with their known defects repaired
   first, and the log says how many cells would have been thin. **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
+- **A cell shows the place that its light comes from, not its middle** (`DrizzleFeed.OffMiddle`, at most 0.25 px, `DrizzleStrategy.MostOffMiddle`; 2027-01-01). Few lights, or lights in a few places, feed a cell from one side and
+  its neighbour from another, each colour from other sides again: on a smooth sky nobody sees it, and at the edge of a star single pixels come out purple, green or red. Drawn stars, 2.4 to 3.9 px wide, put through a drizzle
+  with the places of the lights of 29 nights of the archive (which the log of the October 2026 bake holds; no photo was opened), and with 5 to 30 lights of each: the error at a star, root mean square over the pixels
+  round it, was 13 % of its peak for each pixel that the cells' light came from beside their middles, whatever the night, the number of lights and the width of the stars. Held MHC was off by 2 % there wherever the lights lay, and by up to 11 % in the
+  light of the whole star, green most, where a drizzle keeps that to a tenth of a percent. To the eye a drizzle's stars are as they should be up to 0.25 px, and have single pixels of another colour from 0.3 on. So the
+  question is asked of the root mean square over the cells, by the same places as the one before. Of the archive's 68 nights of 5 lights and more 61 lie at 0.22 px or less and seven at 0.28 to 0.44: 5 lights of an ordinary night lie at
+  0.33, 10 at 0.20, 30 at 0.13.
+- **Every light goes into a drizzle at the contrast that its stars show, and counts by its noise there** (`SharedContrast`, `FrameContrast`, `Image.BrightnessOf`; 2027-01-01, #2787). A drizzled light's sky has to go onto the
+  stack's level, and one factor did that for sky and starlight: the level over the light's own sky. But a night's sky changes far more than what gets through it: over the 31 lights of Orion's night of 2022-12-03 it fell by 17 to
+  20 %, and the stars and the nebula stayed as bright within 5. The last lights went in with a fifth more contrast than the first. Where every pixel is a mean of all lights nobody sees that. In a drizzle neighbouring
+  cells are fed by different ones, and that night's lie in three places: the four cells of the mosaic's pattern stood 50 below and 78 above their surroundings in the nebula's core, a grid of dots.
+  `LocalSky` takes such a difference off wherever the ground is smooth, and leaves the steep blocks out, which are the brightest. Added up again from the 31 lights the same dots came out (blue 11.4, in the stack 11.3), and
+  with one contrast a quarter of them. So the sky goes onto the level by an offset, and what stands over it is multiplied by what makes the light's stars as bright as the others show them.
+  - *How much of the starlight a light shows* is read colour by colour while it is measured: up to 1,000 stars that stand alone and are not burnt out, each added up out to one and a half of the light's half-flux diameters over the sky in a ring
+    round it. The lights are compared on the canvas, by the stars that lie on each other within 1.5 px, at least 12, first with the light that has the most and then with all that are known, so it reaches along a mosaic.
+    The sums are divided and not a mean of ratios taken, each star held to 4 sigma of the others. Over those 31 lights that says a share to 0.5 % in red and green and 0.9 in blue; 100 stars
+    say it to 0.8 and 1.2, and all stars alike instead of by their light to 1.1 and 1.7. A colour that says it to no better than 5 % takes the share of all three together, and a light with too few stars in common goes by its sky, as before.
+  - *And it counts* by one over the square of its sky's noise at that contrast (`IDropLevel.Counts`, a drop's area is multiplied by it, in both drizzles and on the card alike), with a mean of 1. The one factor had done that by the way: under a bright sky it was small. With one
+    contrast and all lights alike a stack of which one half was taken under three times the sky of the other would be an eighth noisier. So a stack's coverage is in average lights now.
+  - The manifest records each light's shares (`ManifestFrame.Starlight`), and a run that takes its lights from one takes them from there: its plates may have no stars, and what a star remover leaves of one is not a star. An older
+    manifest has none, and then the sky says it. The bake's own drizzle, which scales nothing, is as it was. The log says how far the lights lay apart (`[contrast]`).
 - **A night that no dark can be subtracted from takes its map of hot photosites from another dark of its camera, whatever that one's exposure, gain and
   temperature** (`CalibrationResolver.BestDefectDark`, `GroupCalibrationChoice.DefectDark`; #453, 2026-12-27). It is never subtracted, and such a night is not
   drizzled for it. The Seagull of 2022-02-05 (240 s at -10 C, no dark that fits, two pointings 6 px apart, too near each other for the lights' own map) had no map at

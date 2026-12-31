@@ -140,7 +140,8 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// Version 23 (2026-12-31): the sky past the place where some lights end, as in its version 18.
     /// Version 24 (2026-12-31): the colour of a pixel beside a place without data, as in its version 19. Version 25 (2026-12-31): the mean of a layer that is not drizzled, as in its version 20.
     /// Version 26 (2026-12-31): every frame of a layer staged in half precision is rounded, as in its version 21.
-    /// Version 27 (2027-01-01, #2787): a layer of few lights is drizzled where it can be, as in its version 22.</remarks>
+    /// Version 27 (2027-01-01, #2787): a layer of few lights is drizzled where it can be, every light of a drizzled layer goes in at the contrast of its stars, and one that is not drizzled is
+    /// demosaiced by held MHC, as in its version 22.</remarks>
     public override OperationDescription Description { get; } = new(
         Id, Version: 27, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
