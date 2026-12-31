@@ -133,9 +133,12 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// each other too, where they were left as the lights had them; and a layer that follows another image stacks every frame of that one, where the gate and the cloud
     /// judge cut its frames a second time. Version 17 (2026-12-30): a drizzled layer's arithmetic, as in its version 13.
     /// Version 18 (2026-12-30): lights that a further try places, as in its version 14. Version 19 (2026-12-30): the flat by its f-number too, as in its version 15.
-    /// Version 20 (2026-12-31): a frame's own sky in two steps a block, as in its version 16. Version 21 (2026-12-31): the sky past the place where some lights end, as in its version 17.</remarks>
+    /// Version 20 (2026-12-31): a frame's own sky in two steps a block, as in its version 16. Version 21 (2026-12-31): the clip that fits the raw comet core to the
+    /// model drops the cells that are off, where it dropped cells by where a selection had moved their residuals to
+    /// (<see cref="CometModel.SpliceCore"/>).
+    /// Version 22 (2026-12-31): the sky past the place where some lights end, as in its version 17.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 21, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 22, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
