@@ -365,9 +365,9 @@ namespace TianWen.Lib.Tests
 
             for (var c = 0; c < 3; c++)
             {
-                fits[c].ShouldNotBeNull();
-                fits[c]!.Value.Gain.ShouldBe(gain, gain * 0.005f);
-                fits[c]!.Value.Offset.ShouldBe(offset, 3f);
+                var fit = fits[c].ShouldNotBeNull();
+                fit.Gain.ShouldBe(gain, gain * 0.005f);
+                fit.Offset.ShouldBe(offset, 3f);
             }
         }
 
@@ -404,9 +404,9 @@ namespace TianWen.Lib.Tests
 
             for (var c = 0; c < 3; c++)
             {
-                fits[c].ShouldNotBeNull();
-                fits[c]!.Value.Gain.ShouldBe(gain, gain * 0.03f);
-                fits[c]!.Value.Offset.ShouldBe(sky[c], 30f);
+                var fit = fits[c].ShouldNotBeNull();
+                fit.Gain.ShouldBe(gain, gain * 0.03f);
+                fit.Offset.ShouldBe(sky[c], 30f);
                 // The centre is back to the full coma, and the wings were not touched.
                 model.ValueAt(c, Vector2.Zero).ShouldBe(Peaks[c], Peaks[c] * 0.05f);
                 model.ValueAt(c, new Vector2(40f, 0f)).ShouldBe(Peaks[c] * Coma(40f), Peaks[c] * 0.03f);
