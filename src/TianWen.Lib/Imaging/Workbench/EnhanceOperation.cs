@@ -134,7 +134,8 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// Version 10 (2026-12-23, #2897): so is a giant with a nebula of its own, and the nebula stays. Version 11 (2026-12-24, #2913): beside a
     /// bright neighbour of a giant no hard edge stays and no small star loses a part of itself. Version 12 (2026-12-25, #2919): what a telescope
     /// draws at the same place beside all giants of a photo goes with them. Version 13 (2026-12-31, #3062): a balance measured from the stars
-    /// through a filter that passes emission lines only goes into the pixels too, where it was left a display multiplier.</remarks>
+    /// through a filter that passes emission lines only goes into the pixels too, where it was left a display multiplier; and a measured
+    /// balance gives a red star a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so it comes out a little redder.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
         Version: 13,

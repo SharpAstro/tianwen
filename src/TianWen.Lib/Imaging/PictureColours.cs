@@ -1,5 +1,3 @@
-using System;
-
 namespace TianWen.Lib.Imaging;
 
 /// <summary>
