@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
@@ -96,22 +97,32 @@ public sealed class AlignOperation : Operation<NoSettings>
 /// <summary>
 /// The continuum taken out of a narrowband master against a broadband one on the same grid
 /// (<see cref="ContinuumSubtractor"/>, docs/plans/narrowband-colour.md phase 0, #874): line - k (continuum - median
-/// continuum), k measured two ways, the flattest residual and the stars' flux ratio. <c>image continuum</c> calls
-/// <see cref="SubtractAsync"/>.
+/// continuum), k measured two ways, the flattest residual and the stars' flux ratio, and in a colour picture for each colour.
+/// <c>image continuum</c> calls <see cref="SubtractAsync"/>.
 /// </summary>
 public sealed class ContinuumOperation : Operation<ContinuumSettings>
 {
     /// <summary>The operation's id.</summary>
     public const string Id = "continuum";
 
+    /// <summary>What the second picture is, for a person: what it has to hold, and that a colour one will do.</summary>
+    public const string ContinuumWanted = "The same field on the same grid through a wide filter that holds the line, linear and with its stars: "
+        + "red for Ha and SII, green or blue for OIII. Of a colour master the colour that holds the line is taken, and a colour camera's line master "
+        + "takes a colour master, colour by colour.";
+
+    private static readonly ImmutableArray<string> s_colours = ["red", "green", "blue"];
+
     /// <inheritdoc/>
+    /// <remarks>Version 2 (2026-12-31, #3062): each colour of a colour camera's line master has its own scale, and a mono line is measured and
+    /// subtracted against the colour that holds it. Of a colour picture the scale was measured in green alone and served every colour, and a mono line
+    /// was subtracted from red whatever its filter.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Continuum",
         Verb: "image continuum",
         OperationOutputKind.Stored,
-        ExtraInputs: [new OperationInputRole("continuum", "The broadband master the continuum is read from (red for Ha and SII, green or blue for OIII), on the same grid.")],
+        ExtraInputs: [new OperationInputRole("continuum", ContinuumWanted)],
         Settings:
         [
             new OperationSetting("scale", "Subtract with this scale rather than a measured one."),
@@ -154,7 +165,7 @@ public sealed class ContinuumOperation : Operation<ContinuumSettings>
             : ValueTask.FromResult(OperationOutcome.BadInput($"continuum takes a line master and its continuum master, and was handed {inputs.Count} image(s)"));
 
     /// <summary>
-    /// Measures the two scales, reports them, and subtracts with the one the settings choose.
+    /// Measures the two scales, for each colour of a colour picture, reports them, and subtracts with the one the settings choose.
     /// </summary>
     /// <param name="settings">The settings.</param>
     /// <param name="lineInput">The narrowband master.</param>
@@ -177,41 +188,58 @@ public sealed class ContinuumOperation : Operation<ContinuumSettings>
                 $"the line is {line.Width}x{line.Height} and the continuum {continuum.Width}x{continuum.Height}: put them on one grid first (tianwen image align).");
         }
 
+        if (ContinuumSubtractor.ContinuumChannel(line, 0, continuum) < 0)
+        {
+            var named = line.ImageMeta.Filter.DisplayName;
+            line.Release();
+            continuum.Release();
+            return OperationOutcome.BadInput($"the continuum is a colour picture, and the line master's filter ('{named}') does not say in which of its colours "
+                + "the line lies. Name the filter on the line master (Ha, SII, OIII or Hb), or give that one colour as a mono picture.");
+        }
+
         var maskedLine = MasterAlignment.MaskAbsent(line);
         var maskedContinuum = MasterAlignment.MaskAbsent(continuum);
-        var flattest = ContinuumSubtractor.FlattestResidualScale(maskedLine, maskedContinuum,
-            MasterAlignment.StarChannel(maskedLine), MasterAlignment.StarChannel(maskedContinuum), settings.Significance);
-        var lineStars = await MasterAlignment.FindStarsAsync(maskedLine, cancellationToken);
-        var continuumStars = await MasterAlignment.FindStarsAsync(maskedContinuum, cancellationToken);
-        var (photometric, matched, spread) = ContinuumSubtractor.PhotometricScale(lineStars, continuumStars);
-        var lineFwhm = MasterAlignment.MedianFwhm(lineStars);
-        var continuumFwhm = MasterAlignment.MedianFwhm(continuumStars);
-        say?.Invoke(string.Create(CultureInfo.InvariantCulture,
-            $"flattest residual k {flattest.K:R} over {flattest.Pixels} pixels (residual deviation {flattest.ResidualAad:G4} "
-            + $"against the line's {flattest.LineAad:G4}); photometric k {photometric:G5} over {matched} stars (spread {spread:P1}); "
-            + $"FWHM line {lineFwhm:F2} px, continuum {continuumFwhm:F2} px"));
-        if (double.IsFinite(flattest.K) && double.IsFinite(photometric) && Math.Abs(flattest.K - photometric) > 0.1 * Math.Abs(photometric))
-        {
-            say?.Invoke("the two scales differ by more than 10 percent: check the pairing, the grid and the two PSFs before trusting either.");
-        }
-
-        if (double.IsFinite(lineFwhm) && double.IsFinite(continuumFwhm) && Math.Abs(lineFwhm - continuumFwhm) > 0.15 * Math.Max(lineFwhm, continuumFwhm))
-        {
-            say?.Invoke("the two masters' stars differ in width by more than 15 percent: subtracted stars will leave rings, and a fixed-aperture flux ratio reads the wider side low.");
-        }
-
-        var k = settings.Scale ?? (settings.Method is ContinuumMethod.Photometric ? photometric : flattest.K);
+        var scales = new double[maskedLine.ChannelCount];
         var outcome = OperationOutcome.Done;
-        if (!double.IsFinite(k))
+        for (var c = 0; c < scales.Length; c++)
         {
-            outcome = OperationOutcome.BadInput($"no {settings.Method.ToString().ToLowerInvariant()} scale could be measured; give the scale.");
+            // A mono line is reported as it always was; the colours of a colour picture are named.
+            var colour = scales.Length > 1 && c < s_colours.Length ? s_colours[c] + ": " : string.Empty;
+            var held = ContinuumSubtractor.ContinuumChannel(maskedLine, c, maskedContinuum);
+            var flattest = ContinuumSubtractor.FlattestResidualScale(maskedLine, maskedContinuum, c, held, settings.Significance);
+            var lineStars = await MasterAlignment.FindStarsAsync(maskedLine, c, cancellationToken);
+            var continuumStars = await MasterAlignment.FindStarsAsync(maskedContinuum, held, cancellationToken);
+            var (photometric, matched, spread) = ContinuumSubtractor.PhotometricScale(lineStars, continuumStars);
+            var lineFwhm = MasterAlignment.MedianFwhm(lineStars);
+            var continuumFwhm = MasterAlignment.MedianFwhm(continuumStars);
+            say?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"{colour}flattest residual k {flattest.K:R} over {flattest.Pixels} pixels (residual deviation {flattest.ResidualAad:G4} "
+                + $"against the line's {flattest.LineAad:G4}); photometric k {photometric:G5} over {matched} stars (spread {spread:P1}); "
+                + $"FWHM line {lineFwhm:F2} px, continuum {continuumFwhm:F2} px"));
+            if (double.IsFinite(flattest.K) && double.IsFinite(photometric) && Math.Abs(flattest.K - photometric) > 0.1 * Math.Abs(photometric))
+            {
+                say?.Invoke($"{colour}the two scales differ by more than 10 percent: check the pairing, the grid and the two PSFs before trusting either.");
+            }
+
+            if (double.IsFinite(lineFwhm) && double.IsFinite(continuumFwhm) && Math.Abs(lineFwhm - continuumFwhm) > 0.15 * Math.Max(lineFwhm, continuumFwhm))
+            {
+                say?.Invoke($"{colour}the two masters' stars differ in width by more than 15 percent: subtracted stars will leave rings, and a fixed-aperture flux "
+                    + "ratio reads the wider side low.");
+            }
+
+            scales[c] = settings.Scale ?? (settings.Method is ContinuumMethod.Photometric ? photometric : flattest.K);
+            if (!double.IsFinite(scales[c]) && outcome == OperationOutcome.Done)
+            {
+                outcome = OperationOutcome.BadInput($"{colour}no {settings.Method.ToString().ToLowerInvariant()} scale could be measured; give the scale.");
+            }
         }
-        else if (outputPath is not null)
+
+        if (outcome == OperationOutcome.Done && outputPath is not null)
         {
-            var pure = ContinuumSubtractor.Subtract(maskedLine, maskedContinuum, k);
+            var pure = ContinuumSubtractor.Subtract(maskedLine, maskedContinuum, scales);
             OperationOutput.Write(pure, outputPath, lineWcs);
             pure.Release();
-            say?.Invoke(string.Create(CultureInfo.InvariantCulture, $"subtracted with k {k:R} -> {outputPath}"));
+            say?.Invoke($"subtracted with k {string.Join(", ", scales.Select(static k => k.ToString("R", CultureInfo.InvariantCulture)))} -> {outputPath}");
         }
 
         line.Release();

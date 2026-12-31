@@ -468,7 +468,10 @@ Two verbs, each over Lib code the next phases reuse:
   leaves about a third less at the corners) and resampled once onto its grid. A line and its
   continuum are best put on a THIRD master's grid, so both carry the same resampling blur.
 - **`tianwen image continuum --line --continuum`** (`ContinuumSubtractor`): both scales reported, the line written as
-  `line - k (continuum - median continuum)`.
+  `line - k (continuum - median continuum)`. **What it needs:** two linear pictures of one field on one grid, stars left in, the
+  line's and one through a wide filter that holds the line. Colour pictures go colour by colour since 2026-12-31, each colour with its
+  own scale, so a colour camera's stack through a two-line filter pairs with one without it; a mono line takes the colour of a
+  colour picture that holds it. Until then green's scale served every colour and a mono line was subtracted from red.
 
 **Method 4 as Siril takes it is biased, and the fix is two changes.** Its objective, the mean absolute deviation of the
 residual over every pixel, is an L1 fit through one scale, whose exact minimiser is a weighted median (no sweep, no V fit).

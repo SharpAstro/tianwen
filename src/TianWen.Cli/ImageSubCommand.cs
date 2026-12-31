@@ -295,11 +295,10 @@ internal sealed partial class ImageSubCommand(
     /// </summary>
     private Command BuildContinuumCommand()
     {
-        var lineOpt = new Option<string>("--line") { Description = "The narrowband master (Ha, OIII, SII).", Required = true };
+        var lineOpt = new Option<string>("--line") { Description = "The narrowband master (Ha, OIII, SII), or a colour camera's behind a line filter.", Required = true };
         var continuumOpt = new Option<string>("--continuum")
         {
-            Description = "The broadband master its continuum is read from (red for Ha and SII, green or blue for OIII), on the same grid "
-                + "(image align).",
+            Description = ContinuumOperation.ContinuumWanted + " Not on one grid yet: image align.",
             Required = true,
         };
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <line>_pure.fits beside the line." };
