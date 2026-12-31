@@ -24,7 +24,14 @@ public enum StretchMode
     /// planet's master looks the same in the viewer as in its PNG. A UI intent like <see cref="Auto"/>: the producer resolves it to
     /// <see cref="Unlinked"/> uniforms from the frame's own percentiles, and it never reaches the shader.
     /// </summary>
-    Planetary
+    Planetary,
+
+    /// <summary>
+    /// <see cref="Unlinked"/>, and green then mixed from hydrogen and oxygen pixel by pixel (<see cref="Image.Foraxx"/>): the look of the
+    /// Foraxx palette for a picture through a filter that passes the two lines. The solver answers it with <see cref="Unlinked"/> uniforms
+    /// that say so (<see cref="StretchUniforms.IsForaxx"/>), so the value itself never reaches the shader.
+    /// </summary>
+    Foraxx
 }
 
 /// <summary>
@@ -48,9 +55,9 @@ public static class StretchModeExtensions
         /// True when the frame's colour is not a measurement of the sky, which makes it Unlinked whatever
         /// the calibration says. Two things say so, and the second is the one that reaches real files.
         /// <list type="bullet">
-        /// <item>The calibration was fitted through a LINE-SELECTIVE filter. A photometric white balance
-        /// assumes a stellar continuum through a broad passband, and through an Ha + OIII filter that
-        /// premise never held, so Linked preserves a fit of nothing as a strong cast.</item>
+        /// <item>The balance is a GUESS from the sky, and the light came through a LINE-SELECTIVE filter: a nebula fills such a
+        /// frame, and its sky says nothing about white. A balance measured from the STARS is a measurement through that filter too
+        /// (<c>docs/plans/narrowband-colour.md</c>, ADR-14): until 2026-12-31 it was taken for a fit of nothing.</item>
         /// <item>The frame is RANK-DEFICIENT: an HOO composite puts OIII in both green and blue, so three
         /// gains are being fitted to two independent measurements. This is the case an HOO master from
         /// another tool actually hits, because such a file often carries no filter, instrument or sensor
@@ -84,10 +91,17 @@ public static class StretchModeExtensions
         /// NOT been levelled is nowhere near it -- an uncalibrated OSC sky is percents apart, which is
         /// what a white balance of 1.44 / 1.00 / 1.23 is describing.</para>
         /// </param>
+        /// <param name="colours">
+        /// What the person chose (<see cref="ImageMeta.Colours"/>, or the host's own option), which wins over what the frame suggests:
+        /// every colour by itself, or the Foraxx palette. <see cref="PictureColours.Measured"/> is what the frame's own answer comes to
+        /// wherever there is a balance to show, and where there is none it cannot be had.
+        /// </param>
         public StretchMode ResolveAuto(bool isColour, bool calibrationActive,
-            bool colourIsNotPhotometric = false, bool channelsAlreadyAgree = false)
+            bool colourIsNotPhotometric = false, bool channelsAlreadyAgree = false, PictureColours colours = PictureColours.Auto)
             => mode is not StretchMode.Auto ? mode
                 : !isColour ? StretchMode.Linked
+                : colours is PictureColours.Foraxx ? StretchMode.Foraxx
+                : colours is PictureColours.Separate ? StretchMode.Unlinked
                 : colourIsNotPhotometric && calibrationActive ? StretchMode.Unlinked
                 : calibrationActive || channelsAlreadyAgree ? StretchMode.Linked
                 : StretchMode.Unlinked;

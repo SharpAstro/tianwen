@@ -747,7 +747,7 @@ namespace TianWen.UI.Abstractions
             // not accept one -- which is what the null-forgiving `!` here used to do. The fallback
             // needs no catalogue and still runs.
             var (matched, diag) = db is not null
-                ? await document.ComputeSpccColorCalibrationAsync(db)
+                ? await document.ComputeSpccColorCalibrationAsync(db, state.CalibrationWhite)
                 : (0, "No star catalogue is loaded");
             if (matched <= 0)
             {

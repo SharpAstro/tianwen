@@ -57,8 +57,11 @@ public static class MasterAlignment
 
     /// <summary>A master's stars, on its absent ring masked to NaN.</summary>
     public static Task<StarList> FindStarsAsync(Image master, CancellationToken cancellationToken = default)
-        => MaskAbsent(master).FindStarsAsync(StarChannel(master), StarSnrMin, StarMax, FrameRegistration.MinStarsForMatch,
-            cancellationToken: cancellationToken);
+        => FindStarsAsync(master, StarChannel(master), cancellationToken);
+
+    /// <summary>A master's stars as its channel <paramref name="channel"/> shows them, on its absent ring masked to NaN.</summary>
+    public static Task<StarList> FindStarsAsync(Image master, int channel, CancellationToken cancellationToken = default)
+        => MaskAbsent(master).FindStarsAsync(channel, StarSnrMin, StarMax, FrameRegistration.MinStarsForMatch, cancellationToken: cancellationToken);
 
     /// <summary>Exact zeros and non-finite pixels become NaN: a retained master's uncovered canvas ring.</summary>
     public static Image MaskAbsent(Image source)

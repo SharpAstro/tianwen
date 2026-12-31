@@ -135,6 +135,12 @@ namespace TianWen.Lib.Imaging;
 /// apply, which is what every unenhanced master carries.</param>
 public readonly record struct ColourCalibration(float R, float G, float B, ColourCalibrationSource Source, bool Applied = false)
 {
+    /// <summary>
+    /// What a triple measured from stars holds to be white (FITS <c>WBWHITE</c>). The gains alone do not say it, and another white is other
+    /// gains for the same stars (<see cref="ColorCalibration.Tycho2ColorCalibration.WithWhite"/>).
+    /// </summary>
+    public ColourWhite White { get; init; }
+
     /// <summary>The triple as the renderer's white-balance multiplier.</summary>
     public (float R, float G, float B) Gains => (R, G, B);
 
@@ -369,6 +375,13 @@ public record struct ImageMeta(
     /// </summary>
     /// <remarks>Nullable rather than defaulted to 1, for the reason <see cref="FluxScale"/> is.</remarks>
     public double? NoiseReduction { get; init; }
+
+    /// <summary>
+    /// How a picture of this frame is to get its colours, as the person chose it when the master was stacked; FITS card <c>COLOURS</c>
+    /// (<see cref="PictureColoursExtensions.Card"/>). <see cref="PictureColours.Auto"/> where nothing was chosen. Every step after the stack
+    /// carries it on, so an enhanced master opens as its raw one does.
+    /// </summary>
+    public PictureColours Colours { get; init; }
 
     /// <summary>
     /// The <see cref="NoiseReduction"/> an image carries after a step took its noise from <paramref name="before"/> to

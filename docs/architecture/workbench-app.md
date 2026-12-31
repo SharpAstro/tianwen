@@ -288,7 +288,7 @@ reflection over the settings type, so a new setting is a control with no change 
 | Kind | Control |
 |------|---------|
 | `Bool` | the label on the left (its explanation on hover) and a switch on the right, as the mockup draws one (`Builder.Switch`) |
-| `Choice` (an enum) | a dropdown of the enum's names |
+| `Choice` (an enum) | a dropdown of the enum's names, or of the words the operation gives them (`OperationSetting.ValueNames`); one that can be left out offers that first, as `OperationSetting.LeftOut` or "Automatic" |
 | `Integer`, `Number`, `Text` | a field, saved with Enter (the mockup's slider with a numeric field waits for DIR.Lib#330; no range is known to the contract, so there is no slider) |
 | `Other` (a list or a record) | words: "none" when empty, else how many entries it holds ("2 entries, in project.json"), counted off the settings' JSON node (`WorkbenchSettingControl.Entries`), never raw JSON; a list of entries with add and remove is missing, marked `MISSING` in the code. The frame kinds set by hand and the lights left out or kept by hand (`reassign`, `reject`, `keep`) are not rows at all: they are set in the Frames list and in Inspect (`WorkbenchActions.SetElsewhere`) |
 
@@ -678,7 +678,7 @@ only; it fits everything, so it is the last resort). Every stack comes after a c
 
 **A built-in workflow runs to its end on any computer.** Until 2026-12-22 the colour ones stopped: a stacked master states no white
 balance, which the step refused, and a computer without a licensed BlurXTerminator refused the deblur. Now the white balance is
-measured from the master's stars, and is `optional` in the template, so a night through a line-selective filter or a field that cannot
+measured from the master's stars, through a line-selective filter too, and is `optional` in the template, so a field that cannot
 be solved goes on with its colours as they are. A step the workflow can do without (`WorkflowTemplate.DoesWithout`: deblur, denoise)
 and nothing on this computer serves is not written into the project; the page's preview, the project, a switch and the verb take that
 one answer (`StepsFor`), and each says which step was left out and what it needs ("Without Deblur: it needs RC-Astro's BlurXTerminator,

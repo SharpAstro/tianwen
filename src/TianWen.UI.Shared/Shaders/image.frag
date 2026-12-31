@@ -30,7 +30,7 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     vec4  cdCol0;           // offset 160
     vec4  cdCol1;           // offset 176
     vec4  whiteBalance;        // offset 192  (xyz = WB multipliers, w = background reduce's sky level, 1 = off)
-    vec4  bgNeutralization;    // offset 208  (xyz = neutralization gains, w = pad)
+    vec4  bgNeutralization;    // offset 208  (xyz = neutralization gains, w = the Foraxx palette, 1 = on)
     vec4  curveData[9];        // offset 224  (33 knots packed into 9 vec4s; last 3 floats unused)
     vec4  lumaWeights;         // offset 368  (xyz = R/G/B luma weights, w = the star split's method: 0 arcsinh, 1 SETI's Star Stretch). Rec.709 default.
     vec4  lumaStretch;         // offset 384  (x = lumaShadow, y = lumaMidtones, z = lumaRescale, w = star split's star saturation)
@@ -155,6 +155,16 @@ vec3 reduceBackgroundRgb(vec3 c, float bg, float k) {
     if (!(m > 0.0)) return c;
     float mc = min(m, 1.0);
     return c * (reduceBackground(mc, bg, k) / mc);
+}
+
+// The Foraxx palette on a stretched pixel of a colour camera behind a hydrogen and oxygen filter (Image.Foraxx, which says
+// where the formula is from): red stays hydrogen, blue is the oxygen, two parts green and one part blue, and green is mixed
+// of the two by how much of both is there. Not a power of zero to the zero anywhere: where both is 0 the exponent is 1.
+vec3 foraxx(vec3 c) {
+    float oxygen = (2.0 * c.g + c.b) / 3.0;
+    float both = clamp(c.r * oxygen, 0.0, 1.0);
+    float hydrogensShare = pow(both, 1.0 - both);
+    return vec3(c.r, hydrogensShare * c.r + (1.0 - hydrogensShare) * oxygen, oxygen);
 }
 
 // The background reduce's compression for the post-stretch sky (StretchUniforms.BackgroundReduceCompression): the sky
@@ -830,6 +840,12 @@ void main() {
         r = max(r * ubo.whiteBalance[0], 0.0);
         g = max(g * ubo.whiteBalance[1], 0.0);
         b = max(b * ubo.whiteBalance[2], 0.0);
+    }
+
+    // The palette mixes what the stretch gave, before anything else is done to it.
+    if (ubo.bgNeutralization.w > 0.5) {
+        vec3 mixed = foraxx(vec3(r, g, b));
+        r = mixed.r; g = mixed.g; b = mixed.b;
     }
 
     // The background reduce, straight after the stretch (Image.ReduceBackgroundRgb, anchored on the post-stretch sky): the

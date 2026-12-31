@@ -1,10 +1,15 @@
 # Narrowband colour: normalization, unmixing, calibration
 
-An Ha/OIII/SII stack has **no colour path at all** in TianWen today. `Tycho2ColorCalibration`
+A stack of mono Ha/OIII/SII masters has **no colour path at all** in TianWen today. `Tycho2ColorCalibration`
 (SPCC) integrates a Pickles SED against QE x CFA over the whole visible band, which is the right
-model for a broadband OSC frame and the wrong one for a 3 nm passband. So a narrowband master gets
+model for a broadband OSC frame and a rougher one for a 3 nm passband. So such a master gets
 whatever the channel assignment plus per-channel autostretch happen to produce, which in practice
 means the familiar red-dominated HOO.
+
+**A colour camera behind a filter for lines has one since 2026-12-31** (#3062): the balance measured from its
+stars is shown and goes into the pixels (ADR-14), or each colour is stretched by itself, or the picture is coloured by
+the Foraxx palette (ADR-15). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
+the workbench's White balance and Foraxx steps.
 
 Research source: five saved videos plus their transcripts, which turned out to cover **seven
 different techniques** rather than one. Investigated 2026-08-02. Only one of the seven has published
@@ -155,10 +160,12 @@ SHO from an OSC.
 **PARTIAL since 2026-10-05; the heading keeps its words because nine issues link it.** Built (#874): phase 0, continuum
 subtraction ([Phase 0 as built](#phase-0-as-built-2026-10-05-874)), and phase 2's HaRGB case, with a mono colour
 composition around it whose every step is its own `image` verb and whose recipe is `image combine`
-([Every step is a verb of its own](#every-step-is-a-verb-of-its-own-and-image-combine-runs-them-in-order)). Not started:
-phase 1 (robust normalization), the palette mixer beyond HaRGB, phases 3 to 5.
+([Every step is a verb of its own](#every-step-is-a-verb-of-its-own-and-image-combine-runs-them-in-order)). Built 2026-12-31 for a
+colour camera behind a filter for lines: how its picture gets its colours is a choice, with the balance measured from its stars
+(ADR-14) and the Foraxx palette for two lines (ADR-15). Not started: phase 1 (robust normalization), the palettes of mono masters
+beyond HaRGB, phases 3 to 5.
 
-Tracked by #874, #875, #876, #534, #535, #536, #684.
+Tracked by #874, #875, #876, #534, #535, #536, #684, and #3062 for the choice.
 
 **P1 scope, for a reader arriving from [pixinsight-parity.md](pixinsight-parity.md):** Phases 1+2
 only -- robust plane normalization + the named-preset palette mixer (ADR-1's own decision). No new
@@ -172,10 +179,10 @@ why).
 |-------|------|-------|--------|
 | **0** | **Continuum subtraction.** Remove the broadband starlight a narrowband filter also passes, via a photometric star-flux fit against a matched broadband frame. Prerequisite for everything below: without it the "line" images are line + continuum. #874 | `TianWen.Lib/Imaging/` `ContinuumSubtractor`, `MasterAlignment`; `tianwen image align`, `tianwen image continuum` | BUILT 2026-10-05, first light on LDN 1622 ("Phase 0 as built" below) |
 | 1 | **Robust plane normalization.** Align each weak line plane to the reference plane (usually Ha) by median offset then MAD/percentile gain, about the background. No catalog, no spectra, no new data. Works for any N. | `TianWen.Lib/Imaging/`, new `NarrowbandNormalizer` | NOT STARTED |
-| 2 | **Palette mixer + named presets.** `Ha`/`OIII` to RGB as a per-channel lerp, applied globally. Presets name which effect they apply (H-beta vs hue rotation). | same; `NarrowbandCombination`, `tianwen image combine` | HaRGB case BUILT 2026-10-05 ("Phase 0 as built" below); OIII and the presets NOT STARTED |
+| 2 | **Palette mixer + named presets.** `Ha`/`OIII` to RGB as a per-channel lerp, applied globally. Presets name which effect they apply (H-beta vs hue rotation). | same; `NarrowbandCombination`, `tianwen image combine` | HaRGB case BUILT 2026-10-05 ("Phase 0 as built" below); Foraxx for a colour camera's two lines BUILT 2026-12-31, after the stretch (ADR-15); OIII and the presets of mono masters NOT STARTED |
 | 3 | **Line unmixing: the OSC on-ramp only.** Recovers mono line planes from one dual/tri-band RGB frame, via DBXtract algebra + per-sensor crosstalk coefficients. **Mono imagers skip this entirely** and start at phase 1. **3a: the three-line Ha/Hb/OIII solve is the high-value variant** (exactly determined, the only source of *measured* blue). Gated on a known sensor. | same, plus a coefficient table asset | NOT STARTED |
 | **3b** | **DUO-BAND PAIR: the OSC path to real SHO, and the one to build.** Two sessions of one target through `Ha/OIII` and `SII/OIII`, paired by target across filters, normalised to each other through the **shared OIII** plane. Over-determined (6 channels, 3 lines) and the Ha-vs-SII separation is optical, so phase 3's crosstalk table and sensor gating do not apply. Needs: both curves digitised, a filter-pair declaration, and phase 1 extended across masters. | same, plus a filter-pair asset | NOT STARTED |
-| 4 | **SPCC narrowband mode.** Declared passbands convolved against real star spectra. Needs a Gaia DR3 spectra source. | `Astrometry/`, extends `Tycho2ColorCalibration` | NOT STARTED (blocked, see ADR-3; #536, data: #684) |
+| 4 | **SPCC narrowband mode.** Declared passbands convolved against real star spectra. Needs a Gaia DR3 spectra source. | `Astrometry/`, extends `Tycho2ColorCalibration` | NOT STARTED (blocked, see ADR-3; #536, data: #684). Until then the broadband fit stands behind a line filter too, with its error known (ADR-14) |
 | 5 | **Masked colour adjustment.** Mask = (hue band and/or **line plane**) x luminance range, minus protection ramps (low-saturation / shadow / highlight). Then curves over Lab `L`/`C` + per-channel RGB, `C` as a hue-preserving scale of `a`,`b`. Reuses `FritschCarlsonSpline` (ADR-7). See ADR-8/11. | `Image.Masks.cs`, `MasterPreviewRenderer` | NOT STARTED (separate concern, see ADR-4/8) |
 | 6 | **Narrowband star colour.** Synthesize plausible RGB stars from the line planes and recombine with the starless narrowband image. Fixes the magenta stars that narrowband colour calibration produces. | `TianWen.Lib/Imaging/`, composes with `SharpenPipeline`'s star lineage | NOT STARTED |
 
@@ -461,7 +468,10 @@ Two verbs, each over Lib code the next phases reuse:
   leaves about a third less at the corners) and resampled once onto its grid. A line and its
   continuum are best put on a THIRD master's grid, so both carry the same resampling blur.
 - **`tianwen image continuum --line --continuum`** (`ContinuumSubtractor`): both scales reported, the line written as
-  `line - k (continuum - median continuum)`.
+  `line - k (continuum - median continuum)`. **What it needs:** two linear pictures of one field on one grid, stars left in, the
+  line's and one through a wide filter that holds the line. Colour pictures go colour by colour since 2026-12-31, each colour with its
+  own scale, so a colour camera's stack through a two-line filter pairs with one without it; a mono line takes the colour of a
+  colour picture that holds it. Until then green's scale served every colour and a mono line was subtracted from red.
 
 **Method 4 as Siril takes it is biased, and the fix is two changes.** Its objective, the mean absolute deviation of the
 residual over every pixel, is an L1 fit through one scale, whose exact minimiser is a weighted median (no sweep, no V fit).
@@ -621,6 +631,29 @@ dominating without discarding the green signal.
 Applies to **stretched** data (its own instructions say so), takes a palette selector (SHO etc.) plus
 per-line boosts (OIII boost, SII boost) and lightness controls.
 
+**How it works** (read 2026-12-31 from the Siril port's source; the PixInsight module's own text exists only inside
+PixInsight, and its author reworked the first script's maths, so details may differ there). H-alpha is the yardstick and is
+left as it is. Every other line `X` gets a midtones curve of its own that makes it as bright as H-alpha on average:
+
+```
+M  = min + s * (median - min)                  # its black point; s is the shadow point, 1 = the median
+E  = mean + adev / 1.2533 - M                  # how bright it is above that, over the whole picture (adev: mean distance from the mean)
+x, h = E of X, E of H-alpha, both / (1 - M of OIII)
+m  = x (1 - h) / (x + h - 2 x h) / boost       # the midtones balance that takes x to h; a boost above 1 lifts it further
+X' = screen( MTF(m, (X - M) / (1 - M)), min(X, M) )   # stretched above the black point, untouched below it
+```
+
+`m` is the same equation our autostretch solves to bring a sky to its target. Then the lines go to their colours (SHO, HSO,
+HOS, HOO). With two lines green is made of both: a share of each, their weighted product `H^a * O^(1 - a)`, or a screen. On
+request green is held down (SCNR, three lines only) and the lightness is taken from the picture before or from one line. A
+softening of the highlights and a brightness curve end it.
+
+**Beside what we have.** `--colours separate` gives every colour a curve of its own as well, chosen so that the SKIES agree;
+this one chooses it so that the LIGHT above the sky agrees, so a weak line is lifted further. It measures nothing: a picture
+with twice the oxygen comes out no bluer. Foraxx answers another question, how green is mixed once the lines are commensurate,
+so the two go together: this step first, then the palette. As a step of ours it would sit between `stretch` and `foraxx`, and
+for three mono masters it is what brings SHO out of its green.
+
 **Scope note from the author, which maps cleanly onto our phases:** this "complements the existing
 free script called VeraLux Alchemy which is more for HOO type of images with one-shot color cameras.
 This one is really more complete." So Alchemy is the OSC/HOO tool and NarrowbandNormalization is the
@@ -717,6 +750,53 @@ This composes with what we have: `SharpenPipeline` already models star removal w
 stars/starless lineage (`SharpenIntermediates.StarsAndStarlessLineage`), so phase 6 is a different
 *filling* for the stars plate rather than new pipeline structure.
 
+### I. The palette pickers (`Narrowband_Palette_Picker`, `PalettePicker`)
+
+[Source](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/Narrowband_Palette_Picker.py) and, after Seti Astro's,
+[a second one](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/PalettePicker.py) (both GPL-3.0; the owner's pointer,
+read 2026-12-31). The maths is the smallest part. What they add is the way of choosing: every palette is drawn as a small preview
+of the person's own picture, and a click takes it.
+
+- **Permutations** of the three lines: SHO, HSO, HOS, OSH, OHS, SOH and the ones with a line in two colours, HOO, HSS, OSS, OHH, SHH,
+  SOO, SSH. Foraxx for two lines and for three. Two natural-looking mixes: `R = (H + S) / 2, G = 0.3 H + 0.7 O, B = 0.9 O + 0.1 H`, and
+  `R = 0.7 H + 0.3 S, G = 0.3 S + 0.7 O, B = O`. And a custom one, a colour for each line.
+- **A balance before it**, on request: each line's own black point is taken off, and the dimmer ones are multiplied up to the brightest
+  one's median. That is technique F's aim by a gain in place of a curve.
+- **A colour camera gives two lines per filter:** `H = R`, `O = (G + B) / 2`, and with a second stack through a sulphur and oxygen filter
+  `S = R` of that one, the oxygen of both averaged. [A third script](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/Hubble_Palette_from_Dual-Band_OSC.py)
+  makes a sulphur up where there is none, `(H + O) / 2`, `0.3 R` or `0.3 R^1.4`, and offers the palettes of three lines with it. Such a
+  palette shows no sulphur, and has to say so.
+
+### J. HOComposer (two lines, kept apart)
+
+[Source](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/HOComposer.py) (GPL-3.0, Ray Gorley 2026; the owner's pointer,
+read 2026-12-31). Hydrogen and oxygen on [0, 1], stretched. Where Foraxx makes gold of both together, this one lets the stronger line win:
+
+```
+a, b = H (1 - split), O split                           # split 0.5: neither is favoured
+wH   = clamp(depth a / max(a, b) + 1 - depth, 0, 1)     # the weaker line is turned down by its ratio to the stronger one; wO the same with b
+h, o = wH mtf(H), wO mtf(O)                             # a small stretch for each, on request
+R    = h
+G    = h (y0 + H (y1 - y0)) + o (c0 + O (c1 - c0))      # hydrogen runs from red to yellow as it brightens, oxygen from blue to cyan
+B    = o
+```
+
+Defaults: `y0 = c0 = 0.2`, `y1 = c1 = 0.7`, each share held in [0, 1], and a depth of 1.75. A floor leaves the sky out of it, and the result
+is divided by its largest value.
+Its help asks for the leak between the lines to be taken out first (phase 3), which is right: green sees a fifth of the hydrogen.
+
+**The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): the leak out on the linear picture
+(phase 3 for two lines), the normalization (technique F's curves and technique B's linear gains, both tried on real nights), then the
+palettes of I and J beside Foraxx, chosen by preview in the workbench.
+
+**The leak can be taken off by the camera's curves** (measured 2026-12-31 on 13 drizzled stacks of open nights through the 3 nm
+L-Ultimate, two cameras). What pure hydrogen shows in green and blue beside red follows from the curves (0.19 and 0.06) and from how
+strongly the stack holds each colour, which its measured balance says. In every stack the nebula's least green and least blue, the lower
+edge of 40,000 blocks of 12 by 12 pixels set against red, lie above that: green at 1.22 times it in the Helix and 1.41 to 2.8 times
+elsewhere, blue at 1.05 in Orion and 1.07 to 1.16 in the Running Chicken, the Helix and the Lagoon, where hardly any oxygen is left. So what is
+taken off is never more than is there. Of the 7 demosaiced stacks three went below it, down to 0.63 in blue: their balance is the wrong one
+(#2787, ADR-14), so the step needs that repaired first or has to say so.
+
 ## Candidates raised 2026-08-28, not yet researched
 
 Flagged in conversation while diagnosing the wrong SPCC white balance on a real L-Ultimate/OSC
@@ -745,11 +825,15 @@ verified until it gets the same treatment.
   better-behaved implementation.
 - **A Siril script referenced repeatedly but not yet named or linked.** Get the actual script name /
   URL next time this comes up; nothing to evaluate without it.
-- **"thecoldestnights" Foraxx palette.** A named narrowband-to-RGB channel-remapping palette from an
-  astrophotography content creator, for "possibly later doing something with the channels." Likely
-  the same *kind* of thing as technique C (AstroColorMixer) or the HOO recipes below — a channel-mix
-  recipe rather than a photometric calibration — but the actual coefficients/method are unknown here.
-  Do not guess at its formula; find the source first.
+- ~~**"thecoldestnights" Foraxx palette.**~~ **Source read and built 2026-12-31 (ADR-15).** It is a channel mix whose
+  weights follow the picture, pixel by pixel, published as PixelMath by The Coldest Nights,
+  [PixInsight Dynamic Narrowband Combinations with PixelMath](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/)
+  (June 2020); the name is that of Paulyman Astro's
+  [Foraxx script](https://astroworldcreations.squarespace.com/blog/new-foraxx-script-for-pixinsight). On stretched masters
+  whose backgrounds are about the same: for two lines `R = H`, `G = f H + (1 - f) O` with `f = (O H)^(1 - O H)`, `B = O`; for
+  three `R = f S + (1 - f) H` with `f = O^(1 - O)`, `G = f H + (1 - f) O` with `f = (O H)^(1 - O H)`, `B = O`. The author
+  asks: "Please credit my website if you end up using one of those expressions!" The page is "All Rights Reserved", so the
+  formulas are written anew here, with the credit, and nothing is copied.
 
 ## The HOO blue problem (why the mixer needs presets, not just sliders)
 
@@ -1555,6 +1639,80 @@ goes back in at the very end, exactly where the reference workflow re-adds its s
 curves. Do not port its ordering along with its coefficients; the coefficients were tuned against
 stretched planes, so treat the published numbers as a starting point rather than as calibrated
 values.
+
+### ADR-14: A balance measured from the stars through a line filter is a measurement
+
+**Decision (2026-12-31, the owner's).** A white balance SPCC fits to catalogued stars counts through every filter, one that
+passes emission lines only included. It is shown (one stretch for all colours), an enhance multiplies it into the pixels
+first, and the White balance step applies it. Still refused behind such a filter is a balance GUESSED from the sky, and two
+channels that are one plane still have none to measure. How a picture gets its colours is the person's choice
+(`PictureColours`): measured, each colour by itself, or Foraxx. What the balance holds to be white is one too
+(`ColourWhite`): an average spiral galaxy, or a star like the Sun. This revises ADR-1's consequence and the first half of
+ADR-3 for a colour camera; ADR-4 and ADR-5 stand.
+
+**Why.** The balance was measured, written on the master and then cancelled: a line filter's picture was stretched colour by
+colour, and each colour's own curve divides its gain out again. The owner, of the supernova remnant in Vela, whose stars had
+their measured colours and whose nebula did not: "the SPCC doesn't flow back into the nebulosity? that can't be right?"
+A star shines through the filter's two windows as well as between them, so what the fit measures there is real: how strongly
+the camera sees each window, against stars of known colour.
+
+**What it is worth, measured** (2026-12-31: 30 stacks of open nights through the 3 nm L-Ultimate, ten of them halves of flipped
+nights, 47,788 stars; three cameras).
+
+- **The stars of a stack agree.** Beside the fitted balance, stars between B-V 0.1 and 1.25 ask for 0.99 to 1.06 of its red, redder
+  ones for up to 1.12 and hot ones, below 0.1, for 0.90. In blue every kind is within 3 %. One star scatters by 19 % in red and by
+  8 % in blue, and a stack has 650 to 3,400 of them. It takes a red giant's spectrum for a red giant's colour: by the table used
+  until then the reddest stars asked for 2.3 times the red (`FilterCurveDatabase.StarsByColour`). The same spectra serve wide
+  filters, and is better there too: `docs/known-limitations.md`, "SPCC's remaining error budget".
+- **Two cameras come together.** The Orion nebula's red beside its green was 36 % apart between an SV605CC and an ASI533MC Pro, and
+  1.3 % once each stack was balanced by its own stars; its blue 3 % and 4 %.
+- **Nights of one camera do not come closer.** Three stacks of the Rim nebula lay 0.5 to 9 % apart in red as the camera saw them, and
+  2 to 15 % balanced. So a balance is no finer than about a tenth to a seventh.
+- **A stack of few photos that were demosaiced gets a wrong one** (#2787). An interpolation loses more of a small star's red and blue
+  than of its green, and none of a nebula's, so its nebulae come out bluer than in a drizzled stack of the same nebula, by 15 to 38 %,
+  and redder, by 3 to 26 % (nine pairs).
+
+**What it is not.** It is a balance for the light of stars, not a calibrated ratio of two lines. A line sits at the peak of
+its window, and stars fill the whole of it. Of equally many photons in both lines, hydrogen's red comes out 0.83 of oxygen's
+green against the galaxy and 1.08 of it against the Sun. That is why a star like the Sun is white behind a line filter where
+nobody says otherwise. The galaxy stays white for every other filter, as in PixInsight and Siril, and in every file written
+before `WBWHITE`.
+
+**Consequence.**
+
+- The master states the choice (`COLOURS`, `WBWHITE`), so the viewer, a later render and the thumbnail
+  draw it the same way. No linear pixel of a stack depends on it.
+- Another white needs no star looked at again: a balance is the ratio of the white's light through each colour to the
+  camera's, so it is brought over by the two whites' own ratios (`Tycho2ColorCalibration.WithWhite`).
+- A line filter's picture now shares one stretch, so whatever clipped a weak red under one shared black point has to be right
+  where it is made: the black point is sized by the noise the data had before the enhance (`ImageMeta.NoiseReduction`).
+
+### ADR-15: The Foraxx palette mixes after the stretch, as a look
+
+**Decision (2026-12-31, the owner's: "fake HSO/SHO using the foraxx method").** For a colour camera behind a filter for
+hydrogen and oxygen, a picture can be coloured by the two-line Foraxx formula. It is applied to the STRETCHED picture, each
+colour stretched by itself, right after the stretch: in the display (`StretchMode.Foraxx`, the shader's `foraxx` and its CPU
+twin `Image.Foraxx`), and as a step that saves its result (`image foraxx`). This is an exception to ADR-13, which holds for
+every mix with a stated share.
+
+**Why after the stretch.** The formula's weight is `(O H)^(1 - O H)`, a function of how bright the two lines are SHOWN. On
+linear data both are a few hundredths, the weight is nearly their product, and green never leaves the oxygen. The published
+expression asks for stretched masters with equal backgrounds, and a stretch of each colour by itself gives exactly that.
+
+**Hydrogen and oxygen of a colour camera.** Red is the hydrogen. The oxygen line falls into green and blue alike, and two
+thirds of the photosites that see it are green, so `O = (2 G + B) / 3`. The two are not cleanly apart: by the curves of our own
+database a Sony camera's green sees 19 % as much of the hydrogen line as its red does, its blue 6 %, and its red 4 % as much of
+the oxygen line as its green. No filter changes that, for the leak is in the camera's own colours. So where a nebula is hydrogen
+alone the palette still finds a little oxygen. Taking the leak out first is phase 3 (#535), and belongs on the linear picture.
+
+**Consequence.**
+
+- A sky and a star that are grey after the stretch stay grey: with `H = O` the formula answers `G = O`.
+- It is a look, and nothing is to call it a measurement. The balance is measured and stated beside it all the same.
+- A master that names a filter passing more than lines keeps its measured colours, since a run may hold both kinds; one that
+  names no filter is coloured as asked.
+- The step takes the wish off the header once the palette is in the pixels, or a viewer would mix a second time.
+- Three lines (mono masters through three filters) are the same formula with sulphur, and wait for phase 1's equal planes.
 
 ## Invariants
 

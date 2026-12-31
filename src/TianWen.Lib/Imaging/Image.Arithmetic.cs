@@ -219,21 +219,6 @@ public partial class Image
     }
 
     /// <summary>
-    /// This colour frame with <paramref name="calibration"/>'s white balance multiplied INTO its pixels, and its metadata
-    /// saying so (<see cref="ColourCalibration.Applied"/>), so a renderer shows it with no white balance of its own.
-    /// </summary>
-    /// <remarks>
-    /// <para><b>Why it exists.</b> A broadband master is balanced by SPCC on its LINEAR data, before the enhance, an
-    /// order measured rather than PixInsight's (docs/architecture/stacking-render-pipeline.md): every enhancer after that (the deblur, the gradient model, the star remover, the denoiser)
-    /// then sees the colour it will be shown in, and nothing has to solve SPCC again on stars the enhance has reshaped,
-    /// which biased the fit 5 to 26 percent in blue on Centaurus A.</para>
-    /// <para><b>The gains are divided by the largest</b>, so no channel is lifted past its own level and a master in
-    /// [0, 1] stays there; a white balance is a ratio, and the recorded triple is the one multiplied in. Each sample
-    /// is taken about the frame's pedestal, as the display multiplies it after the pedestal is subtracted. A fourth
-    /// channel, if any, is copied as it is. NaN propagates.</para>
-    /// </remarks>
-    /// <exception cref="ArgumentException">The frame has fewer than three channels, or a gain is not a positive finite number.</exception>
-    /// <summary>
     /// The sky made neutral IN THE PIXELS: each channel raised by the offset that brings its background (the darkest region,
     /// <see cref="ScanBackgroundRegion"/>) up to the brightest channel's, so the three skies are one level. An offset, not a
     /// gain, so the colour of everything above the sky is kept, and raised rather than lowered, so no sample goes below
@@ -274,6 +259,21 @@ public partial class Image
         return (new Image(dst, BitDepth.Float32, max, min, pedestal, imageMeta), offsets);
     }
 
+    /// <summary>
+    /// This colour frame with <paramref name="calibration"/>'s white balance multiplied INTO its pixels, and its metadata
+    /// saying so (<see cref="ColourCalibration.Applied"/>), so a renderer shows it with no white balance of its own.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why it exists.</b> A master is balanced by SPCC on its LINEAR data, before the enhance, an
+    /// order measured rather than PixInsight's (docs/architecture/stacking-render-pipeline.md): every enhancer after that (the deblur, the gradient model, the star remover, the denoiser)
+    /// then sees the colour it will be shown in, and nothing has to solve SPCC again on stars the enhance has reshaped,
+    /// which biased the fit 5 to 26 percent in blue on Centaurus A.</para>
+    /// <para><b>The gains are divided by the largest</b>, so no channel is lifted past its own level and a master in
+    /// [0, 1] stays there; a white balance is a ratio, and the recorded triple is the one multiplied in. Each sample
+    /// is taken about the frame's pedestal, as the display multiplies it after the pedestal is subtracted. A fourth
+    /// channel, if any, is copied as it is. NaN propagates.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentException">The frame has fewer than three channels, or a gain is not a positive finite number.</exception>
     public Image WithWhiteBalanceApplied(ColourCalibration calibration)
     {
         if (ChannelCount < 3)
@@ -315,7 +315,7 @@ public partial class Image
             min = MathF.Min(min, ((channel.MinValue - pedestal) * gain) + pedestal);
         }
 
-        var applied = new ColourCalibration(gains[0], gains[1], gains[2], calibration.Source, Applied: true);
+        var applied = new ColourCalibration(gains[0], gains[1], gains[2], calibration.Source, Applied: true) { White = calibration.White };
         return new Image(dst, BitDepth.Float32, max, min, pedestal, imageMeta with { ColourCalibration = applied });
     }
 
