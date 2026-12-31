@@ -292,24 +292,17 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// <see cref="MinSampledFwhmPx"/> vetoed it.</param>
     internal readonly record struct DetectionBinning(int Proposed, int Used);
 
-    /// <summary>
-    /// Test seam: what the scale ladder answered on the most recent solve, or null where it was not asked (the frame
-    /// stated a scale) or gave none. The emitted WCS cannot show where its scale prior came from.
-    /// </summary>
-    internal ScaleLadder.Found? LastScaleLadder { get; private set; }
-
     /// <summary>Test seam: what the frame's stars alone said of its place on the most recent solve, or null when they were not asked or did not say.</summary>
     internal StarPatternFinder.Found? LastStarPattern { get; private set; }
 
     /// <summary>
     /// The scale prior a solve falls back on when the quad recovery gave none: the ratio this light path solved at
-    /// before, or null when nothing is remembered or the frame's scale came from the stars. The remembered ratio is
-    /// how wrong the light path's TYPED focal length is, and a scale the ladder read has no typed focal length behind
-    /// it. Its own function so the rule has a test: no real frame both declines the quad recovery and needs the
-    /// ladder on demand, and an end-to-end solve passes with the rule taken out (#2279).
+    /// before, or null when nothing is remembered. The remembered ratio is how wrong the light path's TYPED focal
+    /// length is, so only a solve from a stated scale reads it, and only such a one teaches it: a solve from what the
+    /// frame's stars said has its scale from them and is over before either.
     /// </summary>
-    internal static QuadScaleRecovery.Recovery? RememberedScalePrior(SolveHintCache.Hint? remembered, bool scaleFromStars)
-        => remembered is { } hint && !scaleFromStars
+    internal static QuadScaleRecovery.Recovery? RememberedScalePrior(SolveHintCache.Hint? remembered)
+        => remembered is { } hint
             ? new QuadScaleRecovery.Recovery(hint.ScaleRatio, Candidates: 0, RelativeSpread: 0f)
             : null;
 
@@ -324,8 +317,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// <summary>
     /// Test seam: which mechanism supplied the origin the parity race ran from on the most recent
     /// solve. A quad seed that locked reports <see cref="OriginSource.QuadSeed"/> however little it
-    /// moved the origin; <see cref="OriginSource.PositionalSearch"/> means the race failed from the
-    /// hint and the search behind it answered.
+    /// moved the origin; <see cref="OriginSource.StarPatterns"/> means that there was no hint or no scale to
+    /// race from, or that the race failed from them, and the frame's stars alone said where it lies.
     /// </summary>
     internal OriginSource LastOriginSource { get; private set; }
 
@@ -333,7 +326,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     {
         Hint,
         QuadSeed,
-        PositionalSearch,
 
         /// <summary>The frame's stars alone said where it lies (<see cref="StarPatternFinder"/>).</summary>
         StarPatterns,
@@ -494,20 +486,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         double? searchRadius = default,
         CancellationToken cancellationToken = default
     )
-        => SolveFromOriginAsync(image, imageDim, range, searchOrigin, searchRadius, allowPositionalSearch: true, scaleFromStars: false, cancellationToken);
+        => SolveFromOriginAsync(image, imageDim, range, searchOrigin, searchRadius, given: null, cancellationToken);
 
-    /// <param name="allowPositionalSearch">
-    /// False on the ONE retry a positional search may trigger, which is what bounds the recursion at
-    /// a single extra pass. The retry re-enters here rather than resuming mid-solve because
-    /// everything downstream of the catalog query is a function of the origin -- and star detection,
-    /// the expensive half, is cached on the <see cref="Image"/>, so re-entering costs the query, the
-    /// quad recovery and the race, not the detection.
-    /// </param>
-    /// <param name="scaleFromStars">
-    /// True on the retry of a solve whose scale the ladder read off the stars: the retry is handed that scale as
-    /// <paramref name="imageDim"/>, which no longer says where it came from. It is passed rather than read back off
-    /// <see cref="LastScaleLadder"/>, which is a test seam on a singleton that every top-level solve resets, and a
-    /// guider solve and an imaging solve run at the same time.
+    /// <param name="given">
+    /// What the frame's stars alone said of how it lies, on the one solve that starts from it; null on every other. It bounds the recursion at that one, which re-enters here rather than
+    /// resuming mid-solve because everything downstream of the catalog query is a function of the origin, and star detection, the expensive half, is cached on the <see cref="Image"/>.
     /// </param>
     private async Task<PlateSolveResult> SolveFromOriginAsync(
         Image image,
@@ -515,10 +498,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         float range,
         WCS? searchOrigin,
         double? searchRadius,
-        bool allowPositionalSearch,
-        bool scaleFromStars,
-        CancellationToken cancellationToken,
-        StarPatternFinder.Found? given = null
+        StarPatternFinder.Found? given,
+        CancellationToken cancellationToken
     )
     {
         var sw = Stopwatch.StartNew();
@@ -532,15 +513,14 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             Iterations = a.Iterations
         };
 
-        if (allowPositionalSearch)
+        if (given is null)
         {
-            // Per SOLVE, not per call: the relocation retry re-enters here and its seed is part of
-            // what this solve cost.
+            // Per SOLVE, not per call: the solve from what the stars say re-enters here, and what was
+            // spent before it is part of what this solve cost.
             _seedHypothesesStd = 0;
             _seedHypothesesMirror = 0;
             LastQuadSeed = null;
             LastOriginSource = OriginSource.Hint;
-            LastScaleLadder = null;
             LastStarPattern = null;
         }
 
@@ -569,9 +549,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // FOCALLEN -- which is every master TianWen writes -- otherwise fails HERE, in a few ms,
         // before detecting a star, with its own pixel scale sitting unread in the same header.
         //
-        // A frame that states no scale anywhere is asked of its stars (ScaleLadder, #2249). The seed
-        // already found such a frame's scale from a stated one twice wrong and refused only when told
-        // nothing, which left the frame to an external solver or to no solver at all.
+        // A frame that states no scale anywhere is asked of its stars (StarPatternFinder, #2249).
         ImageDim dim;
         if ((imageDim ?? image.GetImageDim(searchOrigin)) is { } stated)
         {
@@ -581,16 +559,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         {
             return solved;
         }
-        else if (await TryFindScaleFromStarsAsync(image, origin, dtYr, cancellationToken) is { } fromStars)
-        {
-            dim = fromStars;
-            scaleFromStars = true;
-        }
         else
         {
             _logger.LogWarning(
-                "CatalogPlateSolver: no pixel scale available -- the frame states no PIXSCALE, no FOCALLEN + pixel size, the search origin carries no CD matrix, and its stars gave none ({Detected} detected, {Catalog} catalogue stars within {Radius:F1} deg of the hint). Pass an explicit ImageDim.",
-                _detectedStars, _catalogStars, ScaleLadder.QueryRadiusDeg(image.Width, image.Height));
+                "CatalogPlateSolver: no pixel scale available -- the frame states no PIXSCALE, no FOCALLEN + pixel size, the search origin carries no CD matrix, and its {Detected} stars do not say where it lies",
+                _detectedStars);
             return Result(empty);
         }
 
@@ -810,11 +783,10 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // case worth serving -- the recovery needs 10 agreeing quad candidates and answers on 2 of 5
         // real frames, and it declines through the same starved projection that makes the seed hard.
         //
-        // The remembered RATIO is how wrong this light path's typed focal length is. A scale the ladder read off
-        // the stars has no typed focal length behind it, so the ratio says nothing about it and is not applied;
-        // the remembered parity still is, since that is the optics' and not the header's.
+        // The remembered RATIO is how wrong this light path's typed focal length is. A scale that the frame's stars
+        // gave has no typed focal length behind it: a solve from there never comes this far.
         var cachedHint = _hints.TryGet(image.ImageMeta);
-        if (scalePrior is null && RememberedScalePrior(cachedHint, scaleFromStars) is { } remembered && cachedHint is { } cached)
+        if (scalePrior is null && RememberedScalePrior(cachedHint) is { } remembered && cachedHint is { } cached)
         {
             scalePrior = remembered;
             _logger.LogDebug("CatalogPlateSolver: no quad recovery, using the scale this light path solved at before -- ratio {Ratio:F5} (implied {Implied:F4}\"/px against the header's {Header:F4})",
@@ -826,8 +798,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // answers the origin, the scale and the parity together -- the three things the race is
         // expensive without. It moves only what the race STARTS from: the pair-lock still seeds at
         // full fidelity and the acceptance gate still decides, so a wrong answer here costs a pass,
-        // never a wrong WCS. The caller's origin is kept for the positional search and its radius
-        // check, which are statements about the HINT.
+        // never a wrong WCS. The caller's origin is kept for the search by the stars alone, which looks
+        // near it first: how far off it may be is a statement about the HINT.
         var raceOrigin = origin;
         var believedIsStd = cachedHint?.WinnerIsStd;
         stageSw.Restart();
@@ -850,11 +822,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
                 quadSeed.RawPairs, quadSeed.Inliers, stageSw.Elapsed.TotalMilliseconds);
         }
 
-        if (allowPositionalSearch)
-        {
-            LastQuadSeed = quadSeed;
-            LastOriginSource = quadOrigin is null ? OriginSource.Hint : OriginSource.QuadSeed;
-        }
+        LastQuadSeed = quadSeed;
+        LastOriginSource = quadOrigin is null ? OriginSource.Hint : OriginSource.QuadSeed;
 
         // Try both orientations in parallel; pick the one with lower re-projection error.
         //
@@ -1017,61 +986,28 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // attempt that answered rather than off the pick, because the gate above is exactly where
         // those two part company.
         //
-        // Not from a solve whose scale the ladder supplied: its ratio is about one by construction (the stars' scale
-        // over the stars' scale), and stored under the light path's key it would be read by the next frame that
-        // carries a typed focal length as how wrong THAT is. The entry holds one ratio and one parity together, so
-        // the parity is not learned from such a solve either; a frame that states a scale teaches both.
-        if (winner.Wcs is { } accepted && accepted.PixelScaleArcsec > 0 && !scaleFromStars)
+        // Not from a solve that starts from what the stars say, which is over before this: its scale is theirs, so its
+        // ratio is about one by construction, and stored under the light path's key it would be read by the next frame
+        // that carries a typed focal length as how wrong THAT is.
+        if (winner.Wcs is { } accepted && accepted.PixelScaleArcsec > 0)
         {
             _hints.Store(image.ImageMeta, (float)(dim.PixelScale / accepted.PixelScaleArcsec), winner.IsStd);
         }
 
-        if (winner.Wcs is null && await SolveWhereTheStarsSayAsync(dim, origin, detectedStars) is { } elsewhere)
-        {
-            return elsewhere;
-        }
-
-        // Last resort: the hint may simply not be where the frame is. The seed's anchor pool is the
-        // brightest catalog stars that project INSIDE THE FRAME from the origin, so the pool's
-        // footprint is the origin's own frame -- and a hint wrong by a large fraction of a frame
-        // width starves it however wide the catalog query was. Widening the radius cannot reach that
-        // (it widens the QUERY, not the pool), which is why this has to be a search over POSITIONS.
-        if (winner.Wcs is null && allowPositionalSearch
-            && TryFindOriginByPositionalSearch(detectedStars, origin, pixelScaleRad, cx, cy, dim, range, dtYr, searchRadius, cancellationToken) is { } relocated)
-        {
-            LastOriginSource = OriginSource.PositionalSearch;
-            var retry = await SolveFromOriginAsync(image, dim, range, relocated, searchRadius, allowPositionalSearch: false, scaleFromStars, cancellationToken).ConfigureAwait(false);
-
-            // Bounding the candidate CENTRES is not the same as bounding the sky examined: a frame
-            // centred at the edge of the search area still reaches half a diagonal beyond it, and
-            // the disc anchor pool reaches further again. So the answer itself is checked. A caller
-            // who passes a radius is saying "the truth is within this of my hint", and a solution
-            // outside it -- however real -- is not an answer to the question they asked.
-            if (retry.Solution is { } found && searchRadius is { } limitDeg
-                && CoordinateUtils.AngularSeparationDeg(origin.CenterRA, origin.CenterDec, found.CenterRA, found.CenterDec) is var sepDeg
-                && sepDeg > limitDeg)
-            {
-                _logger.LogDebug("CatalogPlateSolver: positional search found a field {Sep:F2} deg away, outside the {Limit:F2} deg the caller allowed; reporting failure",
-                    sepDeg, limitDeg);
-                return Result(winner);
-            }
-
-            return retry;
-        }
-
-        return Result(winner);
+        // Last resort: the hint may simply not be where the frame is, or its scale not the frame's. Where the frame lies is asked of its stars alone then, and not of its header.
+        return winner.Wcs is null && await SolveWhereTheStarsSayAsync(dim, origin, detectedStars) is { } elsewhere ? elsewhere : Result(winner);
 
         // The solve from where the frame's stars say that it lies and at the scale they say; null where they say nothing, or where this is that solve already.
         async Task<PlateSolveResult?> SolveWhereTheStarsSayAsync(ImageDim? stated, WCS? hint, StarList? detected)
         {
-            if (!allowPositionalSearch || await TryFindByStarPatternsAsync(image, detected, stated, hint, searchRadius, cancellationToken) is not { } found)
+            if (given is not null || await TryFindByStarPatternsAsync(image, detected, stated, hint, searchRadius, cancellationToken) is not { } found)
             {
                 return null;
             }
 
             LastOriginSource = OriginSource.StarPatterns;
             var fromThere = await SolveFromOriginAsync(image, new ImageDim(found.ScaleArcsec, image.Width, image.Height), range, new WCS(found.RaHours, found.DecDeg), searchRadius: null,
-                allowPositionalSearch: false, scaleFromStars: true, cancellationToken, given: found);
+                given: found, cancellationToken);
             return fromThere.Solution is null ? null : fromThere;
         }
     }
@@ -1109,39 +1045,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             found is { } f ? $"say {f.RaHours:F4}h {f.DecDeg:F3} deg at {f.ScaleArcsec:F3}\"/px ({f.Matched} of {f.Expected} more of the catalogue's stars there)" : "say nothing of where it lies",
             stageSw.Elapsed.TotalMilliseconds);
         return found;
-    }
-
-    /// <summary>
-    /// The scale of a frame that states none, asked of its stars (<see cref="ScaleLadder"/>, #2249), or null when
-    /// they give none. It answers a prior for the solve that follows, never a solution.
-    /// </summary>
-    /// <remarks>
-    /// The detection runs on the whole frame: the bin the solve proposes is read off the scale, which is what is
-    /// missing here. Where the solve then does not bin, it reads this same detection back from the image's cache.
-    /// </remarks>
-    private async Task<ImageDim?> TryFindScaleFromStarsAsync(Image image, WCS origin, double dtJulianYears, CancellationToken cancellationToken)
-    {
-        var stageSw = Stopwatch.StartNew();
-        var detected = new List<ImagedStar>(await DetectStarsAsync(image, cancellationToken));
-        _detectedStars = detected.Count;
-        detected.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
-        var points = new Vector2[detected.Count];
-        for (var i = 0; i < points.Length; i++)
-        {
-            points[i] = new Vector2(detected[i].XCentroid, detected[i].YCentroid);
-        }
-
-        var catalogue = QueryCatalogStarsInRegion(origin, ScaleLadder.QueryRadiusDeg(image.Width, image.Height), dtJulianYears);
-        _catalogStars = catalogue.Count;
-
-        var found = ScaleLadder.TryFind(points, catalogue, origin, image.Width, image.Height, _logger, cancellationToken);
-        LastScaleLadder = found;
-        _logger.LogDebug("CatalogPlateSolver: the frame states no scale; the scale ladder {Outcome} in {Ms}ms ({Detected} detected, {Catalog} catalogue stars)",
-            found is { } f
-                ? $"answers {f.ScaleArcsec:F4}\"/px (rung {f.RungsAsked} at {f.RungScaleArcsec:F3}\"/px, {f.Candidates} candidates, confirmed by {f.ConfirmCandidates})"
-                : "gives none",
-            stageSw.Elapsed.TotalMilliseconds, detected.Count, catalogue.Count);
-        return found is { } answered ? new ImageDim(answered.ScaleArcsec, image.Width, image.Height) : null;
     }
 
     /// <summary>
@@ -1213,10 +1116,10 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// <remarks>
     /// <para>It answers an ORIGIN, a scale and a parity belief, never a solution: the pair-lock seed
     /// then runs from that origin at full fidelity and the acceptance gate keeps the last word, exactly
-    /// as for the positional search. What it replaces is the cost of getting there. On the panel-10
-    /// crop the race spent seconds failing both parities at the header's pointing before the search
-    /// found the field in 48 ms, and a seed placed AFTER the race -- C3's first attempt -- could save
-    /// none of that by construction.</para>
+    /// as for what the stars alone say (<see cref="StarPatternFinder"/>). What it replaces is the cost of
+    /// getting there. On the panel-10 crop the race spent seconds failing both parities at the header's
+    /// pointing before a search behind it found the field in 48 ms, and a seed placed AFTER the race --
+    /// C3's first attempt -- could save none of that by construction.</para>
     /// <para>The catalog cut is by DENSITY over the area the query box actually covers of the window,
     /// never the nominal window. Measured over the frozen panels: a 9x window cut at 9x the detections
     /// inside a box covering 2.25x of it landed 4x the image's depth on the frame and locked 0 of 24;
@@ -1299,188 +1202,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             RelocationDeg = CoordinateUtils.AngularSeparationDeg(origin.CenterRA, origin.CenterDec, relocated.CenterRA, relocated.CenterDec),
         };
         return relocated;
-    }
-
-    /// <summary>
-    /// How far the hint may be wrong, as a multiple of the LONG frame axis. One frame width covers a
-    /// crop that kept its parent's <c>OBJCTRA</c>/<c>OBJCTDEC</c> -- the case this exists for, measured
-    /// at 0.70 frame widths -- without paying for a sky-wide hunt nobody asked for.
-    /// </summary>
-    internal const double PositionalSearchFovMultiple = 1.0;
-
-    /// <summary>
-    /// Candidate spacing, as a fraction of the SHORT frame axis. On a square grid the worst distance
-    /// to the nearest node is step/sqrt(2), so 0.35 keeps every point in the search area within ~25%
-    /// of a frame width of some candidate. The frozen mosaic seeds at a 19.6% hint error and fails at
-    /// 71.4%, so ~25% sits inside the measured envelope with the margined anchor pool covering the
-    /// rest.
-    /// </summary>
-    internal const double PositionalSearchStepFraction = 0.35;
-
-    /// <summary>
-    /// Brightest detections handed to a SEARCH seed. Not an anchor cap -- PairRansacLock already caps
-    /// anchors at 48 -- but a cap on the set every hypothesis is VERIFIED against, which is otherwise
-    /// the whole detected list and is what makes a search candidate cost seconds on a dense frame.
-    /// </summary>
-    internal const int PositionalSearchDetectedCap = 250;
-
-    /// <summary>
-    /// Hypotheses a SEARCH seed may spend before giving up on a candidate. The real seed is allowed a
-    /// million, which is right when the answer is believed to be here and wrong when it is one of
-    /// dozens of guesses: a candidate centred on empty sky should be abandoned early, and a candidate
-    /// centred on the truth locks in the low hundreds (the frame this exists for seeds in 195).
-    /// </summary>
-    internal const int PositionalSearchHypothesisBudget = 20_000;
-
-    /// <summary>
-    /// Walk candidate frame centres outward from the hint until one SEEDS, and answer with that
-    /// centre so the caller can solve from it normally. Nothing here decides a solution: it decides
-    /// an ORIGIN, and the acceptance gate still has the last word downstream, so the search can only
-    /// find a lock that was already there to be found.
-    /// </summary>
-    /// <remarks>
-    /// <para>The query is sized from the geometry rather than from a constant: a frame reaches
-    /// <c>0.5 * pixelScale * hypot(w, h)</c> from its own centre, so a disc of
-    /// <c>searchRadius + halfDiagonal</c> covers every candidate frame exactly. (The single-centre
-    /// form of that quantity is the <c>0.75 * max(fov)</c> the ordinary query uses -- the same
-    /// half-diagonal with ~7% slack.) It is sized for CORRECTNESS, not speed: the query measures
-    /// sub-linear in area -- 13.7 ms for 9,605 stars at 3.69 deg against 66 ms for 75,062 at 12 deg --
-    /// so the radius was never the expensive part and shrinking it further buys nothing.</para>
-    /// <para>Seeds are attempted with NO logger. This runs tens of candidates x two parities x the
-    /// pool policies, and every miss would otherwise write a diagnostic line, burying the one line
-    /// that matters under a hundred that do not.</para>
-    /// </remarks>
-    private WCS? TryFindOriginByPositionalSearch(
-        StarList detectedStars,
-        WCS origin,
-        double pixelScaleRad,
-        double cx,
-        double cy,
-        ImageDim dim,
-        float scaleRange,
-        double dtJulianYears,
-        double? callerSearchRadiusDeg,
-        CancellationToken cancellationToken
-    )
-    {
-        if (detectedStars.Count < MinStarsForMatch)
-        {
-            return null;
-        }
-
-        var fov = dim.FieldOfView;
-        var halfDiagonalDeg = 0.5 * dim.PixelScale
-            * Math.Sqrt((double)dim.Width * dim.Width + (double)dim.Height * dim.Height) / 3600.0;
-        var searchRadiusDeg = PositionalSearchFovMultiple * Math.Max(fov.width, fov.height);
-
-        // An EXPLICIT radius is the caller stating how far the truth might be, and it bounds this
-        // search as surely as it bounds the catalog query -- searching sky the caller ruled out
-        // would answer a question they did not ask. The DEFAULT radius does not bound it: that one
-        // is our own derivation from the frame size, not a statement of intent, and the whole point
-        // here is that the pool footprint rather than the query is what limits the seed.
-        if (callerSearchRadiusDeg is { } capped)
-        {
-            searchRadiusDeg = Math.Min(searchRadiusDeg, capped);
-        }
-        var stepDeg = PositionalSearchStepFraction * Math.Min(fov.width, fov.height);
-        if (stepDeg <= 0 || searchRadiusDeg <= 0)
-        {
-            return null;
-        }
-
-        var stageSw = Stopwatch.StartNew();
-        var wideCatalog = QueryCatalogStarsInRegion(origin, searchRadiusDeg + halfDiagonalDeg, dtJulianYears);
-        if (wideCatalog.Count < MinStarsForMatch)
-        {
-            return null;
-        }
-
-        // COARSE by design, and safe because of what this method returns. It answers an ORIGIN, not
-        // a solution: whatever it finds is re-seeded at full fidelity by the retry and still has to
-        // pass the acceptance gate, so the search may be noisier than the real seed without being
-        // able to admit a wrong answer. Two cuts follow from that, and together they are what make
-        // the search affordable at all -- at full fidelity it costs ~2.9 s per candidate-parity,
-        // which is minutes over a search and far worse than the failure it is trying to rescue.
-        //
-        // The verification set is truncated: PairRansacLock checks every hypothesis against the
-        // WHOLE detected list, which is thousands of stars on exactly the dense frames that need
-        // this, while the anchor side is capped at 48 regardless. A few hundred is a decisive
-        // consensus test (the threshold scales with the census, so the bar moves with it).
-        var ranked = new List<ImagedStar>(detectedStars);
-        ranked.Sort((a, b) => b.Flux.CompareTo(a.Flux));
-        var searchDetected = Math.Min(ranked.Count, PositionalSearchDetectedCap);
-        var detPts = new Vector2[searchDetected];
-        for (var i = 0; i < searchDetected; i++)
-        {
-            detPts[i] = new Vector2(ranked[i].XCentroid, ranked[i].YCentroid);
-        }
-
-        // The header's window, not the recovered one: the quad recovery projects through the same
-        // hint the pool does, so wherever the pool starves the recovery has declined with it.
-        var tolerance = Math.Max(scaleRange, MinPairLockScaleTolerance);
-        var tried = 0;
-
-        foreach (var (dx, dy) in SpiralOffsets(searchRadiusDeg, stepDeg))
-        {
-            if (cancellationToken.IsCancellationRequested)
-            {
-                return null;
-            }
-
-            var candidate = OffsetOrigin(origin, dx, dy);
-            foreach (var xSign in new[] { 1.0, -1.0 })
-            {
-                tried++;
-                // One pool: the DISC is tried first precisely because it assumes least about the
-                // camera angle, and where it differs from the rectangle it is the one that is right.
-                if (TrySeedPairLock(wideCatalog, detPts, candidate, pixelScaleRad, cx, cy, dim, xSign,
-                        tolerance, out _, logger: null, poolPolicyLimit: 1, maxHypotheses: PositionalSearchHypothesisBudget, cancellationToken: cancellationToken) is { } locked)
-                {
-                    _logger.LogDebug("CatalogPlateSolver: positional search seeded {Hits}/{Census} (chance {Chance:F1}) {Sep:F2} deg from the hint, candidate {Tried}, xSign={XSign}, in {Ms}ms",
-                        locked.Hits, locked.Census, locked.ExpectedChanceHits, Math.Sqrt(dx * dx + dy * dy), tried, xSign, stageSw.Elapsed.TotalMilliseconds);
-                    return candidate;
-                }
-            }
-        }
-
-        _logger.LogDebug("CatalogPlateSolver: positional search found no seed over {Tried} candidates within {Radius:F2} deg (step {Step:F2} deg, {Stars} catalog stars) in {Ms}ms",
-            tried, searchRadiusDeg, stepDeg, wideCatalog.Count, stageSw.Elapsed.TotalMilliseconds);
-        return null;
-    }
-
-    /// <summary>
-    /// Candidate offsets in tangent-plane degrees, in rings outward from the hint. Outward, because a
-    /// hint is far likelier to be a little wrong than very wrong, so the common case exits early. The
-    /// centre itself is skipped: the caller has just tried it and failed.
-    /// </summary>
-    private static IEnumerable<(double Dx, double Dy)> SpiralOffsets(double radiusDeg, double stepDeg)
-    {
-        var rings = (int)Math.Ceiling(radiusDeg / stepDeg);
-        for (var ring = 1; ring <= rings; ring++)
-        {
-            // Clamped, not just counted: ceil() puts the outermost ring PAST the radius, and a
-            // radius the caller supplied is a boundary rather than a suggestion.
-            var r = Math.Min(ring * stepDeg, radiusDeg);
-            var count = Math.Max(6, (int)Math.Ceiling(2.0 * Math.PI * r / stepDeg));
-            for (var k = 0; k < count; k++)
-            {
-                var theta = 2.0 * Math.PI * k / count;
-                yield return (r * Math.Cos(theta), r * Math.Sin(theta));
-            }
-        }
-    }
-
-    /// <summary>
-    /// A small tangent-plane offset applied to a pointing. The flat approximation is deliberate: this
-    /// only has to land a candidate within a fraction of a frame of the truth for the seed to answer,
-    /// and the seed's own transform supplies the real geometry from there.
-    /// </summary>
-    private static WCS OffsetOrigin(WCS origin, double dxDeg, double dyDeg)
-    {
-        var dec = Math.Clamp(origin.CenterDec + dyDeg, -90.0, 90.0);
-        var cosDec = Math.Cos(double.DegreesToRadians(Math.Clamp(dec, -89.9, 89.9)));
-        var ra = origin.CenterRA + dxDeg / (15.0 * Math.Max(cosDec, 1e-3));
-        return new WCS(CoordinateUtils.ConditionRA(ra), dec);
     }
 
     /// <summary>
