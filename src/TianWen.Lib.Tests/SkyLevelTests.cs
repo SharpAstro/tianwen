@@ -152,17 +152,20 @@ public class SkyLevelTests(ITestOutputHelper output)
     /// <summary>
     /// A photo without a part that read nothing of what all photos read, as one in cloud that is framed off it, says nothing beside one that is known to lie far off, and yet gives a sky to what it alone reaches.
     /// </summary>
-    [Fact]
-    public void APhotoThatReadNothingOfWhatAllReadSaysNothingBesideAnother()
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.001f)]
+    [InlineData(0f)]
+    public void APhotoThatReadNothingOfWhatAllReadSaysNothingBesideAnother(float apart)
     {
-        // Four with a part read the left two thirds, a count over and under the sky in turn. Past there only the two without one reach: the first lies far off where all look, the second read none of it.
+        // Four with a part read the left two thirds, so much over and under the sky in turn: the less, the farther off the others lie beside them. Past there only the two without one reach: the first lies far off where all look, the second read none of it.
         const int Shared = 2 * Columns / 3, Alone = Columns - 1;
         static float[] FrameOf(Func<int, int, float> value) => [.. Enumerable.Range(0, Grid.Blocks).Select(i => value(i % Columns, i / Columns))];
         static float InTurn(int column, int row) => (column + row) % 2 == 0 ? 1f : -1f;
 
         float[][] frames =
         [
-            .. Enumerable.Range(0, 4).Select(f => FrameOf((column, row) => column < Shared ? (f % 2 == 0 ? 1f : -1f) * InTurn(column, row) : float.NaN)),
+            .. Enumerable.Range(0, 4).Select(f => FrameOf((column, row) => column < Shared ? (f % 2 == 0 ? apart : -apart) * InTurn(column, row) : float.NaN)),
             FrameOf((column, row) => column < Shared ? 30f * InTurn(column, row) : column < Alone ? 7f : float.NaN),
             FrameOf((column, _) => column >= Shared ? 500f : float.NaN),
         ];

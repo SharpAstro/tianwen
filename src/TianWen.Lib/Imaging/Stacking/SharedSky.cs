@@ -44,8 +44,11 @@ internal static class SharedSky
     /// <summary>What a frame without a part counts at the most: next to nothing beside one that has a part.</summary>
     private const double WithoutAPart = 1e-3;
 
-    /// <summary>What one of those counts that read none of what all of them read: less than any measured one, of which one that lies 100 times as far off as usual counts 1e-7, and more than nothing, for its own blocks keep a sky.</summary>
-    private const double Unmeasured = 1e-9;
+    /// <summary>The least that one of those counts that is known to lie far off, however far: of them one that lies 100 times as far off as usual counts 1e-7.</summary>
+    private const double LeastMeasured = 1e-12;
+
+    /// <summary>What one of those counts that read none of what all of them read: next to nothing beside any measured one, and more than nothing, for its own blocks keep a sky.</summary>
+    private const double Unmeasured = 1e-6 * LeastMeasured;
 
     /// <summary>
     /// Gives <paramref name="sky"/>, the mean of the frames less their heights, in every block that some of those with a part did not read the value that it would have with all of them. A block that no frame read stays as it is.
@@ -86,7 +89,7 @@ internal static class SharedSky
                 (slopes[f], rest) = (slope, less);
             }
             // NaN where it read none of the shared blocks: how little it lies off is not known then, and nothing takes its height off the others'.
-            counts[f] = double.IsNaN(rest) ? Unmeasured : WithoutAPart * (rest > ordinary ? ordinary / rest * (ordinary / rest) : 1.0);
+            counts[f] = double.IsNaN(rest) ? Unmeasured : Math.Max(LeastMeasured, WithoutAPart * (rest > ordinary ? ordinary / rest * (ordinary / rest) : 1.0));
         });
 
         // For every block that not all of them read the nearest that they did, and for each of those what lies about it.
