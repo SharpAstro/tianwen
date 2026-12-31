@@ -617,7 +617,7 @@ internal sealed partial class ImageSubCommand(
                 Margin = parseResult.GetValue(marginOpt),
             };
             var operation = new CropOperation(logger);
-            var resolved = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal);
+            var refused = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal) ? null : refusal;
             // Auto is set, so the resolution always carries the rule the scan ran under; a fallback rule would only
             // restate the build in CropOperation, which is what carrying it avoids.
             var rule = resolution.Rule ?? throw new InvalidOperationException("an auto crop resolves with the rule its scan ran under");
@@ -651,9 +651,9 @@ internal sealed partial class ImageSubCommand(
                 $"[autocrop] {src.Width}x{src.Height} -> {rect.Width}x{rect.Height} at ({rect.X},{rect.Y}) "
                 + $"via the {tier}{(scan.Declined ? ", one or more edges DECLINED (band never settled)" : "")}");
 
-            if (!resolved)
+            if (refused is not null)
             {
-                consoleHost.WriteError(refusal);
+                consoleHost.WriteError(refused);
                 return Task.FromResult(2);
             }
             if (parseResult.GetValue(dryRunOpt))
