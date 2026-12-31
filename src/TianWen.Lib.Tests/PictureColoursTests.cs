@@ -49,10 +49,10 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
     // A level sky with a little noise, and in the middle a patch of nebula that is brighter by a known amount in each colour. Red is the
     // noisiest colour, as it is behind a camera's red filter.
-    private static Image Nebula(ImageMeta meta, float red = 0.05f, float green = 0.02f, float blue = 0.02f)
+    private static Image Nebula(ImageMeta meta, float red = 0.05f, float green = 0.02f, float blue = 0.02f, float[]? sky = null, float[]? grain = null)
     {
-        float[] sky = [0.030f, 0.024f, 0.022f];
-        float[] grain = [0.0016f, 0.0008f, 0.0010f];
+        sky ??= [0.030f, 0.024f, 0.022f];
+        grain ??= [0.0016f, 0.0008f, 0.0010f];
         float[] light = [red, green, blue];
         var planes = new float[3][,];
         for (var c = 0; c < 3; c++)
@@ -86,15 +86,18 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
             ct: TestContext.Current.CancellationToken);
 
     // The nebula's colour in the picture, in the middle of the patch.
-    private static (float R, float G, float B) Shown(Image image, StretchUniforms uniforms)
+    private static (float R, float G, float B) Shown(Image image, StretchUniforms uniforms) => ShownAt(image, uniforms, (Size / 2) - 8);
+
+    // The colour of the 16 px square whose first pixel is at (corner, corner).
+    private static (float R, float G, float B) ShownAt(Image image, StretchUniforms uniforms, int corner)
     {
         var picture = new ushort[image.Width * image.Height * 4];
         image.RenderStretchedRgba16(uniforms, picture);
         double r = 0, g = 0, b = 0;
         var count = 0;
-        for (var y = (Size / 2) - 8; y < (Size / 2) + 8; y++)
+        for (var y = corner; y < corner + 16; y++)
         {
-            for (var x = (Size / 2) - 8; x < (Size / 2) + 8; x++)
+            for (var x = corner; x < corner + 16; x++)
             {
                 var at = ((y * image.Width) + x) * 4;
                 r += picture[at] / 65535.0;
@@ -146,6 +149,30 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         var (alone, aloneRedder) = (Shown(image, separate.Uniforms), Shown(image, separateRedder.Uniforms));
         aloneRedder.R.ShouldBe(alone.R, 0.005f, "each colour by itself: the balance is cancelled again, but for the rounding of its curve");
         aloneRedder.G.ShouldBe(alone.G, 0.005f);
+    }
+
+    /// <summary>
+    /// Five of 139 enhanced masters through this filter once lost their red under one shared stretch: the enhance had shrunk the noise, and a
+    /// black point sized by what was left stood over red's sky. That is why a line filter's balance was not shown at all until 2026-12-31. The
+    /// sky and grain here are those of the eta Carinae master of 2026-02-20 after its enhance, in 65535ths.
+    /// </summary>
+    [Fact]
+    public async Task TheSkyOfAnEnhancedMasterThroughALineFilterKeepsItsRed()
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+        const float Step = 1f / 65535f;
+        var enhanced = Nebula(Osc(LineSelective), 40f * Step, 16f * Step, 9f * Step, sky: [5.08f * Step, 11.42f * Step, 6.53f * Step], grain: [1.04f * Step, 0.66f * Step, 0.40f * Step]);
+
+        var measured = await RenderAsync(Renderer(PictureColours.Measured), enhanced, (1.136f, 1f, 1.860f));
+
+        measured.Uniforms.Mode.ShouldBe(StretchMode.Linked, "premise: one stretch for all three");
+        var sky = ShownAt(enhanced, measured.Uniforms, 4);
+        var nebula = Shown(enhanced, measured.Uniforms);
+        output.WriteLine($"sky {sky}, nebula {nebula}");
+        sky.R.ShouldBeGreaterThan(0.05f, "red has a sky");
+        sky.R.ShouldBe(sky.G, 0.03f, "and it is as bright as green's");
+        sky.B.ShouldBe(sky.G, 0.03f);
+        nebula.R.ShouldBeGreaterThan(nebula.G + 0.03f, "while the nebula is red");
     }
 
     [Fact]
