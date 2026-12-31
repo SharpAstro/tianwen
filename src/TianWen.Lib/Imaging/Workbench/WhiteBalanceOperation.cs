@@ -17,7 +17,7 @@ using TianWen.Lib.Imaging.StarRemoval;
 namespace TianWen.Lib.Imaging.Workbench;
 
 /// <summary>
-/// A broadband SPCC white balance multiplied into a colour master's linear pixels (<see cref="Image.WithWhiteBalanceApplied"/>):
+/// An SPCC white balance multiplied into a colour master's linear pixels (<see cref="Image.WithWhiteBalanceApplied"/>):
 /// the step the enhance runs first (<see cref="Enhancement.WhiteBalanceStep"/>), alone, so a chain of single steps does what the
 /// enhance does. A balance that is stated is applied by the enhance's own rule
 /// (<see cref="EnhanceOperation.WhiteBalanceToApplyAsync"/>): the settings' triple, else the one the master's WB cards state. Where
@@ -30,8 +30,10 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// (<see cref="Image.ScnrRefusal"/>), and it carries the plate solution the step found.</para>
 /// <para>An image with no balance to apply is refused in words, with what stands in the way, so it is never passed through
 /// unbalanced unasked. <see cref="WhiteBalanceSettings.Optional"/> asks for it: the colours then stay as they are and the log says
-/// why. A workflow asks, since what stands in the way (a filter that passes emission lines only, a field that cannot be solved) is
+/// why. A workflow asks, since what stands in the way (a field that cannot be solved, too few stars the catalogue knows) is
 /// the night's and the steps after this one work without it.</para>
+/// <para>A filter that passes emission lines only is no bar: the stars shine through its windows too, and the balance says how strongly the
+/// camera sees each of them (<c>docs/plans/narrowband-colour.md</c>, ADR-14).</para>
 /// <para>Which plate solver answered is not part of the key, as it is not of <see cref="SolveOperation"/>'s.</para>
 /// </remarks>
 /// <param name="plateSolver">Solves a master that has no plate solution; null on a host that has no solver.</param>
@@ -52,10 +54,13 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
     /// <remarks>Version 2 (2026-12-22, #2284): a master that states no balance has one measured, where the step refused it; a triple
     /// given for a master whose balance is in its pixels already is no longer multiplied on top; the input's coverage and saturation
     /// go with the result. Version 3 (2026-12-31): a star is matched with the catalogue by its true distance
-    /// (<see cref="ColorCalibration.Tycho2ColorCalibration.MatchStars"/>), which moves a measured balance by up to 0.001.</remarks>
+    /// (<see cref="ColorCalibration.Tycho2ColorCalibration.MatchStars"/>), which moves a measured balance by up to 0.001. Version 4 (2026-12-31,
+    /// #3062): a master taken through a filter that passes emission lines only is balanced too, where it was refused, and there against a star
+    /// like the Sun; and a red star is measured against a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so a balance
+    /// comes out a little redder.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 3,
+        Version: 4,
         Title: "White balance (SPCC)",
         Verb: "image white-balance",
         OperationOutputKind.Stored,
@@ -63,14 +68,15 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
         Settings:
         [
             new OperationSetting("whiteBalance", "An SPCC white balance as three numbers (red, green, blue). Left out: the balance the master's "
-                + "own WB cards state, else one measured from its stars' known colours. Only a broadband one is put into the pixels; a "
-                + "line-selective filter's stays a display multiplier."),
-            new OperationSetting("optional", "Where there is no balance to be had (a filter that passes only emission lines, an image that "
-                + "cannot be plate solved, too few stars the catalogue knows), leave the colours as they are and go on. Off, the step says "
-                + "why and stops.") { Label = OptionalLabel, Everyday = true },
+                + "own WB cards state, else one measured from its stars' known colours."),
+            new OperationSetting("white", "What is taken to be white: the light of an average spiral galaxy, or a star like the Sun. Left out, it is "
+                + "the galaxy, and the Sun behind a filter that passes only emission lines. A balance the master states already is brought to it.")
+                { Label = "White is", Everyday = true, LeftOut = "By the filter", ValueNames = ColourWhite.Names },
+            new OperationSetting("optional", "Where there is no balance to be had (an image that cannot be plate solved, too few stars the "
+                + "catalogue knows), leave the colours as they are and go on. Off, the step says why and stops.") { Label = OptionalLabel, Everyday = true },
         ])
     {
-        Summary = "Puts a broadband white balance into the pixels of a colour master, measured from its stars' known colours, so red, green "
+        Summary = "Puts a white balance into the pixels of a colour master, measured from its stars' known colours, so red, green "
             + "and blue agree about what is neutral.",
     };
 
@@ -97,6 +103,11 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
         if (!settings.WhiteBalance.IsDefaultOrEmpty)
         {
             line = line.AddRange("--white-balance", string.Join(',', settings.WhiteBalance.Select(StepCommandLine.Number)));
+        }
+
+        if (settings.White is { } white)
+        {
+            line = line.AddRange("--white", white.Option);
         }
 
         return settings.Optional ? line.Add("--optional") : line;
@@ -156,19 +167,16 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
             return Found.None(wcs, "its white balance is in its pixels already");
         }
 
-        if (await EnhanceOperation.WhiteBalanceToApplyAsync(meta, settings.WhiteBalance, say, cancellationToken) is { } stated)
+        if (await EnhanceOperation.WhiteBalanceToApplyAsync(meta, settings.WhiteBalance, settings.White, say, cancellationToken) is { } stated)
         {
             return new Found(stated, wcs, OperationFailure.None, string.Empty);
         }
 
         // What rules a balance out whatever it came from, known from the header alone and so before anything is solved.
-        switch (await MasterPreviewRenderer.ColourResponseAsync(meta, source.ChannelCount, cancellationToken))
+        if (await MasterPreviewRenderer.ColourResponseAsync(meta, source.ChannelCount, cancellationToken) is ColourResponse.Unknown)
         {
-            case ColourResponse.LineSelective:
-                return Found.None(wcs, "its filter passes only emission lines, so its stars' colours say nothing about what is neutral");
-            case ColourResponse.Unknown:
-                // Not a colour camera nobody knows, which is measured through a typical colour sensor's curves.
-                return Found.None(wcs, "nothing is known of how its camera and its filter see colour");
+            // Not a colour camera nobody knows, which is measured through a typical colour sensor's curves.
+            return Found.None(wcs, "nothing is known of how its camera and its filter see colour");
         }
 
         if (catalogue is null)
@@ -209,7 +217,7 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
         WhiteBalanceSolve measured;
         try
         {
-            measured = await new MasterPreviewRenderer(catalogue, logger ?? NullLogger.Instance)
+            measured = await new MasterPreviewRenderer(catalogue, logger ?? NullLogger.Instance) { White = settings.White }
                 .SolveWhiteBalanceAsync(source, held, meta, cancellationToken, saturated);
         }
         finally
@@ -225,7 +233,7 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
         }
 
         say?.Invoke(string.Create(CultureInfo.InvariantCulture,
-            $"SPCC white balance ({balance.R:F3}, {balance.G:F3}, {balance.B:F3}) measured from {measured.Spcc?.FinalMatches ?? 0} stars of known colour"));
+            $"SPCC white balance ({balance.R:F3}, {balance.G:F3}, {balance.B:F3}), white is {balance.White.Words}, measured from {measured.Spcc?.FinalMatches ?? 0} stars of known colour"));
         return new Found(balance, held, OperationFailure.None, string.Empty);
     }
 }

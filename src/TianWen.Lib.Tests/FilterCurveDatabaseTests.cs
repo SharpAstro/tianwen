@@ -504,8 +504,9 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     [InlineData(0.00, "A")]   // blue-white → A-type (A0V)
     [InlineData(0.30, "F")]   // white → F-type (F0V)
     [InlineData(0.65, "G")]   // yellow → G-type (G2V = Sun)
-    [InlineData(0.90, "K")]   // orange → K-type (K1V ≈ 0.91)
-    [InlineData(1.40, "M")]   // red → M-type (M0V)
+    [InlineData(0.90, "K")]   // orange → K-type (K0V = 0.83)
+    [InlineData(1.40, "K")]   // orange-red → K-type (K4III)
+    [InlineData(1.60, "K")]   // red → the last giant (K5III)
     private async Task TryGetSedByBv_RoughSpectralClass_CorrectClass(double bv, string expectedClass)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
@@ -514,6 +515,78 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
         sed.Name.StartsWith(expectedClass).ShouldBeTrue(
             $"B-V={bv:F2} should match {expectedClass}-type star, got {sed.Name}");
         output.WriteLine($"B-V={bv:F2} → {sed.Name}");
+    }
+
+    // Bessell's bands (1990, PASP 102, 1181), which define the B-V a catalogue states, a value every 100 Angstrom.
+    private static readonly FilterCurve s_blue = Band(3600, 0, .03, .134, .567, .92, .978, 1, .978, .935, .853, .74, .64, .536, .424, .325, .235, .15, .095, .043, .009, 0);
+    private static readonly FilterCurve s_visual = Band(4700, 0, .03, .163, .458, .78, .967, 1, .973, .898, .792, .684, .574, .461, .359, .27, .197, .135, .081, .045, .025, .017, .013, .009, 0);
+
+    private static FilterCurve Band(double from, params double[] passes) => new("band", "", [.. passes.Select((_, i) => from + (100.0 * i))], [.. passes]);
+
+    // The B-V a spectrum itself shows, zero for an A0 dwarf.
+    private static double ColourOf(FilterCurve sed)
+    {
+        FilterCurveDatabase.TryGetSedByName("A0V", out var zero).ShouldBeTrue();
+        return Raw(sed) - Raw(zero);
+
+        static double Raw(FilterCurve of) => -2.5 * Math.Log10(FilterCurve.IntegrateSedThroughput(of, s_blue) / FilterCurve.IntegrateSedThroughput(of, s_visual));
+    }
+
+    /// <summary>
+    /// A star is given a spectrum of its own colour. By the table of types that stood here an orange giant of 1.30 was given an M2 giant's spectrum,
+    /// which shows 1.57, and a white star of 0.15 the average galaxy's, which shows 0.64.
+    /// </summary>
+    [Fact]
+    public async Task EveryColourIsGivenAStarsSpectrumThatShowsIt()
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        for (var hundredths = -40; hundredths <= 154; hundredths++)
+        {
+            var bv = hundredths / 100.0;
+            FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
+            sed.Name.Contains("GALAXY").ShouldBeFalse($"B-V {bv:F2} is a star's, and was given {sed.Name}");
+            ColourOf(sed).ShouldBe(bv, 0.07, $"B-V {bv:F2} was given {sed.Name}");
+        }
+    }
+
+    /// <summary>
+    /// The library holds up to three spectra under one name, an ordinary star's and its metal-poor and metal-rich ones'. A star is given the one of
+    /// them that shows its colour, where the first of the name was given to all, by the colour of the last.
+    /// </summary>
+    [Theory]
+    [InlineData("K0V", 0.76, 0.83)]
+    [InlineData("K3III", 1.14, 1.21, 1.31)]
+    public async Task SpectraOfOneNameAreToldApartByTheirColour(string name, params double[] colours)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        foreach (var bv in colours)
+        {
+            FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
+            sed.Name.ShouldBe(name);
+            ColourOf(sed).ShouldBe(bv, 0.01);
+        }
+    }
+
+    /// <summary>
+    /// Beyond the last K dwarf that a catalogue limited by brightness still holds, a star is a giant. It matters through a filter for the oxygen
+    /// line: a cool dwarf is half again as dark there as a giant of the same colour.
+    /// </summary>
+    [Theory]
+    [InlineData(0.80, "K0V")]
+    [InlineData(0.98, "K0III")]
+    [InlineData(1.19, "K2III")]
+    [InlineData(1.30, "K3III")]
+    [InlineData(1.52, "K5III")]
+    [InlineData(1.90, "K5III")] // a B-V no longer tells the cooler giants apart
+    public async Task ARedStarIsGivenAGiantsSpectrum(double bv, string expected)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
+
+        sed.Name.ShouldBe(expected);
     }
 
     [Fact]
@@ -542,7 +615,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
             var bv = -0.3 + i * 0.1; // -0.3 to 1.7
             FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
             var klass = sed.Name[0];
-            // As B-V increases, spectral class should move O→B→A→F→G→K→M
+            // As B-V increases, spectral class should move O→B→A→F→G→K
             output.WriteLine($"  B-V={bv:F1} → {sed.Name}");
         }
     }
@@ -587,7 +660,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
         var blueRatios = FilterCurveDatabase.ComputeExpectedRatios(
             blue, tsysR!.Value, tsysG!.Value, tsysB!.Value);
 
-        // Cool red star (M0V)
+        // Cool red star (K4III)
         FilterCurveDatabase.TryGetSedByBv(1.40, out var red).ShouldBeTrue();
         var redRatios = FilterCurveDatabase.ComputeExpectedRatios(
             red, tsysR.Value, tsysG.Value, tsysB.Value);
@@ -603,7 +676,7 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
         redRG.ShouldBeGreaterThan(blueRG, "red star should have stronger red channel");
 
         output.WriteLine($"B5V ({blue.Name}): R/G={blueRG:F4}, B/G={blueBG:F4}");
-        output.WriteLine($"M0V ({red.Name}): R/G={redRG:F4}, B/G={redBG:F4}");
+        output.WriteLine($"K4III ({red.Name}): R/G={redRG:F4}, B/G={redBG:F4}");
     }
 
     [Fact]

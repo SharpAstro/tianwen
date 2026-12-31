@@ -430,6 +430,42 @@ namespace TianWen.Lib.Tests
             ViewerActions.CanResetWhiteBalance(state, documentHasCalibration: true).ShouldBeFalse("nothing is left to reset, so the button is dim");
         }
 
+        /// <summary>
+        /// What white is, is a choice of two in the popover where the balance was measured from stars, the one it holds chosen, and a press
+        /// brings the balance to the other at once. A balance with no white to speak of offers none.
+        /// </summary>
+        [Fact]
+        public async Task TheWhiteOfAMeasuredBalanceIsChosenInThePopover()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await FilterCurveDatabase.LoadAsync(ct);
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var (viewer, state, document, _) = await NewViewerAsync(renderer, ct);
+            document.InheritColorCalibration((0.5f, 1f, 1.02f), new ColorCalibrationSummary(AstroImageDocument.SpccMethod, 0.5f, 1f, 1.02f, 120, "Average spiral galaxy (SWIRE Sb)")
+            {
+                White = ColourWhite.AverageSpiralGalaxy,
+            });
+            ViewerActions.SetColorCalibrationEnabled(state, true);
+            var button = Button(viewer);
+            Press(viewer, button.X + (button.Width / 2f), button.Y + (button.Height / 2f));
+            viewer.Render(document, state);
+
+            var (buttons, _, _) = HitsBelowTheBar(viewer);
+            buttons.ShouldContainKey("WhiteGalaxy");
+            var (x, y) = buttons["WhiteSun"];
+            // With the filter curves loaded the change is a sum and waits for nothing, and with no tracker it runs within the press.
+            Press(viewer, x, y);
+
+            document.ColorCalibrationSummary.ShouldNotBeNull().White.ShouldBe(ColourWhite.SunLikeStar);
+            state.CalibrationWhite.ShouldBe(ColourWhite.SunLikeStar, "the next file is shown against it too");
+            document.ColorCalibration.ShouldNotBeNull().R.ShouldBeGreaterThan(0.5f, "a star like the Sun is bluer than a galaxy, so red needs more");
+            state.WhiteBalancePopover.IsOpen.ShouldBeTrue("the press stays in the popover");
+
+            document.InheritColorCalibration((1.1f, 1f, 0.9f), new ColorCalibrationSummary("Sky background", 1.1f, 1f, 0.9f, 0, null));
+            viewer.Render(document, state);
+            HitsBelowTheBar(viewer).Buttons.ShouldNotContainKey("WhiteSun", "a guess from the sky holds nothing to be white");
+        }
+
         /// <summary>Reset takes what Auto (gray-world) dropped into the sliders off too: Auto writes the manual layer.</summary>
         [Fact]
         public void ResetTakesTheAutoTripleOff()

@@ -41,6 +41,16 @@ internal readonly record struct MasterWriteResult(IntegrationResult Result, WCS?
 /// </summary>
 internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? catalogDb, SharpenPipeline? sharpenPipeline = null, IProgress<EnhanceProgress>? enhanceProgress = null)
 {
+    /// <summary>
+    /// How the master's pictures are coloured, which its files then state too (<see cref="ImageMeta.Colours"/>); <see cref="PictureColours.Auto"/>
+    /// states nothing and shows the balance measured from the stars. The Foraxx palette is a look for a filter that passes hydrogen and oxygen,
+    /// so a master taken through a broadband one keeps its measured colours and the log says so.
+    /// </summary>
+    public PictureColours Colours { get; init; }
+
+    /// <summary>What the master's balance holds to be white; null goes by the filter (<see cref="ColourWhite.For"/>). An inherited balance is brought to it.</summary>
+    public ColourWhite? White { get; init; }
+
     /// <summary>The crop step of <see cref="WriteMasterAsync"/>: the stack's own rule, beside the outline the registration states.</summary>
     internal static PixelRect StackCrop(Image master, PixelRect outline, Image? coverage, ILogger? logger = null)
         => MasterAutoCrop.Scan(master, outline, coverage, MasterAutoCropRule.ForStack, logger).Rect;
@@ -131,7 +141,16 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             // Whoever crops it later has to know that its empty corners are part of it.
             master = master.WithAlignment(alignment);
         }
+
+        var colours = await ColoursForAsync(master, refMeta, ct);
+        if (colours is not PictureColours.Auto)
+        {
+            master = master.WithColours(colours);
+        }
         result = result with { Master = master };
+
+        // A balance another master hands on is brought to the white asked for here, so that every use of it below holds the same.
+        var inherited = inheritedWhiteBalance is { } given ? await MasterPreviewRenderer.AgainstWhiteAsync(given, White, refMeta, ct) : (ColourCalibration?)null;
 
         // The registration's intersection, less the holes the coverage plane shows in it: the one auto-crop routine (#2291).
         // Of a mosaic everything is kept, its empty corners too: a crop to the largest full rectangle would cut whole panels off.
@@ -265,7 +284,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             // shared by the autocrop FITS write, the preview, and the plates.
             var renderPreviewPng = (outputs & MasterRenderOutputs.PreviewPng) != 0;
             var emitUltraHdr = (outputs & MasterRenderOutputs.UltraHdr) != 0;
-            var renderer = (renderPreviewPng || emitUltraHdr || splitPlates) ? new MasterPreviewRenderer(catalogDb, logger) : null;
+            var renderer = (renderPreviewPng || emitUltraHdr || splitPlates) ? NewRenderer(colours) : null;
             // The saturation count of THIS run (the stacker's, in memory, cropped as the master is): SPCC's clip gate reads it.
             // Never reloaded from disk, where a sidecar of an earlier run could linger. Absent, the peak gate stands alone.
             var saturationMap = master.ChannelCount >= 3
@@ -288,7 +307,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                 enhanced = await EnhanceAndWriteAsync(
                     result, masterPath, solvedWcs, croppedWcs, strategy,
                     croppedResult, autocropRect, enhanceBlend, splitPlates, enhanceOptions,
-                    refMeta, renderer, outputs, previewBoost, ultraHdrPeakNits, inheritedWhiteBalance, alignment, saturationMap, ct);
+                    refMeta, renderer, outputs, previewBoost, ultraHdrPeakNits, inherited, alignment, saturationMap, ct);
                 render = enhanced.Value.Render;
             }
             else if (enhance && sharpenPipeline is null)
@@ -303,7 +322,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             {
                 render = await RenderPreviewAsync(
                     renderer, master, croppedResult?.Master, refMeta, solvedWcs, croppedWcs,
-                    masterPath, autocropRect, previewBoost, outputs, ultraHdrPeakNits, inheritedWhiteBalance, saturationMap, ct);
+                    masterPath, autocropRect, previewBoost, outputs, ultraHdrPeakNits, inherited, saturationMap, ct);
             }
         }
         finally
@@ -327,19 +346,16 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         // --inherit-wb with no render (--output-format none) still records the stated triple: a layer
         // built to be COMBINED with another (a comet layer) otherwise carried no WBSOURCE/WBRED/WBGREEN/
         // WBBLUE, and anything rendering it later had to solve its own from a starless plate.
-        var rendered = render is { WhiteBalance: { } wb }
-            ? new ColourCalibration(wb.R, wb.G, wb.B, inheritedWhiteBalance?.Source
-                ?? (render.Value.Spcc is not null ? ColourCalibrationSource.Spcc : ColourCalibrationSource.SkyBackground))
-            : (ColourCalibration?)null;
+        var rendered = render is { WhiteBalance: not null } drawn ? inherited ?? drawn.Solved : null;
         // The raw masters keep their UNBALANCED pixels and carry the triple still to apply: the linear solve's when
         // the enhance made one, else the render's, else the inherited one.
-        if ((enhanced?.Linear ?? rendered ?? inheritedWhiteBalance) is { } linear)
+        if ((enhanced?.Linear ?? rendered ?? inherited) is { } linear)
         {
             await StampColourCalibrationAsync(RawMasterPaths(masterPath, croppedResult is not null), linear with { Applied = false }, ct);
         }
         // An enhanced master whose balance went into its pixels was WRITTEN with the cards saying so (its metadata
-        // carries them). One whose balance stayed a display multiplier (the sky-background fallback, a line-selective
-        // fit) carries the multiplier its preview was rendered with: the linear solve's, with its own source (the render
+        // carries them). One whose balance stayed a display multiplier (the sky-background fallback)
+        // carries the multiplier its preview was rendered with: the linear solve's, with its own source (the render
         // was handed it, so the render's diagnostics cannot say it was SPCC), else whatever the render solved itself.
         if (enhanced is { Written: true, Applied: null } && (enhanced.Value.Linear ?? rendered) is { } display)
         {
@@ -422,6 +438,26 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     private readonly record struct EnhanceOutcome(
         PreviewRender? Render, ColourCalibration? Linear, ColourCalibration? Applied, SpccDiagnostics? Spcc, bool Written, string? Failure = null);
 
+    private MasterPreviewRenderer NewRenderer(PictureColours colours) => new(catalogDb, logger) { Colours = colours, White = White };
+
+    // How this master's pictures are coloured: as asked, save for a mono master, which has no colours, and for the Foraxx palette on one
+    // that names a filter passing more than lines, whose colours are its own. A run may hold both kinds.
+    private async Task<PictureColours> ColoursForAsync(Image master, ImageMeta refMeta, CancellationToken ct)
+    {
+        if (Colours is PictureColours.Auto || master.ChannelCount < 3)
+        {
+            return PictureColours.Auto;
+        }
+
+        if (Colours is PictureColours.Foraxx && await MasterPreviewRenderer.NamesABroadbandFilterAsync(refMeta, master.ChannelCount, ct))
+        {
+            logger.LogInformation("  [colours] the Foraxx palette mixes hydrogen and oxygen, and this master's filter passes more than their lines: its measured colours are shown");
+            return PictureColours.Measured;
+        }
+
+        return Colours;
+    }
+
     private static ImmutableArray<string> RawMasterPaths(string masterPath, bool hasAutocrop)
         => hasAutocrop ? [masterPath, WithSuffix(masterPath, "_autocrop")] : [masterPath];
 
@@ -431,7 +467,8 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             : [WithSuffix(masterPath, "_sharpened")];
 
     /// <summary>
-    /// Writes <c>WBSOURCE</c> / <c>WBRED</c> / <c>WBGREEN</c> / <c>WBBLUE</c> onto the linear masters.
+    /// Writes <c>WBSOURCE</c> / <c>WBRED</c> / <c>WBGREEN</c> / <c>WBBLUE</c>, and <c>WBWHITE</c> beside a balance measured from stars, onto
+    /// the linear masters.
     ///
     /// <para><b>Why the white balance has to be ON the file.</b> SPCC fits against catalogue stars, so a
     /// STAR-REMOVED plate cannot re-derive it -- not merely with difficulty, but at all. A comet layer is
@@ -449,6 +486,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     private async Task StampColourCalibrationAsync(ImmutableArray<string> targets, ColourCalibration calibration, CancellationToken ct)
     {
         var (wb, source) = (calibration.Gains, calibration.Source);
+        // A guess from the sky holds nothing to be white.
+        FitsHeaderEditor.CardEdit[] white = source is ColourCalibrationSource.Spcc
+            ? [FitsHeaderEditor.StringCard(ColourWhiteExtensions.Card, calibration.White.CardValue, "What the white balance holds to be white")]
+            : [];
         // Whatever a card of these holds is replaced: nothing else writes them, so there is no user value to preserve.
         FitsHeaderEditor.CardEdit[] cards =
         [
@@ -456,6 +497,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             FitsHeaderEditor.NumericCard("WBRED", wb.R, "Red white-balance multiplier"),
             FitsHeaderEditor.NumericCard("WBGREEN", wb.G, "Green white-balance multiplier"),
             FitsHeaderEditor.NumericCard("WBBLUE", wb.B, "Blue white-balance multiplier"),
+            .. white,
         ];
         var stamped = 0;
         foreach (var target in targets)
@@ -466,7 +508,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             }
             try
             {
-                // All four at once, and where the header stands: the file is this run's own.
+                // All at once, and where the header stands: the file is this run's own.
                 var result = await FitsHeaderEditor.StampOwnAsync(target, cards, ct);
                 if (result.Outcome is not FitsHeaderEditor.TagOutcome.Tagged)
                 {
@@ -594,8 +636,8 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         // ONE white balance, solved on the LINEAR master before the enhance (the crop where there is one, as the preview
         // renders it): SPCC first and then every enhancer, an order measured rather than PixInsight's (#1399). Solved on the enhanced master instead
         // it read the stars the deblur and the denoise had reshaped, 5 to 26 percent bluer on Centaurus A
-        // (docs/architecture/stacking-render-pipeline.md). A broadband SPCC fit is multiplied into the pixels the
-        // enhance sees (WhiteBalanceSolve.ToApply); anything else stays a display multiplier, shared by the preview.
+        // (docs/architecture/stacking-render-pipeline.md). A balance measured from the stars is multiplied into the pixels the
+        // enhance sees (WhiteBalanceSolve.ToApply); a guess from the sky stays a display multiplier, shared by the preview.
         // An inherited triple is the caller's statement and is not re-solved; whether it is photometric is still a
         // property of THIS frame's filter.
         WhiteBalanceSolve solve = default;
@@ -608,12 +650,12 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                 // asked about the donor's flag, a triple from a balanced donor stayed a display multiplier and this master
                 // was enhanced unbalanced (#1399).
                 var stated = inherited with { Applied = false };
-                solve = new WhiteBalanceSolve(stated, null, LineSelective: false);
-                toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, refMeta, ct);
+                solve = new WhiteBalanceSolve(stated, null, LineSelective: await MasterPreviewRenderer.IsLineSelectiveAsync(refMeta, master.Master.ChannelCount, ct));
+                toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, refMeta, ct: ct);
             }
             else
             {
-                solve = await (renderer ?? new MasterPreviewRenderer(catalogDb, logger)).SolveWhiteBalanceAsync(
+                solve = await (renderer ?? NewRenderer(PictureColours.Auto)).SolveWhiteBalanceAsync(
                     croppedResult?.Master ?? master.Master, croppedResult is not null ? croppedWcs : solvedWcs, refMeta, ct, saturationMap);
                 toApply = solve.ToApply;
             }
@@ -626,7 +668,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             {
                 logger.LogInformation("  [enhance] {Source} white balance ({R:F3}, {G:F3}, {B:F3}) stays a display multiplier ({Why})",
                     ColourCalibration.CardOf(display.Source), display.R, display.G, display.B,
-                    solve.LineSelective ? "line-selective filter" : "not a broadband SPCC fit");
+                    display.Source is ColourCalibrationSource.Spcc ? "nothing is known of how the camera sees colour" : "a guess from the sky, measured on no star");
             }
         }
 
@@ -717,7 +759,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                 var render = await renderer.RenderAsync(
                     solveImg, refMeta, solveWcs, statsSource: solveImg, pngPath, statsWcs: solveWcs,
                     peakNits: ultraHdrPeakNits, whiteBalanceOverride: sharpenResult.AppliedWhiteBalance is null ? solve.Calibration?.Gains : null,
-                    maskedBoost: previewBoost, ultraHdrPath: uhdrPath, ct: ct);
+                    maskedBoost: previewBoost, ultraHdrPath: uhdrPath, colourIsAGuess: solve.ColourIsAGuess, ct: ct);
                 spcc = render;
 
                 if (keepPlates)
@@ -732,11 +774,11 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                     var doCrop = croppedResult is not null;
                     if (stars is not null)
                     {
-                        await RenderPlateTiffAsync(renderer, stars, render.WhiteBalance, WithSuffix(masterPath, "_stars"), doCrop, autocropRect, ct);
+                        await RenderPlateTiffAsync(renderer, stars, render.WhiteBalance, solve.ColourIsAGuess, WithSuffix(masterPath, "_stars"), doCrop, autocropRect, ct);
                     }
                     if (starless is not null)
                     {
-                        await RenderPlateTiffAsync(renderer, starless, render.WhiteBalance, WithSuffix(masterPath, "_starless"), doCrop, autocropRect, ct);
+                        await RenderPlateTiffAsync(renderer, starless, render.WhiteBalance, solve.ColourIsAGuess, WithSuffix(masterPath, "_starless"), doCrop, autocropRect, ct);
                     }
                 }
             }
@@ -798,7 +840,9 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         var render = await renderer.RenderAsync(
             previewImg, sensorMeta, previewWcs, statsSource: previewImg, pngPath, statsWcs: previewWcs,
             peakNits: ultraHdrPeakNits, whiteBalanceOverride: inheritedWhiteBalance is { } inh ? (inh.R, inh.G, inh.B) : null,
-            maskedBoost: previewBoost, ultraHdrPath: uhdrPath, saturationMap: saturationMap, ct: ct);
+            maskedBoost: previewBoost, ultraHdrPath: uhdrPath, saturationMap: saturationMap,
+            colourIsAGuess: inheritedWhiteBalance is { Source: ColourCalibrationSource.SkyBackground }
+                && await MasterPreviewRenderer.IsLineSelectiveAsync(sensorMeta, previewImg.ChannelCount, ct), ct: ct);
         return render;
     }
 
@@ -808,13 +852,13 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     /// The input <paramref name="plate"/> is owned by the caller; only the crop copy is
     /// released here.</summary>
     private async Task RenderPlateTiffAsync(
-        MasterPreviewRenderer renderer, Image plate, (float R, float G, float B)? sharedWb,
+        MasterPreviewRenderer renderer, Image plate, (float R, float G, float B)? sharedWb, bool colourIsAGuess,
         string fitsBasePath, bool doCrop, PixelRect autocropRect, CancellationToken ct)
     {
         var src = doCrop ? CropImage(plate, autocropRect) : plate;
         try
         {
-            await renderer.RenderStretchedPlateTiffAsync(src, sharedWb, Path.ChangeExtension(fitsBasePath, ".tif"), ct);
+            await renderer.RenderStretchedPlateTiffAsync(src, sharedWb, Path.ChangeExtension(fitsBasePath, ".tif"), colourIsAGuess, ct);
         }
         finally
         {

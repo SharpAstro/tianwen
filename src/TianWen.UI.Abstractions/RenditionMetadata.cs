@@ -38,6 +38,10 @@ public static class RenditionMetadata
             w.WriteString("channel", state.ChannelView.ToString());
             w.WriteString("debayer", state.DebayerAlgorithm.ToString());
             w.WriteBoolean("colourCalibration", state.ColorCalibrationEnabled);
+            if (state is { ColorCalibrationEnabled: true, CalibrationWhite: { } white })
+            {
+                w.WriteString("white", white.ToString());
+            }
 
             var (r, g, b) = state.ManualWhiteBalance;
             w.WriteStartArray("whiteBalance");

@@ -400,7 +400,7 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
 
         // Drive the SPCC pipeline through the document: uses BuildChannelThroughputs (IMX533 QE x
         // Sony CFA per channel) + Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance.
-        var (matchCount, diag) = await doc.ComputeSpccColorCalibrationAsync(db, ct);
+        var (matchCount, diag) = await doc.ComputeSpccColorCalibrationAsync(db, cancellationToken: ct);
         output.WriteLine($"SPCC: matchCount={matchCount}  diag={diag}  ColorCalibration={(doc.ColorCalibration is { } cc ? $"({cc.R:F4},{cc.G:F4},{cc.B:F4})" : "null")}");
         doc.ColorCalibration.ShouldNotBeNull("SPCC should fit non-trivial WB on the synthetic Sony OSC field");
 

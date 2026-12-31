@@ -78,7 +78,7 @@ namespace TianWen.Hosting.Api
             // renders Unlinked (each channel's sky neutralised) and mono Linked. This was a literal Linked,
             // which kept a raw colour sub's channel imbalance as a cast, and CLAUDE.md's rule is that every
             // renderer resolves Auto, headless included (P0b item 15 of docs/plans/hardware-in-the-server.md).
-            var mode = StretchMode.Auto.ResolveAuto(isColour: channelCount >= 3, calibrationActive: false);
+            var mode = StretchMode.Auto.ResolveAuto(isColour: channelCount >= 3, calibrationActive: false, colours: image.ImageMeta.Colours);
             var uniforms = StretchSolver.ComputeStretchUniforms(
                 mode,
                 StretchParameters.Default,

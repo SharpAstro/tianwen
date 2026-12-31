@@ -134,6 +134,12 @@ public sealed class AddLineOperation : Operation<AddLineSettings>
             return ValueTask.FromResult(OperationOutcome.BadInput(refusal));
         }
 
+        // A mono line on a colour broadband is read against one of its colours, and AddLineFrom would throw where none is named.
+        if (masters[1].ChannelCount == 1 && ContinuumSubtractor.ContinuumChannel(masters[1], 0, masters[0]) < 0)
+        {
+            return ValueTask.FromResult(OperationOutcome.BadInput(ContinuumSubtractor.UnknownColourRefusal(masters[1])));
+        }
+
         var (withLine, weight) = NarrowbandCombination.AddLineFrom(masters[0], masters[1], scale, settings.Weight);
         say?.Invoke(string.Create(CultureInfo.InvariantCulture, $"continuum scale {scale:G5}; the line added at {weight:G4}"));
         OperationOutput.Write(withLine, outputPath, wcs);

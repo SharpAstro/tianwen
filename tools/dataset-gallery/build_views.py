@@ -25,9 +25,9 @@ are structural, not bugs anyone could have spotted by reading either half.
   Here the raw view is rendered FIRST, its balance is read off `image render`'s own output,
   and the enhanced view is rendered with `--white-balance` set to it. One solve, both halves,
   which is what the skill always claimed happened. An SPCC balance also goes to `image sharpen`
-  (`--white-balance`), which puts it into the linear crop before the enhance when the filter is
-  broadband, the order `stack --enhance` runs; the enhanced file then says so (WBAPPLD) and its
-  render takes no balance of its own. Enhanced unbalanced, SCNR stripped green from every star of
+  (`--white-balance`), which puts it into the linear crop before the enhance, the order
+  `stack --enhance` runs; the enhanced file then says so (WBAPPLD) and its render takes no balance
+  of its own. Enhanced unbalanced, SCNR stripped green from every star of
   a raw OSC plate and the render's balance turned them magenta.
 * THE FRAMING. The raw view had to be rendered inside the batch, before the crop was deleted,
   so a fix to `image render` could not be picked up without re-running the enhance beside it

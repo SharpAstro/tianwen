@@ -182,6 +182,49 @@ namespace TianWen.UI.Abstractions
                 .WStar();
 
         /// <summary>
+        /// What the calibration holds to be white, as a choice: the light of an average spiral galaxy, or a star like the Sun
+        /// (<see cref="ColourWhite"/>). No star is looked at again, so a press shows at once.
+        /// </summary>
+        private Layout.Node WhiteChoiceRow(AstroImageDocument document, ColourWhite held, ViewerState state)
+        {
+            ReadOnlySpan<Layout.ButtonGroupOption<ColourWhite>> whites =
+            [
+                new(ColourWhite.AverageSpiralGalaxy, ColourWhite.AverageSpiralGalaxy.Name)
+                {
+                    Hit = new HitResult.ButtonHit("WhiteGalaxy"),
+                    Tooltip = "White is the light of an average spiral galaxy, all its stars together. The usual choice.",
+                },
+                new(ColourWhite.SunLikeStar, ColourWhite.SunLikeStar.Name)
+                {
+                    Hit = new HitResult.ButtonHit("WhiteSun"),
+                    Tooltip = "White is a star like the Sun. Behind a filter that passes emission lines only, equally strong lines then look about equally bright.",
+                },
+            ];
+            var choice = PopoverChoice(whites, held,
+                chosen =>
+                {
+                    state.CalibrationWhite = chosen;
+                    RunGuarded(
+                        async ct =>
+                        {
+                            if (await document.ChangeWhiteAsync(chosen, ct).ConfigureAwait(false))
+                            {
+                                // The gains that keep the sky grey are solved for the balance on show (CalibrateColorAsync does the same).
+                                ViewerActions.NeutraliseBackground(document, state);
+                            }
+                        },
+                        "White balance",
+                        onError: ex => state.StatusMessage = $"The white could not be changed: {TianWen.Lib.StatusText.FromException(ex)}",
+                        onFinally: () => state.NeedsRedraw = true);
+                },
+                "white-balance-white");
+            return Layout.Builder.HStack(Layout.Builder.Text("White is", BaseFontSize, ViewerTheme.Palette.DimText), choice)
+                .WithGap(WbGap)
+                .CrossCenter()
+                .WStar();
+        }
+
+        /// <summary>
         /// One button in a panel's action row, held at <paramref name="widthSample"/> so toggling its
         /// label cannot move its neighbours.
         /// </summary>
@@ -242,11 +285,21 @@ namespace TianWen.UI.Abstractions
             // now reports its width like any other row, so the box is at least as wide as the widest;
             // the button row, held at its widest labels, is wider than any of them today, so the box
             // does not move when a calibration lands.
-            if (state.ColorCalibrationEnabled && _document?.ColorCalibrationSummary is { } summary)
+            //
+            // The white is a CHOICE where the balance can still be brought to another (AstroImageDocument.CanChangeWhite), so
+            // there the line that names it gives way to the two options, the one that holds chosen.
+            if (state.ColorCalibrationEnabled && _document is { ColorCalibrationSummary: { } summary } calibratedDocument)
             {
-                foreach (var line in summary.ProvenanceLines())
+                var lines = summary.ProvenanceLines();
+                var white = calibratedDocument.CanChangeWhite ? summary.White : null;
+                foreach (var line in white is null ? lines : lines[..1])
                 {
                     rows.Add(Layout.Builder.Text(line, BaseFontSize, ViewerTheme.Palette.DimText).WStar());
+                }
+
+                if (white is { } held)
+                {
+                    rows.Add(WhiteChoiceRow(calibratedDocument, held, state));
                 }
             }
 

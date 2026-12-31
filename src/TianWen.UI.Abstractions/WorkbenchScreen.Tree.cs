@@ -164,6 +164,7 @@ public sealed partial class WorkbenchScreen<TSurface>
         StretchMode.Linked => "Linked",
         StretchMode.Unlinked => "Unlinked",
         StretchMode.Luma => "Luma",
+        StretchMode.Foraxx => "Foraxx",
         StretchMode.Planetary => "Planetary",
         _ => "Linear",
     };

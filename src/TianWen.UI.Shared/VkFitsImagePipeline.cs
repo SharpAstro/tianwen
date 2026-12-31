@@ -816,6 +816,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         float starBeta = 0f,
         StarStretchMethod starMethod = StarStretchMethod.Arcsinh,
         float backgroundSky = 1f,
+        bool foraxx = false,
         float starSaturation = 1f,
         int slot = UboSlotPrimary)
     {
@@ -912,7 +913,8 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         WriteFloat(p, 208, bgNeutralization.R);
         WriteFloat(p, 212, bgNeutralization.G);
         WriteFloat(p, 216, bgNeutralization.B);
-        WriteFloat(p, 220, 0f);
+        // w: the Foraxx palette (StretchUniforms.IsForaxx).
+        WriteFloat(p, 220, foraxx ? 1f : 0f);
 
         // curveData[9] = 33 knots packed into 9 std140 vec4 slots. Trailing 3 floats stay
         // zero (UBO is zero-initialized in CreateMappedBuffer) and are never read by the shader.
