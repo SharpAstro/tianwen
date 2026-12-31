@@ -34,10 +34,13 @@ namespace TianWen.Lib.Imaging.Stacking
         /// The digest the manifest knows this frame by: <see cref="SourceDigestKeyword"/> when the
         /// file declares one (a derived plate), otherwise the file's own data digest (a raw light).
         /// </summary>
-        public static string SourceDigestOf(string path)
+        public static string SourceDigestOf(string path) => SourceDigestOf(path, dataDigest: null);
+
+        /// <summary>As <see cref="SourceDigestOf(string)"/>, for a caller that has the file's own data digest already.</summary>
+        internal static string SourceDigestOf(string path, string? dataDigest)
         {
             var declared = TryReadSourceDigest(path);
-            return declared is { Length: > 0 } ? declared : StackManifest.DigestData(path);
+            return declared is { Length: > 0 } ? declared : dataDigest ?? StackManifest.DigestData(path);
         }
 
         /// <summary>Reads <c>SRCDGST</c> from the first header, or null when absent.</summary>

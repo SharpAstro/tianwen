@@ -535,7 +535,9 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                 return;
             }
 
-            await InitDBCoreAsync(waitForTycho2BulkLoad, cancellationToken);
+            // On the pool. The files are embedded, so none of what the load awaits has to be waited for, and without this the thread that asks does the whole of it before it gets
+            // its task: the one that starts a stack and means the load to run beside it, or a window's.
+            await Task.Run(() => InitDBCoreAsync(waitForTycho2BulkLoad, cancellationToken), cancellationToken);
         }
         finally
         {

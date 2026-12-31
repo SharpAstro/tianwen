@@ -304,8 +304,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // --output-format exr/none. Skip the PNG write in that case.
         if (outputPath is { Length: > 0 })
         {
-            var pngOpts = new PngWriteOptions { Cicp = cicp };
-            var png = PngWriter.EncodeRgba16(rgba, width, height, pngOpts);
+            var png = PngWriter.EncodeRgba16(rgba, width, height, DisplayRasterExport.Png16Options(cicp));
             await File.WriteAllBytesAsync(outputPath, png, ct);
             logger.LogInformation("  wrote {Path} ({TotalMs} ms render+encode)",
                 outputPath, renderSw.ElapsedMilliseconds);
@@ -916,7 +915,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // path produces the same well-formed PNG (no 8-bit banding on the smooth disk gradient).
         var rgba = new ushort[width * height * 4];
         master.RenderStretchedRgba16(uniforms, rgba);
-        var png = PngWriter.EncodeRgba16(rgba, width, height, new PngWriteOptions { Cicp = CicpChunk.Srgb });
+        var png = PngWriter.EncodeRgba16(rgba, width, height, DisplayRasterExport.Png16Options(CicpChunk.Srgb));
         await File.WriteAllBytesAsync(outputPath, png, ct);
 
         logger.LogInformation("  [planetaryPreview] wrote {Path} ({Ms} ms, {Ch}ch {W}x{H}, gamma={Gamma:F2})",

@@ -519,6 +519,37 @@ reconstruction).
 
 ---
 
+### What comes after the last photo is little work (2026-12-31)
+
+Of the 72 s that 243 photos of 9 megapixels took on a desktop with a graphics card, 7 s went by after the last one was added up, most of
+it on one thread while the others stood still. Before and after, on one laptop, for a master of 3058 x 3083 in three colours (113 MB):
+
+| Step | Before | Now | What it is now |
+|---|---|---|---|
+| The balance's four cards, a file | 4.2 to 4.9 s | 0.4 to 5 ms | written where the header stands (`FitsHeaderEditor.StampOwnAsync`) |
+| The preview's PNG | 2.5 s, 63 MB | 0.5 s, 55 MB | in eight pieces, without the alpha plane that said nothing (`DisplayRasterExport.Png16Options`) |
+| A map of 57 MB, gzipped | 1.6 s | 0.28 s | in pieces of 1 MB, eight at once (`GzipInPieces`) |
+| The balance's stars found in the catalogue (3,716) | 860 ms | 96 ms | each star of the catalogue looked up once (`NeighboursOf`) |
+| A photo's digest for the manifest | a second read of every photo | 4 ms a photo | taken as the photo is measured, while its file is still in memory |
+
+- **A file of the run's own is stamped in place, any other never.** `FitsHeaderEditor` amends the archive's photos, so it writes a new file,
+  compares every byte of the data with the old one and only then puts it in the old one's place. It did so for each of the balance's four
+  cards, in the master and again in its autocrop, on files that this very run had written. `StampOwnAsync` puts all cards in at once, over the
+  old header where that keeps its length, and goes the careful way where it does not. It is for a file that nobody else has seen yet: a computer that stops in the middle of
+  it leaves a header half written.
+- **A gzip in pieces is one ordinary gzip file** (one member, one deflate stream): each piece is flushed to a whole byte without the mark that
+  ends the data. GNU gzip and Python's read it whole, as does a reader that stops after the first member. The data is cut by its place alone, so
+  the file is the same whatever the number of threads, and it is a hundred-thousandth larger.
+- **The manifest names each photo by the digest of its data.** They were taken when all else was done, and by then a slow disk had to give every
+  photo once more. A photo whose file could not be read at that moment is read at the end as before (`OnceTheLightsAreCombined_NothingReadsThemAgain`
+  takes the photos away after the combining).
+
+At the other end, `CelestialObjectDB.InitDBAsync` loads on the thread pool. The catalogue's files are embedded, so nothing that its load awaits
+has to be waited for, and an async method like that runs to its end on the thread that calls it: a stack that meant to load the catalogue beside
+the scan stood still for a third of a second, and so would a window (`StartingTheLoadDoesNotHoldUpWhoeverStartsIt`).
+
+---
+
 ## 3. Enhance + render: `EnhanceAndWriteAsync`
 
 This is where the order is enforced: **one** SPCC white balance solved on the LINEAR
@@ -1106,7 +1137,8 @@ One rule, `IntegrationFitsWriter.MapStorage`, for coverage, rejection and bad pi
 numbers that fit keep unit steps (a coverage COUNT stays that count, 8-bit to 255 frames), anything
 else spreads its own observed range over 16 bits through `BSCALE`, and the file is written `.fits.gz`.
 **The order is the whole point** -- a real 3072x3060x3 float32 coverage map is 112.8 MB and gzips to
-94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). Write
+94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). The gzip is made in
+pieces, several at once (`GzipInPieces`, section 2, "What comes after the last photo is little work"). Write
 through `WriteCoverageMap` / `WriteRejectionMap` / `WriteBadPixelMap`, address a sidecar by its
 LOGICAL path and resolve it with `ExistingSidecarPath` (older stores hold the uncompressed form), and
 ask `IsMapSidecarPath` before treating a `.fits` in a master folder as a master. Its name, and a manifest's, starts with
@@ -1514,6 +1546,34 @@ behind one that passes lines only. The choice is `StackingOptions.Colours` and `
 colours when the palette is asked for). It is written on every master (`COLOURS`, `WBWHITE`), and every later picture of the file
 follows it. **It changes no linear pixel**, so it is in no stack's key. An enhance is another matter: the white is multiplied into
 its pixels, so `EnhanceSettings.White` and `WhiteBalanceSettings.White` are in theirs.
+
+**A star is matched with the catalogue by its distance on the sky, and the catalogue is asked once (2026-12-31).** SPCC, a
+light's photometric zero point and the live session's balance match through one routine, `Tycho2ColorCalibration.MatchStars`.
+It had a distance of its own, and that took right ascensions for degrees. They are HOURS in every type here
+(`WCS.PixelToSky`, `CelestialObject.RA`, `CoordinateUtils.PropagatePm`), so what lies between two stars in right ascension
+counted a fifteenth: a star 60" to the east passed for one 4" away. It is `CoordinateUtils.AngularSeparationDeg` now, as
+everywhere else. On five finished stacks of real nights, solved with both:
+
+| Scale | Detections | Matched before | Of them too far away | Farthest | Matched now | Red | Blue |
+|---|---|---|---|---|---|---|---|
+| 2.87"/px | 1197 | 319 | 1 | 30" | 318 | 0.3682, 0.3682 | 1.0321, 1.0321 |
+| 5.98"/px | 1342 | 488 | 6 | 7" | 481 | 0.4504, 0.4508 | 1.3711, 1.3711 |
+| 5.98"/px | 2483 | 2065 | 19 | 18" | 2045 | 0.4705, 0.4705 | 1.0641, 1.0644 |
+| 5.98"/px | 2581 | 2172 | 8 | 42" | 2162 | 0.5018, 0.5017 | 1.0499, 1.0500 |
+| 2.07"/px | 945 | 292 | 3 | 52" | 289 | 0.6043, 0.6044 | 0.8943, 0.8943 |
+
+- **No picture looks different.** The fit throws out the stars that disagree with the others, and it had thrown nearly all of
+  these out. The zero points move by 0.0012 mag at most.
+- **It is worse where the plate solution is poor.** Of detections drawn over the real catalogue 5 to 8" off their places, 1 to 4 %
+  were matched with a star 13 to 166" away. None is now.
+- **The funnel's middle distance was too small too**: 0.14 to 0.77" on these five, where it is 0.26 to 1.02". Figures of it in
+  older documents are of the old distance.
+- **Why no test saw it:** each one moved its stars in declination alone. And a test whose WCS stood one pixel off both ways (5.4")
+  went on matching 28 of its 72 stars, those that lay near a catalogue star in declination.
+
+A cell of the catalogue is a square degree, so hundreds of detections share the hundreds of stars in it. Each detection looked all of
+them up, in each of the three passes. `NeighboursOf` looks a star up once and hands the passes what lies near each detection: the
+matching of these five takes 5 to 44 ms on a laptop instead of 58 to 338.
 
 **A balance measured from the stars through a line filter is a measurement and is shown** (ADR-14 of
 `docs/plans/narrowband-colour.md`, which has its error and what it is not). Until 2026-12-31 it was fitted, written on the

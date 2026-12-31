@@ -239,7 +239,8 @@ Two design points worth keeping:
 - **The stamp is an APPEND, not a card in `IntegrationFitsWriter`.** The white balance does not exist
   when the FITS is written -- SPCC is solved inside `MasterPreviewRenderer`, by which point the file is
   on disk. Appending with `FitsHeaderEditor` costs milliseconds; reordering the write around the render
-  would be a real refactor for nothing.
+  would be a real refactor for nothing. (Not so until 2026-12-31: each of the four cards copied the whole file and compared
+  it, 4 to 5 s for a master of 113 MB. `FitsHeaderEditor.StampOwnAsync` writes them where the header stands.)
 - **Only the white balance is inherited.** Background neutralisation stays per-plate, solved from a
   plate's own pixels, because grafting one plate's bg-neut onto another whose background differs
   double-corrects it into a cast -- the regression `--split-plates` already learned. The measured sky
@@ -1369,6 +1370,9 @@ before trusting any SPCC triple). Tycho-2's own limit is why
 this needs no sample-size constant: the catalogue stars ARE the brightest detections, and once every
 one in the field is claimed no anonymous detection can find an unclaimed one. SWAN now probes to 5"
 and matches 597 one-to-one, and its observed colours track B-V (R/G 0.40 to 0.57 across the range).
+(The matcher's distances were wrong in right ascension until 2026-12-31, which moved no balance by more than
+0.001: `docs/architecture/stacking-render-pipeline.md`, "A star is matched with the catalogue by its
+distance on the sky".)
 
 **Defect 3: the observed colour range was compressed ~3-4x against the SED model, on both datasets,
 and it was the STACK, not SPCC.** With the matching right, SWAN's stars ran R/G 0.40 to 0.57 where the

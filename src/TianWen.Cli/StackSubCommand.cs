@@ -874,6 +874,7 @@ internal sealed class StackSubCommand(
             // A pilot job's output is a file: only then are the "pilot: progress" lines written, a person at a terminal gets none.
             var reportsToJob = consoleHost.Terminal.IsOutputRedirected;
             var jobProgress = new PilotJobProgress();
+            var stageLines = new StackStageLines(verbose);
             var progress = new TianWen.Lib.SynchronousProgress<StackingProgress>(p =>
             {
                 if (reportsToJob && StackProgressWords.Of(p) is { } jobWords && jobProgress.LineFor(jobWords) is { } jobLine)
@@ -901,16 +902,12 @@ internal sealed class StackSubCommand(
                     case StackingPhase.Scanning:
                         consoleHost.WriteScrollable("[stack] scanning...");
                         break;
-                    case StackingPhase.BuildingMasters when p.TotalItems == 0:
-                        consoleHost.WriteScrollable($"[stack] {StackProgressWords.StartLine(p.Phase, p.GroupSlug, 0)}...");
-                        break;
-                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering
-                        when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
+                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering:
                         // A stage line: where the pass starts and where it ends (every frame with --verbose), in the words the
                         // processing app's strip uses, worded once by StackProgressWords.
-                        if (StackProgressWords.Of(p) is { } words)
+                        if (stageLines.LineFor(p) is { } stageLine)
                         {
-                            consoleHost.WriteScrollable($"[stack] {(p.GroupSlug.Length > 0 ? p.GroupSlug + ": " : string.Empty)}{words.Words}");
+                            consoleHost.WriteScrollable(stageLine);
                         }
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:

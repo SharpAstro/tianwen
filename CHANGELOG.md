@@ -152,7 +152,11 @@ instead of 181. Measuring a photo is twice as fast again since: whether a pixel 
 sample says it lies, and what is needed again stays near the processor. Every pixel and every grade comes out as before,
 except the middle of a comet in a comet stack: a star beside it could tilt the fit that puts the middle back, and is now left out of it as meant. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
 of its dark it has in it, not three times, and its own sky is found in two steps instead of five, which moves the finished picture by less than a hundredth of its noise. Without
-a graphics card, each photo is added up in a third to three fifths of the time.
+a graphics card, each photo is added up in a third to three fifths of the time. What comes after the last photo no longer
+waits for one thread: the colour balance is written where the header stands and not by copying the file for each of its four
+numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest. For a master
+of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
+photos of 5.8 megapixels, and more for larger ones.
 
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
 processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
@@ -220,6 +224,10 @@ never divided by a flat of another known filter (#3041); they go without one, an
 **A flat belongs to the f-number it was shot at.** Between f/2.8 and f/3.2 a lens's corners differ by 1 to 3 %, so `tianwen stack` takes a flat at the lights' own f-number before a nearer one at
 another, unless it is months older. It reads the number off the folder's name first ("Panel 1 f3.2") and then off the card, for a lens is stopped down by hand and the capture program is not told.
 Where nothing says it, everything stays as it was. And flats of two folders, or of one folder shot more than 18 hours apart, are never blended into one master any more; they were where both had the same exposure.
+
+**The colour balance matches the right stars, and faster.** A stack's colours are set by its stars, whose true colours a catalogue knows. When the stars were looked for there, the distance from east
+to west counted a fifteenth, so a few of them were taken for a neighbour up to a minute of arc away. The fit had thrown nearly all of those out: on five finished stacks the balance moves by 0.0004 at
+most, and no picture looks different. The search takes a tenth of the time. A workbench project's white-balance step runs again once.
 
 **A photo is put in its place by all of its stars** (#1543). The stacker finds out how a photo lies on the others by the shapes that its 100 brightest stars
 make. Two photos that share only a third of the picture have few of those stars in common, so such a photo was often left out. It is tried again with 300 and

@@ -120,6 +120,42 @@ public class DataFileSourceTests
         source.OpenIfAtHand("mine.bin").ShouldNotBeNull().Dispose();
     }
 
+    /// <summary>A source without an answer, which notes whether it was asked before the call that started the load had returned.</summary>
+    private sealed class Unanswered : IDataFileSource
+    {
+        private readonly int _caller = Environment.CurrentManagedThreadId;
+        private volatile bool _returned;
+        private volatile bool _askedInsideTheCall;
+
+        public bool AskedInsideTheCall => _askedInsideTheCall;
+
+        public void TheCallReturned() => _returned = true;
+
+        public ValueTask<Stream?> OpenAsync(string fileName, CancellationToken cancellationToken = default)
+        {
+            _askedInsideTheCall |= !_returned && Environment.CurrentManagedThreadId == _caller;
+            throw new InvalidOperationException("no data here");
+        }
+
+        public Stream? OpenIfAtHand(string fileName) => null;
+    }
+
+    /// <summary>
+    /// The files are embedded, so nothing that the load awaits has to be waited for, and the thread that started it did all of it before the call returned: the one that starts a stack stood
+    /// still for a second, and a window's for its first overlay.
+    /// </summary>
+    [Fact]
+    public async Task StartingTheLoadDoesNotHoldUpWhoeverStartsIt()
+    {
+        var source = new Unanswered();
+
+        var loading = new CelestialObjectDB(source).InitDBAsync(cancellationToken: TestContext.Current.CancellationToken);
+        source.TheCallReturned();
+
+        await Should.ThrowAsync<InvalidOperationException>(() => loading);
+        source.AskedInsideTheCall.ShouldBeFalse();
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task TheCatalogueReadsTheSameSkyThroughASourceThatFetchesEveryFile()
     {

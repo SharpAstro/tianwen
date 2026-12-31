@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -501,6 +502,91 @@ public static class Tycho2ColorCalibration
         int CandidatesInRadius,
         int RejectedByMagGate);
 
+    /// <summary>A star of the catalogue near a detection.</summary>
+    private readonly record struct Neighbour(CelestialObject Star, double DistanceDeg);
+
+    /// <summary>What the catalogue holds round one detection.</summary>
+    /// <param name="IsOnTheSky">The WCS says where it is.</param>
+    /// <param name="HasCell">The catalogue holds something in the detection's cell, near it or not.</param>
+    /// <param name="First">The first of its neighbours in the list of all.</param>
+    /// <param name="Count">How many it has.</param>
+    private readonly record struct Surroundings(bool IsOnTheSky, bool HasCell, int First, int Count);
+
+    /// <summary>
+    /// The stars that may be a detection's own, for each detection: those with a colour that stand within <paramref name="radiusDeg"/> of it, at the place their proper motion has brought them to by the
+    /// image's epoch.
+    /// </summary>
+    /// <remarks>
+    /// <para>Read once for all three passes, and no star is looked up twice. A cell of the catalogue is a square degree, so hundreds of detections share the hundreds of stars in it: looked up by each detection
+    /// and in each pass, a master with 1,748 detections in the Milky Way took a second for this alone.</para>
+    /// <para>The distance is <see cref="CoordinateUtils.AngularSeparationDeg"/>'s, for both right ascensions are in HOURS. A distance written here took them for degrees until 2026-12-31, so a star
+    /// 15" to the east passed for one 1" away. Of detections drawn over the real catalogue, up to 1 % were matched with a star 12 to 70" away where the plate solution was good, and 1 to 4 % where it was
+    /// 5 to 8" off.</para>
+    /// </remarks>
+    private static (Surroundings[] Of, List<Neighbour> All) NeighboursOf(
+        ReadOnlySpan<ImagedStar> detections, WCS wcs, ICelestialObjectDB db, double radiusDeg, double dtJulianYears)
+    {
+        var of = new Surroundings[detections.Length];
+        var all = new List<Neighbour>(detections.Length);
+        var known = new Dictionary<CatalogIndex, (CelestialObject Star, double RaHours, double DecDeg)?>();
+        for (var i = 0; i < detections.Length; i++)
+        {
+            // A centroid is already in the frame the WCS answers in; there is nothing to add to it.
+            if (wcs.PixelToSky(detections[i].XCentroid, detections[i].YCentroid) is not { } sky)
+            {
+                continue;
+            }
+            var first = all.Count;
+            var hasCell = false;
+            foreach (var index in db.CoordinateGrid.EnumerateCell(sky.RA, sky.Dec))
+            {
+                hasCell = true;
+                if (!known.TryGetValue(index, out var candidate))
+                {
+                    candidate = StarAtEpoch(db, index, dtJulianYears);
+                    known.Add(index, candidate);
+                }
+                // No star is nearer than its declination is.
+                if (candidate is { } star && Math.Abs(star.DecDeg - sky.Dec) < radiusDeg
+                    && CoordinateUtils.AngularSeparationDeg(sky.RA, sky.Dec, star.RaHours, star.DecDeg) is var distance && distance < radiusDeg)
+                {
+                    all.Add(new Neighbour(star.Star, distance));
+                }
+            }
+            of[i] = new Surroundings(IsOnTheSky: true, hasCell, first, all.Count - first);
+        }
+        return (of, all);
+    }
+
+    /// <summary>An entry of the catalogue and where it stands at the image's epoch; null for one that is no star or has no colour.</summary>
+    private static (CelestialObject Star, double RaHours, double DecDeg)? StarAtEpoch(ICelestialObjectDB db, CatalogIndex index, double dtJulianYears)
+    {
+        if (!db.TryLookupByIndex(index, out var obj) || obj.ObjectType is not ObjectType.Star || Half.IsNaN(obj.BMinusV))
+        {
+            return null;
+        }
+
+        // Propagate Tycho-2 J2000 position to the image epoch. Cross-walked
+        // HIP/HD indices arrive here with obj.Index already resolved to the
+        // underlying TYC entry (TryLookupTycho2StarFromBinaryData constructs
+        // the CelestialObject with the TYC index, not the original query),
+        // so TryGetTycho2Star(obj.Index, ...) finds the pm whether the
+        // caller queried by TYC, HIP, or HD. Truly non-Tycho-2 candidates
+        // (no cross-ref to Tycho-2) skip the propagation -- there's no pm
+        // to apply for them anyway.
+        if (dtJulianYears != 0.0
+            && db.TryGetTycho2Star(obj.Index, out var tyc)
+            && (tyc.PmRaTenthMasPerYr != 0 || tyc.PmDecTenthMasPerYr != 0))
+        {
+            var (raHours, decDeg) = CoordinateUtils.PropagatePm(
+                obj.RA, obj.Dec,
+                tyc.PmRaMasPerYr, tyc.PmDecMasPerYr,
+                dtJulianYears);
+            return (obj, raHours, decDeg);
+        }
+        return (obj, obj.RA, obj.Dec);
+    }
+
     /// <summary>
     /// Matches detected stars to Tycho-2 catalog entries. Catalog stars are
     /// projected from J2000 to the image epoch via proper motion before the
@@ -550,19 +636,23 @@ public static class Tycho2ColorCalibration
         stars.CopyTo(ordered, 0);
         Array.Sort(ordered, static (a, b) => b.Flux.CompareTo(a.Flux));
 
+        // No pass looks farther than the probe does, or than the caller asked for.
+        var probeTolArcsec = Math.Clamp(matchRadiusArcsec * ProbeRadiusMultiplier, ProbeMinArcsec, ProbeMaxArcsec);
+        var (surroundings, neighbours) = NeighboursOf(ordered, wcs, db, Math.Max(probeTolArcsec, matchRadiusArcsec) / 3600.0, dtJulianYears);
+
         // Probe pass: size the actual matching tolerance from the WCS's true
         // residual distribution on this image. Returns (effectiveRadiusArcsec,
         // probeMedian, probeMad) -- the latter two are NaN when the probe
         // sample was too small to trust, in which case effectiveRadius equals
         // the caller's input (legacy behaviour preserved).
         var (effectiveTolArcsec, probeMedianArcsec, probeMadArcsec) =
-            ProbeAndSizeMatchTolerance(ordered, wcs, db, matchRadiusArcsec, dtJulianYears);
+            ProbeAndSizeMatchTolerance(surroundings, neighbours, matchRadiusArcsec, probeTolArcsec);
         var effectiveTolDeg = effectiveTolArcsec / 3600.0;
 
         // Pass 1: angular-only match (mag gate disabled). The survivors here
         // seed the zero-point used by the mag gate in pass 2.
         var (coarseMatches, coarseFunnel) = RunMatchPass(
-            ordered, wcs, db, effectiveTolDeg, dtJulianYears,
+            ordered, surroundings, neighbours, effectiveTolDeg,
             zeroPoint: float.NaN, maxMagDiff: float.PositiveInfinity,
             midX, midY,
             effectiveTolArcsec, probeMedianArcsec, probeMadArcsec);
@@ -582,7 +672,7 @@ public static class Tycho2ColorCalibration
         // vice versa). The funnel returned here is the canonical one --
         // counters reflect post-gate decisions, not pass-1's pre-gate state.
         return RunMatchPass(
-            ordered, wcs, db, effectiveTolDeg, dtJulianYears,
+            ordered, surroundings, neighbours, effectiveTolDeg,
             zeroPoint: zp, maxMagDiff: maxMagDiff,
             midX, midY,
             effectiveTolArcsec, probeMedianArcsec, probeMadArcsec);
@@ -609,11 +699,9 @@ public static class Tycho2ColorCalibration
     /// </para>
     /// </summary>
     private static (float EffectiveTolArcsec, float ProbeMedian, float ProbeMad) ProbeAndSizeMatchTolerance(
-        ReadOnlySpan<ImagedStar> brightestFirst, WCS wcs, ICelestialObjectDB db,
-        float inputRadiusArcsec, double dtJulianYears)
+        ReadOnlySpan<Surroundings> brightestFirst, List<Neighbour> neighbours,
+        float inputRadiusArcsec, float probeTolArcsec)
     {
-        var probeTolArcsec = Math.Clamp(inputRadiusArcsec * ProbeRadiusMultiplier,
-            ProbeMinArcsec, ProbeMaxArcsec);
         var probeTolDeg = probeTolArcsec / 3600.0;
 
         // One buffer for residuals (in arcsec). stackalloc when the star list
@@ -629,39 +717,17 @@ public static class Tycho2ColorCalibration
         // a star it is not, and on a deep frame those outnumber the real ones many to one. See the
         // remark at the top of MatchStars.
         var claimed = new HashSet<CatalogIndex>();
-        foreach (var star in brightestFirst)
+        var near = CollectionsMarshal.AsSpan(neighbours);
+        foreach (var around in brightestFirst)
         {
-            // A centroid is already in the frame the WCS answers in; there is nothing to add to it.
-            var sky = wcs.PixelToSky(star.XCentroid, star.YCentroid);
-            if (sky is not { } pos) continue;
-
-            var candidates = db.CoordinateGrid[pos.RA, pos.Dec];
-            if (candidates is not { Count: > 0 }) continue;
-
             var bestDistDeg = probeTolDeg;
             CatalogIndex? best = null;
-            foreach (var idx in candidates)
+            foreach (var (star, distDeg) in near.Slice(around.First, around.Count))
             {
-                if (!db.TryLookupByIndex(idx, out var obj)) continue;
-                if (obj.ObjectType is not ObjectType.Star) continue;
-                if (Half.IsNaN(obj.BMinusV)) continue;
-
-                double matchRa = obj.RA, matchDec = obj.Dec;
-                if (dtJulianYears != 0.0
-                    && db.TryGetTycho2Star(obj.Index, out var tyc)
-                    && (tyc.PmRaTenthMasPerYr != 0 || tyc.PmDecTenthMasPerYr != 0))
-                {
-                    (matchRa, matchDec) = CoordinateUtils.PropagatePm(
-                        obj.RA, obj.Dec,
-                        tyc.PmRaMasPerYr, tyc.PmDecMasPerYr,
-                        dtJulianYears);
-                }
-
-                var distDeg = AngularSeparation(pos.RA, pos.Dec, matchRa, matchDec);
                 if (distDeg < bestDistDeg)
                 {
                     bestDistDeg = distDeg;
-                    best = obj.Index;
+                    best = star.Index;
                 }
             }
             if (best is { } claim && claimed.Add(claim))
@@ -693,8 +759,8 @@ public static class Tycho2ColorCalibration
     /// behaviour); pass a finite value to enable it (pass 2).
     /// </summary>
     private static (List<(ImagedStar Star, CelestialObject Tycho)> Matches, SpccFunnel Funnel) RunMatchPass(
-        ReadOnlySpan<ImagedStar> brightestFirst, WCS wcs, ICelestialObjectDB db,
-        double matchRadiusDeg, double dtJulianYears,
+        ReadOnlySpan<ImagedStar> brightestFirst, ReadOnlySpan<Surroundings> surroundings, List<Neighbour> neighbours,
+        double matchRadiusDeg,
         float zeroPoint, float maxMagDiff,
         float midX, float midY,
         float effectiveRadiusArcsec, float probeMedianArcsec, float probeMadArcsec)
@@ -719,8 +785,10 @@ public static class Tycho2ColorCalibration
         Span<int> qRejMagDiff = stackalloc int[4];
         Span<int> qAccepted = stackalloc int[4];
 
-        foreach (var star in brightestFirst)
+        var near = CollectionsMarshal.AsSpan(neighbours);
+        for (var i = 0; i < brightestFirst.Length; i++)
         {
+            var (star, around) = (brightestFirst[i], surroundings[i]);
             // Quadrant index: 0=TL, 1=TR, 2=BL, 3=BR. y is the FITS row index;
             // we treat low y as "top" to match the rendered PNG orientation
             // that humans look at -- TL in the funnel output corresponds to
@@ -728,12 +796,8 @@ public static class Tycho2ColorCalibration
             var qIdx = (star.XCentroid >= midX ? 1 : 0) | (star.YCentroid >= midY ? 2 : 0);
             qDetected[qIdx]++;
 
-            // A centroid is already in the frame the WCS answers in; there is nothing to add to it.
-            var sky = wcs.PixelToSky(star.XCentroid, star.YCentroid);
-            if (sky is not { } pos) { wcsFail++; continue; }
-
-            var candidates = db.CoordinateGrid[pos.RA, pos.Dec];
-            if (candidates is not { Count: > 0 }) { noCand++; continue; }
+            if (!around.IsOnTheSky) { wcsFail++; continue; }
+            if (!around.HasCell) { noCand++; continue; }
 
             // Predicted magnitude only meaningful when the gate is active AND
             // the detection has a positive flux. Negative/zero flux can occur
@@ -744,8 +808,7 @@ public static class Tycho2ColorCalibration
                 ? zeroPoint - 2.5f * MathF.Log10(star.Flux)
                 : float.NaN;
 
-            var result = FindBestMatch(star, pos, db, candidates, matchRadiusDeg,
-                dtJulianYears, predictedMag, maxMagDiff);
+            var result = FindBestMatch(near.Slice(around.First, around.Count), matchRadiusDeg, predictedMag, maxMagDiff);
 
             if (result.Match is not { } match)
             {
@@ -792,9 +855,8 @@ public static class Tycho2ColorCalibration
     /// bucket.
     /// </summary>
     private static FindBestMatchResult FindBestMatch(
-        ImagedStar star, (double RA, double Dec) sky,
-        ICelestialObjectDB db, IReadOnlyCollection<CatalogIndex> candidates,
-        double matchRadiusDeg, double dtJulianYears,
+        ReadOnlySpan<Neighbour> neighbours,
+        double matchRadiusDeg,
         float predictedMag, float maxMagDiff)
     {
         CelestialObject? bestMatch = null;
@@ -803,32 +865,8 @@ public static class Tycho2ColorCalibration
         var candidatesInRadius = 0;
         var rejectedByMagGate = 0;
 
-        foreach (var idx in candidates)
+        foreach (var (obj, distDeg) in neighbours)
         {
-            if (!db.TryLookupByIndex(idx, out var obj)) continue;
-            if (obj.ObjectType is not ObjectType.Star) continue;
-            if (Half.IsNaN(obj.BMinusV)) continue;
-
-            // Propagate Tycho-2 J2000 position to the image epoch. Cross-walked
-            // HIP/HD indices arrive here with obj.Index already resolved to the
-            // underlying TYC entry (TryLookupTycho2StarFromBinaryData constructs
-            // the CelestialObject with the TYC index, not the original query),
-            // so TryGetTycho2Star(obj.Index, ...) finds the pm whether the
-            // caller queried by TYC, HIP, or HD. Truly non-Tycho-2 candidates
-            // (no cross-ref to Tycho-2) skip the propagation -- there's no pm
-            // to apply for them anyway.
-            double matchRa = obj.RA, matchDec = obj.Dec;
-            if (dtJulianYears != 0.0
-                && db.TryGetTycho2Star(obj.Index, out var tyc)
-                && (tyc.PmRaTenthMasPerYr != 0 || tyc.PmDecTenthMasPerYr != 0))
-            {
-                (matchRa, matchDec) = CoordinateUtils.PropagatePm(
-                    obj.RA, obj.Dec,
-                    tyc.PmRaMasPerYr, tyc.PmDecMasPerYr,
-                    dtJulianYears);
-            }
-
-            var distDeg = AngularSeparation(sky.RA, sky.Dec, matchRa, matchDec);
             // Track angular-tolerance candidates regardless of the mag gate so
             // we can distinguish TolMissed (none in radius) from RejMagDiff
             // (some in radius, all gated out).
@@ -856,17 +894,6 @@ public static class Tycho2ColorCalibration
         }
 
         return new FindBestMatchResult(bestMatch, bestDist, candidatesInRadius, rejectedByMagGate);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double AngularSeparation(double ra1, double dec1, double ra2, double dec2)
-    {
-        var dRa = (ra1 - ra2) * Math.PI / 180.0;
-        var dDec = (dec1 - dec2) * Math.PI / 180.0;
-        var a = Math.Sin(dDec / 2); a *= a;
-        var b = Math.Sin(dRa / 2); b *= b;
-        var c = Math.Cos(dec1 * Math.PI / 180.0) * Math.Cos(dec2 * Math.PI / 180.0);
-        return 2.0 * Math.Asin(Math.Sqrt(a + c * b)) * 180.0 / Math.PI;
     }
 
     /// <summary>
