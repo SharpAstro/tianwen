@@ -1,7 +1,7 @@
 ﻿# Plate-solver performance: closing the gap to ASTAP
 
-Status: **PHASE A SHIPPED**; B-D planned. The correctness work was already done; everything below is
-performance only.
+Status: **A, C', D, C, F and G SHIPPED**, B obsolete, E replaced by G. It began as performance only; G
+(2026-12-31) is about which frames have a solution at all.
 
 ## The governing rule
 
@@ -400,7 +400,7 @@ one a user is watching.
 **Issue:** #2249 (a frame that states no scale was refused by the catalogue solver, though the seed finds its scale
 from a hint twice wrong: the Sagittarius Triplet master, 2026-11-19, solves to 5.983 arcsec/px from `--scale 3.1`
 and was not tried at all with no scale; ASTAP then solved it, so a machine without ASTAP had no solution). Done
-2026-11-20: "The scale ladder" below, which also names what it left open (#2268, #2269).
+2026-11-20: "The scale ladder" below; replaced 2026-12-31 by the search of "G." #2269 stays open.
 
 **Measured 2026-08-31 by `QuadCatalogFeasibilityProbe` (`TIANWEN_QUAD_FEASIBILITY=1`), and it splits
 this phase in two: the matching half is dead, the SCALE half is alive and is the half this plan
@@ -556,9 +556,12 @@ that is not the true one, so `QuadScaleRecoveryTests` shifts the second field's 
 x0.80 the answer tracks the shift, at x1.25 it declines outright, and it never invents ~1.0 from
 chance agreement.
 
-#### The scale ladder: a frame that states no scale (2026-11-20)
+#### The scale ladder: a frame that states no scale (2026-11-20, REPLACED 2026-12-31)
 
-**Issues:** #2249 (done here); #2268 (wide-lens frames get no answer); #2269 (the solver's own recovery, cut to
+**Replaced by the search of ["G."](#g-where-a-frame-lies-asked-of-its-stars-alone-2026-12-31)**, which needs no place either, reads wide frames and is
+faster. `ScaleLadder`, its probe and its tests are gone; what follows is what it was and what was measured with it.
+
+**Issues:** #2249 (done here); #2268 (wide-lens frames get no answer; done by "G."); #2269 (the solver's own recovery, cut to
 equal counts).
 
 A frame with no `PIXSCALE`, no `FOCALLEN` with a pixel size and no solved matrix was refused in a few
@@ -1176,7 +1179,10 @@ pixel count as bin 2, same cost, sampling intact) rather than by binning. Wanted
 [`docs/todo/hardware-validation.md`](../todo/hardware-validation.md) -- an oversampled real frame
 (<1.5"/px) with a recorded FWHM, which is the missing evidence for both halves.
 
-### E. Positional search around the hint -- **SHIPPED**
+### E. Positional search around the hint -- **SHIPPED, and REPLACED 2026-12-31**
+
+**Replaced by the search of ["G."](#g-where-a-frame-lies-asked-of-its-stars-alone-2026-12-31)**, which looks over the whole sky where this one reached a frame's
+width. That a caller's radius is a boundary stayed; the rest of this section and the next two are its history.
 
 A hint wrong by a large fraction of a frame width is unsolvable today however generous the catalog
 query, because the seed's anchor pool is the brightest catalog stars that project INSIDE THE FRAME
@@ -1356,6 +1362,51 @@ block to about 1000 px, never the frame: a hot pixel at full scale lifts a block
 star, while a block's median drops it. Not public, a linear fit, scale bounds half to twice the nominal where the frame has one,
 no position unless the caller gives one. On frame 1 it solves blind in 23 s to the ground truth. **A shipped or downloaded
 Gaia band is the offline answer and a later option** (the owner, 2026-10-19: #1685); the pair search above is its prototype.
+
+### G. Where a frame lies, asked of its stars alone (2026-12-31)
+
+**Issues:** #2637 and #2268 (done here), #1528 (its first two parts; the third is how ASTAP reads a float master whose peak is just over 1).
+
+The owner, 2026-12-31: "we shouldnt have a single frame in the dataset of proper exposed cloudless lights that should fail our build in solver". What another program solves does not count.
+
+**What failed** (`ArchiveSolveSurvey` over the archive's open nights, our solver alone, with the program of 30 December): of up to four lights of each of 97 folders 340 of 388 had a place, of every
+tenth light 887 of 936. All the others lay in these nights:
+
+@@TABLE@@
+
+**What asks now** (`StarPatternFinder`, whose remarks say how it works). Four stars are a pattern: the two farthest apart are its ruler, the other two give four numbers that no shift, turn or scale
+alters. The patterns of the frame's 60 brightest stars go into a table; the sky is walked patch by patch, and the patterns of each patch's brightest stars are looked up in it, as they are and
+mirrored. A hit lays the frame on the sky, and the other stars of that place say whether it is right: the logarithm of how unlikely so many are by chance has to beat that of the places asked about
+by 9. It is asked near the hint first, for the fewer places are asked about the fewer stars settle it, then over the whole sky; at the stated scale first, then at any.
+
+**It answers how a frame lies, never a solution.** Place, scale, turn and mirroring together are where the fit starts, one attempt in one parity with nothing left to seek, and the acceptance
+gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked in three cases: no place, no scale, and a solve that failed from the header's.
+
+| drawn frames of the real sky (one star in twelve missing, 0.4 mag and 0.3 px of noise, one in eight false), nothing stated | found | a search |
+|---|---|---|
+| 1.0 degree wide | 39 of 40 | 0.5 to 0.6 s |
+| 1.6 degrees | 25 of 25 | 0.5 s |
+| 2.6 degrees | 20 of 20 | 0.2 s |
+| 5 degrees | 20 of 20 | 0.05 s |
+| 12, 18, 26, 45 degrees | 10 of 10 each | 0.1 s |
+| 0.7 degrees | 11 of 20: the others hold too few stars of the catalogue | 0.7 to 1.0 s |
+| 0.7 degrees, place and scale stated | 77 of 120; of those with nine or more stars of the catalogue 72 of 72 | 0.06 s |
+
+None of them was given a wrong place, and of 16 pictures that show no sky (stars strewn at random and in clumps) none was given any; to give up takes 0.9 s here and 7 s of processor time.
+
+@@PHOTOS@@
+
+**What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
+a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
+
+**What stays as it was.** The quad seed, the scale recovery and the race run first where the header states a place and a scale, so a photo that solved before is solved as before. A caller's radius
+is a limit: nothing outside it is looked for or answered. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
+
+**Found on the way:** the directions of two stars a tenth of a degree apart are as long as each other to seven digits only, which tilted the ruler between them by up to 4 arc seconds. The frame was laid
+eleven pixels beside its stars at half an arc second a pixel, and its refinement lost them (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).
+
+**Open.** The new search takes 50 to 300 ms on most real photos, no more than the quad recovery, the seed and the race together, and less on wide fields (0.1 s for the Carina frame of 24 mm, which takes 1.5 s from its
+own hint). So it could go first for every photo and leave one path; that has to be measured over the archive. #2269 is about speed only now. A frame of ten stars that states no scale is not found.
 
 ### The installed rung of the Gaia ladder: ASTAP's star database, read in place (2026-11-19, #1685)
 

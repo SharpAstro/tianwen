@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -119,8 +120,8 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         [
             ("neither a place nor a scale", null, null), ("no place", null, 1.0), ("no scale", pointed, null),
             ("a wrong place", elsewhere, 1.0), ("a wrong place and no scale", elsewhere, null), ("a wrong place and a wrong scale", elsewhere, 1.6),
-            // By the galactic pole a frame a tenth as wide would show fewer stars of the catalogue than a solve needs.
-            ("a place with hardly a star and a tenth of the scale", new Astrometry.WCS(12.86, 27.1), 0.1),
+            // A focal length in the wrong unit: next to the pole the catalogue has fewer stars about so small a frame than a solve needs.
+            ("a place with hardly a star and a hundredth of the scale", new Astrometry.WCS(12.86, 88.0), 0.01),
         ])
         {
             var solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
@@ -132,6 +133,35 @@ public class RealFrameSolveTests(ITestOutputHelper output)
             (Astrometry.CoordinateUtils.AngularSeparationDeg(solution.CenterRA, solution.CenterDec, truth.CenterRA, truth.CenterDec) * 3600.0 / truth.PixelScaleArcsec).ShouldBeLessThan(0.5, says);
             (solution.PixelScaleArcsec / truth.PixelScaleArcsec).ShouldBe(1.0, 0.0002, says);
             solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns, says);
+        }
+
+        image.Release();
+    }
+
+    /// <summary>A photo that shows the sky the wrong way round, as one through a star diagonal does or one whose rows were written from the bottom up, is found by its stars alone as well.</summary>
+    [Fact(Timeout = 600_000)]
+    public async Task APhotoThatShowsTheSkyTheWrongWayRoundSolvesToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (image, silent, _, _) = await WithoutAScaleAsync(ct);
+        var (height, width) = (silent.Height, silent.Width);
+        var (rows, turned) = (silent.GetChannelArray(0), new float[height, width]);
+        for (var y = 0; y < height; y++)
+        {
+            MemoryMarshal.CreateReadOnlySpan(ref rows[height - 1 - y, 0], width).CopyTo(MemoryMarshal.CreateSpan(ref turned[y, 0], width));
+        }
+        var upsideDown = new Image([turned], silent.BitDepth, silent.MaxValue, silent.MinValue, silent.Pedestal, silent.ImageMeta, silent.SamplesAreUnitReferred);
+
+        var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), NullLogger<CatalogPlateSolver>.Instance);
+        var asItIs = (await solver.SolveImageAsync(silent, cancellationToken: ct)).Solution.ShouldNotBeNull();
+        var way = solver.LastStarPattern.ShouldNotBeNull().Mirrored;
+        var solution = (await solver.SolveImageAsync(upsideDown, cancellationToken: ct)).Solution.ShouldNotBeNull();
+
+        solver.LastStarPattern.ShouldNotBeNull().Mirrored.ShouldBe(!way);
+        foreach (var (x, y) in ((int, int)[])[(width / 2, height / 2), (100, 100), (width - 100, 100), (100, height - 100), (width - 100, height - 100)])
+        {
+            var (here, there) = (asItIs.PixelToSky(x, y).ShouldNotBeNull(), solution.PixelToSky(x, height - 1 - y).ShouldNotBeNull());
+            (Astrometry.CoordinateUtils.AngularSeparationDeg(here.RA, here.Dec, there.RA, there.Dec) * 3600.0 / asItIs.PixelScaleArcsec).ShouldBeLessThan(1.0, $"what stands at ({x}, {y})");
         }
 
         image.Release();

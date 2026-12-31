@@ -128,6 +128,27 @@ public class StarPatternFinderTests(ITestOutputHelper output)
         ShouldBe(found, frame);
     }
 
+    /// <summary>A place is believed for how many of the stars that a frame there would show are in it. So all of them are asked for, also where the first hour or a pole goes through the frame.</summary>
+    /// <remarks>The nearer to a pole the smaller are the patches whose brightest stars are kept, so that the frames across one are held to another next to it.</remarks>
+    [Theory]
+    [InlineData(6.0, 0.0, new[] { 0.0, 0.05, 23.95 }, new[] { 12.0, -40.0, 40.0 })]
+    [InlineData(9.0, 88.0, new[] { 2.5, 15.0 }, new[] { 89.5, -89.5 })]
+    public async Task AcrossTheFirstHourOrAPoleAFrameIsAskedForAsManyStarsAsBesideIt(double raHoursBeside, double decDegBeside, double[] raHoursAcross, double[] decDegAcross)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        var expected = new List<int>();
+        foreach (var (raHours, decDeg) in raHoursAcross.Zip(decDegAcross).Prepend((raHoursBeside, decDegBeside)))
+        {
+            var frame = new Drawn(raHours, decDeg, 5.0, 90, Mirrored: false);
+            var found = StarPatternFinder.TryFind(frame.Stars(db, seed: 5).Stars, Drawn.Width, Drawn.Height, db, frame.ScaleArcsec, cancellationToken: TestContext.Current.CancellationToken);
+
+            output.WriteLine($"{raHours} h {decDeg} degrees: {found}");
+            ShouldBe(found, frame);
+            expected.Add(found.ShouldNotBeNull().Expected);
+        }
+        expected.Min().ShouldBeGreaterThan((int)(0.85 * expected[0]), string.Join(", ", expected));
+    }
+
     /// <summary>
     /// A long telescope's photo shows ten stars of the catalogue among some hundred that are fainter. Where its header says where it points and at what scale, those ten say how it lies: the ones of the
     /// Triangulum Galaxy that a remote telescope took had no solution, for the solver wanted ten pairs that agree.

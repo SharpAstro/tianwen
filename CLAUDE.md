@@ -216,9 +216,10 @@ Full rules: `docs/plans/plate-solver-performance.md`.
   `origin + (x + 0.5) * zoom` through `WcsAnnotationLayer.ImageToScreen` / `ScreenToImage` and nothing else.
 - **A header hint is `OBJCTRA`/`OBJCTDEC` before `RA`/`DEC`** (CRVAL first); `WCS.FromHeader` and
   `Image.Fits.ParseTargetCoords` must agree.
+- **No light that is properly exposed and free of cloud may fail our own solver**, whatever its header leaves out or states wrong (the owner's rule;
+  `ArchiveSolveSurvey` asks it of the archive): nothing refuses a frame for want of a place or a scale. A caller's `searchRadius` is a limit, never a hint.
 - A remembered parity (`SolveHintCache`) is a hypothesis budget, never a skip. The quad seed answers where the frame is,
-  never a solution; the scale ladder (`ScaleLadder`, for a frame that states no scale) answers a scale, never a
-  solution. `MinSampledFwhmPx` only un-does a bin.
+  never a solution, and so do a frame's stars alone (`StarPatternFinder`: the whole sky, any scale). `MinSampledFwhmPx` only un-does a bin.
 - **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`), and a solver is asked whether it is there only when its turn
   comes (`PlateSolverFactory`), a question that runs on when its caller stops waiting.
 
