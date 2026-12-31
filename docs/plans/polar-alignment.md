@@ -234,9 +234,11 @@ photo carries the radius that it is solved within (`CaptureResult.SearchRadiusDe
 under a second. From one second on, where a rung has ten and more, there is none, so a mount that was set up by eye
 and never synced is aligned too.
 
-Every frame of the live loop is solved within the same 15 degrees: one that a hand on the knobs blurred shows no sky
-anywhere, and the readout waits for the answer. After three frames in a row that do not solve, the mount's word itself
-is doubted and the whole sky is looked over.
+Every full solve of the live loop is within the same 15 degrees: one that a hand on the knobs blurred shows no sky
+anywhere, and the readout waits for the answer. The 15 degrees are about where a frame last solved (at first the second
+frame of phase A), not about the mount's word: a mount that was never synced may be off by more, and every frame of its
+live loop would then fail. After three frames in a row that do not solve, that place is doubted and the whole sky is
+looked over.
 
 **Persistence within a session**: the discovered exposure is stored on
 `PolarAlignmentSession._lockedExposure` after the first success and reused

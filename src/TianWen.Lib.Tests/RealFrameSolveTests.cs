@@ -187,6 +187,14 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.36, cancellationToken: ct)).Solution.ShouldBeNull();
         (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.8, cancellationToken: ct)).Solution.ShouldNotBeNull();
 
+        // Off by a hair more than the radius: the stars name a place, and the fit from there ends outside. What the failed solve says of the catalogue is what it read about the hint.
+        var justOutside = await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.59, cancellationToken: ct);
+        justOutside.Solution.ShouldBeNull();
+        solver.LastStarPattern.ShouldNotBeNull("premise: the stars named a place, so a second solve read the catalogue about it");
+        var across = Math.Max(stated.FieldOfView.width, stated.FieldOfView.height);
+        var readAboutHint = solver.QueryCatalogStarsInRegion(lessThanAFrameOff, Math.Min(0.59 + (0.75 * across), 1.5 * across), image.ImageMeta.ExposureStartTime.JulianYearsSinceJ2000());
+        justOutside.CatalogStars.ShouldBe(readAboutHint.Count);
+
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
         within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
 

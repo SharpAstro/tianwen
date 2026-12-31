@@ -66,6 +66,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
         // recovery interprets as fictitious axis drift (~7' over 30s at
         // typical sim magnitudes).
         private DateTimeOffset _referenceUtc;
+        /// <summary>Where the second frame of phase A solved: what the live loop's first full solve looks about.</summary>
+        private Vec3 _frame2Solved;
         private double _lastLoggedWcsCenterRA;
         private double _lastLoggedWcsCenterDec;
 
@@ -262,6 +264,7 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
             // value, so a clean reference is the floor for the live readout.
             var (v2Averaged, v2AvgMatched) = await AverageWcsAsync(frame2.WcsCenter, frame2.StarsMatched, frame2.ExposureUsed, ct);
             var v2CaptureUtc = _timeProvider.GetUtcNow();
+            _frame2Solved = v2Averaged;
 
             // --- Recover axis + decompose against apparent pole ---
             var deltaRad = _phaseARotationRate * _phaseARotationElapsed.TotalSeconds * (Math.PI / 180.0);
@@ -403,6 +406,11 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
             int fastRefinesSinceFullSolve = 0;
             int fullSolveInterval = Math.Max(0, _config.RefineFullSolveInterval);
 
+            // A full solve looks about where a frame last solved, not where the mount says it points: a mount that was never synced may be off by far
+            // more than the radius, and a hand on the knobs moves the frame by far less than it.
+            var (solvedRaHours, solvedDecDeg) = PolarAxisSolver.UnitVecToRaDec(_frame2Solved);
+            var lastSolved = new WCS(solvedRaHours, solvedDecDeg);
+
             while (!ct.IsCancellationRequested)
             {
                 // Per-iteration stage timings -- logged at end of iteration so we can see
@@ -489,7 +497,7 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                     {
                         // After a streak of failures, the user has probably
                         // moved far enough (knob nudge, mount slew, near-pole
-                        // pose) that the cached searchOrigin is wrong. Drop
+                        // pose) that the last solved place is wrong. Drop
                         // the hint and reset incremental anchors so the next
                         // successful full solve re-seeds from a clean slate.
                         // The full solver is then unbounded (slower, but it's
@@ -507,10 +515,10 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                         try
                         {
                             var fullStart = Stopwatch.GetTimestamp();
-                            // Near the mount's word alone until then: a frame that a hand on the knobs blurred shows no sky anywhere, and the readout waits for this.
+                            // Near the last solved place alone until then: a frame that a hand on the knobs blurred shows no sky anywhere, and the readout waits for this.
                             var full = await _solver.SolveImageAsync(image,
-                                searchOrigin: blindRescan ? null : capture.SearchOrigin,
-                                searchRadius: blindRescan || capture.SearchOrigin is null ? null : CaptureResult.MountWordRadiusDeg,
+                                searchOrigin: blindRescan ? null : lastSolved,
+                                searchRadius: blindRescan ? null : CaptureResult.MountWordRadiusDeg,
                                 cancellationToken: ct);
                             fullElapsed = Stopwatch.GetElapsedTime(fullStart);
                             if (full.Solution is { } fullWcs && full.MatchedStars >= _config.RefineMinStars)
@@ -578,6 +586,7 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                     else
                     {
                     outcome = fastPath ? "fast" : "full";
+                    lastSolved = new WCS(wcs.CenterRA, wcs.CenterDec);
 
                     _lastLoggedWcsCenterRA = wcs.CenterRA;
                     _lastLoggedWcsCenterDec = wcs.CenterDec;

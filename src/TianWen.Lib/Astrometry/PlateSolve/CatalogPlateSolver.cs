@@ -1040,6 +1040,8 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             var stars = detected ?? await DetectStarsAsync(image, cancellationToken);
             // How many stars the frame can be measured by, which is what a failed solve says of it: all of them, where matching took the brightest only.
             var measurable = detected is null ? stars.Count : _detectedStars;
+            // The catalogue stars read about the hint: a solve from where the stars say reads its own, and where it has no answer the count is put back.
+            var readAboutHint = _catalogStars;
             var solved = await SolveByAsync(stars, others: null);
 
             // Those are the stars that a frame can be measured by. On a bright nebula, and where the light was short, they are few: then every star that it shows is asked. Not of a frame with
@@ -1053,6 +1055,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             if (solved is null)
             {
                 _detectedStars = measurable;
+                _catalogStars = readAboutHint;
             }
             return solved;
 

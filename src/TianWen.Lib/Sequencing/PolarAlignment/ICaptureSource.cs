@@ -115,7 +115,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
         string? FailureReason = null)
     {
         /// <summary>
-        /// How far off <see cref="SearchOrigin"/> a frame may lie, in degrees: what the word of a mount is wrong by that was set up by eye and a compass, and never synced.
+        /// How far off <see cref="SearchOrigin"/> a frame may lie, in degrees: what the word of a mount is wrong by that was set up by eye and a compass, and never synced. The live loop
+        /// gives the same radius about where a frame last solved.
         /// </summary>
         public const double MountWordRadiusDeg = 15.0;
 

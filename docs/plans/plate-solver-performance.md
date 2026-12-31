@@ -1432,7 +1432,7 @@ does it run to its end: 0.3 s (`AWrongPlaceAmongManyStarsIsGivenUpSoon`). Of 900
 that the race never looks at. The catalogue is read as far as a frame at the radius's edge reaches, and never farther than one and a half times the frame's longer side
 (`ANarrowRadiusHidesNoStarOfThePhotoAndAWideOneBringsNoMoreThanTheSolveReads`).
 
-**A polar alignment gives one**, 15 degrees about the mount's word, for each exposure under a second and for the frames of its live loop: `docs/plans/polar-alignment.md`, "What a solve that finds
+**A polar alignment gives one**, 15 degrees about the mount's word for each exposure under a second, and about the last solved place for the frames of its live loop: `docs/plans/polar-alignment.md`, "What a solve that finds
 nothing costs".
 
 **What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
