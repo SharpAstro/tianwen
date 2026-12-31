@@ -254,6 +254,12 @@ public sealed record RemoveStarsSettings
     public bool KeepOvershoot { get; set; }
 
     /// <summary>
+    /// Take the discs round the bright stars off the finished plate and off the stars, whichever of the two the remover left them in (<see cref="StarRemoval.HaloRemoval"/>, #1659;
+    /// on: <c>--remove-halos</c>): flat, round light with an edge, as a filter throws it. Plate plus stars is then the input without its halos.
+    /// </summary>
+    public bool RemoveHalos { get; set; }
+
+    /// <summary>
     /// Give TianWen's own model the noise the stack MEASURED beside each master (its standard-error sidecar, E16c step 2's S5, #2831):
     /// its conditioning plane is read from that where the sidecar exists, each pixel held at or under the plane's estimate there,
     /// and estimated from the frame where there is none. The estimate reads the frame with its stars in, which on a crowded field

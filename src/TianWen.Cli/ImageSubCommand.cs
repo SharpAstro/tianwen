@@ -806,6 +806,11 @@ internal sealed partial class ImageSubCommand(
         {
             Description = "Opt in to a stellar-sharpening pass on the extracted stars (default OFF), where a stellar sharpener is available: none ships today (the SETI Astro one was removed on 2026-09-26), so this is reported and ignored until TianWen's own does. Left off, stars pass through to StarStretch/recombine unmodified. Hard override: when a BlurX deblurrer is live (RC-Astro present) this pass is skipped even if requested, since the BlurX-first flow deblurs whole-frame before star extraction.",
         };
+        var removeHalosOpt = new Option<bool>("--remove-halos")
+        {
+            Description = "Take the discs round the bright stars off, once the stars are out, as image remove-stars --remove-halos does; the "
+                + "stars go back without them.",
+        };
         var noGradientOpt = new Option<bool>("--no-gradient")
         {
             Description = "Skip the gradient correction that heads the canonical flow. It runs by default because "
@@ -1013,7 +1018,7 @@ internal sealed partial class ImageSubCommand(
         var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel. A linear result and the --no-recombine plates are on the input's scale; a stretched result (--dual-stretch, --stretch-mode) is on 0 to 1.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt, sharpenWhiteOpt },
+            Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, removeHalosOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt, sharpenWhiteOpt },
         };
         var deconvKernelOpts = new DeconvolutionKernelOptions();
         deconvKernelOpts.AddTo(cmd);
@@ -1216,6 +1221,7 @@ internal sealed partial class ImageSubCommand(
             {
                 Backend = backend,
                 Gradient = !noGradient,
+                RemoveHalos = parseResult.GetValue(removeHalosOpt),
                 GradientBackend = gradient,
                 Mode = mode,
                 StellarSharpen = stellarOptIn,

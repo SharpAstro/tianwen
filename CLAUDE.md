@@ -403,6 +403,8 @@ Full rules: `docs/plans/ai-enhancement.md`, `docs/plans/rc-astro-enhancers.md`, 
 - **Giant stars are taken out by measurement before our star remover** (`GiantStarRemoval`, #2892), in the split, for a remover whose
   `TakesGiantStep` says so, and before the builder of the truth plates (#2910), which gets a photo whose red and blue lie on its green
   (`ColoursOnGreen`, #2926); a score of the model alone passes `--no-giant-step`. A pixel without data leaves the step exactly as it came.
+- **Halos come off only when asked** (`HaloRemoval`, `--remove-halos`, #1659), last, off both pictures of the split; a disc is told by its edge, and a change to
+  that rule is judged on open nights by what it takes for a disc that is none (`docs/plans/ai-enhancement.md`).
 - **Nothing trains a star remover before `dataset check-training` has passed its data**, export and cache alike, against the shipped model's
   (#2813; `docs/plans/star-remover-training.md`, "Nothing trains before its finished tiles are checked").
 - **A change to the builder of the truth plates (`ClassicalStarRemover`) is judged by the light that known nebulae and galaxies keep, never

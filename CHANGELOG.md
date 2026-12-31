@@ -192,6 +192,11 @@ back before RC-Astro starts. Where it is still too little the message says that 
 command that enhances the finished stack by itself, and it ends with exit code 1. Before, only the log said so. The stack itself is written first and is whole either way. A folder
 that holds fewer than four photos of one object is told so too, where the run used to end in "0 integrated / 0 groups".
 
+**The discs that a filter throws round bright stars can be taken off** (#1659). Through a 3 nm filter on a fast lens they are plain to see, most of all round red stars.
+`tianwen image remove-stars --remove-halos` takes them off once the stars are out, and so do `image sharpen`, `tianwen stack` and the workbench's Remove stars and Enhance steps
+("Take halos off"). The stars keep their own glow and the sky its grain, and the two pictures put together are the photo without its discs. Only light that is as high at its rim as
+in its middle, and that ends on all sides, is taken for a disc. A nebula round a star stays, and so does a soft glow without an edge, for nothing tells it from such a nebula.
+
 **How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
 emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
