@@ -617,21 +617,17 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // loop in FindStarsAsync as soon as we have enough stars to attempt
         // matching (MinStarsForMatch is 6; 50 is comfortable redundancy). On
         // synthetic SCP frames the first pass already yields >200 stars, so
-        // the retry loop never fires. maxRetries=0 caps wall-clock on the
-        // failure path: when an under-exposed polar-align rung has only a
-        // handful of detectable stars, FindStarsAsync's two extra passes (at
-        // progressively lower SNR) can't conjure more stars out of nothing
-        // and just burn 2 x ~1-2 s on the un-binned IMX455 image, blowing
-        // through the rung budget. Without retries, a starved frame returns
-        // its few real stars and the ramp moves on.
-        // maxFirstPassNoiseSigma is the OTHER half of that trade, and it is asked for HERE rather than
-        // being the detector's default. With retries pinned off, the first pass is the only pass, and it
-        // starts at the histogram's star level -- which extended bright signal owns. On a 60 s M42 Ha sub
-        // that meant a 94-sigma first pass, 8 stars, and a solve that failed by one pair-lock hit while
-        // the catalogue was offering 63 anchors; capped at the ladder's own top rung it finds 15 and
-        // locks with a 0.70 px mirror rms. A solver wants every star it can get and reads their
-        // positions in aggregate, so the faint end it admits is worth having -- which is not true of the
-        // detector's other callers (see Image.MaxFirstPassNoiseSigma for what capping them cost).
+        // the retry loop never fires.
+        // A second, deeper pass was forbidden here until 2026-12-31, for the under-exposed rungs of a polar alignment: it took 1 to 2 s on the un-binned
+        // IMX455 image, of the 5.5 s that a rung has. Since the trigger follows the local sky and the sky is passed over many pixels at once a pass over
+        // those 61 megapixels takes 22 ms, and without the second one two 60 s H-alpha lights of M42 had no solution: beside so bright a nebula a first
+        // pass finds 33 and 37 stars, most of them its own texture, and the second 148 and 158.
+        // maxFirstPassNoiseSigma is asked for HERE rather than being the detector's default. The first pass
+        // starts at the histogram's star level -- which extended bright signal owns. On another of those lights
+        // that meant a 94-sigma first pass and 8 stars, while the catalogue was offering 63 anchors.
+        // A solver wants every star it can get and reads their positions in aggregate, so the faint end that
+        // the cap admits is worth having -- which is not true of the detector's other callers (see
+        // Image.MaxFirstPassNoiseSigma for what capping them cost).
         stageSw.Restart();
         StarList detectedStars;
         try
@@ -1047,7 +1043,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// to be comparable at all.
     /// </summary>
     internal Task<StarList> DetectStarsAsync(Image img, CancellationToken cancellationToken)
-        => img.FindStarsAsync(img.ReferenceStarChannel, snrMin: 5f, maxStars: MaxStarsCarriedIntoMatching, minStars: 50, maxRetries: 0, maxFirstPassNoiseSigma: Image.MaxFirstPassNoiseSigma, logger: _logger, cancellationToken: cancellationToken);
+        => img.FindStarsAsync(img.ReferenceStarChannel, snrMin: 5f, maxStars: MaxStarsCarriedIntoMatching, minStars: 50, maxRetries: 2, maxFirstPassNoiseSigma: Image.MaxFirstPassNoiseSigma, logger: _logger, cancellationToken: cancellationToken);
 
     /// <summary>
     /// Median fitted star width, or null when nothing in the list carries one.
