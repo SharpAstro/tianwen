@@ -1157,6 +1157,10 @@ jobs:
     - name: Verify the Linux downloads start on Ubuntu 24.04
       if: startsWith(matrix.rid, 'linux-')
       run: bash packaging/linux/check-glibc.sh ${{ matrix.rid }}
+    - name: Verify the x64 programs are made for processors with SSE4.2
+      if: endsWith(matrix.rid, '-x64')
+      run: bash packaging/check-instruction-set.sh ${{ matrix.rid }}
+      shell: bash
     - uses: actions/upload-artifact@v7
       with:
         name: tianwen-cli-${{ matrix.rid }}
