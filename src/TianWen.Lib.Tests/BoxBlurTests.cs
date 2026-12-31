@@ -19,7 +19,7 @@ public class BoxBlurTests
     public void EveryValueIsThePlainLoopsToTheBit(int width, int height)
     {
         var random = new Random((width * 100) + height);
-        foreach (var radius in new[] { 0, 1, 3, 10, 70 })
+        foreach (var radius in new[] { 0, 1, 2, 3, 10, 70 })
         {
             foreach (var withHoles in new[] { false, true })
             {
@@ -31,7 +31,20 @@ public class BoxBlurTests
                 float[] expected = [.. values];
                 PlainBlur(expected, width, height, radius);
 
-                BoxBlur.Thrice(values, width, height, radius, new float[values.Length]);
+                float[] picture = [.. values];
+                var handed = 0;
+                BoxBlur.Thrice(picture, width, height, radius, (y, row) =>
+                {
+                    y.ShouldBe(handed++, "row after row");
+                    for (var x = 0; x < width; x++)
+                    {
+                        row[x].ShouldBe(expected[(y * width) + x], $"({x}, {y}) of {width} x {height}, radius {radius}, handed out");
+                    }
+                });
+                handed.ShouldBe(height);
+                picture.ShouldBe(values, "a picture whose blurred rows are handed out stays as it is");
+
+                BoxBlur.Thrice(values, width, height, radius);
 
                 for (var i = 0; i < values.Length; i++)
                 {

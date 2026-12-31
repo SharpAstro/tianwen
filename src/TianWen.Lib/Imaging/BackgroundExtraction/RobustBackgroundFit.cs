@@ -159,7 +159,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                         eligible[i] = valid[i] && !compact[i];
                     }
                     MarkStructure(residual, eligible, width, height, median, options.StructureThresholdSigma * sigma,
-                        radius, options.StructureAmount, seed, scratch, structure);
+                        radius, options.StructureAmount, seed, structure);
                 }
 
                 var lo = median - options.RejectDarkSigma * sigma;
@@ -241,7 +241,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
             }
             bool[] compactKept = [.. kept];
 
-            InpaintSurface(residual, kept, width, height, radius, options.SurfaceInpaintPasses, surface, scratch);
+            InpaintSurface(residual, kept, width, height, radius, options.SurfaceInpaintPasses, surface);
 
             var m = 0;
             if (structure is not null && seed is not null)
@@ -264,7 +264,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                         scratch[i] = kept[i] ? residual[i] - surface[i] : 0f;
                     }
                     MarkStructure(scratch, kept, width, height, median2, options.SurfaceStructureThresholdSigma * sigma2,
-                        radius, options.StructureAmount, seed, surface, structure);
+                        radius, options.StructureAmount, seed, structure);
                     var protectedCount = 0;
                     for (var i = 0; i < n; i++)
                     {
@@ -283,7 +283,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                     {
                         keptCount = protectedCount;
                     }
-                    InpaintSurface(residual, kept, width, height, radius, options.SurfaceInpaintPasses, surface, scratch);
+                    InpaintSurface(residual, kept, width, height, radius, options.SurfaceInpaintPasses, surface);
                 }
             }
 
@@ -292,7 +292,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                 var smoothRadius = (int)Math.Round(radius * options.SurfaceSmoothness);
                 if (smoothRadius > 0)
                 {
-                    BoxBlur.Thrice(surface, width, height, smoothRadius, scratch);
+                    BoxBlur.Thrice(surface, width, height, smoothRadius);
                 }
             }
 
@@ -366,7 +366,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
             {
                 temp[i] = valid[i] ? residual[i] : fill;
             }
-            BoxBlur.Thrice(temp, width, height, 1, scratch);
+            BoxBlur.Thrice(temp, width, height, 1);
             var m = 0;
             for (var i = 0; i < n; i++)
             {
@@ -563,7 +563,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
         /// radius into the holes, where a single normalised convolution would collapse toward the fill
         /// value inside a large hole.
         /// </summary>
-        internal static void InpaintSurface(ReadOnlySpan<float> values, ReadOnlySpan<bool> kept, int width, int height, int radius, int passes, Span<float> surface, Span<float> scratch)
+        internal static void InpaintSurface(ReadOnlySpan<float> values, ReadOnlySpan<bool> kept, int width, int height, int radius, int passes, Span<float> surface)
         {
             var n = width * height;
             var sum = 0.0;
@@ -583,7 +583,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
             }
             for (var p = 0; p < passes; p++)
             {
-                BoxBlur.Thrice(surface, width, height, radius, scratch);
+                BoxBlur.Thrice(surface, width, height, radius);
                 for (var i = 0; i < n; i++)
                 {
                     if (kept[i])
@@ -592,7 +592,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                     }
                 }
             }
-            BoxBlur.Thrice(surface, width, height, radius, scratch);
+            BoxBlur.Thrice(surface, width, height, radius);
         }
 
         /// <summary>
@@ -602,7 +602,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
         /// </summary>
         private static void MarkStructure(
             ReadOnlySpan<float> residual, bool[] eligible, int width, int height,
-            float median, float threshold, int radius, float amount, float[] seed, float[] scratch, bool[] structure)
+            float median, float threshold, int radius, float amount, float[] seed, bool[] structure)
         {
             var n = width * height;
             for (var i = 0; i < n; i++)
@@ -610,7 +610,7 @@ namespace TianWen.Lib.Imaging.BackgroundExtraction
                 seed[i] = eligible[i] && residual[i] - median > threshold ? 1f : 0f;
             }
             var growRadius = Math.Max(1, (int)Math.Round(radius * (0.5f + amount)));
-            BoxBlur.Thrice(seed, width, height, growRadius, scratch);
+            BoxBlur.Thrice(seed, width, height, growRadius);
             var cut = (1f - amount) * 0.5f;
             for (var i = 0; i < n; i++)
             {

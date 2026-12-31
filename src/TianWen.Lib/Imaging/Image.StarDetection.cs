@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -595,7 +596,7 @@ public partial class Image
                                     if (!img_star_area[fitsY, fitsX])
                                     {
                                         localCalls++;
-                                        if (AnalyseStar(channel, fitsX, fitsY, BoxRadius, out var star, out var context)
+                                        if (AnalyseStar(channel, fitsX, fitsY, BoxRadius, out var star, out var context, skyRow[fitsX], leastRow[fitsX] / passSigmaLevel)
                                             && star.HFD is > 0.8f and <= BoxRadius * 2 /* at least 2 pixels in size */)
                                         {
                                             /* One measurement can cover more than one star. Offer it to the
@@ -768,6 +769,11 @@ public partial class Image
     /// background the measurement has already established. <paramref name="context"/> is meaningful
     /// only when this returns true.
     /// <para>
+    /// A stack asks this of some thousands of pixels a light, so each step does only what the next one needs: the annulus' median is looked for about <paramref name="nearSky"/>, the box is a
+    /// row of bits a row, of which a smaller box is a part, and the samples round the centroid are taken once for the two walks through them. Every sum is added in the order it always was, so
+    /// every number is the one that walking through the box pixel by pixel gives (<c>AnalyseStarTests</c>).
+    /// </para>
+    /// <para>
     /// <see cref="SkipLocalsInitAttribute"/>: the detection pass calls this for EVERY pixel over the
     /// detection level that no star has claimed, millions a pass on a noisy full frame, and most return
     /// after the annulus. With its locals zeroed, each call cleared the whole 328-float annulus buffer
@@ -776,9 +782,17 @@ public partial class Image
     /// therefore either written before it is read or cleared where it is declared.
     /// </para>
     /// </remarks>
+    /// <param name="channel">The plane.</param>
+    /// <param name="x1">x</param>
+    /// <param name="y1">y</param>
+    /// <param name="boxRadius">box radius, 50 at the most</param>
+    /// <param name="star">What was measured.</param>
+    /// <param name="context">The sky, its noise and the aperture that it was measured by.</param>
+    /// <param name="nearSky">About what the sky is there; NaN where nobody knows. It says how soon the annulus' own is found, and never what it is.</param>
+    /// <param name="nearNoise">About what its noise is.</param>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     [SkipLocalsInit]
-    internal bool AnalyseStar(int channel, int x1, int y1, int boxRadius, out ImagedStar star, out StarMeasurementContext context)
+    internal bool AnalyseStar(int channel, int x1, int y1, int boxRadius, out ImagedStar star, out StarMeasurementContext context, float nearSky = float.NaN, float nearNoise = float.NaN)
     {
         const int maxAnnulusBg = 328; // depends on boxSize <= 50
         context = default;
@@ -791,110 +805,115 @@ public partial class Image
             throw new ArgumentOutOfRangeException(nameof(channel), channel, $"Channel index {channel} is out of range for image with {ChannelCount} channels");
         }
 
-        var r1_square = boxRadius * boxRadius; /*square radius*/
         var r2 = boxRadius + 1; /*annulus width plus 1*/
-        var r2_square = r2 * r2;
-
-        var valMax = 0.0f;
-        float sumVal;
-        float bg;
-        float sd_bg;
 
         float xc = float.NaN, yc = float.NaN;
         int r_aperture = -1;
+        star = default;
 
         if (x1 - r2 <= 0 || x1 + r2 >= width - 1 || y1 - r2 <= 0 || y1 + r2 >= height - 1)
         {
-            star = default;
             return false;
         }
 
         var channelData = Planes[channel].Data;
+        var plane = MemoryMarshal.CreateReadOnlySpan(ref channelData[0, 0], channelData.Length);
+        var centre = (y1 * width) + x1;
+
         // Not cleared: only the first backgroundIndex entries are read, each written first.
         Span<float> backgroundScratch = stackalloc float[maxAnnulusBg];
+        Span<float> medianScratch = stackalloc float[2 * maxAnnulusBg];
         int backgroundIndex = 0;
 
-        try
+        /*calculate the mean outside the the detection area*/
+        foreach (var (i, j) in boxRadius == BoxRadius ? Annulus : AnnulusOf(boxRadius))
         {
-            /*calculate the mean outside the the detection area*/
-            for (var i = -r2; i <= r2; i++)
+            var value = plane[centre + (i * width) + j];
+            if (!float.IsNaN(value))
             {
-                for (var j = -r2; j <= r2; j++)
+                backgroundScratch[backgroundIndex++] = value;
+            }
+        }
+
+        // The median, and the median absolute deviation (MAD) from it.
+        var (bg, mad_bg) = MedianAndMadNear(backgroundScratch[..backgroundIndex], nearSky, nearNoise / MAD_TO_SD, AnnulusReach, medianScratch);
+        var sd_bg = mad_bg * MAD_TO_SD;
+
+        // Guard against zero-noise backgrounds (e.g. JPGs from nova.astrometry.net, or uniform synthetic data).
+        // Without a minimum noise floor, every background pixel would be classified as signal.
+        // The pedestal (if set) provides a scale-aware minimum that survives normalization.
+        if (sd_bg == 0)
+        {
+            sd_bg = pedestal > 0 ? pedestal : 1f;
+        }
+
+        // Which pixels of the box are signal, a bit each, in as many words as a row has need of.
+        var box = boxRadius;
+        var side = box + box + 1;
+        var words = (side + 63) / 64;
+        Span<ulong> signalBits = stackalloc ulong[side * words];
+        signalBits.Clear();
+        for (var i = 0; i < side; i++)
+        {
+            var row = plane.Slice(centre + ((i - box) * width) - box, side);
+            for (var j = 0; j < side; j += 4)
+            {
+                signalBits[(i * words) + (j / 64)] |= (ulong)FourOver(row[j..], bg, 3.0f * sd_bg) << (j % 64);
+            }
+        }
+
+        // A smaller box has no more light than a larger one, so where the last one has enough of it they all had; and
+        // farther from the frame's edge than two boxes no centroid of any of them comes too near to it.
+        var isNearEdge = x1 <= 2 * box || y1 <= 2 * box || x1 >= width - 1 - (2 * box) || y1 >= height - 1 - (2 * box);
+
+        // reduce square annulus radius until it is symmetric to remove stars
+        bool boxed;
+        do
+        {
+            // How many pixels of the box are illuminated. The enclosing loop shrinks the box until the star is
+            // "boxed" (fill test below), which is what keeps a neighbour out of the aperture.
+            var signal_counter = 0; /* how many pixels are illuminated */
+            for (var i = box - boxRadius; i <= box + boxRadius; i++)
+            {
+                for (var word = 0; word < words; word++)
                 {
-                    var distance = i * i + j * j; /*working with sqr(distance) is faster then applying sqrt*/
-                    /*annulus, circular area outside rs, typical one pixel wide*/
-                    if (distance > r1_square && distance <= r2_square)
-                    {
-                        var value = channelData[y1 + i, x1 + j];
-                        if (!float.IsNaN(value))
-                        {
-                            backgroundScratch[backgroundIndex++] = value;
-                        }
-                    }
+                    signal_counter += BitOperations.PopCount(signalBits[(i * words) + word] & BitsBetween(box - boxRadius, box + boxRadius, word));
                 }
             }
 
-            var background = backgroundScratch[..backgroundIndex];
-            // Use the O(n) quickselect variant: AnalyseStar runs once per
-            // candidate pixel (~6500 stars/frame on the runner cfg) and each
-            // call medians an annulus buffer up to 328 floats. We don't care
-            // that the buffer ends up unsorted -- the next line overwrites
-            // every element with its absolute-deviation form.
-            bg = MedianFast(background);
+            var rs2_1 = boxRadius + boxRadius + 1;
+            /* Fill test: at least 2/9 of the box illuminated. A fill fraction separates one
+               boxed star from a crowded box more reliably than an ovality measure does. */
+            boxed = signal_counter >= 2.0f / 9 * (rs2_1 * rs2_1);
+            var nextRadius = boxed ? boxRadius
+                : boxRadius > 4 ? boxRadius - 2
+                : boxRadius - 1; /*try a smaller window to exclude nearby stars*/
 
-            /* fill background with absolute deviations from median */
-            for (var i = 0; i < background.Length; i++)
+            if (isNearEdge || boxed || nextRadius <= 1)
             {
-                background[i] = MathF.Abs(background[i] - bg);
-            }
-
-            //median absolute deviation (MAD)
-            var mad_bg = MedianFast(background);
-            sd_bg = mad_bg * MAD_TO_SD;
-
-            // Guard against zero-noise backgrounds (e.g. JPGs from nova.astrometry.net, or uniform synthetic data).
-            // Without a minimum noise floor, every background pixel would be classified as signal.
-            // The pedestal (if set) provides a scale-aware minimum that survives normalization.
-            if (sd_bg == 0)
-            {
-                sd_bg = pedestal > 0 ? pedestal : 1f;
-            }
-
-            // reduce square annulus radius until it is symmetric to remove stars
-            bool boxed;
-            do
-            {
-                // Flux-weighted centroid over the signal pixels in the box, plus a count of how
-                // many were illuminated. The enclosing loop shrinks the box until the star is
-                // "boxed" (fill test below), which is what keeps a neighbour out of the aperture.
-                sumVal = 0.0f;
+                // Flux-weighted centroid over the signal pixels in the box.
+                var sumVal = 0.0f;
                 var sumValX = 0.0f;
                 var sumValY = 0.0f;
-                var signal_counter = 0;
-
-                for (var i = -boxRadius; i <= boxRadius; i++)
+                for (var i = box - boxRadius; i <= box + boxRadius; i++)
                 {
-                    for (var j = -boxRadius; j <= boxRadius; j++)
+                    var row = plane.Slice(centre + ((i - box) * width) - box, side);
+                    for (var word = 0; word < words; word++)
                     {
-                        var value = channelData[y1 + i, x1 + j];
-                        if (!float.IsNaN(value))
+                        for (var hits = signalBits[(i * words) + word] & BitsBetween(box - boxRadius, box + boxRadius, word); hits != 0; hits &= hits - 1)
                         {
-                            var bg_sub_value = value - bg;
-                            if (bg_sub_value > 3.0f * sd_bg)
-                            {
-                                sumVal += bg_sub_value;
-                                sumValX += bg_sub_value * j;
-                                sumValY += bg_sub_value * i;
-                                signal_counter++; /* how many pixels are illuminated */
-                            }
+                            var j = (64 * word) + BitOperations.TrailingZeroCount(hits);
+                            var bg_sub_value = row[j] - bg;
+                            sumVal += bg_sub_value;
+                            sumValX += bg_sub_value * (j - box);
+                            sumValY += bg_sub_value * (i - box);
                         }
                     }
                 }
 
                 if (sumVal <= 12 * sd_bg)
                 {
-                    star = default; /*no star found, too noisy */
-                    return false;
+                    return false; /*no star found, too noisy */
                 }
 
                 var xg = sumValX / sumVal;
@@ -906,115 +925,93 @@ public partial class Image
 
                 if (xc - boxRadius < 0 || xc + boxRadius > width - 1 || yc - boxRadius < 0 || yc + boxRadius > height - 1)
                 {
-                    star = default; /* prevent runtime errors near sides of images */
-                    return false;
+                    return false; /* prevent runtime errors near sides of images */
                 }
+            }
 
-                var rs2_1 = boxRadius + boxRadius + 1;
-                /* Fill test: at least 2/9 of the box illuminated. A fill fraction separates one
-                   boxed star from a crowded box more reliably than an ovality measure does. */
-                boxed = signal_counter >= 2.0f / 9 * (rs2_1 * rs2_1);
-
-                if (!boxed)
-                {
-                    if (boxRadius > 4)
-                    {
-                        boxRadius -= 2;
-                    }
-                    else
-                    {
-                        boxRadius--; /*try a smaller window to exclude nearby stars*/
-                    }
-                }
-
-                /* check on hot pixels */
-                if (signal_counter <= 1)
-                {
-                    star = default; /*one hot pixel*/
-                    return false;
-                }
-            } while (!boxed && boxRadius > 1); /*loop and reduce aperture radius until star is boxed*/
-
-            boxRadius += 2; /* add some space */
-
-            // Build signal histogram from center of gravity
-            Span<int> distance_histogram = stackalloc int[boxRadius + 1]; // this has a fixed upper bound
-            distance_histogram.Clear(); // counted into, and [SkipLocalsInit] leaves the stack as it was
-
-            for (var i = -boxRadius; i <= boxRadius; i++)
+            /* check on hot pixels */
+            if (signal_counter <= 1)
             {
-                for (var j = -boxRadius; j <= boxRadius; j++)
+                return false; /*one hot pixel*/
+            }
+            boxRadius = nextRadius;
+        } while (!boxed && boxRadius > 1); /*loop and reduce aperture radius until star is boxed*/
+
+        boxRadius += 2; /* add some space */
+
+        // The centroid is a sub-pixel position, so every sample is a sub-pixel interpolation
+        // rather than a pixel lookup. The aperture lies within this square, whose rows run along x.
+        side = boxRadius + boxRadius + 1;
+        Span<float> samples = stackalloc float[side * side];
+        SampleSquare(plane, width, height, xc, yc, boxRadius, samples);
+
+        // Build signal histogram from center of gravity
+        Span<int> distance_histogram = stackalloc int[boxRadius + 1]; // this has a fixed upper bound
+        distance_histogram.Clear(); // counted into, and [SkipLocalsInit] leaves the stack as it was
+
+        var valMax = 0.0f;
+        /* 3 * sd should be signal; the largest float that is no more than that as a double, for what is over the one is over the other */
+        var signal = (float)(3.0 * sd_bg);
+        signal = signal > 3.0 * sd_bg ? MathF.BitDecrement(signal) : signal;
+        for (var j = -boxRadius; j <= boxRadius; j++)
+        {
+            ReadOnlySpan<float> row = samples.Slice((j + boxRadius) * side, side);
+            for (var i = 0; i < side; i += 4)
+            {
+                for (var hits = FourOver(row[i..], bg, signal); hits != 0; hits &= hits - 1)
                 {
-                    var distance = (int)MathF.Round(MathF.Sqrt(i * i + j * j)); /* distance from gravity center */
+                    var column = i + BitOperations.TrailingZeroCount(hits);
+                    var distance = (int)MathF.Round(MathF.Sqrt((column - boxRadius) * (column - boxRadius) + j * j)); /* distance from gravity center */
                     if (distance <= boxRadius) /* build histogram for circle with radius boxRadius */
                     {
-                        var value = SubpixelValue(channel, xc + i, yc + j);
-                        if (!float.IsNaN(value))
-                        {
-                            var bg_sub_value = value - bg;
-                            if (bg_sub_value > 3.0 * sd_bg) /* 3 * sd should be signal */
-                            {
-                                distance_histogram[distance]++; /* build distance histogram up to circle with diameter rs */
-
-                                if (bg_sub_value > valMax)
-                                {
-                                    valMax = bg_sub_value; /* record the peak value of the star */
-                                }
-                            }
-                        }
+                        distance_histogram[distance]++; /* build distance histogram up to circle with diameter rs */
+                        valMax = MathF.Max(valMax, row[column] - bg); /* record the peak value of the star */
                     }
-                }
-            }
-
-            var distance_top_value = 0;
-            var histStart = false;
-            var illuminated_pixels = 0;
-            do
-            {
-                r_aperture++;
-                illuminated_pixels += distance_histogram[r_aperture];
-                if (distance_histogram[r_aperture] > 0)
-                {
-                    /* Only start hunting for the outer edge once some signal has been seen: a
-                       defocused star imaged through a central obstruction is dark in the middle,
-                       so an empty innermost bin is not the edge. */
-                    histStart = true;
-                }
-
-                if (distance_top_value < distance_histogram[r_aperture])
-                {
-                    /* Peak annulus population, which approaches 2*pi*r for an evenly illuminated
-                       defocused disk; the loop exit compares later annuli against it. */
-                    distance_top_value = distance_histogram[r_aperture];
-                }
-                /* find a distance where there is no pixel illuminated, so the border of the star image of interest */
-            } while (r_aperture < boxRadius && (!histStart || distance_histogram[r_aperture] > 0.1f * distance_top_value));
-
-            if (r_aperture >= boxRadius)
-            {
-                star = default; /* star is equal or larger then box, abort */
-                return false;
-            }
-
-            if (r_aperture > 2)
-            {
-                /* if more than 35% surface is illuminated */
-                var r_aperture2_2 = 2 * r_aperture - 2;
-                if (illuminated_pixels < 0.35f * (r_aperture2_2 * r_aperture2_2))
-                {
-                    star = default; /* not a star disk but stars, abort */
-                    return false;
                 }
             }
         }
-        catch
+
+        var distance_top_value = 0;
+        var histStart = false;
+        var illuminated_pixels = 0;
+        do
         {
-            star = default;
-            return false;
+            r_aperture++;
+            illuminated_pixels += distance_histogram[r_aperture];
+            if (distance_histogram[r_aperture] > 0)
+            {
+                /* Only start hunting for the outer edge once some signal has been seen: a
+                   defocused star imaged through a central obstruction is dark in the middle,
+                   so an empty innermost bin is not the edge. */
+                histStart = true;
+            }
+
+            if (distance_top_value < distance_histogram[r_aperture])
+            {
+                /* Peak annulus population, which approaches 2*pi*r for an evenly illuminated
+                   defocused disk; the loop exit compares later annuli against it. */
+                distance_top_value = distance_histogram[r_aperture];
+            }
+            /* find a distance where there is no pixel illuminated, so the border of the star image of interest */
+        } while (r_aperture < boxRadius && (!histStart || distance_histogram[r_aperture] > 0.1f * distance_top_value));
+
+        if (r_aperture >= boxRadius)
+        {
+            return false; /* star is equal or larger then box, abort */
+        }
+
+        if (r_aperture > 2)
+        {
+            /* if more than 35% surface is illuminated */
+            var r_aperture2_2 = 2 * r_aperture - 2;
+            if (illuminated_pixels < 0.35f * (r_aperture2_2 * r_aperture2_2))
+            {
+                return false; /* not a star disk but stars, abort */
+            }
         }
 
         // Get HFD, the radial profile (for FWHM) and second-order moments (for ellipticity).
-        sumVal = 0.0f; // reset
+        var totalFlux = 0.0f;
         var sumValR = 0.0f;
         // Second moments accumulate only positive-flux pixels around
         // the centroid. Doubles because i*i*val products on a bright
@@ -1032,15 +1029,14 @@ public partial class Image
         profileFlux.Clear();
         profileWeight.Clear();
 
-        // The centroid is a sub-pixel position, so every sample is a sub-pixel interpolation
-        // rather than a pixel lookup.
+        // Column by column, for the sums are floats and depend on the order.
         for (var i = -r_aperture; i <= r_aperture; i++)
         {
             for (var j = -r_aperture; j <= r_aperture; j++)
             {
-                var val = SubpixelValue(channel, xc + i, yc + j) - bg;
+                var val = samples[((j + boxRadius) * side) + i + boxRadius] - bg;
                 var r = MathF.Sqrt(i * i + j * j); /* distance from the centroid */
-                sumVal += val;      /* total star flux */
+                totalFlux += val;   /* total star flux */
                 sumValR += val * r; /* flux-weighted radius; the HFD approximation below inverts it */
 
                 // Split each sample between the two bracketing integer radii in proportion to its
@@ -1059,7 +1055,7 @@ public partial class Image
 
                 if (val > 0f)
                 {
-                    // SubpixelValue takes (channel, x, y), so i = dx, j = dy.
+                    // i = dx, j = dy.
                     sumPosFlux += val;
                     sumMxx += (double)val * i * i;
                     sumMyy += (double)val * j * j;
@@ -1068,7 +1064,7 @@ public partial class Image
             }
         }
 
-        var flux = MathF.Max(sumVal, 0.00001f); /* prevent dividing by zero or negative values */
+        var flux = MathF.Max(totalFlux, 0.00001f); /* prevent dividing by zero or negative values */
         var hfd = MathF.Max(0.7f, 2 * sumValR / flux);
         var star_fwhm = HalfMaxDiameter(profileFlux, profileWeight, valMax * 0.5f, r_aperture);
 
@@ -1118,6 +1114,134 @@ public partial class Image
         return true;
     }
 
+    // How far from what the caller knows of the sky the annulus' own is looked for, in its noise: a median of ninety pixels lies within a seventh of one, and the sky round a candidate has more in it than noise.
+    private const float AnnulusReach = 0.6f;
+
+    /// <summary>The annulus about the detection's own box.</summary>
+    private static readonly ImmutableArray<(int Y, int X)> Annulus = AnnulusOf(BoxRadius);
+
+    // The pixels just outside of a circle, a circular area typically one pixel wide, by how far they lie from its middle, row by row.
+    private static ImmutableArray<(int Y, int X)> AnnulusOf(int boxRadius)
+    {
+        var annulus = ImmutableArray.CreateBuilder<(int Y, int X)>();
+        for (var i = -boxRadius - 1; i <= boxRadius + 1; i++)
+        {
+            for (var j = -boxRadius - 1; j <= boxRadius + 1; j++)
+            {
+                var distance = i * i + j * j; /*working with sqr(distance) is faster then applying sqrt*/
+                if (distance > boxRadius * boxRadius && distance <= (boxRadius + 1) * (boxRadius + 1))
+                {
+                    annulus.Add((i, j));
+                }
+            }
+        }
+        return annulus.ToImmutable();
+    }
+
+    /// <summary>Of the first four values, or as many as there are, those that stand more than <paramref name="least"/> over <paramref name="sky"/>, a bit each. What is no number does not.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint FourOver(ReadOnlySpan<float> values, float sky, float least)
+    {
+        if (Vector128.IsHardwareAccelerated && values.Length >= Vector128<float>.Count)
+        {
+            return Vector128.GreaterThan(Vector128.Create(values) - Vector128.Create(sky), Vector128.Create(least)).ExtractMostSignificantBits();
+        }
+        var bits = 0u;
+        for (var i = 0; i < Math.Min(4, values.Length); i++)
+        {
+            bits |= values[i] - sky > least ? 1u << i : 0u;
+        }
+        return bits;
+    }
+
+    // Of a row of bits the ones from a first to a last, as far as they lie in the word that is asked for.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong BitsBetween(int first, int last, int word)
+    {
+        var (from, to) = (Math.Max(first - (64 * word), 0), Math.Min(last - (64 * word), 63));
+        return from > to ? 0UL : ulong.MaxValue >> (63 - to + from) << from;
+    }
+
+    /// <summary>
+    /// The samples (<see cref="SubpixelValue(ReadOnlySpan{float}, int, int, float, float)"/>) of a square about a place between the pixels, at whole steps from it, its rows along x. Where each of them has four pixels with
+    /// numbers round it, which is nearly everywhere, four are taken at once by the same arithmetic.
+    /// </summary>
+    /// <param name="plane">The plane, row by row.</param>
+    /// <param name="width">How many pixels a row has.</param>
+    /// <param name="height">How many rows there are.</param>
+    /// <param name="xc">The middle of the square.</param>
+    /// <param name="yc">The same down the plane.</param>
+    /// <param name="radius">How many steps it reaches to every side.</param>
+    /// <param name="samples">Takes them, row by row.</param>
+    internal static void SampleSquare(ReadOnlySpan<float> plane, int width, int height, float xc, float yc, int radius, Span<float> samples)
+    {
+        var side = (2 * radius) + 1;
+        if (TrySampleSquare(plane, width, height, xc, yc, radius, samples))
+        {
+            return;
+        }
+        for (var j = 0; j < side; j++)
+        {
+            for (var i = 0; i < side; i++)
+            {
+                samples[(j * side) + i] = SubpixelValue(plane, width, height, xc + (i - radius), yc + (j - radius));
+            }
+        }
+    }
+
+    [SkipLocalsInit]
+    private static bool TrySampleSquare(ReadOnlySpan<float> plane, int width, int height, float xc, float yc, int radius, Span<float> samples)
+    {
+        var side = (2 * radius) + 1;
+        if (!Vector128.IsHardwareAccelerated || !(xc - radius >= 0f && yc - radius >= 0f && xc + radius + 1f < width && yc + radius + 1f < height))
+        {
+            return false;
+        }
+        Span<float> x_frac = stackalloc float[side];
+        var first = (int)(xc - radius);
+        for (var i = 0; i < side; i++)
+        {
+            var x = xc + (i - radius);
+            if ((int)x != first + i)
+            {
+                // Rounded on to the next pixel, for a float has fewer places after the point past a power of two.
+                return false;
+            }
+            x_frac[i] = x - (int)x;
+        }
+        // 0 as long as every sample is a finite number, which it is only of four of them.
+        var isNone = Vector128<float>.Zero;
+        for (var j = 0; j < side; j++)
+        {
+            var y = yc + (j - radius);
+            var y_frac = y - (int)y;
+            var top = plane.Slice(((int)y * width) + first, side + 1);
+            var bottom = plane.Slice((((int)y + 1) * width) + first, side + 1);
+            var row = samples.Slice(j * side, side);
+            var i = 0;
+            for (; i + Vector128<float>.Count <= side; i += Vector128<float>.Count)
+            {
+                var x = Vector128.Create<float>(x_frac[i..]);
+                var rest = Vector128<float>.One - x;
+                var sample = Vector128.Create(top[i..]) * rest * (1 - y_frac)
+                    + Vector128.Create(top[(i + 1)..]) * x * (1 - y_frac)
+                    + Vector128.Create(bottom[i..]) * rest * y_frac
+                    + Vector128.Create(bottom[(i + 1)..]) * x * y_frac;
+                isNone |= sample - sample;
+                sample.CopyTo(row[i..]);
+            }
+            for (; i < side; i++)
+            {
+                row[i] = top[i] * (1 - x_frac[i]) * (1 - y_frac)
+                    + top[i + 1] * x_frac[i] * (1 - y_frac)
+                    + bottom[i] * (1 - x_frac[i]) * y_frac
+                    + bottom[i + 1] * x_frac[i] * y_frac;
+                isNone |= Vector128.CreateScalar(row[i] - row[i]);
+            }
+        }
+        return isNone == Vector128<float>.Zero;
+    }
+
     /// <summary>
     /// Full width at half maximum, as twice the radius at which the azimuthally averaged radial
     /// profile falls through <paramref name="halfMax"/>, linearly interpolated between the two
@@ -1143,7 +1267,7 @@ public partial class Image
     /// star. Taking the last bin above half maximum measures the outer width, which is what FWHM
     /// means for such a profile.</para>
     /// </remarks>
-    private static float HalfMaxDiameter(ReadOnlySpan<float> profileFlux, ReadOnlySpan<float> profileWeight, float halfMax, int rAperture)
+    internal static float HalfMaxDiameter(ReadOnlySpan<float> profileFlux, ReadOnlySpan<float> profileWeight, float halfMax, int rAperture)
     {
         var last = -1;
         for (var k = 0; k <= rAperture; k++)
