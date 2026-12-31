@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -220,17 +219,8 @@ public class DrizzlePerFrameNormalizationTests
 
     private static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions? options = null, bool levelsLocalSky = false)
     {
-        static async IAsyncEnumerable<Image> EmptyWarpedFrames(
-            [EnumeratorCancellation] CancellationToken token)
-        {
-            // DrizzleStrategy never reads WarpedFrames -- only RawBayerFrames -- but the record
-            // field is non-nullable, so a producer that yields nothing satisfies the contract.
-            await Task.CompletedTask;
-            yield break;
-        }
-
         return new IntegrationJob(
-            WarpedFrames: EmptyWarpedFrames,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: options ?? new IntegrationOptions(),
             StagingDir: Path.GetTempPath(),

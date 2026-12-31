@@ -44,7 +44,7 @@ public partial class Image
     public Task<Image> DebayerAsync(DebayerAlgorithm debayerAlgorithm, bool normalizeToUnit, ILogger? logger, CancellationToken cancellationToken = default)
     {
         // NO-OP for monochrome or full colour images
-        if (imageMeta.SensorType is SensorType.Monochrome or SensorType.Color)
+        if (!NeedsDemosaic)
         {
             return Task.FromResult(normalizeToUnit ? ScaleFloatValuesToUnit() : this);
         }
@@ -54,17 +54,20 @@ public partial class Image
         // already delegates to.
         var scale = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
 
-        return debayerAlgorithm switch
-        {
-            DebayerAlgorithm.BilinearMono => DebayerBilinearMonoAsync(scale, cancellationToken),
-            DebayerAlgorithm.VNG => DebayerVNGAsync(scale, cancellationToken),
-            DebayerAlgorithm.AHD => DebayerAHDAsync(scale, cancellationToken, logger: logger),
-            DebayerAlgorithm.MHC => DebayerMHCAsync(scale, cancellationToken),
-            DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale, cancellationToken, held: true),
-            DebayerAlgorithm.None => throw new ArgumentException("Must specify an algorithm", nameof(debayerAlgorithm)),
-            _ => throw new NotSupportedException($"Debayer algorithm {debayerAlgorithm} is not supported"),
-        };
+        return DemosaicAsync(debayerAlgorithm, scale, destination: null, logger, cancellationToken);
     }
+
+    /// <summary>Every demosaic of a whole mosaic, into planes that are given, each sample of which it writes, or into new ones.</summary>
+    private Task<Image> DemosaicAsync(DebayerAlgorithm debayerAlgorithm, float scale, float[][,]? destination, ILogger? logger, CancellationToken cancellationToken) => debayerAlgorithm switch
+    {
+        DebayerAlgorithm.BilinearMono => DebayerBilinearMonoAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.VNG => DebayerVNGAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.AHD => DebayerAHDAsync(scale, cancellationToken, destination, logger: logger),
+        DebayerAlgorithm.MHC => DebayerMHCAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale, cancellationToken, destination, held: true),
+        DebayerAlgorithm.None => throw new ArgumentException("Must specify an algorithm", nameof(debayerAlgorithm)),
+        _ => throw new NotSupportedException($"Debayer algorithm {debayerAlgorithm} is not supported"),
+    };
 
     /// <summary>
     /// Debayers into pre-allocated destination channels. Zero allocation on the output path; 
@@ -154,7 +157,7 @@ public partial class Image
         var destArrays = new float[destination.Length][,];
         for (var c = 0; c < destination.Length; c++) destArrays[c] = destination[c].Data;
 
-        if (imageMeta.SensorType is SensorType.Monochrome or SensorType.Color)
+        if (!NeedsDemosaic)
         {
             // Copy (+ normalize) into destination channels
             var scale = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
@@ -181,14 +184,18 @@ public partial class Image
 
         var s = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
 
-        return debayerAlgorithm switch
-        {
-            DebayerAlgorithm.BilinearMono => await DebayerBilinearMonoAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.AHD => await DebayerAHDAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.MHC => await DebayerMHCAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.MHCHeld => await DebayerMHCAsync(s, cancellationToken, destArrays, held: true),
-            _ => throw new NotSupportedException($"DebayerIntoAsync does not support {debayerAlgorithm}"),
-        };
+        return await DemosaicAsync(debayerAlgorithm, s, destArrays, logger: null, cancellationToken);
+    }
+
+    /// <summary>Whether the samples are a mosaic still. Of any other picture <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/> hands back the very one it was given.</summary>
+    internal bool NeedsDemosaic => imageMeta.SensorType is not (SensorType.Monochrome or SensorType.Color);
+
+    /// <summary>A mosaic's demosaic in planes of the pool, for one who releases what comes back. This picture stays as it is, and its owner's.</summary>
+    internal async Task<Image> DebayerPooledAsync(DebayerAlgorithm debayerAlgorithm, CancellationToken cancellationToken)
+    {
+        var planes = RentPlanes(debayerAlgorithm is DebayerAlgorithm.BilinearMono ? 1 : 3, Height, Width);
+        var colours = await DemosaicAsync(debayerAlgorithm, scale: 1f, planes, logger: null, cancellationToken);
+        return OfRented(planes, colours.BitDepth, colours.MaxValue, colours.MinValue, colours.Pedestal, colours.ImageMeta);
     }
 
     /// <summary>
@@ -570,18 +577,18 @@ public partial class Image
     /// </summary>
     private const float VngNoiseFloor = 0.01f;
 
-    private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken)
+    private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null)
         // The thresholds' floor on this frame's own scale, so a frame in ADU picks the directions the same frame on [0, 1] does.
-        => DebayerVNG(scale, IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor, cancellationToken);
+        => DebayerVNG(scale, IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor, cancellationToken, destination);
 
     /// <summary>The VNG demosaic itself, which waits on nothing, with its thresholds' floor stated in this frame's own units: for
     /// <see cref="Degradation.SensorNoise"/>, which draws the grain of a stack made while that floor was nothing (#2785).</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    internal Image DebayerVNG(float scale, float noiseFloor, CancellationToken cancellationToken = default)
+    internal Image DebayerVNG(float scale, float noiseFloor, CancellationToken cancellationToken = default, float[][,]? destination = null)
     {
         var width = Width;
         var height = Height;
-        var debayered = CreateChannelData(3, height, width); // RGB output
+        var debayered = destination ?? CreateChannelData(3, height, width); // RGB output
 
         var bayerOffsetX = imageMeta.BayerOffsetX;
         var bayerOffsetY = imageMeta.BayerOffsetY;

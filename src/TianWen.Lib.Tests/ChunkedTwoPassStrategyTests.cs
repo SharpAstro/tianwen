@@ -51,7 +51,7 @@ public class ChunkedTwoPassStrategyTests
 
         var strategy = new ChunkedTwoPassStrategy();
         var job = new IntegrationJob(
-            WarpedFrames: _ => EnumerateOnce(frames),
+            WarpedFrameAt: (i, _) => Task.FromResult(frames[i]),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(
                 Rejector: new SigmaClipRejector(LowSigma: 3f, HighSigma: 3f),
@@ -103,7 +103,7 @@ public class ChunkedTwoPassStrategyTests
 
         var strategy = new ChunkedTwoPassStrategy();
         var job = new IntegrationJob(
-            WarpedFrames: _ => EnumerateOnce(frames),
+            WarpedFrameAt: (i, _) => Task.FromResult(frames[i]),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(Rejector: null, ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),
@@ -148,7 +148,7 @@ public class ChunkedTwoPassStrategyTests
             frames.Add(new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()));
         }
         var job = new IntegrationJob(
-            WarpedFrames: _ => EnumerateOnce(frames),
+            WarpedFrameAt: (i, _) => Task.FromResult(frames[i]),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(Rejector: new SigmaClipRejector(LowSigma: 3f, HighSigma: 3f), ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),
@@ -161,11 +161,5 @@ public class ChunkedTwoPassStrategyTests
             result.Master[c, 1, 2].ShouldBe(0.50f, 1e-6f, $"channel {c}");
         }
         result.TotalRejections.ShouldBe((long)width * height, "only channel 1's outlier was rejected");
-    }
-
-    private static async IAsyncEnumerable<Image> EnumerateOnce(List<Image> frames)
-    {
-        await Task.CompletedTask;
-        foreach (var f in frames) yield return f;
     }
 }

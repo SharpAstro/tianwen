@@ -483,5 +483,7 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         {
             SpanShould.ShouldBeTheSameAs(again.GetChannelSpan(c), written.GetChannelSpan(c), $"channel {c}");
         }
+        written.Release();
+        again.Release();
     }
 }

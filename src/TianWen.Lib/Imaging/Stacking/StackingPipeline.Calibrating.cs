@@ -221,7 +221,7 @@ public sealed partial class StackingPipeline
             Warmth = dark is null ? null : DarkWarmth.Of(dark, lightList[0].Meta.SensorType is SensorType.RGGB),
         };
         // The defective photosites the dark knows, whatever the strategy turns out to be. A drizzle leaves them out of its
-        // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.WarpToCanvasAsync, and
+        // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.AdoptOntoCanvasAsync, and
         // TilePipelinedStrategy for its own frames; #453). Never written into the calibrated frame as NaN: a demosaic spreads
         // it through its kernel, and detection reads the holes as geometry. Until #453 only the drizzle read the mask, on
         // the ground that a clip across the frames takes a hot photosite out. It cannot where the sky hardly moves between

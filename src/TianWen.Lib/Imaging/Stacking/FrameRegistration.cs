@@ -189,12 +189,15 @@ public static partial class FrameRegistration
     public const float SimilarityFallbackMaxRmsPx = 2f;
 
     /// <summary>
-    /// Debayers a calibrated frame and warps it onto the union canvas, returning the warped frame
-    /// AND the canvas-space transform (the dataset side persists that per sub). These three lines
+    /// Debayers a calibrated frame and warps it onto the union canvas. These few lines
     /// were byte-identical in both pipelines -- their only divergence was what happens to the
-    /// result (the stacker yields it to a streaming integrator, the registrar writes a scratch
-    /// FITS) -- and a divergence HERE would be silent behavioural drift between the master a user
+    /// result (the stacker hands it to a streaming integrator, the registrar writes a scratch
+    /// FITS, or warps a sub it wrote none of once more) -- and a divergence HERE would be silent behavioural drift between the master a user
     /// sees and the master a model trains on, the exact class of drift this file exists to end.
+    ///
+    /// <para><b>It takes the frame</b>, as its name says (the frame-ownership notes on <see cref="Image"/>): defects are repaired in its own planes, it is released as soon as
+    /// it is demosaiced, and what comes back is the caller's to release. That may be the very frame, where there was nothing to demosaic and nothing to move; else its planes are the pool's, so one frame
+    /// after another is made ready in the same memory.</para>
     ///
     /// <para><b>Each colour is placed on green here too</b> (<paramref name="colourShifts"/>, #1993): the debayered planes are
     /// warped one by one, each by the frame's transform composed with that colour's own source-space shift. A caller states it
@@ -208,10 +211,9 @@ public static partial class FrameRegistration
     /// photosite out of its deposit instead, so only the stacks that demosaic come through here. Stated by every caller, null
     /// where nothing is known.</para>
     /// </summary>
-    public static async Task<(Image Warped, Matrix3x2 CanvasTransform)> WarpToCanvasAsync(
+    public static Task<Image> AdoptOntoCanvasAsync(
         Image calibrated,
-        Matrix3x2 transformToReference,
-        Matrix3x2 canvasShift,
+        Matrix3x2 toCanvas,
         DebayerAlgorithm debayerAlgorithm,
         int canvasWidth,
         int canvasHeight,
@@ -219,14 +221,11 @@ public static partial class FrameRegistration
         ChannelShifts colourShifts,
         BitMatrix[]? knownBad,
         CancellationToken cancellationToken = default)
-    {
-        var shifted = transformToReference * canvasShift;
-        return (await WarpToCanvasAsync(calibrated, LightPatches.InOnePiece(calibrated.Width, calibrated.Height, shifted), debayerAlgorithm, canvasWidth, canvasHeight, interpolation, colourShifts,
-            knownBad, cancellationToken), shifted);
-    }
+        => AdoptOntoCanvasAsync(calibrated, LightPatches.InOnePiece(calibrated.Width, calibrated.Height, toCanvas), debayerAlgorithm, canvasWidth, canvasHeight, interpolation, colourShifts, knownBad,
+            cancellationToken);
 
     /// <summary>The same for a light that may lie bent on its canvas, as in a mosaic.</summary>
-    internal static async Task<Image> WarpToCanvasAsync(
+    internal static async Task<Image> AdoptOntoCanvasAsync(
         Image calibrated,
         LightPatches place,
         DebayerAlgorithm debayerAlgorithm,
@@ -237,8 +236,19 @@ public static partial class FrameRegistration
         BitMatrix[]? knownBad,
         CancellationToken cancellationToken = default)
     {
-        var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
-        var debayered = await repaired.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
-        return await debayered.WarpToReferenceGridAsync(place, canvasWidth, canvasHeight, interpolation, colourShifts, cancellationToken);
+        var frame = knownBad is null ? calibrated : BadPixelDetection.AdoptWithMaskedFromNeighbours(calibrated, knownBad);
+        if (frame.NeedsDemosaic)
+        {
+            var colours = await frame.DebayerPooledAsync(debayerAlgorithm, cancellationToken);
+            frame.Release();
+            frame = colours;
+        }
+        if (frame.LiesOnTheGrid(place, canvasWidth, canvasHeight, colourShifts))
+        {
+            return frame;
+        }
+        var warped = await frame.WarpPooledAsync(place, canvasWidth, canvasHeight, interpolation, colourShifts, cancellationToken);
+        frame.Release();
+        return warped;
     }
 }

@@ -1,9 +1,8 @@
+using Microsoft.Win32.SafeHandles;
 using System;
-using System.Buffers;
-using TianWen.Lib.Geometry;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
+using TianWen.Lib.Geometry;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -110,30 +109,24 @@ public static class StreamingFrameStaging
         BitConverter.TryWriteBytes(header[28..32], footprint.Height);
         fs.Write(header);
 
-        // Pixel data: for each channel, write footprint.Height contiguous rows
-        // of footprint.Width floats. Use a row buffer rather than per-pixel
-        // writes to avoid the FileStream per-call overhead.
-        using var rowBuffer = ArrayPoolHelper.Rent<float>(footprint.Width);
-        var rowSpan = rowBuffer.AsSpan(0, footprint.Width);
+        // Pixel data: for each channel, footprint.Height rows of footprint.Width floats, in one piece where they lie in one.
         for (var ch = 0; ch < channels; ch++)
         {
-            var arr = image.GetChannelArray(ch);
-            for (var y = 0; y < footprint.Height; y++)
+            var plane = image.GetChannelSpan(ch);
+            if (footprint.Width == canvasWidth)
             {
-                var srcRow = footprint.Y + y;
-                for (var x = 0; x < footprint.Width; x++)
-                {
-                    rowSpan[x] = arr[srcRow, footprint.X + x];
-                }
-                fs.Write(MemoryMarshal.AsBytes(rowSpan));
+                fs.Write(MemoryMarshal.AsBytes(plane.Slice(footprint.Y * canvasWidth, footprint.Height * canvasWidth)));
+                continue;
+            }
+            for (var y = footprint.Y; y < footprint.Bottom; y++)
+            {
+                fs.Write(MemoryMarshal.AsBytes(plane.Slice((y * canvasWidth) + footprint.X, footprint.Width)));
             }
         }
     }
 
-    /// <summary>The largest finite <see cref="Half"/>, as float: 65504. Values at or above
-    /// 65520 convert to +Inf, and 65519.999... is not representable, so this is the ceiling
-    /// a staged sample can carry.</summary>
-    private static readonly float HalfMaxValue = (float)Half.MaxValue;
+    // Turned into halves and written in pieces of a megabyte.
+    private const int HalvesAtOnce = 1 << 19;
 
     /// <summary>
     /// Writes <paramref name="image"/>'s pixels to <paramref name="path"/> as
@@ -162,7 +155,7 @@ public static class StreamingFrameStaging
     public static void WriteHalf(Image image, string path)
     {
         var (channels, width, height) = image.Shape;
-        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 1 << 20);
+        using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 0);
         Span<byte> header = stackalloc byte[HeaderBytesV1];
         BitConverter.TryWriteBytes(header[0..4], channels);
         BitConverter.TryWriteBytes(header[4..8], height);
@@ -171,59 +164,48 @@ public static class StreamingFrameStaging
         // bytes 13..15 reserved (zero)
         fs.Write(header);
 
-        // Encode each channel one row at a time. The row buffer is reused
-        // across rows + channels; one allocation per call.
-        using var halfBuffer = ArrayPoolHelper.Rent<Half>(width);
-        var halfSpan = halfBuffer.AsSpan(0, width);
+        using var buffer = ArrayPoolHelper.Rent<Half>(Math.Min(HalvesAtOnce, width * height));
         for (var ch = 0; ch < channels; ch++)
         {
-            var arr = image.GetChannelArray(ch);
-            for (var y = 0; y < height; y++)
+            for (var plane = image.GetChannelSpan(ch); plane.Length > 0;)
             {
-                for (var x = 0; x < width; x++)
-                {
-                    var v = arr[y, x];
-                    if (v > HalfMaxValue)
-                    {
-                        v = HalfMaxValue;
-                    }
-                    else if (v < -HalfMaxValue)
-                    {
-                        v = -HalfMaxValue;
-                    }
-                    halfSpan[x] = (Half)v;
-                }
-                fs.Write(MemoryMarshal.AsBytes(halfSpan));
+                var halves = buffer.AsSpan(0, Math.Min(HalvesAtOnce, plane.Length));
+                HalfRows.ToHalf(plane[..halves.Length], halves);
+                fs.Write(MemoryMarshal.AsBytes(halves));
+                plane = plane[halves.Length..];
             }
         }
     }
 }
 
 /// <summary>
-/// Read-only random-access view into a <see cref="StreamingFrameStaging"/> file
-/// -- or into an in-memory <see cref="Image"/> with no disk backing at all
-/// (see <see cref="InMemoryOnly"/>). Supports both v1 (full-canvas) and v2
+/// Read-only random-access view into a <see cref="StreamingFrameStaging"/> file, or a frame that is held in
+/// memory with no file behind it: as a file of half precision would give it back (<see cref="HalfInMemory"/>),
+/// or as the <see cref="Image"/> it is (<see cref="InMemoryOnly"/>). Supports both v1 (full-canvas) and v2
 /// (footprint-cropped) on-disk layouts; callers see canvas-sized stripes
-/// either way (v2 stripes NaN-padded outside the footprint region). Thread-safe
-/// across concurrent <see cref="ReadStripe"/> calls via an internal mutex
-/// (the underlying stream is single-cursor).
+/// either way (v2 stripes NaN-padded outside the footprint region). Several threads may read at once.
 /// </summary>
+/// <remarks>
+/// A frame comes back the same from memory as from its file, so how many of them the memory took is no part of a stack's
+/// result. Until 2026-12-31 a frame on the disk was read from the picture it had been written from for as long as the garbage
+/// collector left that alive, in single precision, and from its file in half precision after that: the same stack came out
+/// different in its last digits from run to run.
+/// </remarks>
 public sealed class StreamingFrameReader : IDisposable
 {
-    /// <summary>Disk backing. <c>null</c> when this reader is in-memory-only
-    /// (constructed via <see cref="InMemoryOnly"/>): every stripe read slices
-    /// from <see cref="_cachedImageStrong"/> with no file involved.</summary>
-    private readonly FileStream? _fs;
-    private readonly Lock _gate = new(); // serializes seeks + reads against the single-cursor FileStream across concurrent ReadStripe callers; there is no result to hand off, only a shared cursor to protect
+    // One of these three has the samples.
+    private readonly SafeFileHandle? _file;
+    private readonly ScratchMemory<Half>[]? _halves; // [channel], the whole canvas
+    private readonly Image? _image;
 
-    private readonly byte _flags;
-    private readonly bool _hasFootprint;
+    private readonly bool _ownsTheImage;
     private readonly bool _isHalf;
-    private readonly int _bytesPerSample;
-    private readonly int _footprintX;
-    private readonly int _footprintY;
-    private readonly int _footprintWidth;
-    private readonly int _footprintHeight;
+    private readonly PixelRect _footprint;
+    private readonly long _firstSample; // where the file's samples begin
+
+    // The rows of a channel that were read ahead, those within the footprint, as the file has them.
+    private ScratchMemory<byte>? _ahead;
+    private (int Channel, int First, int End) _rowsAhead;
 
     public string Path { get; }
     public int Channels { get; }
@@ -234,29 +216,6 @@ public sealed class StreamingFrameReader : IDisposable
     /// <summary>Canvas width. See <see cref="Height"/>.</summary>
     public int Width { get; }
 
-    /// <summary>
-    /// Optional in-memory cache of the full canvas <see cref="Image"/> this
-    /// reader was constructed against. Set via <see cref="SetCachedImage"/>
-    /// when the strategy still has the warped Image alive after staging --
-    /// <see cref="ReadStripe"/> will slice from it instead of reading the
-    /// staged file. Held as a <see cref="WeakReference{T}"/> so the GC can
-    /// reclaim under pressure without breaking correctness: a dead reference
-    /// falls through to the disk path. The strategy is responsible for the
-    /// strong-ref retention policy (typically a <see cref="FrameCache"/>
-    /// keyed by frame index).
-    /// </summary>
-    private WeakReference<Image>? _cachedImage;
-
-    /// <summary>
-    /// In-memory-only backing: when set, <see cref="_fs"/> is <c>null</c> and
-    /// every stripe read slices directly from this image. The reader owns
-    /// the reference, keeping the frame alive for the whole integration --
-    /// the caller does NOT need a separate FrameCache strong-tier slot. Used
-    /// by the spill-to-disk path in the staged strategies for frames that
-    /// fit in the cache budget (no staging write, no disk read).
-    /// </summary>
-    private readonly Image? _cachedImageStrong;
-
     /// <summary>Bytes one canvas-sized channel plane would occupy. Kept for
     /// backward compatibility with callers that compute output buffer sizes
     /// from this; the actual on-disk channel for v2 is smaller.</summary>
@@ -265,50 +224,46 @@ public sealed class StreamingFrameReader : IDisposable
     /// <summary>
     /// Build an in-memory-only reader. No staging file is opened (or required);
     /// every <see cref="ReadStripe"/> call slices directly from
-    /// <paramref name="image"/>. Use this from the spill-to-disk path in
-    /// staged strategies: frames within the FrameCache strong-tier budget skip
-    /// the disk write and get a reader that reads from RAM forever after.
-    /// The reader holds a strong reference to the image, so callers do not
-    /// need to add the frame to a FrameCache strong slot themselves.
+    /// <paramref name="image"/>, which stays its owner's.
     /// </summary>
-    public static StreamingFrameReader InMemoryOnly(Image image)
-        => new(image);
+    public static StreamingFrameReader InMemoryOnly(Image image) => new(image, new PixelRect(0, 0, image.Width, image.Height), ownsTheImage: false, halves: null);
 
-    private StreamingFrameReader(Image image)
+    /// <summary>The same for a frame that is given to the reader, which releases it when it is disposed. It reads back as its <see cref="StreamingFrameStaging.WriteWithFootprint"/> file would: nothing lies
+    /// outside <paramref name="footprint"/>.</summary>
+    internal static StreamingFrameReader AdoptInMemory(Image image, PixelRect footprint) => new(image, footprint, ownsTheImage: true, halves: null);
+
+    /// <summary>A copy of <paramref name="image"/> in memory that reads back as its <see cref="StreamingFrameStaging.WriteHalf"/> file would, in half the room of the frame itself.</summary>
+    internal static StreamingFrameReader HalfInMemory(Image image)
     {
-        var (channels, width, height) = image.Shape;
+        var halves = new ScratchMemory<Half>[image.ChannelCount];
+        for (var ch = 0; ch < halves.Length; ch++)
+        {
+            var plane = image.GetChannelSpan(ch);
+            halves[ch] = ScratchMemory.Rent<Half>(plane.Length);
+            HalfRows.ToHalf(plane, halves[ch].AsSpan());
+        }
+        return new StreamingFrameReader(image, new PixelRect(0, 0, image.Width, image.Height), ownsTheImage: false, halves);
+    }
+
+    private StreamingFrameReader(Image image, PixelRect footprint, bool ownsTheImage, ScratchMemory<Half>[]? halves)
+    {
         Path = string.Empty;
-        Channels = channels;
-        Height = height;
-        Width = width;
-        // No on-disk format flags -- the stripe reader skips the disk branch
-        // entirely when _fs is null, and these fields don't influence the
-        // in-memory slice path.
-        _flags = 0;
-        _hasFootprint = false;
-        _isHalf = false;
-        _bytesPerSample = sizeof(float);
-        _footprintX = 0;
-        _footprintY = 0;
-        _footprintWidth = width;
-        _footprintHeight = height;
-        _cachedImageStrong = image;
-        _fs = null;
+        (Channels, Width, Height) = image.Shape;
+        _footprint = footprint;
+        (_image, _ownsTheImage, _halves) = (halves is null ? image : null, ownsTheImage, halves);
     }
 
     public StreamingFrameReader(string path)
     {
         Path = path;
-        _fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1 << 20);
-        Span<byte> header = stackalloc byte[StreamingFrameStaging.HeaderBytesV1];
-        _fs.ReadExactly(header);
+        _file = File.OpenHandle(path);
+        Span<byte> header = stackalloc byte[StreamingFrameStaging.HeaderBytesV2];
+        ReadExactly(header[..StreamingFrameStaging.HeaderBytesV1], 0);
         Channels = BitConverter.ToInt32(header[0..4]);
         Height = BitConverter.ToInt32(header[4..8]);
         Width = BitConverter.ToInt32(header[8..12]);
-        _flags = header[12];
-        _hasFootprint = (_flags & StreamingFrameStaging.FlagHasFootprint) != 0;
-        _isHalf = (_flags & StreamingFrameStaging.FlagHalfPrecision) != 0;
-        _bytesPerSample = _isHalf ? sizeof(short) : sizeof(float);
+        var flags = header[12];
+        _isHalf = (flags & StreamingFrameStaging.FlagHalfPrecision) != 0;
 
         if (Channels <= 0 || Height <= 0 || Width <= 0)
         {
@@ -319,54 +274,59 @@ public sealed class StreamingFrameReader : IDisposable
         // Reject unknown flag bits so future format extensions don't get
         // silently misinterpreted by an old reader.
         const byte KnownFlags = StreamingFrameStaging.FlagHasFootprint | StreamingFrameStaging.FlagHalfPrecision;
-        if ((_flags & ~KnownFlags) != 0)
+        if ((flags & ~KnownFlags) != 0)
         {
-            throw new InvalidDataException($"Unknown staging flags 0x{_flags:X2} in {path}.");
+            throw new InvalidDataException($"Unknown staging flags 0x{flags:X2} in {path}.");
         }
 
-        if (_hasFootprint)
-        {
-            Span<byte> footprintBytes = stackalloc byte[16];
-            _fs.ReadExactly(footprintBytes);
-            _footprintX = BitConverter.ToInt32(footprintBytes[0..4]);
-            _footprintY = BitConverter.ToInt32(footprintBytes[4..8]);
-            _footprintWidth = BitConverter.ToInt32(footprintBytes[8..12]);
-            _footprintHeight = BitConverter.ToInt32(footprintBytes[12..16]);
-
-            if (_footprintX < 0 || _footprintY < 0
-                || _footprintWidth <= 0 || _footprintHeight <= 0
-                || _footprintX + _footprintWidth > Width
-                || _footprintY + _footprintHeight > Height)
-            {
-                throw new InvalidDataException(
-                    $"Bad footprint: origin=({_footprintX},{_footprintY}) " +
-                    $"size=({_footprintWidth}x{_footprintHeight}) on canvas {Width}x{Height} in {path}.");
-            }
-        }
-        else
+        if ((flags & StreamingFrameStaging.FlagHasFootprint) == 0)
         {
             // No footprint: file pixel data spans the full canvas.
-            _footprintX = 0;
-            _footprintY = 0;
-            _footprintWidth = Width;
-            _footprintHeight = Height;
+            _footprint = new PixelRect(0, 0, Width, Height);
+            _firstSample = StreamingFrameStaging.HeaderBytesV1;
+            return;
+        }
+
+        ReadExactly(header[StreamingFrameStaging.HeaderBytesV1..], StreamingFrameStaging.HeaderBytesV1);
+        _footprint = new PixelRect(BitConverter.ToInt32(header[16..20]), BitConverter.ToInt32(header[20..24]), BitConverter.ToInt32(header[24..28]), BitConverter.ToInt32(header[28..32]));
+        _firstSample = StreamingFrameStaging.HeaderBytesV2;
+        if (_footprint.X < 0 || _footprint.Y < 0
+            || _footprint.Width <= 0 || _footprint.Height <= 0
+            || _footprint.Right > Width
+            || _footprint.Bottom > Height)
+        {
+            throw new InvalidDataException(
+                $"Bad footprint: origin=({_footprint.X},{_footprint.Y}) " +
+                $"size=({_footprint.Width}x{_footprint.Height}) on canvas {Width}x{Height} in {path}.");
         }
     }
 
-    private int HeaderSize => _hasFootprint ? StreamingFrameStaging.HeaderBytesV2 : StreamingFrameStaging.HeaderBytesV1;
+    /// <summary>The bytes that a sample takes in this frame's file; 0 for a frame in memory.</summary>
+    internal int BytesPerSampleInItsFile => _file is null ? 0 : _isHalf ? sizeof(short) : sizeof(float);
 
     /// <summary>
-    /// Register the staged frame's in-memory <see cref="Image"/> so subsequent
-    /// <see cref="ReadStripe"/> calls can slice from RAM instead of seeking
-    /// the staged file. The reader holds a weak reference; the strategy must
-    /// retain the strong reference (typically via a <see cref="FrameCache"/>)
-    /// or the GC may reclaim the image before integration finishes, in which
-    /// case the reader transparently falls back to the disk path.
+    /// Reads rows of a frame's file in one piece: from then on <see cref="ReadStripe"/> has them from memory, until the next such call. Nothing is to be done for a frame that is in memory. It is the one call here
+    /// that nobody may read beside.
     /// </summary>
-    public void SetCachedImage(Image image)
+    internal void ReadAhead(int channel, int rowStart, int rowCount)
     {
-        _cachedImage = new WeakReference<Image>(image);
+        var (first, end) = (Math.Max(rowStart, _footprint.Y), Math.Min(rowStart + rowCount, _footprint.Bottom));
+        if (_file is null || end <= first)
+        {
+            return;
+        }
+        var length = (end - first) * _footprint.Width * BytesPerSampleInItsFile;
+        if (_ahead is null || _ahead.AsSpan().Length < length)
+        {
+            ((IDisposable?)_ahead)?.Dispose();
+            _ahead = ScratchMemory.Rent<byte>(length);
+        }
+        ReadExactly(_ahead.AsSpan()[..length], PlaceOf(channel, first));
+        _rowsAhead = (channel, first, end);
     }
+
+    // Where the file has the first sample of a row within the footprint.
+    private long PlaceOf(int channel, int row) => _firstSample + ((((long)channel * _footprint.Height) + (row - _footprint.Y)) * _footprint.Width * BytesPerSampleInItsFile);
 
     /// <summary>Reads <paramref name="rowCount"/> consecutive canvas rows
     /// starting at <paramref name="rowStart"/> from <paramref name="channel"/>
@@ -383,119 +343,100 @@ public sealed class StreamingFrameReader : IDisposable
         if (destination.Length < rowCount * Width)
             throw new ArgumentException("Destination span too small for the requested stripe.", nameof(destination));
 
-        // Strong-cache fast path: in-memory-only readers (built via
-        // InMemoryOnly) hold a strong ref so this branch always wins. The
-        // staged path's SetCachedImage is a weak ref; same slice loop covers
-        // both. Warped images carry NaN outside the footprint by construction
-        // (the warp's out-of-source-bounds clamp) so the slice has the same
-        // NaN-padded shape the staged-file path produces.
-        Image? cached = _cachedImageStrong;
-        if (cached is null && _cachedImage is { } weak && weak.TryGetTarget(out var weakAlive))
+        var stripe = destination[..(rowCount * Width)];
+        if (_halves is { } halves)
         {
-            cached = weakAlive;
+            HalfRows.ToSingle(halves[channel].AsSpan().Slice(rowStart * Width, stripe.Length), stripe);
+            return;
         }
-        if (cached is not null
-            && cached.ChannelCount == Channels
-            && cached.Height == Height && cached.Width == Width)
+
+        // Only within the footprint is there anything, and a file has no more than that.
+        var (first, end) = (Math.Max(rowStart, _footprint.Y), Math.Min(rowStart + rowCount, _footprint.Bottom));
+        if (_footprint.Width < Width || end - first < rowCount)
         {
-            var channelData = cached.GetChannelArray(channel);
-            for (var r = 0; r < rowCount; r++)
+            stripe.Fill(float.NaN);
+        }
+        if (end <= first)
+        {
+            return;
+        }
+        var rows = stripe[((first - rowStart) * Width)..];
+        if (_image is { } image)
+        {
+            var plane = image.GetChannelSpan(channel).Slice(first * Width, (end - first) * Width);
+            if (_footprint.Width == Width)
             {
-                for (var c = 0; c < Width; c++)
-                {
-                    destination[r * Width + c] = channelData[rowStart + r, c];
-                }
+                plane.CopyTo(rows);
+                return;
+            }
+            for (var at = _footprint.X; at < plane.Length; at += Width)
+            {
+                plane.Slice(at, _footprint.Width).CopyTo(rows[at..]);
             }
             return;
         }
 
-        if (_fs is null)
+        var bytesOfARow = _footprint.Width * BytesPerSampleInItsFile;
+        var length = (end - first) * bytesOfARow;
+        if (_ahead is { } ahead && channel == _rowsAhead.Channel && first >= _rowsAhead.First && end <= _rowsAhead.End)
         {
-            // In-memory-only reader but the cached image somehow didn't match
-            // shape (impossible under normal use -- the reader was built from
-            // exactly this image). Surface clearly rather than silently
-            // returning NaN-padded garbage.
-            throw new InvalidOperationException(
-                $"In-memory StreamingFrameReader has no disk fallback and the cached image " +
-                $"shape changed unexpectedly (expected {Channels}x{Height}x{Width}).");
+            Unpack(ahead.AsSpan().Slice((first - _rowsAhead.First) * bytesOfARow, length), rows);
+            return;
         }
+        using var read = ArrayPoolHelper.Rent<byte>(length);
+        ReadExactly(read.AsSpan(0, length), PlaceOf(channel, first));
+        Unpack(read.AsSpan(0, length), rows);
+    }
 
-        lock (_gate)
+    // Rows of the footprint as the file has them, into rows of the canvas.
+    private void Unpack(ReadOnlySpan<byte> bytes, Span<float> rows)
+    {
+        var bytesOfARow = _footprint.Width * BytesPerSampleInItsFile;
+        for (var r = 0; r * bytesOfARow < bytes.Length; r++)
         {
-            // Unified path: works for all four combos (full canvas / footprint
-            // × float32 / float16). Read the on-disk slice (footprint rows that
-            // overlap the requested stripe) into a scratch buffer, optionally
-            // unpacking Half->float on the way, then scatter into the
-            // canvas-sized destination with NaN padding outside the footprint.
-            var stripeFloats = rowCount * Width;
-            destination[..stripeFloats].Fill(float.NaN);
-
-            var fpEndY = _footprintY + _footprintHeight;
-            var overlapStart = Math.Max(rowStart, _footprintY);
-            var overlapEnd = Math.Min(rowStart + rowCount, fpEndY);
-            if (overlapEnd <= overlapStart) return;
-
-            var overlapRows = overlapEnd - overlapStart;
-            var fileRowStart = overlapStart - _footprintY;
-            var fileChannelBytes = (long)_footprintHeight * _footprintWidth * _bytesPerSample;
-            var byteOffset = HeaderSize
-                + (long)channel * fileChannelBytes
-                + (long)fileRowStart * _footprintWidth * _bytesPerSample;
-
-            var sliceFloats = overlapRows * _footprintWidth;
-
+            var row = rows.Slice((r * Width) + _footprint.X, _footprint.Width);
+            var staged = bytes.Slice(r * bytesOfARow, bytesOfARow);
             if (_isHalf)
             {
-                // Read Half samples, unpack to float, scatter into destination.
-                using var halfBuf = ArrayPoolHelper.Rent<Half>(sliceFloats);
-                using var floatBuf = ArrayPoolHelper.Rent<float>(sliceFloats);
-                var halfSpan = halfBuf.AsSpan(0, sliceFloats);
-                var floatSpan = floatBuf.AsSpan(0, sliceFloats);
-                _fs.Seek(byteOffset, SeekOrigin.Begin);
-                _fs.ReadExactly(MemoryMarshal.AsBytes(halfSpan));
-                UnpackHalfToFloat(halfSpan, floatSpan);
-                ScatterRows(floatSpan, destination, overlapStart, overlapRows, rowStart);
-            }
-            else if (_hasFootprint)
-            {
-                // float32 + footprint: read into scratch then scatter.
-                using var floatBuf = ArrayPoolHelper.Rent<float>(sliceFloats);
-                var floatSpan = floatBuf.AsSpan(0, sliceFloats);
-                _fs.Seek(byteOffset, SeekOrigin.Begin);
-                _fs.ReadExactly(MemoryMarshal.AsBytes(floatSpan));
-                ScatterRows(floatSpan, destination, overlapStart, overlapRows, rowStart);
+                HalfRows.ToSingle(MemoryMarshal.Cast<byte, Half>(staged), row);
             }
             else
             {
-                // float32 full-canvas: read straight into destination (footprint
-                // == canvas means scatter would be a no-op copy).
-                _fs.Seek(byteOffset, SeekOrigin.Begin);
-                _fs.ReadExactly(MemoryMarshal.AsBytes(destination[..stripeFloats]));
+                MemoryMarshal.Cast<byte, float>(staged).CopyTo(row);
             }
         }
     }
 
-    private void ScatterRows(ReadOnlySpan<float> source, Span<float> destination, int overlapStart, int overlapRows, int rowStart)
+    private void ReadExactly(Span<byte> bytes, long at)
     {
-        for (var r = 0; r < overlapRows; r++)
+        if (_file is not { } file)
         {
-            var destRow = overlapStart - rowStart + r;
-            var destOffset = destRow * Width + _footprintX;
-            source.Slice(r * _footprintWidth, _footprintWidth)
-                .CopyTo(destination.Slice(destOffset, _footprintWidth));
+            throw new InvalidOperationException("a frame that is held in memory has no file to be read from");
+        }
+        while (bytes.Length > 0)
+        {
+            var read = RandomAccess.Read(file, bytes, at);
+            if (read == 0)
+            {
+                throw new EndOfStreamException($"{Path} ends at byte {at}, before the samples that its header promises.");
+            }
+            bytes = bytes[read..];
+            at += read;
         }
     }
 
-    private static void UnpackHalfToFloat(ReadOnlySpan<Half> src, Span<float> dst)
+    public void Dispose()
     {
-        // Scalar loop. JIT lowers to vcvtph2ps on x64; comparable to a
-        // hand-vectorised conversion. Could swap to a TensorPrimitives helper
-        // when one ships for Half->float in batch.
-        for (var i = 0; i < src.Length; i++)
+        _file?.Dispose();
+        ((IDisposable?)_ahead)?.Dispose();
+        _ahead = null;
+        foreach (IDisposable held in _halves ?? [])
         {
-            dst[i] = (float)src[i];
+            held.Dispose();
+        }
+        if (_ownsTheImage)
+        {
+            _image?.Release();
         }
     }
-
-    public void Dispose() => _fs?.Dispose();
 }

@@ -1852,18 +1852,18 @@ public sealed partial class StackingPipeline(
             // added to either. This was two copies of the same block once, and a fix to one of them
             // was a fix to half the strategies.
             var bodyOnGrid = cometFit is { } gridFit ? CometCompose.BodyOnGrid(gridFit, reference.Meta) : default;
-            // What of each frame went for the body, in the frame's own place: a drizzle prepares several at once, and each frame once a pass.
+            // What of each frame went for the body, in the frame's own place: a strategy prepares several at once, and each frame once a pass.
             var bodyPixels = new int[lights.Count];
             var bodyAmplitudes = new float[]?[lights.Count];
             // What each frame said of itself in the first pass, for the second: a plate without stars is not the light that was measured, and says it anew.
             var saidHere = new LightSays?[lights.Count];
-            // Pooled for a taker that releases the frame once it has read it; the warp below may hand on the very frame it was given.
-            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, bool pooled, CancellationToken token)
+            // Its planes are the pool's: both takers below give the frame on to a strategy that releases it once it has read it.
+            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, CancellationToken token)
             {
                 var lightInfo = useStarless && lights[fi].Starless is { } sl ? sl : lights[fi].Light;
                 var transformOrig = layerTransforms[fi];
                 token.ThrowIfCancellationRequested();
-                var lightRaw = await lightInfo.LoadFullAsync(pooled, token);
+                var lightRaw = await lightInfo.LoadFullAsync(pooled: true, token);
                 // integrationCalibration, NOT calibration: under --remove-stars these frames are the
                 // starless plates, already calibrated before star removal. Calibrating again would
                 // subtract bias and dark twice and divide by the flat twice, silently.
@@ -1918,33 +1918,29 @@ public sealed partial class StackingPipeline(
                 return (calibrated, transformOrig);
             }
 
-            // Producer that loads each matched frame and warps into the BB canvas, yielding one Image
-            // at a time -- the ONE place this group's pixels are read after the measure pass. Loads
+            // Loads a matched frame and warps it into the BB canvas -- the ONE place this group's
+            // pixels are read after the measure pass. Loads
             // per frame, deliberately uncached: the register phase no longer reads pixels, so the load
             // that used to fill the pipeline-level cache is gone and per-frame totals are unchanged;
-            // the staged strategies keep their own internal FrameCache for their multi-pass needs.
-            async IAsyncEnumerable<Image> WarpedFramesProducer(
-                [EnumeratorCancellation] CancellationToken token)
+            // a strategy of several passes keeps what it needs itself, or asks for a frame again. Several are asked for at once.
+            async Task<Image> WarpedFrameAsync(int fi, CancellationToken token)
             {
-                for (var fi = 0; fi < lights.Count; fi++)
-                {
-                    var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: false, token);
-                    // The shared debayer + warp step (FrameRegistration.WarpToCanvasAsync) -- the same
-                    // three lines the dataset registrar runs, so the two paths cannot drift here.
-                    yield return await FrameRegistration.WarpToCanvasAsync(
-                        calibrated, bent?.Places[fi] ?? LightPatches.InOnePiece(calibrated.Width, calibrated.Height, transformOrig * canvasShift),
-                        options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), layerBadPixels, token);
-                }
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                // The shared debayer + warp step (FrameRegistration.AdoptOntoCanvasAsync) -- the same
+                // few lines the dataset registrar runs, so the two paths cannot drift here.
+                return await FrameRegistration.AdoptOntoCanvasAsync(
+                    calibrated, bent?.Places[fi] ?? LightPatches.InOnePiece(calibrated.Width, calibrated.Height, transformOrig * canvasShift),
+                    options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), layerBadPixels, token);
             }
 
             // Drizzle producer: the calibrated 1-channel raw CFA frame +
             // composed source->canvas affine. NO debayer, NO warp -- DrizzleStrategy
             // forward-projects each Bayer sample onto the output grid itself.
             // Only handed over when the BayerDrizzle strategy is chosen; the strategy
-            // asks for several at once, releases each once it is added up, and ignores WarpedFrames.
+            // asks for several at once, releases each once it is added up, and never asks for a warped one.
             async Task<RawBayerFrame> RawBayerFrameAsync(int fi, CancellationToken token)
             {
-                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: true, token);
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
                 return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(lights[fi].Light.Path)) { Bent = bent?.Places[fi] };
             }
 
@@ -2087,7 +2083,7 @@ public sealed partial class StackingPipeline(
             var isTiledDrizzle = selection.Chosen.Kind == IntegrationStrategyKind.TilePipelinedDrizzle;
             var isDrizzle = isStreamingDrizzle || isTiledDrizzle;
             var job = new IntegrationJob(
-                WarpedFrames: WarpedFramesProducer,
+                WarpedFrameAt: WarpedFrameAsync,
                 ExpectedFrameCount: lights.Count,
                 Options: new IntegrationOptions(Rejector: rejector),
                 StagingDir: stagingDir,

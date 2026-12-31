@@ -23,21 +23,12 @@ internal interface IColumnSamples
 /// take each frame's drift off where one was measured (<see cref="FrameDrift"/>) and leave the frames out that something stands
 /// in front of there (<see cref="SkyClip"/>), reject, combine, give the level back, take the standard error and the rejection fraction.
 /// <see cref="Integrator"/> and <see cref="StreamingIntegrator"/> differ only in where a column's samples come from
-/// (<see cref="IColumnSamples"/>) and in how a strip is read and ticked; both then finish through <see cref="Finish"/>.
+/// (<see cref="IColumnSamples"/>); both go through <see cref="Stack"/> and then finish through <see cref="Finish"/>.
 /// The order of every floating-point operation is the one both integrators had, so the planes are bit-identical.
 /// </summary>
 /// <remarks>Where the rejector is one that is known there, many columns go together (<see cref="ColumnLanes"/>), and each comes out as <see cref="Column"/> makes it.</remarks>
 internal static class IntegrationColumnKernel
 {
-    /// <summary>Per-thread scratch for the row walk: rented from <see cref="ArrayPool{T}"/> and returned with the thread's tally.</summary>
-    internal struct RowState
-    {
-        public float[] Column;
-        public float[] KeepMask;
-        public float[] DriftRow;
-        public long Rejections;
-    }
-
     /// <summary>The planes a strip is written to, one sink per plane, all of the master's width and height.</summary>
     internal readonly record struct Sinks(
         IIntegrationSink Master,
@@ -67,7 +58,7 @@ internal static class IntegrationColumnKernel
         ReadOnlySpan<float> min, ReadOnlySpan<float> scale,
         Span<float> column, Span<float> keepMask, ReadOnlySpan<float> driftRow,
         out int finite, out int kept, out float standardError)
-        where TSource : struct, IColumnSamples
+        where TSource : struct, IColumnSamples, allows ref struct
     {
         var n = settings.FrameCount;
         var normalise = !min.IsEmpty;
@@ -113,6 +104,46 @@ internal static class IntegrationColumnKernel
     }
 
     /// <summary>
+    /// How many strips the threads are woken for at once, at most. A strip of 64 rows is little work where the frames are few, and to wake a dozen threads for it and wait for them all took several times as long:
+    /// 24 frames of 6 megapixels were combined in 2 s, of which the work was a tenth (2026-12-31).
+    /// </summary>
+    internal const int MostStripsAtOnce = 8;
+
+    /// <summary>
+    /// A whole stack, channel by channel and some strips at a time, in each of which every thread takes row after row for itself: it asks <paramref name="rowOf"/> for the row's samples and combines them. Rows
+    /// are independent, so which of them is done first changes no pixel. Returns how many samples were rejected.
+    /// </summary>
+    /// <param name="shape">The master's channels and rows.</param>
+    /// <param name="stripRows">The rows of a channel that make a strip, as <paramref name="tick"/> counts them.</param>
+    /// <param name="stripsAtOnce">How many strips there are at a time.</param>
+    /// <param name="rowOf">The samples of a row, its second argument, of the channel that is its first. Its last is memory for one row of every frame, the asking thread's own until it asks again.</param>
+    /// <param name="holdsRows">Whether <paramref name="rowOf"/> needs that memory; without, it is empty.</param>
+    /// <param name="ready">Called before the threads take the rows from its second argument to before its third, of the channel that is its first; null for nothing.</param>
+    /// <param name="tick">Ticks (phase, done, of total), one a strip that is combined, on the calling thread and in order.</param>
+    internal static long Stack<TSource>(
+        (int Channels, int Height) shape, int stripRows, int stripsAtOnce, Settings settings, float[][]? min, float[][]? scale, in Sinks sinks,
+        Func<int, int, Memory<float>, TSource> rowOf, bool holdsRows, Action<int, int, int>? ready, Action<IntegrationPhase, int, int>? tick)
+        where TSource : struct, IColumnSamples, allows ref struct
+    {
+        var strips = shape.Channels * ((shape.Height + stripRows - 1) / stripRows);
+        var (done, rejections) = (0, 0L);
+        for (var channel = 0; channel < shape.Channels; channel++)
+        {
+            for (var first = 0; first < shape.Height; first += stripRows * stripsAtOnce)
+            {
+                var end = Math.Min(shape.Height, first + (stripRows * stripsAtOnce));
+                ready?.Invoke(channel, first, end);
+                rejections += Rows(channel, first, end, settings, min?[channel], scale?[channel], sinks, rowOf, holdsRows);
+                for (var row = first; row < end; row += stripRows)
+                {
+                    tick?.Invoke(IntegrationPhase.Integrating, ++done, strips);
+                }
+            }
+        }
+        return rejections;
+    }
+
+    /// <summary>
     /// The rows [<paramref name="firstRow"/>, <paramref name="endRow"/>) of channel <paramref name="channel"/>, in
     /// parallel (rows are independent): every column through <see cref="Column"/>, written to the sinks. The rejection
     /// fraction and the coverage count accumulate over the channels; <see cref="Finish"/> averages them. Returns the
@@ -122,99 +153,100 @@ internal static class IntegrationColumnKernel
         TSource source, int channel, int firstRow, int endRow, Settings settings,
         float[]? min, float[]? scale, in Sinks sinks)
         where TSource : struct, IColumnSamples
+        => Rows(channel, firstRow, endRow, settings, min, scale, sinks, (_, _, _) => source, holdsRows: false);
+
+    private static long Rows<TSource>(
+        int channel, int firstRow, int endRow, Settings settings, float[]? min, float[]? scale, Sinks sinks, Func<int, int, Memory<float>, TSource> rowOf, bool holdsRows)
+        where TSource : struct, IColumnSamples, allows ref struct
     {
-        if (settings.Lanes is { } plan)
-        {
-            return StripOf(plan, source, channel, firstRow, endRow, settings.Drift, min, scale, sinks);
-        }
-
-        var n = settings.FrameCount;
-        var width = settings.Width;
-        var drift = settings.Drift;
-        var rejector = settings.Rejector;
-        var driftLength = drift?.RowLength ?? 0;
-        var master = sinks.Master;
-        var reject = sinks.Reject;
-        var coverage = sinks.Coverage;
-        var standardErrorSink = sinks.StandardError;
-        long totalRejections = 0;
-
+        var rejections = 0L;
         Parallel.For(firstRow, endRow,
-            localInit: () => new RowState
+            localInit: () => new Worker(settings, holdsRows),
+            body: (row, _, worker) =>
             {
-                Column = ArrayPool<float>.Shared.Rent(n),
-                KeepMask = ArrayPool<float>.Shared.Rent(n),
-                DriftRow = drift is null ? [] : ArrayPool<float>.Shared.Rent(driftLength),
-                Rejections = 0,
+                worker.Combine(rowOf(channel, row, worker.Samples), channel, row, min, scale, sinks);
+                return worker;
             },
-            body: (row, _, state) =>
+            localFinally: worker =>
             {
-                // Sink row spans fetched once per row (sink-internal pointer arithmetic, not a per-pixel cost). The
-                // master span is written; the reject and coverage spans are read-modify-write to accumulate across
-                // channels (the divide by the channel count is Finish's).
-                var masterRow = master.GetRow(channel, row);
-                var rejectRow = reject.GetRow(0, row);
-                var coverageRow = coverage.GetRow(0, row);
-                var standardErrorRow = standardErrorSink.GetRow(channel, row);
-                var driftRow = state.DriftRow.AsSpan(0, driftLength);
-                drift?.Row(channel, row, driftRow);
-                var column = state.Column.AsSpan();
-                var keepMask = state.KeepMask.AsSpan();
-                var minSpan = min is null ? default : min.AsSpan();
-                var scaleSpan = scale is null ? default : scale.AsSpan();
-
-                for (var col = 0; col < width; col++)
-                {
-                    masterRow[col] = Column(source, channel, row, col, settings, minSpan, scaleSpan, column, keepMask, driftRow,
-                        out var finite, out var kept, out var standardError);
-                    coverageRow[col] += finite;
-                    standardErrorRow[col] = standardError;
-                    if (rejector is not null)
-                    {
-                        state.Rejections += n - kept;
-                        rejectRow[col] += (n - kept) / (float)n;
-                    }
-                }
-                return state;
-            },
-            localFinally: state =>
-            {
-                ArrayPool<float>.Shared.Return(state.Column);
-                ArrayPool<float>.Shared.Return(state.KeepMask);
-                if (drift is not null)
-                {
-                    ArrayPool<float>.Shared.Return(state.DriftRow);
-                }
-                Interlocked.Add(ref totalRejections, state.Rejections);
+                Interlocked.Add(ref rejections, worker.Rejections);
+                worker.Dispose();
             });
-        return Interlocked.Read(ref totalRejections);
+        return Interlocked.Read(ref rejections);
     }
 
-    /// <summary><see cref="Strip"/> where many columns go together.</summary>
-    private static long StripOf<TSource>(
-        ColumnLanes.Plan plan, TSource source, int channel, int firstRow, int endRow, FrameDrift? drift,
-        float[]? min, float[]? scale, Sinks sinks)
-        where TSource : struct, IColumnSamples
+    /// <summary>What one thread combines row after row with: scratch, rented from <see cref="ArrayPool{T}"/>, and its tally.</summary>
+    private sealed class Worker : IDisposable
     {
-        var driftLength = drift?.RowLength ?? 0;
-        long totalRejections = 0;
-        Parallel.For(firstRow, endRow,
-            localInit: () => (Lanes: new ColumnLanes(plan, drift), DriftRow: ArrayPool<float>.Shared.Rent(driftLength), Rejections: 0L),
-            body: (row, _, state) =>
+        private readonly Settings _settings;
+        private readonly ScratchMemory<float>? _samples;
+        // Where many columns go together; else the two after it.
+        private readonly ColumnLanes? _lanes;
+        private readonly float[] _column = [], _keepMask = [];
+        private readonly float[] _driftRow;
+
+        public Worker(in Settings settings, bool holdsRows)
+        {
+            _settings = settings;
+            _samples = holdsRows ? ScratchMemory.Rent<float>(checked(settings.Width * settings.FrameCount)) : null;
+            _driftRow = ArrayPool<float>.Shared.Rent(settings.Drift?.RowLength ?? 0);
+            if (settings.Lanes is { } plan)
             {
-                var driftRow = state.DriftRow.AsSpan(0, driftLength);
-                drift?.Row(channel, row, driftRow);
-                state.Rejections += state.Lanes.Row(source, channel, row, min, scale, driftRow,
-                    sinks.Master.GetRow(channel, row), sinks.Reject.GetRow(0, row), sinks.Coverage.GetRow(0, row), sinks.StandardError.GetRow(channel, row));
-                return state;
-            },
-            localFinally: state =>
+                _lanes = new ColumnLanes(plan, settings.Drift);
+            }
+            else
             {
-                state.Lanes.Dispose();
-                ArrayPool<float>.Shared.Return(state.DriftRow);
-                Interlocked.Add(ref totalRejections, state.Rejections);
-            });
-        return Interlocked.Read(ref totalRejections);
+                (_column, _keepMask) = (ArrayPool<float>.Shared.Rent(settings.FrameCount), ArrayPool<float>.Shared.Rent(settings.FrameCount));
+            }
+        }
+
+        /// <summary>The thread's own memory for a row of every frame; empty where it needs none.</summary>
+        public Memory<float> Samples => _samples?.AsMemory() ?? default;
+
+        /// <summary>How many samples it has rejected.</summary>
+        public long Rejections { get; private set; }
+
+        public void Combine<TSource>(in TSource source, int channel, int row, float[]? min, float[]? scale, in Sinks sinks)
+            where TSource : struct, IColumnSamples, allows ref struct
+        {
+            // Sink row spans fetched once per row (sink-internal pointer arithmetic, not a per-pixel cost). The
+            // master span is written; the reject and coverage spans are read-modify-write to accumulate across
+            // channels (the divide by the channel count is Finish's).
+            var masterRow = sinks.Master.GetRow(channel, row);
+            var rejectRow = sinks.Reject.GetRow(0, row);
+            var coverageRow = sinks.Coverage.GetRow(0, row);
+            var standardErrorRow = sinks.StandardError.GetRow(channel, row);
+            var driftRow = _driftRow.AsSpan(0, _settings.Drift?.RowLength ?? 0);
+            _settings.Drift?.Row(channel, row, driftRow);
+            if (_lanes is not null)
+            {
+                Rejections += _lanes.Row(source, channel, row, min, scale, driftRow, masterRow, rejectRow, coverageRow, standardErrorRow);
+                return;
+            }
+
+            var n = _settings.FrameCount;
+            for (var col = 0; col < _settings.Width; col++)
+            {
+                masterRow[col] = Column(source, channel, row, col, _settings, min, scale, _column, _keepMask, driftRow,
+                    out var finite, out var kept, out var standardError);
+                coverageRow[col] += finite;
+                standardErrorRow[col] = standardError;
+                if (_settings.Rejector is not null)
+                {
+                    Rejections += n - kept;
+                    rejectRow[col] += (n - kept) / (float)n;
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _lanes?.Dispose();
+            ArrayPool<float>.Shared.Return(_column);
+            ArrayPool<float>.Shared.Return(_keepMask);
+            ArrayPool<float>.Shared.Return(_driftRow);
+            ((IDisposable?)_samples)?.Dispose();
+        }
     }
 
     internal static void ValidateSinkShape(IIntegrationSink? sink, int channels, int width, int height, string paramName)

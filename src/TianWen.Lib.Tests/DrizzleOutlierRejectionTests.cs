@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -420,14 +419,8 @@ public class DrizzleOutlierRejectionTests : IDisposable
     internal static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions options,
         int canvasWidth = CanvasSize, int canvasHeight = CanvasSize)
     {
-        static async IAsyncEnumerable<Image> EmptyWarpedFrames([EnumeratorCancellation] CancellationToken token)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
         return new IntegrationJob(
-            WarpedFrames: EmptyWarpedFrames,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: options,
             StagingDir: Path.GetTempPath(),

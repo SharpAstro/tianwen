@@ -527,6 +527,25 @@ public static class BadPixelDetection
     }
 
     /// <summary>
+    /// <see cref="WithMaskedFromNeighbours"/> in the picture's own planes, stars kept, for one who gives it away: what comes back has them, and what is owed for them (<see cref="Image.HandOver"/>). A masked
+    /// photosite takes its value from ones that are not, so the order they are replaced in does not matter.
+    /// </summary>
+    internal static Image AdoptWithMaskedFromNeighbours(Image image, BitMatrix[] mask)
+    {
+        if (mask.Length != image.ChannelCount || !mask.Any(static m => m.Any()))
+        {
+            return image;
+        }
+        for (var c = 0; c < mask.Length; c++)
+        {
+            var plane = image.GetChannelArray(c);
+            Replace(plane, plane, mask[c], StepOf(image), new BlockNoise(plane, mask[c]));
+        }
+        // Another picture, for what this one remembers of its samples is of those it had.
+        return image.HandOver(image.BitDepth, image.MinValue);
+    }
+
+    /// <summary>
     /// <see cref="WithMaskedFromNeighbours"/> without a copy, for one who has <paramref name="image"/> alone and needs its defects again afterwards: they read as their neighbours until the
     /// answer is disposed, which puts every value back.
     /// </summary>
