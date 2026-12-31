@@ -23,23 +23,28 @@ namespace TianWen.Lib.Tests;
 /// </remarks>
 public class NebulaInShortLightSolveTests(ITestOutputHelper output)
 {
-    /// <param name="scaleArcsec">Arc seconds a pixel: under 1.5 the solver looks for its own stars in a binned picture, and these are not to be taken for some of it.</param>
+    /// <param name="scaleArcsec">Arc seconds a pixel.</param>
     /// <param name="size">The photo's side in pixels.</param>
+    /// <param name="sigma">How wide its stars are drawn, in pixels.</param>
+    /// <param name="binned">How many pixels a side the solve reads as one: more than one where a pixel is under 1.5 arc seconds and the stars are wide enough.</param>
     [Theory(Timeout = 120_000)]
-    [InlineData(3.6, 1000)]
-    [InlineData(1.4, 2300)]
-    public async Task ANebulaInShortLightIsFoundByEveryStarThatItShows(double scaleArcsec, int size)
+    [InlineData(3.6, 1000, 1.4f, 1)]
+    [InlineData(1.4, 2300, 1.4f, 1)]
+    [InlineData(0.9, 2800, 2.8f, 2)]
+    public async Task ANebulaInShortLightIsFoundByEveryStarThatItShows(double scaleArcsec, int size, float sigma, int binned)
     {
-        var ct = TestContext.Current.CancellationToken;
-        var (solver, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7);
-        (await solver.DetectStarsAsync(frame, ct)).Count.ShouldBeInRange(6, 7, "premise: enough for a solve, and fewer than the eight that the search asks for");
+        var (solver, frame, truth, inside) = await DrawnAsync(scaleArcsec, size, bright: 7, sigma);
+        var outside = await SolveAsync(solver, frame, truth, scaleArcsec, within: 1.0);
+        outside.Solution.ShouldBeNull("it lies three degrees off");
+        outside.DetectedStars.ShouldBeInRange(6, 7, "premise: enough for a solve, and fewer than the eight that the search asks for");
+        solver.LastDetectionBinning.Used.ShouldBe(binned, "premise: how the solve reads it, and so every star is looked for");
 
         var result = await SolveAsync(solver, frame, truth, scaleArcsec);
 
         var solution = result.Solution.ShouldNotBeNull();
         output.WriteLine($"{inside} stars of the catalogue in the photo, {result.DetectedStars} found, {result.MatchedStars} of them the catalogue's, at {solution.PixelScaleArcsec:F4} arcsec/px");
         solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns);
-        result.MatchedStars.ShouldBeGreaterThan(20, "the solution stands on the faint stars too, and not on the few bright ones alone");
+        result.MatchedStars.ShouldBeGreaterThan(inside / 2, "the solution stands on the faint stars too, and not on the few bright ones alone");
         foreach (var (x, y) in ((double, double)[])[(size / 2.0, size / 2.0), (0.1 * size, 0.1 * size), (0.9 * size, 0.1 * size), (0.1 * size, 0.9 * size), (0.9 * size, 0.9 * size)])
         {
             var (here, there) = (solution.PixelToSky(x, y).ShouldNotBeNull(), truth.PixelToSky(x, y).ShouldNotBeNull());
@@ -58,7 +63,7 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var db = await SharedCatalogDB.InitAsync(ct);
         var (solver, frame, truth, _) = await DrawnAsync(ScaleArcsec, 2300, bright: 4);
-        var marks = FrameStarFinder.Find(frame, float.NaN, cancellationToken: ct).Select(static mark => new Vector2(mark.X, mark.Y)).ToArray();
+        var marks = FrameStarFinder.FindStandingOut(frame, float.NaN, ct).Select(static mark => new Vector2(mark.X, mark.Y)).ToArray();
         StarPatternFinder.TryFind(marks, frame.Width, frame.Height, db, ScaleArcsec, cancellationToken: ct).ShouldNotBeNull("premise: every star that it shows would say where it lies");
 
         var toldAPlace = await SolveAsync(solver, frame, truth, ScaleArcsec);
@@ -72,15 +77,15 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
         toldNone.DetectedStars.ShouldBe(4);
     }
 
-    // Three degrees off, and no further than eight, so that no search goes over the whole sky.
-    private static Task<PlateSolveResult> SolveAsync(CatalogPlateSolver solver, Image frame, WCS truth, double scaleArcsec)
-        => solver.SolveImageAsync(frame, new ImageDim(scaleArcsec, frame.Width, frame.Height), searchOrigin: new WCS(truth.CenterRA, truth.CenterDec + 3.0), searchRadius: 8.0,
+    // Three degrees off, and with a limit, so that no search goes over the whole sky.
+    private static Task<PlateSolveResult> SolveAsync(CatalogPlateSolver solver, Image frame, WCS truth, double scaleArcsec, double within = 8.0)
+        => solver.SolveImageAsync(frame, new ImageDim(scaleArcsec, frame.Width, frame.Height), searchOrigin: new WCS(truth.CenterRA, truth.CenterDec + 3.0), searchRadius: within,
             cancellationToken: TestContext.Current.CancellationToken);
 
     /// <summary>The photo, a solver for it, how it lies, and how many stars of the catalogue lie in it.</summary>
-    private static async Task<(CatalogPlateSolver Solver, Image Frame, WCS Truth, int Inside)> DrawnAsync(double scaleArcsec, int size, int bright)
+    private static async Task<(CatalogPlateSolver Solver, Image Frame, WCS Truth, int Inside)> DrawnAsync(double scaleArcsec, int size, int bright, float sigma = 1.4f)
     {
-        const float Sky = 1000f, Noise = 10f, Sigma = 1.4f;
+        const float Sky = 1000f, Noise = 10f;
         var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
         var perPixel = scaleArcsec / 3600.0;
         var truth = new WCS(5.588, -5.39) { CRPix1 = size / 2.0, CRPix2 = size / 2.0, CD1_1 = -perPixel, CD1_2 = 0.0, CD2_1 = 0.0, CD2_2 = -perPixel };
@@ -96,17 +101,19 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
             }
         }
 
-        // Its stars, the brightest first. Of all but the first few each stands four times the noise over its place: too little for one pixel to tell, and plenty for a star's pixels together.
+        // Its stars, the brightest first. Of all but the first few each stands four times the noise over its place, or twice where it is twice as wide: too little for one pixel to tell, and plenty for
+        // a star's pixels together.
         var stars = StarsIn(db, truth, size);
         for (var i = 0; i < stars.Length; i++)
         {
             var (_, atX, atY) = stars[i];
-            var peak = i < bright ? 250f * Noise : 4.2f * Noise * MathF.Sqrt(light[(int)atY, (int)atX] / Sky);
-            for (var y = (int)atY - 6; y <= (int)atY + 7; y++)
+            var peak = i < bright ? 250f * Noise : 5.9f / sigma * Noise * MathF.Sqrt(light[(int)atY, (int)atX] / Sky);
+            var reach = (int)(4.5f * sigma);
+            for (var y = (int)atY - reach; y <= (int)atY + reach + 1; y++)
             {
-                for (var x = (int)atX - 6; x <= (int)atX + 7; x++)
+                for (var x = (int)atX - reach; x <= (int)atX + reach + 1; x++)
                 {
-                    light[y, x] += peak * (float)Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2.0 * Sigma * Sigma));
+                    light[y, x] += peak * (float)Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2.0 * sigma * sigma));
                 }
             }
         }

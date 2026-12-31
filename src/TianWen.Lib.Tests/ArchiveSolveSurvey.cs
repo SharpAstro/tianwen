@@ -408,7 +408,7 @@ namespace TianWen.Lib.Tests
             {
                 Solved = true,
                 Verdict = "solved",
-                Way = solver.LastOriginSource.ToString(),
+                Way = solver.LastOriginSource + (solver.LastRaceRanToItsEnd ? ", by the race run to its end" : ""),
                 MatchedStars = result.MatchedStars,
                 CatalogStars = result.CatalogStars,
                 SipOrder = wcs.HasSip ? wcs.SipOrder : 0,

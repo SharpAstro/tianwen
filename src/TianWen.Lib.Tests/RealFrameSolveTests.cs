@@ -180,9 +180,33 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         outside.Solution.ShouldBeNull();
         outside.DetectedStars.ShouldBe((await solver.DetectStarsAsync(image, ct)).Count, "what a failed solve says of the photo is how many stars it can be measured by, not every one that it was asked for");
         solver.LastStarPattern.ShouldBeNull();
-        solver.LastSeedHypotheses.ShouldBeGreaterThan(1_000_000, "no photo is given up before the race has tried every pair, not only those of its short first go");
+        solver.LastRaceRanToItsEnd.ShouldBeTrue("no photo is given up before the race has tried every pair, and not only those of its short first go");
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
         within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
+
+        image.Release();
+    }
+
+    /// <summary>
+    /// A radius says how far off the answer may lie, and not which of the frame's stars there are: a narrow one hides none of them, and a wide one brings no more of the sky than the solve reads.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task ANarrowRadiusHidesNoStarOfThePhotoAndAWideOneBringsNoMoreThanTheSolveReads()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (image, _, stated, pointed) = await WithoutAScaleAsync(ct);
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var results = new System.Collections.Generic.Dictionary<double, PlateSolveResult>();
+        foreach (var radius in (double[])[0.1, 10.0, 60.0])
+        {
+            var result = results[radius] = await new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance)
+                .SolveImageAsync(image, stated, searchOrigin: pointed, searchRadius: radius, cancellationToken: ct);
+            output.WriteLine($"within {radius} degrees: {result.MatchedStars} of {result.DetectedStars} stars, {result.CatalogStars} of the catalogue, in {result.Elapsed.TotalMilliseconds:F0} ms");
+            result.Solution.ShouldNotBeNull($"within {radius} degrees");
+        }
+
+        results[0.1].MatchedStars.ShouldBe(results[10.0].MatchedStars);
+        results[60.0].CatalogStars.ShouldBe(results[10.0].CatalogStars);
 
         image.Release();
     }
@@ -206,6 +230,7 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         solver.LastOriginSource.ShouldBe(CatalogPlateSolver.OriginSource.StarPatterns);
         // Two parities with three pools of pairs each, and each at the end of what it has.
         solver.LastSeedHypotheses.ShouldBeInRange(6 * CatalogPlateSolver.QuickRaceHypothesisBudget, 7 * CatalogPlateSolver.QuickRaceHypothesisBudget);
+        solver.LastRaceRanToItsEnd.ShouldBeFalse();
 
         image.Release();
     }

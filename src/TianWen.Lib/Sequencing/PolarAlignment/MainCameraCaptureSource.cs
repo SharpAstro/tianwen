@@ -249,7 +249,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
-                    solveResult = await solver.SolveImageAsync(image, searchOrigin: capture.SearchOrigin, cancellationToken: ct);
+                    solveResult = await solver.SolveImageAsync(image, searchOrigin: capture.SearchOrigin,
+                        searchRadius: capture.SearchOrigin is null ? null : CaptureResult.SearchRadiusDeg(exposure), cancellationToken: ct);
                 }
                 catch (PlateSolverException ex)
                 {

@@ -507,8 +507,10 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                         try
                         {
                             var fullStart = Stopwatch.GetTimestamp();
+                            // Near the mount's word alone until then: a frame that a hand on the knobs blurred shows no sky anywhere, and the readout waits for this.
                             var full = await _solver.SolveImageAsync(image,
                                 searchOrigin: blindRescan ? null : capture.SearchOrigin,
+                                searchRadius: blindRescan || capture.SearchOrigin is null ? null : CaptureResult.MountWordRadiusDeg,
                                 cancellationToken: ct);
                             fullElapsed = Stopwatch.GetElapsedTime(fullStart);
                             if (full.Solution is { } fullWcs && full.MatchedStars >= _config.RefineMinStars)

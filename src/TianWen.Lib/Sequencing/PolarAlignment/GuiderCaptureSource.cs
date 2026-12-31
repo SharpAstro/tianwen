@@ -172,7 +172,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 PlateSolveResult solveResult;
                 try
                 {
-                    solveResult = await solver.SolveFileAsync(fitsPath, searchOrigin: capture.SearchOrigin, cancellationToken: ct);
+                    solveResult = await solver.SolveFileAsync(fitsPath, searchOrigin: capture.SearchOrigin,
+                        searchRadius: capture.SearchOrigin is null ? null : CaptureResult.SearchRadiusDeg(exposure), cancellationToken: ct);
                 }
                 catch (PlateSolverException ex)
                 {

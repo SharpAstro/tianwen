@@ -292,6 +292,12 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// <see cref="MinSampledFwhmPx"/> vetoed it.</param>
     internal readonly record struct DetectionBinning(int Proposed, int Used);
 
+    /// <summary>
+    /// Test seam: whether the race of the most recent solve was run to its end, since neither its short first go nor the frame's stars had led to a solution. <c>ArchiveSolveSurvey</c> counts the lights that
+    /// have their place by that alone.
+    /// </summary>
+    internal bool LastRaceRanToItsEnd { get; private set; }
+
     /// <summary>Test seam: what the frame's stars alone said of its place on the most recent solve, or null when they were not asked or did not say.</summary>
     internal StarPatternFinder.Found? LastStarPattern { get; private set; }
 
@@ -518,6 +524,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             LastQuadSeed = null;
             LastOriginSource = OriginSource.Hint;
             LastStarPattern = null;
+            LastRaceRanToItsEnd = false;
         }
 
         var empty = new SolveAttempt(null, 0, 0, 0, 0, 0);
@@ -563,8 +570,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             return Result(empty);
         }
 
+        // A caller's radius says how far off the answer may lie, and not how much of the sky there is to look at: a frame at its edge shows stars beyond it, and the race reads none that is
+        // farther off than this (QuadSeedMarginFraction, and a turned frame's corners). So a wide radius costs no more than a narrow one: a polar alignment gives 15 degrees beside a field of one.
         var fov = dim.FieldOfView;
-        var searchRadiusDeg = searchRadius ?? Math.Max(fov.width, fov.height) * 0.75;
+        var across = Math.Max(fov.width, fov.height);
+        var searchRadiusDeg = searchRadius is { } radius ? Math.Min(radius + (0.75 * across), 1.5 * across) : 0.75 * across;
 
         // Query catalog stars within search radius
         var stageSw = Stopwatch.StartNew();
@@ -829,10 +839,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         if (winner.Wcs is null)
         {
             // The hint may simply not be where the frame is, or its scale not the frame's. Where the frame lies is asked of its stars alone then, and not of its header.
-            if (await SolveWhereTheStarsSayAsync(dim, origin, detectedStars) is { } elsewhere)
+            if (await SolveWhereTheStarsSayAsync(dim, origin, detectedStars, detectionScale) is { } elsewhere)
             {
                 return elsewhere;
             }
+            LastRaceRanToItsEnd = true;
             winner = await RaceAsync(most: int.MaxValue);
         }
 
@@ -1012,7 +1023,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         return Result(winner);
 
         // The solve from where the frame's stars say that it lies and at the scale they say; null where they say nothing, or where this is that solve already.
-        async Task<PlateSolveResult?> SolveWhereTheStarsSayAsync(ImageDim? stated, WCS? hint, StarList? detected)
+        async Task<PlateSolveResult?> SolveWhereTheStarsSayAsync(ImageDim? stated, WCS? hint, StarList? detected, int binned = 1)
         {
             if (given is not null)
             {
@@ -1029,7 +1040,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             // fewer than a solve needs, which is under-exposed or clouded: the ramp of a polar alignment is to go on to its next exposure, and not to end at one that nothing can follow.
             if (solved is null && stars.Count >= MinStarsForMatch)
             {
-                var every = EveryStarOf(image, MedianStarFwhm(stars), cancellationToken);
+                var every = EveryStarOf(image, MedianStarFwhm(stars), binned, cancellationToken);
                 solved = await SolveByAsync(every, others: every);
             }
 
@@ -1064,16 +1075,20 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// Measured 2026-12-31 on two 60 s lights of M42 in H-alpha, 60 stars of the catalogue in each: it finds 59 of them, <see cref="DetectStarsAsync"/> 49 and 46. With an eighth of the light
     /// the latter's no longer say where the frame lies and these still do. It is no substitute: it takes three times as long, and on a drawn frame without noise it finds nothing.
     /// </remarks>
-    private StarList EveryStarOf(Image image, float? fwhm, CancellationToken cancellationToken)
+    /// <param name="fwhm">How wide the frame's stars are, in its own pixels; null where none was measured.</param>
+    /// <param name="binned">How many pixels a side the solve read as one, which its stars could afford: every star is looked for in the same picture, at a quarter of the work and less.</param>
+    private StarList EveryStarOf(Image image, float? fwhm, int binned, CancellationToken cancellationToken)
     {
         var stageSw = Stopwatch.StartNew();
-        var marks = FrameStarFinder.Find(image, fwhm ?? float.NaN, cancellationToken: cancellationToken);
+        using var read = image.DownsampleRented(binned);
+        var marks = FrameStarFinder.FindStandingOut(read.Image, (fwhm ?? float.NaN) / binned, cancellationToken);
         var stars = new System.Collections.Concurrent.ConcurrentBag<ImagedStar>();
+        var middle = (binned / 2f) - 0.5f;
         foreach (var mark in marks)
         {
-            stars.Add(new ImagedStar(HFD: 0f, StarFWHM: 0f, SNR: mark.Significance, Flux: mark.Significance, mark.X, mark.Y, Ellipticity: 0f));
+            stars.Add(new ImagedStar(HFD: 0f, StarFWHM: 0f, SNR: mark.Significance, Flux: mark.Significance, (mark.X * binned) + middle, (mark.Y * binned) + middle, Ellipticity: 0f));
         }
-        _logger.LogDebug("CatalogPlateSolver: FrameStarFinder found {Count} stars in {Ms}ms ({W}x{H})", stars.Count, stageSw.Elapsed.TotalMilliseconds, image.Width, image.Height);
+        _logger.LogDebug("CatalogPlateSolver: FrameStarFinder found {Count} stars in {Ms}ms ({W}x{H})", stars.Count, stageSw.Elapsed.TotalMilliseconds, read.Image.Width, read.Image.Height);
         return new StarList(stars);
     }
 
