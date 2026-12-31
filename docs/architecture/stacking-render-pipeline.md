@@ -280,8 +280,7 @@ percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsI
 one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
 whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
 It has to: what the frames are levelled by holds the light of a giant star too, which changes with the seeing, and weights that fell off at once took 3.7
-percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. **Sets of frames
-that share under half of their blocks can still leave an edge** where either ends, since a frame's height is the middle one of all the blocks it read. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
 December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
 frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
 
@@ -296,6 +295,35 @@ In noises of a pixel of the stack: how unlike a block is to those beside it, and
 percentile). It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
 with the level in it the ring round a stack would pass for sky. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes,
 and the live view's running mean (`LiveAccumulatorStrategy`) is not levelled.
+
+**Past the place where some of the frames end, the others go on from the sky that all of them have together (`SharedSky`).** There the mean is one of
+fewer frames, and what those have of their own shows as a step. After the meridian flip the camera sees the sky the other way round, so what the flat
+leaves of the lens's shading lies the other way round on it, and the mount seldom points where it did. In a mosaic of the Vela remnant the photos of one
+field lay 420 px further on after the flip, and the strips along two sides of the field stood 1 to 2 percent of the sky off, each in a tint of its own.
+Two things come off a frame that reads on, before the mean is taken there:
+
+1. **Its slope** over the common sky, seen in the blocks that all of the frames read. It is followed for half as far again as those blocks reach from
+   their middle, and held from there on.
+2. **What it still lies off the common sky beside the edge**, as the blocks within some 130 px of the nearest place there say. So it goes on without a step.
+
+The blocks that all of them read keep their value. A frame without a part in the level goes on too, at next to no weight: under a bright sky the shading
+stands far over the noise of a block, and of 12 photos before the flip and 4 after it the 4 have no part, but nobody else reads on past the 12. A cloud
+there weighs nothing beside them. Where all of the frames have less than a quarter of one in common, nothing is told from it, and an edge can stay.
+
+The way was chosen on five nights of other fields and three cameras, 12 photos from either side of the flip each: a strip that both lots read was hidden
+from one of them, and what each way says there held against the sky made of all photos. In percent of the sky, in the first 128 px past the edge and further out:
+
+| | 12 and 12 photos | 12 and 4 | 4 and 12 |
+|---|---|---|---|
+| the frames' heights alone, until December 2026 | 1.71, 1.94 | 2.81, 3.20 | 1.48, 1.68 |
+| their slopes | 0.14, 0.19 | 0.24, 0.30 | 0.19, 0.28 |
+| their slopes and curves | 0.14, 0.21 | 0.21, 0.28 | 0.20, 0.29 |
+| set onto the edge alone | 0.25, 0.49 | 0.43, 0.83 | 0.28, 0.53 |
+| slopes and curves, then set onto the edge | 0.08, 0.16 | 0.13, 0.21 | 0.12, 0.22 |
+| **their slopes, then set onto the edge** | **0.08, 0.15** | **0.13, 0.21** | **0.11, 0.17** |
+| the same, of lots mixed at random | 0.06, 0.06 | 0.08, 0.09 | 0.07, 0.06 |
+
+`SkyLevelTests` holds the level against the one of the same drawn photos before their ends were cut off, `StackEdgeTests` a whole drizzle and a stack of demosaiced photos.
 
 **Where something stands before a frame's sky, the frame has no part in that block (`SkyClip`).** A roof, a tree or a thick cloud takes the stars with
 the sky. As such a frame comes, the clip drops it for being too dark; levelled it is a sky like the others' without stars, and theirs lose its share of
@@ -1260,6 +1288,12 @@ A card needs 120 bytes for each cell of the canvas and target, and two frames: 1
 or two contributions at the canvas's edge, which have no noise to speak of and moved by 2 in ten million. In each of the other 103 one contribution lay within a thousandth of the line between
 kept and left out, most within a ten-thousandth, and fell to its other side; they lie singly over the picture, and none moved by more than its own noise. Held against sums in double, the old test and the new are
 wrong equally often (`DrizzleMathTests`).
+
+**On two kinds of processors a stack differs in its last digits.** The sums are the same, but a frame's place comes from its stars by .NET's `Matrix3x2` and `Vector2`, which multiply and add in one
+step where the processor can (FMA), and that rounds otherwise. Of 80 photos stacked on one computer with AVX and without it (2026-12-31) the calibration masters and the defect map are the same files,
+the frames' places differ by about a millionth of a pixel, and a pixel of the master by a hundred-thousandth of its grain, one in a thousand by some four ten-thousandths or more, and a few by up to
+1.3 grains, where a contribution fell to the other side of the clip's line. A program published for any processor is made without AVX, so its stack is another file than that of a plain build on the
+same computer. Two files that differ tell of a change in the code only where the same kind of program made both.
 
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
 (`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master

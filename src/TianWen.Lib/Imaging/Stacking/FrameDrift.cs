@@ -113,6 +113,7 @@ internal sealed class FrameDrift
 
             var blocks = new float[_shape.Channels][];
             var noise = new float[_shape.Channels][];
+            var reaches = new bool[_shape.Channels][];
             for (var c = 0; c < blocks.Length; c++)
             {
                 var (floor, factor) = min.IsEmpty ? (0f, 1f) : (min[c], scale[c]);
@@ -121,13 +122,13 @@ internal sealed class FrameDrift
                 {
                     _whole[c] = Complete(_first[c].AsMemory(), plane, floor, factor, stands: null);
                 }
-                (blocks[c], noise[c]) = Against(_first[c].AsMemory(), plane, floor, factor);
+                (blocks[c], noise[c], reaches[c]) = Against(_first[c].AsMemory(), plane, floor, factor);
                 if (!starts && !_whole[c])
                 {
                     _whole[c] = Complete(_first[c].AsMemory(), plane, floor, factor, blocks[c]);
                 }
             }
-            return new SkyReading(blocks, noise);
+            return new SkyReading(blocks, noise) { Reaches = reaches };
         }
 
         public void Dispose()
@@ -139,11 +140,12 @@ internal sealed class FrameDrift
             _first = [];
         }
 
-        /// <summary>How far the frame stands off in each block, and a pixel's noise there.</summary>
-        private (float[] Stands, float[] Noise) Against(Memory<float> first, float[,] plane, float floor, float factor)
+        /// <summary>How far the frame stands off in each block, a pixel's noise there, and whether it has pixels in it.</summary>
+        private (float[] Stands, float[] Noise, bool[] Reaches) Against(Memory<float> first, float[,] plane, float floor, float factor)
         {
             var middle = new float[_grid.Blocks];
             var span = new float[_grid.Blocks];
+            var reaches = new bool[_grid.Blocks];
             var most = ((int)(_grid.ColumnWidth / 2f) + 2) * ((int)(_grid.RowHeight / 2f) + 2);
             Parallel.For(0, _grid.Rows, () => new float[most], (row, _, buffer) =>
             {
@@ -152,12 +154,13 @@ internal sealed class FrameDrift
                 for (var column = 0; column < _grid.Columns; column++)
                 {
                     var (x0, x1) = (Edge(column, _grid.Columns, _shape.Width), Edge(column + 1, _grid.Columns, _shape.Width));
-                    var (n, all) = (0, 0);
+                    var (n, all, own) = (0, 0, 0);
                     for (var y = y0 + (y0 & 1); y < y1; y += 2)
                     {
                         for (var x = x0 + (x0 & 1); x < x1; x += 2)
                         {
                             all++;
+                            own += float.IsNaN(plane[y, x]) ? 0 : 1;
                             var off = ((plane[y, x] - floor) * factor) - reference[(y / 2 * _across) + (x / 2)];
                             if (!float.IsNaN(off))
                             {
@@ -168,6 +171,8 @@ internal sealed class FrameDrift
                     var values = buffer.AsSpan(0, n);
                     var enough = n > 0 && 4 * n >= all;
                     var i = (row * _grid.Columns) + column;
+                    // Its own pixels, not the compared ones: where the first frame ends, the next one's take its place and that one has no other to be read against.
+                    reaches[i] = own > 0 && 4 * own >= all;
                     middle[i] = enough ? StatisticsHelper.MedianFast(values) : float.NaN;
                     span[i] = enough ? StatisticsHelper.PercentileFast(values, 0.6) - StatisticsHelper.PercentileFast(values, 0.4) : float.NaN;
                 }
@@ -191,7 +196,7 @@ internal sealed class FrameDrift
                 // It shares no ground with the frames before it, or is empty, and stands off nothing.
                 Array.Clear(middle);
             }
-            return (middle, noise);
+            return (middle, noise, reaches);
         }
 
         /// <summary>Gives every compared pixel that is still without a value this frame's, less how far it <paramref name="stands"/> off (null for
@@ -265,7 +270,7 @@ internal sealed class FrameDrift
                 }
             }
         }
-        return new FrameDrift(drift, BlockSurface.LevelOf(drift, grid), grid, rejector is null ? null : ClipOf(read, width, height, PixelRejection.SigmasOf(rejector)));
+        return new FrameDrift(drift, BlockSurface.LevelOf([.. drift.Select((own, f) => read[f].WhereItReaches(own))], grid), grid, rejector is null ? null : ClipOf(read, width, height, PixelRejection.SigmasOf(rejector)));
     }
 
     /// <summary>Where such frames stand too far off the others to have a part, at the clip's own <paramref name="sigmas"/>; null where none does.</summary>
@@ -282,7 +287,7 @@ internal sealed class FrameDrift
     internal static BlockSurface LevelOf(IReadOnlyList<SkyReading> skies, int width, int height)
     {
         var grid = BlockGrid.For(width, height, BlockPx);
-        return new BlockSurface(BlockSurface.LevelOf([.. skies.Select(static sky => sky.Level)], grid), grid);
+        return new BlockSurface(BlockSurface.LevelOf([.. skies.Select(static sky => sky.WhereItReaches(sky.Level))], grid), grid);
     }
 
     /// <summary>

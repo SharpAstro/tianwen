@@ -177,6 +177,11 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
+from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
+lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
+there, where it was 1.5 to 3. A workbench project stacks again once.
+
 **Enhancing a large picture takes far less memory.** `tianwen stack --enhance` gave up on a mosaic of 77 megapixels on a computer with 64 GB: RC-Astro was refused the memory that
 it asked for, while TianWen held up to 31 GB, most of it pictures that it no longer needed. A picture is let go now once the last step that reads it is done, and its memory is given
 back before RC-Astro starts. Where it is still too little the message says that in plain words. And **a run whose enhancing failed now fails**: its last lines say why and name the
