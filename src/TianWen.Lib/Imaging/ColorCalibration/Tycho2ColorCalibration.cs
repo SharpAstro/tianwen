@@ -103,8 +103,8 @@ public static class Tycho2ColorCalibration
     /// a B-V-matched stellar template standing in for a galaxy, on the assumption that
     /// <c>pickles_sed.gs.gz</c> held only stars -- it does not: 25 SWIRE galaxy templates
     /// (Polletta et al.) sit alongside the 131 Pickles stellar ones, invisible to the white
-    /// reference only because <c>PrecomputeSedBvIndex</c> excludes <c>GALAXY_*</c> from the B-V
-    /// index. That exclusion is correct and must stay -- a galaxy template must never be matched to
+    /// reference only because the lookup by colour (<c>FilterCurveDatabase.StarsByColour</c>) names
+    /// stars alone. That is correct and must stay -- a galaxy template must never be matched to
     /// a STAR's colour index -- but the white reference is a by-name lookup, so it reaches them.
     /// The proxy was worth measuring and discarding: a B-V 0.70 stellar template gives band ratios
     /// (0.766, 0.586) against the Sb template's (0.872, 0.544), which on one SMC master was the

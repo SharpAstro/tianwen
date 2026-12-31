@@ -247,8 +247,9 @@ A mode picked by hand is what is seen.
 measured over all 183 shipped curves) applied to the interactive viewer alone and to nothing the bake drew, so a 3 nm
 L-Ultimate master's SPCC (`1.136, 1.000, 1.860`) rendered Linked: the one shared shadow point came off the mean of three
 unequal medians, and red -- weakest after that triple -- clipped to zero once the enhance had shrunk the MAD (five of 139
-gallery cards, every one of them that filter). The clip has been cured where it was made since: the black point is sized by
-the noise the data had before the enhance (`ImageMeta.NoiseReduction`). **And since 2026-12-31 the rule refuses a guess, not a
+gallery cards, every one of them that filter). The black point is sized by the noise the data had before the enhance now
+(`ImageMeta.NoiseReduction`), so a sky that is level to within that noise stays above it, red's too
+(`PictureColoursTests.TheSkyOfAnEnhancedMasterThroughALineFilterKeepsItsRed` draws such a master both ways). **And since 2026-12-31 the rule refuses a guess, not a
 measurement** (ADR-14): a balance fitted to catalogued stars counts through a line filter too, where refusing it cancelled the
 one thing the picture knew about its colours. What stays refused is a balance GUESSED from the sky behind such a filter, which
 a nebula's own lines fill, and one for two channels that are one plane.
