@@ -79,6 +79,21 @@
   </PropertyGroup>
 
   <!--
+    An x64 program compiled ahead of time asks for a processor with SSE4.2 (x86-64-v2). Windows 11 asks for one too, and .NET 11 will by
+    itself. On an older one the program does not start and says "The required instruction sets are not supported by the current CPU".
+
+    Left out, the compiler makes it for the first x64 processors, which cannot round a number down, and the program calls a function for each
+    one: stacking 80 photos took 637 s of processor time so, and 503 s for SSE4.2. The measurements, and what AVX2 would add:
+    docs/architecture/sibling-builds-and-releases.md, "What processor an x64 program asks for". packaging/check-instruction-set.sh looks
+    after it in a release and in the nightly publish, since nothing else would tell.
+
+    In .targets because PublishAot is set in the csproj body (the next block says what happens in .props).
+  -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true' And '$(IlcInstructionSet)' == '' And $(RuntimeIdentifier.EndsWith('-x64'))">
+    <IlcInstructionSet>x86-64-v2</IlcInstructionSet>
+  </PropertyGroup>
+
+  <!--
     Licence + attribution text travels with every binary we publish.
 
     The release assets are native-AOT, so the whole dependency graph is statically linked into one

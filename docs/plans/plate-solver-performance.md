@@ -1625,7 +1625,13 @@ this document. Rules that bite:
   or register with a factory lambda: `docs/architecture/dependency-injection.md`.
 - **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`, ONE rule
   for the plate solvers and the planetary corpus's 7-Zip: the probe and a path translation are bounded by `ProbeTimeout`,
-  a solve by the caller's token, and either way the whole process tree is killed). `PlateSolverFactory` awaits EVERY solver's probe before solving, so an
+  a solve by the caller's token, and either way the whole process tree is killed). `PlateSolverFactory` awaited EVERY solver's probe before solving, so an
   unbounded `wsl solve-field -h` against a wedged WSL blocked all plate solving, the built-in solver
   included, and every process that probed stranded its `wsl.exe` pair (2,444 of them on 2026-09-27; an
   orphan also holds its caller's output pipe). `tools/restart-wsl.ps1` clears a wedged service.
+- **A solver is asked whether it is there only when its turn comes** (`PlateSolverFactory`, 2026-12-31), the best one first. The bounded probe still
+  made the first solution of a program wait for the slowest answer. On the desktop, where astrometry.net is not installed at all, `wsl` answers so after 5 to 7 seconds
+  where WSL is asleep and after 0.2 to 0.4 where it is awake: of the 8.5 seconds of a `tianwen solve` 7.0 went by before our own solver, which is always there, was given the picture.
+- **The factory's question outlives a caller that stops waiting** (the one exception to the rule above). It was asked under the solve call's own token, and a polar
+  alignment rung has 5.5 seconds where a hanging WSL is given up after `ProbeTimeout`: the rung cancelled the question, no answer was kept, and the next rung asked and
+  waited again. Now the question runs to its own end, the next caller takes it up, and its process is killed if the program ends first (`ProcessExit`).

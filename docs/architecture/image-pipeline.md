@@ -300,8 +300,9 @@ the photo's edge, is left to `Image.Lanczos3Value`, one by one.
 ### A loop over pixels uses no fused multiply-add
 
 `MathF.FusedMultiplyAdd` and `Vector.FusedMultiplyAdd` are one instruction only where a program may count on AVX2. A build made here finds out at run time that it may. A
-released x64 program is made for processors without it too, and calls a function for **each value**: 13.9 ns where a product and a sum take 0.29. So the AHD of 1800 x 1800 px
-took 129 ms in a build and 1,234 ms in a released program, which no timing of a build showed. Written as a product and a sum it is as fast in either.
+released x64 program is made for processors without it too, and calls a function for **each value**, which no timing of a build shows. On an i7-10700 that cost a seventh of the AHD
+(one photo by the whole program: 10.5 to 10.9 s of processor, and 9.1 to 9.3 where the program is made for AVX2). Under a laptop's x64 emulation it cost nearly all of it: 13.9 ns a call where
+a product and a sum take 0.29, so 1800 x 1800 px took 1,234 ms in a released program and 129 ms in a build. Written as a product and a sum it is as fast in either.
 
 1800 x 1800 px, made ahead of time for any x64 processor and run by the laptop's x64 emulation:
 

@@ -161,8 +161,16 @@ photos of 5.8 megapixels, and more for larger ones.
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
 time for 8 photos and a twelfth for 60. It leaves out the same values as before.
-The released x64 programs were slower still at the first, by about ten times, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
+The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+
+**The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
+processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
+seconds of it instead of 2.0 to 2.3, and to find its place on the sky 2.2 instead of 3.5. On an older computer a program ends at its start and says that the processor does not have
+the instructions. The ARM downloads stay as they were.
+
+**A plate solution no longer waits for programs that it does not need.** Before the first solution TianWen asked every solver whether it is there, astrometry.net by starting WSL, which
+takes 5 to 7 seconds where that is asleep: of the 8.5 seconds of a `tianwen solve` 7 were that wait. Now one is asked only when its turn comes, and TianWen's own comes first.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
