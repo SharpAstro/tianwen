@@ -10,7 +10,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// A stack takes many of its columns at once (<see cref="ColumnLanes"/>), and each comes out as it does alone, to the bit: the same samples kept as its rejector keeps, the same counts and the same standard
-/// error, and the mean of what is kept, summed from the lowest value up.
+/// error, and the mean of what is kept, summed in double, where their order does not matter.
 /// </summary>
 public class ColumnLanesTests
 {
