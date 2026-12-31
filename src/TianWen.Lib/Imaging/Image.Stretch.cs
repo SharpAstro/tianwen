@@ -1870,6 +1870,40 @@ public partial class Image
         b = oxygen;
     }
 
+    /// <summary>
+    /// <see cref="Foraxx"/> on every pixel of a stretched colour image, for a picture that is saved (the workbench's Foraxx step). One that is
+    /// only drawn gets it in the stretch itself (<see cref="StretchUniforms.IsForaxx"/>). A no-op copy for a mono image.
+    /// </summary>
+    /// <remarks>
+    /// Where the image asked for its colours in a certain way (<see cref="ImageMeta.Colours"/>), that is done now, so the result asks for
+    /// nothing: shown again as it was asked for, the palette would be put on a second time.
+    /// </remarks>
+    public Image WithForaxxPalette()
+    {
+        var planes = CopyChannelData();
+        if (planes.Length >= 3)
+        {
+            var (red, green, blue) = (planes[0], planes[1], planes[2]);
+            var width = Width;
+            Parallel.For(0, Height, y =>
+            {
+                var r = MemoryMarshal.CreateSpan(ref red[y, 0], width);
+                var g = MemoryMarshal.CreateSpan(ref green[y, 0], width);
+                var b = MemoryMarshal.CreateSpan(ref blue[y, 0], width);
+                for (var x = 0; x < r.Length; x++)
+                {
+                    // A pixel one colour is missing from stays as it is: there is nothing to mix it with.
+                    if (!float.IsNaN(r[x] + g[x] + b[x]))
+                    {
+                        Foraxx(ref r[x], ref g[x], ref b[x]);
+                    }
+                }
+            });
+        }
+
+        return new Image(planes, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Colours = PictureColours.Auto }, SamplesAreUnitReferred);
+    }
+
     private static float PickChannel((float R, float G, float B) v, int ch) => ch switch
     {
         0 => v.R,

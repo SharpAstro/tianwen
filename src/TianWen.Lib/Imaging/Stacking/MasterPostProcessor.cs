@@ -441,7 +441,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     private MasterPreviewRenderer NewRenderer(PictureColours colours) => new(catalogDb, logger) { Colours = colours, White = White };
 
     // How this master's pictures are coloured: as asked, save for a mono master, which has no colours, and for the Foraxx palette on one
-    // whose filter is known to pass more than lines, whose colours are its own. A run may hold both kinds.
+    // that names a filter passing more than lines, whose colours are its own. A run may hold both kinds.
     private async Task<PictureColours> ColoursForAsync(Image master, ImageMeta refMeta, CancellationToken ct)
     {
         if (Colours is PictureColours.Auto || master.ChannelCount < 3)
@@ -449,7 +449,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             return PictureColours.Auto;
         }
 
-        if (Colours is PictureColours.Foraxx && await MasterPreviewRenderer.ColourResponseAsync(refMeta, master.ChannelCount, ct) is ColourResponse.Broadband)
+        if (Colours is PictureColours.Foraxx && await MasterPreviewRenderer.NamesABroadbandFilterAsync(refMeta, master.ChannelCount, ct))
         {
             logger.LogInformation("  [colours] the Foraxx palette mixes hydrogen and oxygen, and this master's filter passes more than their lines: its measured colours are shown");
             return PictureColours.Measured;

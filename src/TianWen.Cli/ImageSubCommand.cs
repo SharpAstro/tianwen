@@ -188,6 +188,7 @@ internal sealed partial class ImageSubCommand(
                 BuildResizeCommand(),
                 BuildRotateCommand(),
                 BuildSaturateCommand(),
+                BuildForaxxCommand(),
                 BuildCompressHighlightsCommand(),
                 BuildReduceBackgroundCommand(),
                 BuildMixCommand(),

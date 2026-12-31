@@ -342,6 +342,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [Theory]
     [InlineData(LineSelective, PictureColours.Foraxx, PictureColours.Foraxx)]
     [InlineData(Broadband, PictureColours.Foraxx, PictureColours.Measured)] // a run may hold both kinds, and the palette is for lines
+    [InlineData("", PictureColours.Foraxx, PictureColours.Foraxx)] // a header that names no filter does not overrule the person
     [InlineData(Broadband, PictureColours.Separate, PictureColours.Separate)]
     [InlineData(LineSelective, PictureColours.Auto, PictureColours.Auto)]
     public async Task AStacksFilesStateTheChoiceAndTheWhite(string filter, PictureColours asked, PictureColours stated)

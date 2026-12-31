@@ -742,6 +742,14 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         => await ColourResponseAsync(sensorMeta, channelCount, ct) is ColourResponse.LineSelective;
 
     /// <summary>
+    /// Whether a colour capture NAMES a filter that passes broad bands, so its colours are its own and a palette for emission lines is out of
+    /// place. False where it names none: such a capture is fitted as an unfiltered one, but a dual-band master whose header lost its filter
+    /// looks the same, and a person who asks for the palette knows better.
+    /// </summary>
+    public static async Task<bool> NamesABroadbandFilterAsync(ImageMeta sensorMeta, int channelCount, CancellationToken ct = default)
+        => sensorMeta.Filter.IdentityKey is { Length: > 0 } && await ColourResponseAsync(sensorMeta, channelCount, ct) is ColourResponse.Broadband;
+
+    /// <summary>
     /// The system throughput (sensor QE x filter) and whether it is line-selective, for a colour frame; nothing for one of
     /// fewer than three channels. It answers TWO questions, which is why it is computed apart from the solve: it is what
     /// SPCC integrates its SEDs against, AND it says whether the light was line-selective, a property of the FRAME that chooses
