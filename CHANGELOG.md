@@ -137,7 +137,8 @@ stack also leaves out a reading that only a demosaiced one needs (#3042). Every 
 **Drizzled photos are combined in less time** (#3046). Before a photo is added to the stack it is loaded and calibrated, and its brightness and its own sky are
 read. That went one photo after another, and some of it twice. Several photos are prepared at the same time now, each step is done once, and the sky, the slowest of
 them, takes about half as long to read. Every pixel comes out as before: in a stack of 80 real photos the picture, its maps and the calibration frames are the same in
-all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number.
+all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number, and `WarpedFrames` is `WarpedFrameAt`;
+`FrameRegistration.WarpToCanvasAsync` is `AdoptOntoCanvasAsync`, which takes the photo it is given.
 
 **Drizzled photos are added up on the graphics card** (#3047). `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
 `cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
@@ -160,7 +161,9 @@ photos of 5.8 megapixels, and more for larger ones.
 **A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
-time for 8 photos and a twelfth for 60. It leaves out the same values as before.
+time for 8 photos and a twelfth for 60. It leaves out the same values as before. Several photos are made ready at the same time now, as a drizzled stack does it, and the rows of the picture are combined
+without the threads waiting for one another: on a laptop 24 photos of 5.8 megapixels are ready in 7 to 10 seconds instead of 12 to 16, and combined in a third to half of the time. A stack that keeps its photos in half precision to save room (`Float16Staged`) could differ in its last digits from one time to the next, by how much memory was free;
+it comes out the same every time now.
 The released x64 programs were slower still at the first, by about ten times, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
 

@@ -1121,11 +1121,10 @@ Two-tier strong+weak cache keyed by frame index (`FrameCache.cs`):
 Wired into:
 - **`TilePipelinedStrategy`** directly (pass 1 populates, pass 2's strip loop
   `TryGet`s; miss → re-decode raw + re-register).
-- **`StreamingFrameReader`** holds an optional `WeakReference<Image>` registered
-  via `SetCachedImage`. `ReadStripe` slices from the in-memory channel data when
-  alive, falling through to the disk + byte-decode path when the GC reclaimed it.
-  **`StagedStrategy`** (both its footprint and float16 stagers) wires a `FrameCache`
-  + call `reader.SetCachedImage(warped)` per frame at staging time.
+- `StagedStrategy` does not use it any more (2026-12-31): a frame stays in memory by its reader
+  (`StreamingFrameReader.AdoptInMemory`, `HalfInMemory`) and reads back as its file would, or it is on the disk.
+  The weak tier made a stack depend on the garbage collector: a float16 frame that was still alive came back
+  unrounded. It takes from `FrameCache` how large a share of the memory frames may have.
 - `ChunkedTwoPassStrategy` not wired: it doesn't use `StreamingFrameReader`,
   it's RAM-only with a per-chunk buffer drop, so there's no read-path surface
   to interpose on.
@@ -1273,10 +1272,10 @@ src/TianWen.Lib/Imaging/Calibration/
 ├── FrameCache.cs                # Two-tier strong+weak cache, DecideCacheCap heuristic
 ├── InRamAllFramesStrategy.cs
 ├── TilePipelinedStrategy.cs     # 2-pass strip-pipelined; uses FrameCache directly
-├── StagedStrategy.cs            # One staged strategy, two stagers: float32 footprint-trimmed and float16 full canvas; wires FrameCache + reader cache
+├── StagedStrategy.cs            # One staged strategy, two stagers: float32 footprint-trimmed and float16 full canvas; what the memory takes stays there
 ├── ChunkedTwoPassStrategy.cs    # RAM-only chunked partial sums; no cache surface
 ├── LiveAccumulatorStrategy.cs   # Welford online (selector-level only today)
-├── StreamingFrameStaging.cs     # StreamingFrameReader (cache-aware ReadStripe), staging writers
+├── StreamingFrameStaging.cs     # StreamingFrameReader (a frame in its file or in memory, the same rows from both), staging writers
 ├── StreamingIntegrator.cs       # Chunk reader/reject/combine for staged strategies
 ├── Integrator.cs                # In-memory integrator used by InRam + per-strip in TilePipelined
 ├── Normalizer.cs                # Per-channel min/median stats + Normalizer.Apply
