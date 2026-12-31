@@ -18,8 +18,11 @@ internal readonly record struct HaloEdge(int Ring, double Height, double Clear)
     // The first ring that counts: nearer the place lies what the star removal filled in. And the first ring an edge is looked for in.
     private const int First = 1, FirstEdge = 7;
 
-    // The rings that are compared at an edge: so many inside it, a gap for its own width, so many beyond.
-    private const int RimRings = 4, GapRings = 2, BeyondRings = 4;
+    /// <summary>How many rings inside an edge show how high the light stands there.</summary>
+    public const int RimRings = 4;
+
+    // What they are compared with: a gap for the edge's own width, and so many rings beyond.
+    private const int GapRings = 2, BeyondRings = 4;
 
     // The step against its scatter from side to side, and what of that is luck; and what may be left beyond, against the rim.
     private const double LeastClear = 2.5, Luck = 0.3, MostBeyond = 0.3;

@@ -26,13 +26,13 @@ internal sealed class Halo
     private readonly double _unevenShare;
 
     private Halo(HaloEdge edge, int end, double[] round, double[] level, double[] waves, double unevenShare)
-        => (Edge, _end, _round, _level, _waves, _unevenShare) = (edge, end, round, level, waves, unevenShare);
+        => (Edge, RadiusPx, _end, _round, _level, _waves, _unevenShare) = (edge, RadiusOf(round, edge.Ring, end), end, round, level, waves, unevenShare);
 
     /// <summary>Its edge.</summary>
     public HaloEdge Edge { get; }
 
-    /// <summary>How far out its edge lies.</summary>
-    public double RadiusPx => HaloBoard.MiddlePx[Edge.Ring];
+    /// <summary>How far out its light has fallen to half of what it is inside its edge.</summary>
+    public double RadiusPx { get; }
 
     /// <summary>How far out something of it is found.</summary>
     public double ReachPx => HaloBoard.OuterPx(_end);
@@ -142,6 +142,33 @@ internal sealed class Halo
         return Math.Max(amount, 0);
 
         double Between(double[] values, int first, int each, int of) => (values[(first * each) + of] * (1 - part)) + (more ? values[((first + 1) * each) + of] * part : 0);
+    }
+
+    // The ring that an edge is found in is where the step is clearest, which may be three rings inside of where the light falls.
+    private static double RadiusOf(ReadOnlySpan<double> round, int edge, int end)
+    {
+        Span<double> light = stackalloc double[HaloBoard.Rings];
+        light.Clear();
+        for (var i = 0; i < round.Length; i++)
+        {
+            light[i % light.Length] += round[i];
+        }
+
+        var half = 0.0;
+        for (var i = edge - HaloEdge.RimRings; i < edge; i++)
+        {
+            half += light[i] / (2 * HaloEdge.RimRings);
+        }
+
+        var ring = edge;
+        while (ring <= end && light[ring] > half)
+        {
+            ring++;
+        }
+
+        // Straight between the middles of the two rings.
+        var (inner, outer, from, to) = (light[ring - 1], light[ring], HaloBoard.MiddlePx[ring - 1], HaloBoard.MiddlePx[ring]);
+        return inner > half ? from + ((to - from) * (inner - half) / (inner - outer)) : from;
     }
 
     // Something of it may be found a little beyond its edge: on to the ring from which the light no longer falls.

@@ -14,7 +14,7 @@ namespace TianWen.Lib.Imaging.StarRemoval;
 /// <summary>The halo of one star that was taken off.</summary>
 /// <param name="X">The star's place, pixels.</param>
 /// <param name="Y">The star's place, pixels.</param>
-/// <param name="RadiusPx">How far out its edge lay.</param>
+/// <param name="RadiusPx">How far out its light had fallen to half.</param>
 /// <param name="ReachPx">How far out something of it was found.</param>
 /// <param name="Height">How high it stood over the sky round it, in units of the picture's noise, all colours together.</param>
 public sealed record RemovedHalo(double X, double Y, double RadiusPx, double ReachPx, double Height)

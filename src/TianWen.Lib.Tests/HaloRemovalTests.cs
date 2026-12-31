@@ -276,7 +276,9 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
     [InlineData(Holder.Stars, Kind.Hollow, 30.0, 3)]
     public void AHaloGoesAndTheSkyAndTheStarStay(Holder holder, Kind kind, double height, int channels)
     {
-        var field = Drawn(holder, channels, cloudsInNoises: 1, glow: 8, Bright([.. WithHalo, .. Without]));
+        // The faintest over a sky as calm as real ones are where there is little nebula. Over a more uneven one it may stay: the tenth of it that would show that it does not end is less than what
+        // such a sky does by itself.
+        var field = Drawn(holder, channels, cloudsInNoises: height < 5 ? 0.3 : 1, glow: 8, Bright([.. WithHalo, .. Without]));
         foreach (var star in WithHalo)
         {
             AddHalo(field.Of(holder), star, kind, height);
@@ -286,7 +288,7 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         var (plate, light, halos) = HaloRemoval.Apply(starless, stars, TestContext.Current.CancellationToken);
 
         halos.Select(static halo => ((int)halo.X, (int)halo.Y)).ShouldBe(WithHalo, ignoreOrder: true, "each star with a halo, and no other");
-        halos.ShouldAllBe(static halo => halo.RadiusPx > 19 && halo.RadiusPx < 29);
+        halos.ShouldAllBe(static halo => halo.RadiusPx > 23 && halo.RadiusPx < 26, "24 px is where their light falls to half");
         foreach (var star in WithHalo)
         {
             var (before, after) = (LeftOver(starless, stars, field, star), LeftOver(plate, light, field, star));
