@@ -70,7 +70,7 @@ public sealed class SeparateLinesOperation : Operation<NoSettings>
         var apart = picture.WithLinesApart(leak);
         OperationOutput.WriteWithCounts(apart, outputPath, wcs, input);
         say?.Invoke($"{input.Name}: {leak.Words}");
-        if (leak != curves)
+        if (leak.Words != curves.Words)
         {
             say?.Invoke($"by the curves of its camera it would be more ({curves.Words}), but somewhere the picture shows less, so its white balance is not quite right");
         }

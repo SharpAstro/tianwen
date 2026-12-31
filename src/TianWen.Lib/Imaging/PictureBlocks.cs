@@ -1,4 +1,5 @@
 using System;
+using System.Numerics.Tensors;
 using System.Threading.Tasks;
 using TianWen.Lib.Stat;
 
@@ -27,10 +28,11 @@ internal sealed class PictureBlocks
     private const int Enough = 20;
 
     // The lower edge of the blocks when one colour is drawn over another (LeastBeside): slices by how bright the one is, from its 30th percentile up; the point of the
-    // other that stands for the edge in each; how much of the whole span two slices have to lie apart; and how many blocks a slice needs.
+    // other that stands for the edge in each; how much of the whole span two slices have to lie apart; how many blocks a slice needs; and how often the slope is asked
+    // for at most, or until it moves by less than Settled.
     private const int Slices = 25;
-    private const double From = 0.3, To = 0.9995, Edge = 0.04, Apart = 0.15;
-    private const int InASlice = 25;
+    private const double From = 0.3, To = 0.9995, Edge = 0.04, Apart = 0.15, Settled = 1e-5;
+    private const int InASlice = 25, Rounds = 12;
 
     private readonly float[][] _middles = new float[Colours][];
     private readonly float[][] _lows = new float[Colours][];
@@ -142,6 +144,11 @@ internal sealed class PictureBlocks
     /// The least light of colour <paramref name="other"/> beside light of colour <paramref name="line"/> that the picture shows anywhere: the slope of the lower edge of
     /// the blocks when one is drawn over the other. Null where too little of the picture stands out of its grain to say.
     /// </summary>
+    /// <remarks>
+    /// <b>The slope found is taken off and what is left is asked again, until the edge lies level.</b> The slice with a nebula's bright core is wide, and the lowest of its
+    /// blocks lie at its dark end; held against its middle they make the edge too flat, by a fifth for a small bright core. On what is left without the slope it makes
+    /// no difference where in the slice they lie.
+    /// </remarks>
     public double? LeastBeside(int line, int other)
     {
         var (x, y) = (new float[_middles[line].Length], new float[_middles[line].Length]);
@@ -165,9 +172,7 @@ internal sealed class PictureBlocks
         Span<double> atX = stackalloc double[Slices], atY = stackalloc double[Slices];
         for (var s = 0; s < Slices; s++)
         {
-            var (start, end) = (Rank(s), Rank(s + 1));
-            atX[s] = x[(start + end) / 2];
-            atY[s] = At(y.AsSpan(start, end - start), Edge);
+            atX[s] = x[(Rank(s) + Rank(s + 1)) / 2];
         }
 
         var span = atX[^1] - atX[0];
@@ -177,20 +182,34 @@ internal sealed class PictureBlocks
         }
 
         Span<double> slopes = stackalloc double[Slices * (Slices - 1) / 2];
-        var found = 0;
-        for (var i = 0; i < Slices; i++)
+        var left = new float[n];
+        var (slope, step) = (0.0, 0.0);
+        for (var round = 0; round < Rounds && (round == 0 || Math.Abs(step) > Settled); round++)
         {
-            for (var j = i + 1; j < Slices; j++)
+            TensorPrimitives.MultiplyAdd(x.AsSpan(0, n), (float)-slope, y.AsSpan(0, n), left);
+            for (var s = 0; s < Slices; s++)
             {
-                if (atX[j] - atX[i] > Apart * span)
+                atY[s] = At(left.AsSpan(Rank(s), Rank(s + 1) - Rank(s)), Edge);
+            }
+
+            var found = 0;
+            for (var i = 0; i < Slices; i++)
+            {
+                for (var j = i + 1; j < Slices; j++)
                 {
-                    slopes[found++] = (atY[j] - atY[i]) / (atX[j] - atX[i]);
+                    if (atX[j] - atX[i] > Apart * span)
+                    {
+                        slopes[found++] = (atY[j] - atY[i]) / (atX[j] - atX[i]);
+                    }
                 }
             }
+
+            // The two ends of the span always make one.
+            step = StatisticsHelper.MedianFast(slopes[..found]);
+            slope += step;
         }
 
-        // The two ends of the span always make one.
-        return StatisticsHelper.MedianFast(slopes[..found]);
+        return slope;
 
         int Rank(int slice) => (int)((From + ((To - From) * slice / Slices)) * n);
     }

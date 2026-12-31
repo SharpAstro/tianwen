@@ -16,9 +16,9 @@ namespace TianWen.Lib.Imaging;
 /// strongly the pixels hold each colour is another matter: a flat gave each a level of its own, and the air and the lens took their part. A balance
 /// measured on the stars says that, so the shares are told for colours in which the balance's white is equally bright, and <see cref="Gains"/> is what
 /// the pixels still lack for it.</para>
-/// <para><b>It takes no more than is there.</b> On 13 drizzled stacks of open nights through a 3 nm filter (two cameras, 2026-12-31) the least green a
-/// nebula shows beside its red is 1.22 to 2.8 times what the curves say of pure hydrogen, and its least blue 1.05 times or more. Stacks whose balance
-/// is wrong (#2787) went below it, down to 0.63 in blue, so a picture is asked too (<see cref="NoMoreThanIn"/>).</para>
+/// <para><b>It takes no more than is there.</b> On 13 drizzled stacks of open nights through a 3 nm filter (two cameras, 2027-01-01) the least green a
+/// nebula shows beside its red is 1.5 times or more what the curves say of pure hydrogen, and its least blue 1.16 times or more. Stacks whose balance
+/// is wrong (#2787) went below it, down to 0.76 in blue, so a picture is asked too (<see cref="NoMoreThanIn"/>).</para>
 /// </remarks>
 /// <param name="RedLine">The line at the red end: <see cref="Bandpass.Ha"/> or <see cref="Bandpass.SII"/>.</param>
 /// <param name="InGreen">What green sees of the red line, beside what red sees of it.</param>

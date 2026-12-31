@@ -51,6 +51,9 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, meta).WithObservedRange();
     }
 
+    // A round glow about a place, 1 there: how much of it is left at a pixel.
+    private static double Glow(int x, int y, double atX, double atY, double wide) => Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2 * wide * wide));
+
     private static async Task<LineLeak> LeakAsync(ImageMeta meta)
     {
         var (leak, why) = await LineLeak.OfAsync(meta, 3, TestContext.Current.CancellationToken);
@@ -134,8 +137,12 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
     /// A nebula that shows half as much green beside its red as the curves say of pure hydrogen, as stacks with a wrong balance do (#2787): no more is taken out than
     /// is there, or green would have a hole where red is bright. Its blue holds more than the leak, and there the curves count.
     /// </summary>
-    [Fact]
-    public async Task NoMoreIsTakenOutThanThePictureShows()
+    /// <remarks>Also where a small core is far brighter than the rest: its blocks differ so much among each other that the darkest of them once stood for the edge at their
+    /// middle, and a fifth less was found than was there.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NoMoreIsTakenOutThanThePictureShows(bool hasABrightCore)
     {
         var meta = Osc(s_balance);
         var leak = await LeakAsync(meta);
@@ -143,7 +150,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         double Grain() => 0.0004 * ((rng.NextDouble() + rng.NextDouble() + rng.NextDouble()) - 1.5);
         var nebula = Picture((x, y) =>
         {
-            var red = 0.3 * Math.Exp(-(((x - 360.0) * (x - 360.0)) + ((y - 330.0) * (y - 330.0))) / (2 * 150.0 * 150.0));
+            var red = hasABrightCore ? (0.1 * Glow(x, y, 360, 330, 150)) + (0.5 * Glow(x, y, 360, 330, 30)) : 0.3 * Glow(x, y, 360, 330, 150);
             return (red + Grain(), (0.5 * leak.InGreen * red) + Grain(), (1.6 * leak.InBlue * red) + Grain());
         }, meta);
 
@@ -241,8 +248,6 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         }, meta, sky: 0.2f);
 
         double Grain() => 0.02 * Math.Sqrt(-2 * Math.Log(1 - rng.NextDouble())) * Math.Cos(2 * Math.PI * rng.NextDouble());
-
-        static double Glow(int x, int y, double atX, double atY, double wide) => Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2 * wide * wide));
     }
 
     private static double Mean(Image image, int channel, int atX, int atY, int side = 24)

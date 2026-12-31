@@ -796,13 +796,17 @@ with its lines apart without a step; and a workflow for a colour camera behind a
 oxygen lifted by a straight gain too; with it lifted by technique F's curve. The leak makes the largest difference: pale reds become red
 and gold. A straight gain lifts the sky's own unevenness with the oxygen (Orion's sky turned teal), which the curve does not.
 
-**The leak can be taken off by the camera's curves** (measured 2026-12-31 on 13 drizzled stacks of open nights through the 3 nm
+**The leak can be taken off by the camera's curves** (measured 2027-01-01 on 13 drizzled stacks of open nights through the 3 nm
 L-Ultimate, two cameras). What pure hydrogen shows in green and blue beside red follows from the curves (0.19 and 0.06) and from how
 strongly the stack holds each colour, which its measured balance says. In every stack the nebula's least green and least blue, the lower
-edge of 40,000 blocks of 12 by 12 pixels set against red, lie above that: green at 1.22 times it in the Helix and 1.41 to 2.8 times
-elsewhere, blue at 1.05 in Orion and 1.07 to 1.16 in the Running Chicken, the Helix and the Lagoon, where hardly any oxygen is left. So what is
-taken off is never more than is there. Of the 7 demosaiced stacks three went below it, down to 0.63 in blue: their balance is the wrong one
-(#2787, ADR-14), so the step needs that repaired first or has to say so.
+edge of 40,000 blocks of 12 by 12 pixels set against red, lie above that: green at 1.52 times it round HIP 85088 and 1.78 to 4.6 times
+elsewhere, blue at 1.16 in the Running Chicken and 1.25 in the Lagoon, where hardly any oxygen is left, and 1.49 times or more elsewhere. So
+what is taken off is never more than is there. Of the 7 demosaiced stacks two went below it in blue, to 0.76 and 0.85: their balance is the
+wrong one (#2787, ADR-14), so the step needs that repaired first or has to say so.
+
+The slope of that edge has to be taken off and asked for again until the edge lies level. A first reading held the darkest blocks of a
+slice against its middle, and where a nebula has a bright core the slice is wide: in the Lagoon of 2024-07-03 it found 0.130 of green beside
+red for 0.235, as if that stack's balance were a wrong one too.
 
 ## Candidates raised 2026-08-28, not yet researched
 
@@ -1740,8 +1744,8 @@ g' = sky + ((g - sky) - u (r - sky)) / (1 - u)        # blue with v, red with w 
 holds none of the first and all of the second. White stars stay as white and as bright as they were, and so does the sky. Through the
 3 nm L-Ultimate on a Sony sensor, against a star like the Sun: `u` = 0.13, `v` = 0.09, `w` = 0.06; against the galaxy 0.17, 0.12, 0.04.
 
-**Never more than is there.** In 13 drizzled stacks the least green a nebula shows beside its red is 1.22 times the curves' share or more,
-and its least blue 1.05 times or more. Three of 7 demosaiced ones lay below it, down to 0.63 in blue, for their balance is the wrong one
+**Never more than is there.** In 13 drizzled stacks the least green a nebula shows beside its red is 1.52 times the curves' share or more,
+and its least blue 1.16 times or more. Two of 7 demosaiced ones lay below it in blue, down to 0.76, for their balance is the wrong one
 (#2787). So the picture is asked too: the lower edge of its small blocks, one colour drawn over the other (`PictureBlocks.LeastBeside`),
 and where it shows less than the curves say, what it shows counts, and the step says so.
 
