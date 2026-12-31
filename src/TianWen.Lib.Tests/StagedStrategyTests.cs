@@ -216,6 +216,33 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
+    /// As many frames stay in memory as the budget has room for beside the light that is under way, and the others go to the disk. In half precision a frame takes half the room, so twice as many stay.
+    /// </summary>
+    [Theory]
+    [InlineData(Kind.Footprint, 4)]
+    [InlineData(Kind.Float16, 9)]
+    public async Task AsManyFramesStayInMemoryAsTheBudgetHasRoomFor(Kind kind, int inMemory)
+    {
+        var images = IntegrationColumnKernelTests.BuildFrames(1);
+        var (_, width, height) = images[0].Shape;
+        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
+        var onTheDisk = 0;
+        var job = new IntegrationJob((i, _) =>
+        {
+            // One at a time, so that every frame before this one has its place.
+            onTheDisk = Directory.GetFiles(staging).Length;
+            return Task.FromResult(images[i]);
+        }, images.Count, new IntegrationOptions(), staging, PixelRect.Empty, CanvasWidth: width, CanvasHeight: height) { FramesAtOnce = 1 };
+        // Room for four and a half frames of single precision, beside the light.
+        var frame = width * height * sizeof(float);
+        using var scope = MemoryBudget.Scope(new MemoryBudget((long)((StackingPipeline.PlanesPerLight * frame) + (4.5 * frame / FrameCache.ScaledBudgetFraction(0)))));
+
+        await Make(kind).RunAsync(job, TestContext.Current.CancellationToken);
+
+        onTheDisk.ShouldBe(images.Count - 1 - inMemory, "of the frames before the last one");
+    }
+
+    /// <summary>
     /// Several frames are under way at once, and which of them is done first changes nothing: here the first of every four waits for the other three. Each is asked for once, and is given back once it has been
     /// read, never before: from there on its planes are somebody else's.
     /// </summary>
