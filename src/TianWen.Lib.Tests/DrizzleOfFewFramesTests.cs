@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
 using Xunit;
@@ -160,6 +161,53 @@ public class DrizzleOfFewFramesTests(ITestOutputHelper output)
         (clip?.HaloRows).ShouldBe(withNeighbours switch { true => 2, false => 1, null => null });
     }
 
+    /// <summary>One other frame gives nine cells of red four photosites at the most, and by those alone nobody is judged.</summary>
+    [Theory]
+    [InlineData(4f, true)]
+    [InlineData(5.9f, true)]
+    [InlineData(6.1f, false)]
+    public void ASampleIsJudgedByTwoOtherFramesAtTheLeast(float photosites, bool stays)
+    {
+        var clip = DrizzleClip.From(StackingPipeline.BuildRejector(8), 8) ?? throw new InvalidOperationException("8 frames are enough to find an outlier among");
+
+        // The others at 100 with a spread of 1, and a sample at 150.
+        clip.Keeps(150f, 0f, 100f * photosites, photosites, 10_001f * photosites, 0f).ShouldBe(stays);
+    }
+
+    /// <summary>
+    /// What a photosite reads that is known to be bad has no say. It is not in the sums of all frames, so it must not come off those as its frame's own: the others then seemed to have no spread, nothing was judged by them,
+    /// and what passed there stayed.
+    /// </summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(33)]
+    public async Task AKnownDefectHasNoSayWhereSomethingPassed(int count)
+    {
+        var rng = new Random(5);
+        var defects = new BitMatrix(Size, Size);
+        var (good, bad) = (Frames(count, Sky, Passing.Satellite), Frames(count, Sky, Passing.Satellite));
+        for (var i = 0; i < 600; i++)
+        {
+            var (x, y) = (rng.Next(Size), rng.Next(Size));
+            defects[y, x] = true;
+            bad.ForEach(frame => frame.RawCfa.GetChannelArray(0)[y, x] = 60_000f);
+        }
+        var rejector = StackingPipeline.BuildRejector(count);
+
+        var (expected, stack) = ((await RunAsync(good, rejector, defects)).Master, (await RunAsync(bad, rejector, defects)).Master);
+
+        for (var c = 0; c < 3; c++)
+        {
+            var (without, with) = (expected.GetChannelArray(c), stack.GetChannelArray(c));
+            var cells = Cells().Where(cell => float.IsFinite(without[cell.Y, cell.X])).ToArray();
+            var noise = Spread([.. cells.Where(static cell => !IsNearAStar(cell.X, cell.Y)).Select(cell => without[cell.Y, cell.X])]);
+            // Not to the bit, for a frame's sky is read off its photosites, bad ones among them, and that decides over a sample at the limit.
+            var apart = cells.Count(cell => !(MathF.Abs(with[cell.Y, cell.X] - without[cell.Y, cell.X]) < 5f * noise));
+            output.WriteLine($"{count} frames, channel {c}: {apart} of {cells.Length} cells over 5 times the stack's noise apart");
+            apart.ShouldBe(0);
+        }
+    }
+
     /// <summary>A cell that is judged with its neighbours needs what the other frames gave them, and one that is judged alone has no use for it: whoever mixes them up hears of it.</summary>
     [Theory]
     [InlineData(true)]
@@ -234,8 +282,11 @@ public class DrizzleOfFewFramesTests(ITestOutputHelper output)
         static float Across(float off, float width) => MathF.Exp(-off * off / (2f * (width / 2.3548f) * (width / 2.3548f)));
     }
 
-    private static async Task<IntegrationResult> RunAsync(List<RawBayerFrame> frames, IPixelRejector? rejector)
-        => await new DrizzleStrategy().RunAsync(DrizzleOutlierRejectionTests.BuildJob(frames, new IntegrationOptions(Rejector: rejector, ApplyNormalization: false), Canvas, Canvas), TestContext.Current.CancellationToken);
+    private static async Task<IntegrationResult> RunAsync(List<RawBayerFrame> frames, IPixelRejector? rejector, BitMatrix? defects = null)
+    {
+        var job = DrizzleOutlierRejectionTests.BuildJob(frames, new IntegrationOptions(Rejector: rejector, ApplyNormalization: false), Canvas, Canvas);
+        return await new DrizzleStrategy().RunAsync(defects is { } bad ? job with { BadPixelMask = [bad] } : job, TestContext.Current.CancellationToken);
+    }
 
     private static async Task<Image> StackAsync(List<RawBayerFrame> frames, IPixelRejector? rejector) => (await RunAsync(frames, rejector)).Master;
 

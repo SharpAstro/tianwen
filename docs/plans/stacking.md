@@ -1353,6 +1353,9 @@ from neighbours any more.
   Of a trail that burnt the sensor out a drizzle keeps 0.2 at the most with 5, 8, 12 and 29 photos. These are means along the trail. A single cell on its flank can still
   stand out, where a sample was raised by hardly less than the test allows: 1 of 5,183 in the stacks of 5 to 29 photos that the tests draw, by 5.3 noises.
 
+**What it costs.** To judge by the others, each photo is added up once more by itself and taken off the sums of all: 13.6 ms for a photo of a megapixel instead of 6.1 (24 photos, a laptop with 12 threads). That is 0.8 s for 12
+photos of 9 megapixels, and four planes a colour more in memory.
+
 **What was tried on the way and left something.** Leaving out only the judged sample: 7.7 noises of a trail in one of 5 photos stayed. Leaving its photo out of the sums and not out of the slope: two lines along the trail, 1.7 noises high with 5 photos,
 and over a hundred where the trail had burnt the sensor out. Plain differences of sums in single precision: a quarter of a burnt-out trail's samples stayed over a quiet sky (`DrizzleClip.OthersSquares`).
 

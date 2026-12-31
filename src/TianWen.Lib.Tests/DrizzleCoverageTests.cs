@@ -56,14 +56,16 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
     public void FramesInTwoPlacesFeedAPartOfTheCells()
         => Share(Enumerable.Range(0, 40).Select(static f => Matrix3x2.CreateTranslation(f % 2 == 0 ? Vector2.Zero : new Vector2(17.4f, 5.3f)))).ShouldBeInRange(0.5f, 0.9f);
 
-    /// <summary>After a meridian flip the frames lie the other way round: they are dithered as before, and an edge that only some of them reach is not asked about.</summary>
-    [Fact]
-    public void FramesOnBothSidesOfTheMeridianAreAskedAboutWhereNearlyAllOfThemReach()
+    /// <summary>After a meridian flip the frames lie the other way round: they are dithered as before, and an edge that only some of them reach is not asked about, be it one that two frames cannot feed.</summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(10)]
+    public void FramesOnBothSidesOfTheMeridianAreAskedAboutWhereNearlyAllOfThemReach(int before)
     {
         var rng = new Random(7);
         var turned = Matrix3x2.CreateRotation(MathF.PI, new Vector2(Width / 2f, Height / 2f));
 
-        Share(Enumerable.Range(0, 12).Select(f => (f < 6 ? Matrix3x2.Identity : turned) * Matrix3x2.CreateTranslation((f < 6 ? 0f : 90f) + (3f * Gaussian(rng)), 3f * Gaussian(rng)))).ShouldBe(0f);
+        Share(Enumerable.Range(0, 12).Select(f => (f < before ? Matrix3x2.Identity : turned) * Matrix3x2.CreateTranslation((f < before ? 0f : 90f) + (3f * Gaussian(rng)), 3f * Gaussian(rng)))).ShouldBe(0f);
     }
 
     [Fact]
