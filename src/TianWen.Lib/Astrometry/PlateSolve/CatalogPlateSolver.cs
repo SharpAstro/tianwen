@@ -51,9 +51,8 @@ namespace TianWen.Lib.Astrometry.PlateSolve;
 /// five times that expectation and ten standard deviations above it (<see cref="AcceptanceThreshold"/>),
 /// since on a dense wide field five times chance can exceed the sample itself.</para>
 ///
-/// <para>Requires a pre-initialised <see cref="ICelestialObjectDB"/> with Tycho-2 data and a
-/// valid <c>searchOrigin</c>; blind solving (no search hint) is not supported and returns
-/// <c>null</c>.</para>
+/// <para>A frame that states no place, no scale or a wrong one is asked of its stars alone where it lies (<see cref="StarPatternFinder"/>), over the whole sky or as far
+/// round the hint as the caller allows, and solved from there.</para>
 /// </summary>
 internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) : IPlateSolver
 {
@@ -299,6 +298,9 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
     /// </summary>
     internal ScaleLadder.Found? LastScaleLadder { get; private set; }
 
+    /// <summary>Test seam: what the frame's stars alone said of its place on the most recent solve, or null when they were not asked or did not say.</summary>
+    internal StarPatternFinder.Found? LastStarPattern { get; private set; }
+
     /// <summary>
     /// The scale prior a solve falls back on when the quad recovery gave none: the ratio this light path solved at
     /// before, or null when nothing is remembered or the frame's scale came from the stars. The remembered ratio is
@@ -332,7 +334,15 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         Hint,
         QuadSeed,
         PositionalSearch,
+
+        /// <summary>The frame's stars alone said where it lies (<see cref="StarPatternFinder"/>).</summary>
+        StarPatterns,
     }
+
+    /// <summary>
+    /// How far round the hint the frame is looked for by its stars before the whole sky is, in degrees: farther than the wrong hints that are known (#2923), and still a hundredth of the sky.
+    /// </summary>
+    internal const double StarPatternsNearTheHintDeg = 12.0;
 
     /// <param name="RawPairs">Quad pairs whose five ratios agree inside the scale window.</param>
     /// <param name="Inliers">Of those, the RANSAC affine consensus; 0 where none formed.</param>
@@ -473,11 +483,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         // Fall back to the file's own WCS (approximate RA/Dec from headers) when no explicit search origin
         searchOrigin ??= fileWcs;
 
-        if (searchOrigin is null)
-        {
-            return Task.FromResult(new PlateSolveResult(null, sw.Elapsed));
-        }
-
         return SolveImageAsync(image, imageDim, range, searchOrigin, searchRadius, cancellationToken);
     }
 
@@ -535,13 +540,14 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             LastQuadSeed = null;
             LastOriginSource = OriginSource.Hint;
             LastScaleLadder = null;
+            LastStarPattern = null;
         }
 
         var empty = new SolveAttempt(null, 0, 0, 0, 0, 0);
 
         if (searchOrigin is not { } origin)
         {
-            return Result(empty);
+            return await SolveWhereTheStarsSayAsync(imageDim ?? image.GetImageDim(), hint: null, detected: null) ?? Result(empty);
         }
 
         // Self-init the celestial-object DB so any caller works regardless of whether
@@ -569,6 +575,10 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         if ((imageDim ?? image.GetImageDim(searchOrigin)) is { } stated)
         {
             dim = stated;
+        }
+        else if (await SolveWhereTheStarsSayAsync(stated: null, origin, detected: null) is { } solved)
+        {
+            return solved;
         }
         else if (await TryFindScaleFromStarsAsync(image, origin, dtYr, cancellationToken) is { } fromStars)
         {
@@ -1007,6 +1017,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             _hints.Store(image.ImageMeta, (float)(dim.PixelScale / accepted.PixelScaleArcsec), winner.IsStd);
         }
 
+        if (winner.Wcs is null && await SolveWhereTheStarsSayAsync(dim, origin, detectedStars) is { } elsewhere)
+        {
+            return elsewhere;
+        }
+
         // Last resort: the hint may simply not be where the frame is. The seed's anchor pool is the
         // brightest catalog stars that project INSIDE THE FRAME from the origin, so the pool's
         // footprint is the origin's own frame -- and a hint wrong by a large fraction of a frame
@@ -1036,6 +1051,55 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         }
 
         return Result(winner);
+
+        // The solve from where the frame's stars say that it lies and at the scale they say; null where they say nothing, or where this is that solve already.
+        async Task<PlateSolveResult?> SolveWhereTheStarsSayAsync(ImageDim? stated, WCS? hint, StarList? detected)
+        {
+            if (!allowPositionalSearch || await TryFindByStarPatternsAsync(image, detected, stated, hint, searchRadius, cancellationToken) is not { } found)
+            {
+                return null;
+            }
+
+            LastOriginSource = OriginSource.StarPatterns;
+            var fromThere = await SolveFromOriginAsync(image, new ImageDim(found.ScaleArcsec, image.Width, image.Height), range, new WCS(found.RaHours, found.DecDeg), searchRadius: null,
+                allowPositionalSearch: false, scaleFromStars: true, cancellationToken);
+            return fromThere.Solution is null ? null : fromThere;
+        }
+    }
+
+    /// <summary>
+    /// Where the frame lies and at what scale, asked of its stars alone (<see cref="StarPatternFinder"/>), or null where they do not say: near the hint first, and over the whole sky unless the caller
+    /// gave a radius, which says that the truth is within it. It answers what a solve starts from, never a solution.
+    /// </summary>
+    private async Task<StarPatternFinder.Found?> TryFindByStarPatternsAsync(
+        Image image, StarList? detected, ImageDim? stated, WCS? hint, double? searchRadiusDeg, CancellationToken cancellationToken)
+    {
+        var stageSw = Stopwatch.StartNew();
+        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: cancellationToken);
+        // On the whole frame where nothing says how it is sampled; a solve that then does not bin reads this same detection back from the image's cache.
+        var stars = new List<ImagedStar>(detected ?? await DetectStarsAsync(image, cancellationToken));
+        _detectedStars = stars.Count;
+        stars.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
+        var points = new Vector2[stars.Count];
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new Vector2(stars[i].XCentroid, stars[i].YCentroid);
+        }
+
+        (Vector3, float)? near = null;
+        if (hint is { } place)
+        {
+            var ((sinDec, cosDec), (sinRa, cosRa)) = (Math.SinCos(double.DegreesToRadians(place.CenterDec)), Math.SinCos(place.CenterRA * (Math.PI / 12.0)));
+            near = (new Vector3((float)(cosDec * cosRa), (float)(cosDec * sinRa), (float)sinDec), (float)double.DegreesToRadians(Math.Min(180.0, searchRadiusDeg ?? StarPatternsNearTheHintDeg)));
+        }
+
+        var found = StarPatternFinder.TryFind(points, image.Width, image.Height, db, stated?.PixelScale, near, nowhereElse: hint is not null && searchRadiusDeg is not null, _logger, cancellationToken);
+        LastStarPattern = found;
+        _logger.LogInformation("CatalogPlateSolver: {Reason}; its {Stars} stars {Outcome} after {Ms:F0} ms",
+            (hint, stated) switch { (null, _) => "the frame states no place", (_, null) => "the frame states no scale", _ => "no solution where the frame says it lies" }, stars.Count,
+            found is { } f ? $"say {f.RaHours:F4}h {f.DecDeg:F3} deg at {f.ScaleArcsec:F3}\"/px ({f.Matched} of {f.Expected} more of the catalogue's stars there)" : "say nothing of where it lies",
+            stageSw.Elapsed.TotalMilliseconds);
+        return found;
     }
 
     /// <summary>
