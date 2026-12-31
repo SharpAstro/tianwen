@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 
 namespace TianWen.Lib.Imaging;
 
@@ -35,10 +36,17 @@ public static class ColourWhiteExtensions
 
         /// <summary>What a person reads.</summary>
         public string Words => white is ColourWhite.SunLikeStar ? "a star like the Sun" : "an average spiral galaxy";
+
+        /// <summary>What a control calls it, behind the words "White is".</summary>
+        public string Name => white is ColourWhite.SunLikeStar ? "Sun" : "Galaxy";
     }
 
     extension(ColourWhite)
     {
+        /// <summary>What a control calls each white, by the name a settings file holds.</summary>
+        public static ImmutableDictionary<string, string> Names
+            => Enum.GetValues<ColourWhite>().ToImmutableDictionary(static white => white.ToString(), static white => white.Name, StringComparer.Ordinal);
+
         /// <summary>
         /// The white <see cref="Card"/> states: the galaxy for an absent card, since every balance written before the card was
         /// measured against it.

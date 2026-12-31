@@ -189,12 +189,12 @@ namespace TianWen.UI.Abstractions
         {
             ReadOnlySpan<Layout.ButtonGroupOption<ColourWhite>> whites =
             [
-                new(ColourWhite.AverageSpiralGalaxy, "Galaxy")
+                new(ColourWhite.AverageSpiralGalaxy, ColourWhite.AverageSpiralGalaxy.Name)
                 {
                     Hit = new HitResult.ButtonHit("WhiteGalaxy"),
                     Tooltip = "White is the light of an average spiral galaxy, all its stars together. The usual choice.",
                 },
-                new(ColourWhite.SunLikeStar, "Sun")
+                new(ColourWhite.SunLikeStar, ColourWhite.SunLikeStar.Name)
                 {
                     Hit = new HitResult.ButtonHit("WhiteSun"),
                     Tooltip = "White is a star like the Sun. Behind a filter that passes emission lines only, equally strong lines then look about equally bright.",

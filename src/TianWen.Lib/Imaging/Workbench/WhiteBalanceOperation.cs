@@ -69,7 +69,7 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
                 + "own WB cards state, else one measured from its stars' known colours."),
             new OperationSetting("white", "What is taken to be white: the light of an average spiral galaxy, or a star like the Sun. Left out, it is "
                 + "the galaxy, and the Sun behind a filter that passes only emission lines. A balance the master states already is brought to it.")
-                { Label = "White is", Everyday = true },
+                { Label = "White is", Everyday = true, LeftOut = "By the filter", ValueNames = ColourWhite.Names },
             new OperationSetting("optional", "Where there is no balance to be had (an image that cannot be plate solved, too few stars the "
                 + "catalogue knows), leave the colours as they are and go on. Off, the step says why and stops.") { Label = OptionalLabel, Everyday = true },
         ])

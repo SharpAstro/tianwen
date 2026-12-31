@@ -168,7 +168,8 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             new OperationSetting("deconvResample", "The scale the frame is deconvolved at."),
             new OperationSetting("whiteBalance", "An SPCC white balance for the input as red, green, blue; it wins over one the input states."),
             new OperationSetting("white", "What the balance holds to be white: the light of an average spiral galaxy, or a star like the Sun. The "
-                + "input's own balance is brought to it. Left out, that one is taken as it is."),
+                + "input's own balance is brought to it. Left out, that one is taken as it is.")
+                { Label = "White is", LeftOut = "As measured", ValueNames = ColourWhite.Names },
         ])
     {
         Summary = "Runs the sharpening program on the image, one step after another: it takes out the background gradient, "

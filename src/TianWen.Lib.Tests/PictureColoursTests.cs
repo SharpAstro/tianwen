@@ -598,6 +598,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         var field = OperationSettingsForm.Describe(step).Single(static setting => setting.Name == "white");
         (field.Kind, field.Nullable, field.Everyday).ShouldBe((OperationSettingKind.Choice, true, true));
         field.Choices.ShouldBe([nameof(ColourWhite.AverageSpiralGalaxy), nameof(ColourWhite.SunLikeStar)]);
+        field.Choices.Prepend(string.Empty).Select(field.Shown).ShouldBe(["By the filter", "Galaxy", "Sun"], "the viewer's words");
 
         // A balance the master states is brought to the white asked for, and one a person gives is taken as it is.
         var meta = Osc(LineSelective) with { ColourCalibration = Stated };
