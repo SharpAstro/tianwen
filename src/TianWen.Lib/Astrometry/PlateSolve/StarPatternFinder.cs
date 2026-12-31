@@ -814,14 +814,14 @@ internal static class StarPatternFinder
                     continue;
                 }
                 // Where the run begins among the kept ones, which may be past their end; it may come round to their beginning.
-                var from = (((left - _left[band]) % round) + round) % round;
-                if (from + length > round)
+                var start = (((left - _left[band]) % round) + round) % round;
+                if (start + length > round)
                 {
-                    runs[count++] = (first, first + Math.Min(from + length - round, kept));
+                    runs[count++] = (first, first + Math.Min(start + length - round, kept));
                 }
-                if (from < kept)
+                if (start < kept)
                 {
-                    runs[count++] = (first + from, first + Math.Min(from + length, kept));
+                    runs[count++] = (first + start, first + Math.Min(start + length, kept));
                 }
             }
             return count;
