@@ -134,16 +134,18 @@ public class SharedContrastTests(ITestOutputHelper output)
     [Fact]
     public void FramesAreComparedByTheStarsTheyShareAlongAMosaic()
     {
-        // Three frames side by side, each sharing a third with the next: the last has no star of the first.
+        // Three frames side by side, each sharing a third with the next: the one at the far end has no star of the first, which shows the most, and it comes before the one between them.
         var sky = Field(900, wide: 700);
-        var frames = new[] { (From: 0f, Share: new Vector3(1f, 1f, 1f)), (From: 200f, Share: new Vector3(0.9f, 0.85f, 0.8f)), (From: 400f, Share: new Vector3(0.7f, 0.75f, 0.65f)) }
-            .Select(frame => (sky.Where(star => star.At.X >= frame.From && star.At.X < frame.From + 300f).Select(star => new StarLight(star.At - new Vector2(frame.From, 0f), star.Light * frame.Share)).ToImmutableArray(),
+        var frames = new[] { (From: 0f, Faintest: 0f, Share: new Vector3(1f, 1f, 1f)), (From: 400f, Faintest: 9000f, Share: new Vector3(0.7f, 0.75f, 0.65f)), (From: 200f, Faintest: 9000f, Share: new Vector3(0.9f, 0.85f, 0.8f)) }
+            .Select(frame => (sky.Where(star => star.At.X >= frame.From && star.At.X < frame.From + 300f && star.Light.Y >= frame.Faintest)
+                    .Select(star => new StarLight(star.At - new Vector2(frame.From, 0f), star.Light * frame.Share)).ToImmutableArray(),
                 LightPatches.InOnePiece(300, 300, Matrix3x2.CreateTranslation(frame.From, 0f)))).ToArray();
 
         var shares = SharedContrast.Starlight(frames);
 
-        ShouldBeAbout(shares[1].ShouldNotBeNull() / shares[0].ShouldNotBeNull(), new Vector3(0.9f, 0.85f, 0.8f), 1e-3f);
-        ShouldBeAbout(shares[2].ShouldNotBeNull() / shares[0].ShouldNotBeNull(), new Vector3(0.7f, 0.75f, 0.65f), 1e-3f);
+        shares[0].ShouldBe(Vector3.One, "the others are compared with the one that shows the most stars");
+        ShouldBeAbout(shares[1].ShouldNotBeNull(), new Vector3(0.7f, 0.75f, 0.65f), 1e-3f);
+        ShouldBeAbout(shares[2].ShouldNotBeNull(), new Vector3(0.9f, 0.85f, 0.8f), 1e-3f);
     }
 
     [Fact]
@@ -154,12 +156,26 @@ public class SharedContrastTests(ITestOutputHelper output)
         ImmutableArray<StarLight> few = [.. stars.Take(SharedContrast.LeastStars - 1)];
         ImmutableArray<StarLight> others = [.. Field(60, wide: 300, seed: 9)];
 
-        var shares = SharedContrast.Starlight([([], place), (stars, place), (few, place), (others, place), ([.. stars.Select(static star => star with { Light = star.Light * 0.5f })], place)]);
+        // Neither the first nor the last of them has what the others could be compared with.
+        var shares = SharedContrast.Starlight([([], place), (few, place), (stars, place), ([.. stars.Select(static star => star with { Light = star.Light * 0.5f })], place), (others, place)]);
 
         shares[0].ShouldBeNull("it shows no star");
-        shares[2].ShouldBeNull("eleven stars are too few");
-        shares[3].ShouldBeNull("its stars are others");
-        ShouldBeAbout(shares[4].ShouldNotBeNull() / shares[1].ShouldNotBeNull(), new Vector3(0.5f), 1e-4f);
+        shares[1].ShouldBeNull("eleven stars are too few");
+        shares[4].ShouldBeNull("its stars are others");
+        ShouldBeAbout(shares[3].ShouldNotBeNull() / shares[2].ShouldNotBeNull(), new Vector3(0.5f), 1e-4f);
+    }
+
+    /// <summary>Stars that contradict each other say nothing: a share that may be a tenth off is worse than the frame's sky.</summary>
+    [Fact]
+    public void AFrameWhoseStarsContradictEachOtherHasNoShare()
+    {
+        var random = new Random(5);
+        var stars = Field(40, wide: 300);
+        var place = LightPatches.InOnePiece(300, 300, Matrix3x2.Identity);
+        ImmutableArray<StarLight> Seen(float scatter) => [.. stars.Select(star => star with { Light = star.Light * (1f + (scatter * Gaussian(random))) })];
+
+        SharedContrast.Starlight([(stars, place), (Seen(0.6f), place)])[1].ShouldBeNull("forty stars that scatter by 60 % say it to a tenth");
+        ShouldBeAbout(SharedContrast.Starlight([(stars, place), (Seen(0.05f), place)])[1].ShouldNotBeNull(), Vector3.One, 0.03f);
     }
 
     /// <summary>A variable star, a neighbour that seeing brings in and a cosmic ray are a few of many: the share stays what the rest say.</summary>
