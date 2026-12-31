@@ -81,6 +81,18 @@ public class RenditionFileNameTests
     }
 
     [Fact]
+    public void AChosenWhiteIsNamedWhileTheBalanceIsShown()
+    {
+        var state = new ViewerState { CalibrationWhite = ColourWhite.SunLikeStar };
+
+        RenditionFileName.Suffix(state, StretchMode.Linked, enhanced: false, starSplitShown: false).ShouldBe("_linked_sun");
+
+        state.ColorCalibrationEnabled = false;
+        RenditionFileName.Suffix(state, StretchMode.Linked, enhanced: false, starSplitShown: false)
+            .ShouldBe("_linked_nocal", "a balance that is not shown holds nothing to be white");
+    }
+
+    [Fact]
     public void AManualWhiteBalanceNamesAllThreeGains()
     {
         var state = new ViewerState { ManualWhiteBalance = (1.2f, 1f, 0.85f) };

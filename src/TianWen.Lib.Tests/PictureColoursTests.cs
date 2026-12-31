@@ -289,7 +289,87 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         MathF.Abs(palette.G - separate.G).ShouldBeGreaterThan(0.01f, "premise: the palette changes this colour");
     }
 
+    /// <summary>A place one colour is missing from has nothing to mix it with, so the other two stay as they are.</summary>
+    [Fact]
+    public void APixelThatOneColourIsMissingFromIsNotMixed()
+    {
+        var (red, green, blue) = (new float[2, 2], new float[2, 2], new float[2, 2]);
+        for (var y = 0; y < 2; y++)
+        {
+            for (var x = 0; x < 2; x++)
+            {
+                (red[y, x], green[y, x], blue[y, x]) = (0.8f, 0.5f, 0.2f);
+            }
+        }
+        red[0, 0] = float.NaN;
+
+        var mixed = new Image([red, green, blue], BitDepth.Float32, 1f, 0f, 0f, Osc(LineSelective)).WithForaxxPalette();
+
+        mixed[0, 0, 0].ShouldBe(float.NaN);
+        (mixed[1, 0, 0], mixed[2, 0, 0]).ShouldBe((0.5f, 0.2f));
+        mixed[2, 0, 1].ShouldBe(0.4f, 1e-6f, "its neighbour is mixed: the oxygen is two parts green and one part blue");
+    }
+
+    /// <summary>The picture Explorer shows of a master is drawn in the colours the master asks for, like every other.</summary>
+    [Fact]
+    public async Task AThumbnailIsDrawnInTheColoursItsMasterStates()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var separate = await ThumbnailAsync(PictureColours.Auto);
+        var palette = await ThumbnailAsync(PictureColours.Foraxx);
+
+        var (r, g, b) = separate;
+        Image.Foraxx(ref r, ref g, ref b);
+        output.WriteLine($"each by itself {separate}, palette {palette}");
+        palette.R.ShouldBe(r, 0.02f);
+        palette.G.ShouldBe(g, 0.02f);
+        palette.B.ShouldBe(b, 0.02f);
+        MathF.Abs(palette.G - separate.G).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour");
+
+        async Task<(float R, float G, float B)> ThumbnailAsync(PictureColours colours)
+        {
+            var drawn = await ThumbnailRenderer.RenderAsync(Nebula(Osc(LineSelective) with { Colours = colours }), 256, ct);
+            drawn.Width.ShouldBe(Size, "premise: it is drawn pixel for pixel");
+            double red = 0, green = 0, blue = 0;
+            const int from = (Size / 2) - 8, side = 16;
+            for (var y = from; y < from + side; y++)
+            {
+                for (var x = from; x < from + side; x++)
+                {
+                    var at = ((y * drawn.Width) + x) * 4;
+                    red += drawn.Rgba[at] / 255.0;
+                    green += drawn.Rgba[at + 1] / 255.0;
+                    blue += drawn.Rgba[at + 2] / 255.0;
+                }
+            }
+            return ((float)(red / (side * side)), (float)(green / (side * side)), (float)(blue / (side * side)));
+        }
+    }
+
     // ---- What white is ----
+
+    // Stars whose colours the catalogue knows, seen through a camera and filter.
+    private static (Image Image, StarList Stars, ICelestialObjectDB Catalogue, WCS Wcs) Field(ImageMeta meta)
+    {
+        var (field, stars, catalogue, wcs, _) = SaturationSidecarTests.BuildField(smear: false);
+        return (new Image([field.GetChannelArray(0), field.GetChannelArray(1), field.GetChannelArray(2)], BitDepth.Float32, field.MaxValue, field.MinValue, 0f, meta), stars, catalogue, wcs);
+    }
+
+    /// <summary>A file that says what its balance holds to be white is measured against that again, not against what its filter would take.</summary>
+    [Theory]
+    [InlineData(Broadband, ColourWhite.SunLikeStar)]
+    [InlineData(LineSelective, ColourWhite.AverageSpiralGalaxy)]
+    public async Task ABalanceMeasuredAgainKeepsTheWhiteItsFileStates(string filter, ColourWhite stated)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await FilterCurveDatabase.LoadAsync(ct);
+        var (image, _, catalogue, wcs) = Field(Osc(filter) with { ColourCalibration = Stated with { White = stated } });
+
+        var again = (await Renderer(catalogue: catalogue).SolveWhiteBalanceAsync(image, wcs, image.ImageMeta, ct)).ToApply.ShouldNotBeNull("premise: the field's balance can be measured");
+
+        again.R.ShouldNotBe(Stated.R, "premise: it was measured, not read off the file");
+        again.White.ShouldBe(stated);
+    }
 
     [Theory(Timeout = 300_000)]
     [InlineData(Broadband, ColourWhite.AverageSpiralGalaxy)]
@@ -298,8 +378,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         await FilterCurveDatabase.LoadAsync(ct);
-        var (field, _, catalogue, wcs, _) = SaturationSidecarTests.BuildField(smear: false);
-        var image = new Image([field.GetChannelArray(0), field.GetChannelArray(1), field.GetChannelArray(2)], BitDepth.Float32, field.MaxValue, field.MinValue, 0f, Osc(filter));
+        var (image, _, catalogue, wcs) = Field(Osc(filter));
         async Task<ColourCalibration> MeasuredAsync(ColourWhite? white)
             => (await Renderer(white: white, catalogue: catalogue).SolveWhiteBalanceAsync(image, wcs, image.ImageMeta, ct)).ToApply.ShouldNotBeNull("premise: the field's balance can be measured");
 
@@ -549,6 +628,23 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         plain.ComputeStretchUniforms(StretchMode.Auto, StretchParameters.Default).ShownMode.ShouldBe(StretchMode.Linked, "a balance measured from the stars is shown");
         foraxx.ComputeStretchUniforms(StretchMode.Auto, StretchParameters.Default).ShownMode.ShouldBe(StretchMode.Foraxx);
         foraxx.ComputeStretchUniforms(StretchMode.Unlinked, StretchParameters.Default).ShownMode.ShouldBe(StretchMode.Unlinked, "the menu's choice wins");
+    }
+
+    /// <summary>Where nobody chose a white, the viewer's own measurement takes the one that fits the filter, as the stacker's does.</summary>
+    [Theory]
+    [InlineData(Broadband, ColourWhite.AverageSpiralGalaxy)]
+    [InlineData(LineSelective, ColourWhite.SunLikeStar)]
+    public async Task TheViewerMeasuresAgainstTheWhiteThatFitsTheFilter(string filter, ColourWhite expected)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (image, stars, catalogue, wcs) = Field(Osc(filter));
+        var document = await AstroImageDocument.AdoptImageAsync(image, DebayerAlgorithm.None, wcs: wcs, filePath: "field.fits", cancellationToken: ct);
+        document.RecordStars(stars);
+
+        var (matched, said) = await document.ComputeSpccColorCalibrationAsync(catalogue, cancellationToken: ct);
+
+        matched.ShouldBeGreaterThan(0, said);
+        document.ColorCalibrationSummary.ShouldNotBeNull().White.ShouldBe(expected);
     }
 
     [Fact]

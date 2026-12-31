@@ -192,7 +192,7 @@ them, so it had to stand a B-V-matched star in for the galaxy.
 **The stars' own spectra count for more than that, and were wrong until 2026-12-31** (#3062). The table that
 says which spectrum a star of a given B-V gets held the M giants 0.16 to 0.32 too blue, so an orange giant
 got an M giant's spectrum. Measured on the star lists of 25 finished stacks of open nights through wide
-filters (28,845 stars, five cameras: L-Quad Enhance, IDAS LPS-D3, UV/IR cut, Semi-APO), old table against
+filters (28,845 stars, four cameras: L-Quad Enhance, IDAS LPS-D3, UV/IR cut, Semi-APO), old table against
 `StarsByColour`: the reddest stars ask for 1.34 against 0.99 times the red the others do, 91 against 95 % of
 the stars are kept, and one star scatters by 16.1 against 14.2 % in red and 16.4 against 14.5 % in blue. The
 balance's red moves by +3.7 % (-1.5 to +8.1) and its blue by -3.2 % (-5.8 to +1.6). **What is left is a slope
