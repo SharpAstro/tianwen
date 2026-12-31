@@ -214,7 +214,7 @@ extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync
 some of the hydrogen too, 13 and 9 % of what red sees through a 3 nm one, so a palette finds oxygen where there is none and its reds come out pale. `tianwen image
 separate-lines` takes that out of the linear picture; white stars and the sky stay as they are. It reads the shares off the camera's and the filter's curves, needs the
 colour balance measured from the stars, never takes more than the picture shows, and says what it took. `tianwen image normalize-lines` then lifts the weaker line of the
-stretched picture until it is as bright as hydrogen, before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
+stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
 That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*.
 
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange

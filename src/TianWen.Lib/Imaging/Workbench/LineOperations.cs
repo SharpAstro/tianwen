@@ -113,7 +113,7 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
                 { Label = "Hydrogen is" },
         ])
     {
-        Summary = "Makes oxygen (and sulphur) as bright as hydrogen in a stretched picture by a curve for each line. A look, not a measurement.",
+        Summary = "Makes oxygen (and sulphur) as bright as hydrogen in a stretched picture by a curve for each line, a weaker one lifted and a stronger one brought down. A look, not a measurement.",
     };
 
     /// <inheritdoc/>
@@ -131,6 +131,9 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
             "--strength", StepCommandLine.Number(settings.Strength), "--hydrogen", settings.Hydrogen.ToString().ToLowerInvariant()];
 
     /// <inheritdoc/>
+    protected override ValueTask ReadyAsync(CancellationToken cancellationToken) => FilterCurveDatabase.LoadAsync(cancellationToken);
+
+    /// <inheritdoc/>
     protected override bool TryApply(NormalizeLinesSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words)
     {
         if (unit.ChannelCount < 3)
@@ -143,6 +146,8 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
         words = string.Join(", ", lifts.Select(static lift => lift.Colour.ToString().ToLowerInvariant() + lift switch
         {
             { Lift: 1 } => " left as it is",
+            // Brighter than hydrogen, as oxygen is in many planetary nebulae: the same curve darkens it.
+            { Lift: < 1 } => FormattableString.Invariant($" brought down to {lift.Lift:F2} times at its sky (it was the brighter of the two)"),
             { Held: true } => FormattableString.Invariant($" lifted {lift.Lift:F1} times at its sky (no further, or its noise would be all there is to see)"),
             _ => FormattableString.Invariant($" lifted {lift.Lift:F1} times at its sky"),
         }));
@@ -155,7 +160,10 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
             ? "its green still holds what the camera saw of hydrogen: image separate-lines takes that out of the linear picture, before the stretch"
             : null;
 
-    // One colour picture of two lines: its green and its blue hold the same one.
+    // One colour picture of two lines: its green and its blue hold the same one. A filter named by its lines says so itself; a product's name says
+    // nothing, and there the curves do.
     private static bool PassesTwoLines(in ImageMeta meta)
-        => meta.LinesApart || ((meta.Filter.Bandpass & Bandpass.OIII) != 0 && (meta.Filter.Bandpass & (Bandpass.Ha | Bandpass.SII)) != 0);
+        => meta.LinesApart
+            || ((meta.Filter.Bandpass & Bandpass.OIII) != 0 && (meta.Filter.Bandpass & (Bandpass.Ha | Bandpass.SII)) != 0)
+            || LineLeak.PassesTwoLines(meta);
 }

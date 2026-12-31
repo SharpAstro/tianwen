@@ -60,25 +60,12 @@ public readonly record struct LineLeak(Bandpass RedLine, double InGreen, double 
             return (null, "nothing is known of how its camera sees colour");
         }
 
-        var name = meta.Filter.FilterNameForFits;
-        if (name is not { Length: > 0 } || name == meta.Filter.DisplayName || !FilterCurveDatabase.TryMatchFilter(name, out var filter))
+        if (!TryBehindTheFilter(meta, camera, out var behind, out var red, out var why))
         {
-            return (null, "it names no filter whose curve is known here, and the filter decides which lines a picture holds");
+            return (null, why);
         }
 
-        var least = Passes * filter.Throughputs.Max();
-        var red = filter.Interpolate(HydrogenAlpha) >= filter.Interpolate(Sulphur) ? HydrogenAlpha : Sulphur;
-        if (filter.Interpolate(red) < least || filter.Interpolate(Oxygen) < least)
-        {
-            return (null, $"its filter ({name}) does not pass both a red line and oxygen");
-        }
-
-        var (r, g, b) = (Behind(camera.R), Behind(camera.G), Behind(camera.B));
-        if (!FilterCurveDatabase.IsLineSelective(r, g, b))
-        {
-            return (null, $"its filter ({name}) lets more through than emission lines, and that light cannot be told from a line's");
-        }
-
+        var (r, g, b) = behind;
         if (meta.ColourCalibration is not { Source: ColourCalibrationSource.Spcc } balance)
         {
             return (null, "it states no white balance measured from its stars, which says how strongly its colours stand beside each other (image white-balance)");
@@ -97,14 +84,50 @@ public readonly record struct LineLeak(Bandpass RedLine, double InGreen, double 
         return leak is { InGreen: >= 0 and < 0.9, InBlue: >= 0 and < 0.9, OxygenInRed: >= 0 and < 0.9 }
             ? (leak, string.Empty)
             : (null, "its camera's colours do not tell the two lines apart");
-
-        FilterCurve Behind(FilterCurve colour) => FilterCurve.Combine(colour.Name, [colour, filter]);
-
         (double R, double G, double B) Sees(FilterCurve light)
             => (FilterCurve.IntegrateSedThroughput(light, r), FilterCurve.IntegrateSedThroughput(light, g), FilterCurve.IntegrateSedThroughput(light, b));
 
         (double R, double G, double B) At(double line)
             => (r.Interpolate(line) / ofWhite.R, g.Interpolate(line) / ofWhite.G, b.Interpolate(line) / ofWhite.B);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="meta"/> is of a colour camera behind a filter that passes both a red line and oxygen and no continuum, by the curves: a
+    /// product's name states no bandpass (<see cref="Filter.FromName"/>). The curves must be loaded (<see cref="FilterCurveDatabase.LoadAsync"/>).
+    /// </summary>
+    internal static bool PassesTwoLines(in ImageMeta meta)
+        => FilterCurveDatabase.TryGetColourCurves(meta, out var camera) && TryBehindTheFilter(meta, camera, out _, out _, out _);
+
+    // The camera's colours behind the picture's filter, where that passes two lines, with the line at the red end; else why not.
+    private static bool TryBehindTheFilter(in ImageMeta meta, (FilterCurve R, FilterCurve G, FilterCurve B) camera,
+        out (FilterCurve R, FilterCurve G, FilterCurve B) behind, out double red, out string why)
+    {
+        (behind, red, why) = (default, 0, string.Empty);
+        var name = meta.Filter.FilterNameForFits;
+        if (name is not { Length: > 0 } || name == meta.Filter.DisplayName || !FilterCurveDatabase.TryMatchFilter(name, out var filter))
+        {
+            why = "it names no filter whose curve is known here, and the filter decides which lines a picture holds";
+            return false;
+        }
+
+        var least = Passes * filter.Throughputs.Max();
+        red = filter.Interpolate(HydrogenAlpha) >= filter.Interpolate(Sulphur) ? HydrogenAlpha : Sulphur;
+        if (filter.Interpolate(red) < least || filter.Interpolate(Oxygen) < least)
+        {
+            why = $"its filter ({name}) does not pass both a red line and oxygen";
+            return false;
+        }
+
+        behind = (Behind(camera.R), Behind(camera.G), Behind(camera.B));
+        if (!FilterCurveDatabase.IsLineSelective(behind.R, behind.G, behind.B))
+        {
+            why = $"its filter ({name}) lets more through than emission lines, and that light cannot be told from a line's";
+            return false;
+        }
+
+        return true;
+
+        FilterCurve Behind(FilterCurve colour) => FilterCurve.Combine(colour.Name, [colour, filter]);
     }
 
     /// <summary>What a person calls the line at the red end.</summary>

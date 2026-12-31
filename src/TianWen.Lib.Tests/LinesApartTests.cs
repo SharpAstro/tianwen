@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CommunityToolkit.HighPerformance;
 using Shouldly;
@@ -277,7 +278,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
     }
 
     // A stretched picture: a grainy sky, a nebula of hydrogen, one of oxygen that lies half over it, white stars, and a white square.
-    private static Image Stretched(double oxygen, ImageMeta meta, int stars = 0)
+    private static Image Stretched(double oxygen, ImageMeta meta, int stars = 0, double? inBlue = null)
     {
         var rng = new Random(9);
         var starlight = new double[Size, Size];
@@ -304,7 +305,8 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
             }
 
             var (h, o, s) = (0.45 * Glow(x, y, 300, 300, 130), oxygen * Glow(x, y, 420, 380, 130), starlight[y, x]);
-            return (Math.Min(h + s + Grain(), 0.8), Math.Min(o + s + Grain(), 0.8), Math.Min(o + s + Grain(), 0.8));
+            var b = inBlue is { } blue ? blue * Glow(x, y, 420, 380, 130) : o;
+            return (Math.Min(h + s + Grain(), 0.8), Math.Min(o + s + Grain(), 0.8), Math.Min(b + s + Grain(), 0.8));
         }, meta, sky: 0.2f);
 
         double Grain() => 0.02 * Math.Sqrt(-2 * Math.Log(1 - rng.NextDouble())) * Math.Cos(2 * Math.PI * rng.NextDouble());
@@ -431,6 +433,37 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         _ = picture.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts);
 
         lifts.ShouldAllBe(static lift => lift.Held && Math.Abs(lift.Lift - Image.MostLift) < 1e-9);
+    }
+
+    /// <summary>
+    /// Behind a filter for two lines green and blue hold one oxygen and get one curve, also where the file has no <c>LINESEP</c> and the filter is a
+    /// product's name, which states no bandpass. Behind anything else each gets a curve of its own.
+    /// </summary>
+    [Theory]
+    [InlineData(TwoLines, true)]
+    [InlineData("Optolong L-Quad Enhance", false)]
+    [InlineData("", false)]
+    public async Task GreenAndBlueGetOneCurveBehindAFilterForTwoLines(string filter, bool oneCurve)
+    {
+        var picture = Stretched(oxygen: 0.3, Osc(s_balance, filter), inBlue: 0.15);
+
+        var (_, _, said) = await RunAsync(new NormalizeLinesOperation(), new NormalizeLinesSettings(), Write(picture));
+
+        var lifts = said.Select(static line => Regex.Match(line, @"green lifted ([\d.]+) times.*blue lifted ([\d.]+) times")).Single(static match => match.Success);
+        (lifts.Groups[1].Value == lifts.Groups[2].Value).ShouldBe(oneCurve, lifts.Value);
+    }
+
+    [Fact]
+    public async Task ALineBrighterThanHydrogenIsBroughtDownAndSaidSo()
+    {
+        var picture = Stretched(oxygen: 0.6, Osc(s_balance));
+
+        var level = picture.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts);
+        var (_, _, said) = await RunAsync(new NormalizeLinesOperation(), new NormalizeLinesSettings(), Write(picture));
+
+        lifts.ShouldAllBe(static lift => lift.Lift < 1 && !lift.Held);
+        Mean(level, 1, 420, 380).ShouldBeLessThan(Mean(picture, 1, 420, 380) - 0.05);
+        said.ShouldContain(static line => line.Contains("green brought down to 0.") && line.Contains("blue brought down to 0."));
     }
 
     [Fact]
