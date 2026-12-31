@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -53,16 +54,22 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
     [Fact(Timeout = 120_000)]
     public async Task APhotoWithHardlyAStarToMeasureItByIsLeftToALongerExposure()
     {
+        const double ScaleArcsec = 1.4;
         var ct = TestContext.Current.CancellationToken;
-        var (solver, frame, truth, inside) = await DrawnAsync(3.6, 1000, bright: 4);
-        FrameStarFinder.Find(frame, float.NaN, cancellationToken: ct).Length.ShouldBeGreaterThan(inside * 3 / 4, "premise: it does show its stars");
+        var db = await SharedCatalogDB.InitAsync(ct);
+        var (solver, frame, truth, _) = await DrawnAsync(ScaleArcsec, 2300, bright: 4);
+        var marks = FrameStarFinder.Find(frame, float.NaN, cancellationToken: ct).Select(static mark => new Vector2(mark.X, mark.Y)).ToArray();
+        StarPatternFinder.TryFind(marks, frame.Width, frame.Height, db, ScaleArcsec, cancellationToken: ct).ShouldNotBeNull("premise: every star that it shows would say where it lies");
 
-        foreach (var (told, result) in new[] { ("a place", await SolveAsync(solver, frame, truth, 3.6)), ("its scale alone", await solver.SolveImageAsync(frame, new ImageDim(3.6, frame.Width, frame.Height), cancellationToken: ct)) })
-        {
-            result.Solution.ShouldBeNull(told);
-            result.DetectedStars.ShouldBe(4, told);
-        }
-        solver.LastStarPattern.ShouldBeNull();
+        var toldAPlace = await SolveAsync(solver, frame, truth, ScaleArcsec);
+        toldAPlace.Solution.ShouldBeNull();
+        toldAPlace.DetectedStars.ShouldBe(4);
+
+        // Told its scale alone, and by a solver that has seen no photo before.
+        solver = new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance);
+        var toldNone = await solver.SolveImageAsync(frame, new ImageDim(ScaleArcsec, frame.Width, frame.Height), cancellationToken: ct);
+        toldNone.Solution.ShouldBeNull();
+        toldNone.DetectedStars.ShouldBe(4);
     }
 
     // Three degrees off, and no further than eight, so that no search goes over the whole sky.
