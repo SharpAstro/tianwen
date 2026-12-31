@@ -49,7 +49,9 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
     // A level sky with a little noise, and in the middle a patch of nebula that is brighter by a known amount in each colour. Red is the
     // noisiest colour, as it is behind a camera's red filter.
-    private static Image Nebula(ImageMeta meta, float red = 0.05f, float green = 0.02f, float blue = 0.02f, float[]? sky = null, float[]? grain = null)
+    // Of a frame this small the scan for the sky (Image.FindBackgroundRegion) looks at one square, which "darker" takes light from.
+    private static Image Nebula(ImageMeta meta, float red = 0.05f, float green = 0.02f, float blue = 0.02f, float[]? sky = null, float[]? grain = null,
+        float[]? darker = null)
     {
         sky ??= [0.030f, 0.024f, 0.022f];
         grain ??= [0.0016f, 0.0008f, 0.0010f];
@@ -65,7 +67,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
                     var inside = x is >= Edge and < Size - Edge && y is >= Edge and < Size - Edge;
                     // Steps of a fixed pattern, so the noise is the same in every run and its spread is known.
                     var noise = grain[c] * ((((x * 7) + (y * 13) + (c * 5)) % 11) - 5) / 5f;
-                    plane[y, x] = sky[c] + noise + (inside && Bright(x, y) ? light[c] : 0f);
+                    plane[y, x] = sky[c] + noise + (inside && Bright(x, y) ? light[c] : 0f) - (x < Edge + 12 && y < Edge + 12 ? darker?[c] ?? 0f : 0f);
                 }
             }
 
@@ -152,27 +154,41 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// Five of 139 enhanced masters through this filter once lost their red under one shared stretch: the enhance had shrunk the noise, and a
-    /// black point sized by what was left stood over red's sky. That is why a line filter's balance was not shown at all until 2026-12-31. The
-    /// sky and grain here are those of the eta Carinae master of 2026-02-20 after its enhance, in 65535ths.
+    /// Five of 139 enhanced masters through this filter once came out teal under one shared stretch, which is why a line filter's balance was
+    /// not shown at all until 2026-12-31. An enhance leaves a fraction of the noise, and the skies are levelled at one dark place that is
+    /// never quite like the rest: a black point as close as what is left of the noise stands over the colour that place was richest in. It is
+    /// sized by the noise the data had (<see cref="ImageMeta.NoiseReduction"/>). The sky and the grain are those of the eta Carinae master of
+    /// 2026-02-20 after its enhance, in 65535ths.
     /// </summary>
     [Fact]
     public async Task TheSkyOfAnEnhancedMasterThroughALineFilterKeepsItsRed()
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
-        const float Step = 1f / 65535f;
-        var enhanced = Nebula(Osc(LineSelective), 40f * Step, 16f * Step, 9f * Step, sky: [5.08f * Step, 11.42f * Step, 6.53f * Step], grain: [1.04f * Step, 0.66f * Step, 0.40f * Step]);
+        var enhanced = Enhanced(noiseReduction: 3);
 
-        var measured = await RenderAsync(Renderer(PictureColours.Measured), enhanced, (1.136f, 1f, 1.860f));
+        var (measured, sky, nebula) = await DrawnAsync(enhanced);
+        var (_, blind, _) = await DrawnAsync(Enhanced(noiseReduction: null));
 
+        output.WriteLine($"sky {sky}, nebula {nebula}; with a black point sized by what is left of the noise the sky is {blind}");
         measured.Uniforms.Mode.ShouldBe(StretchMode.Linked, "premise: one stretch for all three");
-        var sky = ShownAt(enhanced, measured.Uniforms, 4);
-        var nebula = Shown(enhanced, measured.Uniforms);
-        output.WriteLine($"sky {sky}, nebula {nebula}");
+        blind.R.ShouldBe(0f, 1e-4f, "premise: this is a master that lost its red");
         sky.R.ShouldBeGreaterThan(0.05f, "red has a sky");
-        sky.R.ShouldBe(sky.G, 0.03f, "and it is as bright as green's");
-        sky.B.ShouldBe(sky.G, 0.03f);
-        nebula.R.ShouldBeGreaterThan(nebula.G + 0.03f, "while the nebula is red");
+        nebula.R.ShouldBeGreaterThan(nebula.G + 0.03f, "and the nebula is red");
+
+        async Task<(PreviewRender Render, (float R, float G, float B) Sky, (float R, float G, float B) Nebula)> DrawnAsync(Image image)
+        {
+            var render = await RenderAsync(Renderer(PictureColours.Measured), image, (1.136f, 1f, 1.860f));
+            return (render, ShownAt(image, render.Uniforms, Size - 20), Shown(image, render.Uniforms));
+        }
+
+        static Image Enhanced(double? noiseReduction)
+        {
+            const float Step = 1f / 65535f;
+            return Nebula(Osc(LineSelective) with { NoiseReduction = noiseReduction }, 40f * Step, 16f * Step, 9f * Step,
+                sky: [5.08f * Step, 11.42f * Step, 6.53f * Step], grain: [1.04f * Step, 0.66f * Step, 0.40f * Step],
+                // Where the skies are levelled green and blue lie a little lower than elsewhere.
+                darker: [0f, 4f * Step, 3f * Step]);
+        }
     }
 
     [Fact]
