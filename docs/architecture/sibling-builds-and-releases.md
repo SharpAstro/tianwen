@@ -179,6 +179,50 @@ Four things specific to this repo:
   result checks). A pull_request run and a `workflow_dispatch` release always test. **A new job that
   needs the test jobs owes the same condition**, or a skip on main skips it too.
 
+## What processor an x64 program asks for (2026-12-31)
+
+**SSE4.2, no less and no more.** `src/Directory.Build.targets` gives every project that sets `PublishAot` the set `x86-64-v2`
+(`IlcInstructionSet`) where it is published for an `-x64` runtime, so the programs that travel beside another one get it as well. On a
+processor without it such a program ends at its start and says "The required instruction sets are not supported by the current CPU".
+CI reads out of each publish that the compiler was given that set (`packaging/check-instruction-set.sh`), because a program made for any
+x64 processor works just as well and is only slower.
+
+**Who has it:** every computer that Windows 11 runs on. Microsoft makes the same set the least that .NET 11 itself asks for on x64, and says of it: "This
+guarantee is required by Windows 11 and by all x86/x64 CPUs officially supported on Windows 10. It includes all chips still officially
+supported by Intel/AMD, with the last older chips having gone out of support around 2013."
+([.NET 11, minimum hardware requirements](https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/11/minimum-hardware-requirements)).
+The small computers people put beside a telescope have it too: the Celerons N4000, N4020, J4125 and N5105 and the N100.
+
+**Why.** Told nothing, the ahead-of-time compiler makes a program for any x64 processor there ever was. Rounding a number down or off is then a call
+of a function (3.1 ns a value instead of 0.2), and the stacker does that for every pixel of every photo. The three kinds of program
+of one commit on an i7-10700, with 4 threads and no graphics card, in seconds of processor time:
+
+| | any x64 | SSE4.2 | AVX2 |
+|---|---|---|---|
+| `stack`, 80 photos of 9 megapixels, drizzled | 637 | 503 | 501 |
+| `stack`, 24 photos, demosaiced, aligned, outliers rejected | 447 | 423 | 390 |
+| `planetary stack`, 800 frames of 480 x 480, two runs | 259, 261 | 268, 242 | 265, 238 |
+| `solve`, two runs | 3.7, 3.5 | 2.3, 2.2 | 2.3, 2.2 |
+| `image stats` (finds and measures the stars), two runs | 2.3, 2.0 | 0.8, 0.8 | 0.8, 0.9 |
+| `image render`, two runs | 8.9, 8.4 | 6.9, 6.7 | 6.5, 7.5 |
+| `image debayer --algorithm AHD`, three runs | 11.0, 10.4, 11.0 | 10.5, 10.9, 10.7 | 9.3, 9.1, 9.2 |
+| `image debayer --algorithm VNG`, three runs | 0.9, 0.8, 0.8 | 0.8, 0.6, 0.7 | 0.6, 0.7, 0.5 |
+| `image debayer --algorithm MHC`, three runs | 0.6, 0.5, 0.6 | 0.4, 0.4, 0.4 | 0.6, 0.4, 0.4 |
+| `image flatten --backend Classical`, two runs | 2.5, 2.6 | 3.2, 2.4 | 2.7, 2.4 |
+
+(The SSE4.2 program was also compiled with `OptimizationPreference=Speed`, which by itself brought nothing: 648 seconds for the first line.)
+The stacks, the planet, the demosaiced photos and the flattened one were compared: with SSE4.2 every one is the same to the bit as before. With AVX2 the last digits of
+both stacks differ.
+
+**Why there is no second download for AVX2.** It is on top only where the AHD demosaic runs, by a seventh. That demosaic asks for fused multiply-adds, which
+are one instruction with AVX2 and a function call each without it, whatever else the processor has (14 ns instead of 0.3); written without them it does not
+need AVX2 for that. None of the Celerons above has AVX2, only the N100 has. Our loops over `Vector<T>` take eight values at once instead of four
+as soon as a program is made for AVX2, without a second line of code, so a second download would cost one property (`x86-64-v3`) and two more
+legs of `publish-apps`. Time the three kinds again when more of the stacker goes by such loops, and add it when it pays.
+
+**A build is no measure of a released program.** What `dotnet build` makes is compiled while it runs, for all that the processor at hand can do: the first line of the
+table takes such a build 493 seconds, and the program published for any x64 processor 637. So what a release costs is timed on a published program.
+
 ## The sibling table (moved verbatim from CLAUDE.md, 2026-09-12)
 
 TianWen depends on in-house libraries published to nuget.org under the **SharpAstro** org. Their

@@ -1286,8 +1286,10 @@ formed as they are with one frame at a time, to the bit. What it rests on:
   are kept from the first pass, so the second one only loads its frames.
 
 **A light is asked about itself once** (2026-12-31). What part of its dark's warmth it has (`DarkWarmth.ReadOn`) and how far its greens stand apart (`GreenBalance.StepOf`) is read off
-some 300,000 of its photosites, and with a dark that has warm ones that was three quarters of calibrating. It says the same every time, so what it says when it is measured (`LightSays`) goes with
-it into both passes. It counts only for the very masters it was asked about (`LightSays.HoldsFor`), and a plate without stars is another picture and is asked itself.
+some 300,000 of its photosites, and with a dark that has warm ones that was three quarters of calibrating. It says the same every time, so in the streaming drizzle what it says when it is measured
+(`LightSays`) goes with it into both passes. It counts only for the very masters it was asked about (`LightSays.HoldsFor`), and a plate without stars is another picture and is asked itself.
+The other readers do not hand it on: both tiled strategies (`TilePipelinedStrategy`, `TilePipelinedDrizzleStrategy`, through `RawLightDecoder`) ask a light at every decode, frame-cache misses of the
+second pass included, and so does the second reading of a light whose colours the demosaic still owes. Their pixels are the same; only the time differs.
 
 **The masters go over it a row at a time** (`Calibrator.Swept`): bias, dark, flat, and the next row. A step at a time, a picture of 36 MB came from memory for each of them, and it went into another one
 with the first. Now it stays in its own planes. Every value is what the steps one by one make of it (`PooledFramesTests.InOneWayThroughALightIsWhatTheStepsMakeOfIt`). One core of a laptop (Snapdragon X)
@@ -1300,6 +1302,10 @@ calibrates 9 megapixels in 14 ms the second time where it took 51, all twelve in
   spread is the last. And how far the values spread is asked about the plane itself, not about their own middle, which is one median a step. On two real frames and a drawn one the skies lie 0.0004
   to 0.0015 of the frame's noise from where a hundred steps lead, nearer than the five steps came (0.0008 to 0.0028), and on the drawn one as far from its true sky as before, 0.073. The noise of
   290 photosites alone moves a sky by 0.06 (`RobustPlaneTests.AFewStepsEndWhereManyDo`).
+- **A block in doubt is fitted again as before.** Under a bright, sharp-edged object that covers about half of a block the fit has two places to rest, and the quick start found the one on the
+  object far more often than five plain steps do. There the spread about the plane is more than 1.6 times, or less than 1/1.6 of, what the difference from one photosite to the next says the noise
+  is. Such a block starts from the median of all its values and takes five plain steps (`RobustPlaneTests.ABlockHalfUnderAnObjectFindsTheSkyAsOftenAsThePlainStepsDo`). The distances and the time
+  given here were measured before this rule, which also costs one median of some 85 differences a block; neither was measured again.
 - **They are made eight photosites at a time, in single precision** (`RobustPlane`, `PlaneSamples`). Each step fits what the plane before it leaves of the values, so what one step rounds off the next
   one finds.
 - **Each sum is eight partial sums**, a photosite going to the one of its number modulo eight, added up in one order whatever a processor's vectors hold. So a sky is the same on every computer
