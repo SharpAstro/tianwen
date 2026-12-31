@@ -162,6 +162,8 @@ photos of 5.8 megapixels, and more for larger ones.
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
+time for 8 photos and a twelfth for 60. It leaves out the same values as before.
 
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
 processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8

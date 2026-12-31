@@ -40,7 +40,7 @@ internal sealed record SkyReading(float[][] Level, float[][] Noise)
 internal sealed class SkyClip
 {
     /// <summary>Fewer frames than this are not clipped, in a stack (<see cref="StackingPipeline.BuildRejector"/>) or in a block of it.</summary>
-    private const int LeastFrames = 5;
+    internal const int LeastFrames = 5;
 
     /// <summary>How often the line is drawn again through the frames that are left, as the clip does.</summary>
     private const int Rounds = 5;
@@ -95,6 +95,9 @@ internal sealed class SkyClip
 
     /// <summary>Whether <paramref name="frame"/> is left out at pixel (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public bool LeavesOut(int frame, int channel, int x, int y) => _leftOut[channel][_grid.BlockOf(x, y), frame];
+
+    /// <summary>Whether any frame is left out at pixel (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public bool LeavesOut(int channel, int x, int y) => _leftOut[channel].RowWords(_grid.BlockOf(x, y)).ContainsAnyExcept(0UL);
 
     /// <summary>
     /// Makes the samples NaN of the frames that are left out at (<paramref name="x"/>, <paramref name="y"/>), in the column of a pixel there. Where they

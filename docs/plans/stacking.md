@@ -339,7 +339,8 @@ test (Rosner, 1983), **written from the paper and not ported from another progra
 before it becomes what `BuildRejector` picks anywhere. The comet layer is the case to measure first: there a
 pixel can hold a star in several frames, which is the several-outliers case the test is built for
 ([comet-integration.md](comet-integration.md), "Rejection: the comet layer and the star layer want opposite
-thresholds").
+thresholds"). **The winsorized clip is none** (#3055, 2026-12-31): from 1.35 sigmas on it keeps exactly what the plain
+sigma clip keeps, because its sigma is a median deviation and does not feel where the outermost values are pulled to.
 
 ### I. Tile-pipelined integrator (`TianWen.Lib.Imaging.Stacking`)
 
@@ -940,6 +941,10 @@ producing a 3179×3159 canvas, 242 matched + 2 skipped, SigmaClipRejector, Float
 
 **Rejection-only ceiling** for SoL: 2.68 µs × 27M pixel-columns ÷ 12 cores ≈ **6 s wall ≈ 1.8% of 334 s**.
 Even a perfect 2× SIMD speedup is ≤ 3 s on a 5.5-min run. **Do not write the SIMD rejector kernel.**
+
+(Written after all on 2026-12-31, `ColumnLanes`. This verdict counted the rejector's own call and not what stands around it: with the filling of a column, its mean and its standard error a
+column cost seven to fourteen times what it does now. And since a demosaic takes 27 ms and not 547, that was a quarter of such a stack: 7 of 30.6 s for 24 photos.
+`stacking-render-pipeline.md`, "Outliers are looked for in many columns of the stack at once".)
 
 **Real targets, in order:**
 1. **Debayer**: 133 s on 243 frames = 547 ms/frame. AHD is already vectorised

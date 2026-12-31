@@ -1081,8 +1081,30 @@ percent off a star only two photosites wide, with no cast at all, and #2053 owns
 of the bound back to 3 percent.
 
 **The demosaic and the warp of a photo take a thirteenth and a quarter of the time** (2026-12-31; `image-pipeline.md`, "The AHD demosaic in tiles, and the Lanczos-3 warp
-many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk. What is
-left there is mostly the outliers' rejection, a column of the stack at a time, and the photos written to the disk between.
+many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk.
+
+**Outliers are looked for in many columns of the stack at once** (2026-12-31, `ColumnLanes`). Where nothing is drizzled, a pixel of the master is a column of as many values as there are photos: put on
+one level, clipped, averaged and asked for its standard error. The clip asks for a middle value in every round, and so does the error, and each sorted the column anew. Now as many columns as the
+processor has lanes, four or eight, are sorted together and once, by a list of comparisons that is the same whatever the values are (`SortingNetwork`), and the rest is read off the sorted column: a
+middle value is looked up, the distances from it are two sorted lists end to end, and what a clip by sigmas keeps is one stretch. Only a clip along a line (`LinearFitClipRejector`, under 30 photos)
+keeps a mark for each value. One thread of a laptop (Snapdragon X, four lanes), for one column, with the rejector that a stack of so many photos takes:
+
+| Photos | One by one | Together |
+|---|---|---|
+| 8 | 720 ns | 102 ns |
+| 24 | 887 ns | 64 ns |
+| 60 | 817 ns | 70 ns |
+
+The same 24 drawn photos stack in 25.6 s instead of 30.6, their rejection in 2 instead of 7. What is left there is mostly one photo after another being made ready.
+
+- **A column comes out as if it were alone**: the same values are left out, and mean, counts and error are the same to the bit (`ColumnLanesTests`, against the rejectors themselves).
+- **The mean is summed in double**, in which a column's values add up without rounding (they would have to lie some million times apart). So it is the same for four lanes, for eight and for one by
+  one, and for any order of the photos. In single precision it was not, and the last digit of a master moves.
+- **The two-pass strategy is the exception** (`ChunkedTwoPassStrategy`, which the selector can take for a stack that is not drizzled). It holds no column: it clips each photo against the mean and
+  spread of a first pass and adds what is kept in single precision, so neither of the two points above is true of it.
+- **A rejector that changes has to change in both places**, in its own class and in `ColumnLanes`. One that is not known there (`Plan.For`: percentiles, the lowest and highest values, any combiner but
+  the mean) still works, a column at a time.
+- The winsorized clip that 30 to 59 photos get is taken for the clip by sigmas, which is what it comes to at any limit from 1.35 sigma up (`WinsorizedSigmaClipRejector`, #3055).
 
 **Output contract is by data type -- do not regress it:** **Linear (canonical)** is FITS, full-frame
 `master_<slug>.fits` AND cropped `_autocrop.fits` (`--output-format exr` mirrors both; full-frame linear

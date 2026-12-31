@@ -218,6 +218,8 @@ public static class StreamingIntegrator
     private readonly struct StripeBuffer(float[] buffer, int stripeStart, int rowFloats, int width) : IColumnSamples
     {
         public float Sample(int frame, int row, int col) => buffer[(frame * rowFloats) + ((row - stripeStart) * width) + col];
+
+        public ReadOnlySpan<float> Row(int frame, int row) => buffer.AsSpan((frame * rowFloats) + ((row - stripeStart) * width), width);
     }
 
     private static void ValidateInput(IReadOnlyList<StagedAlignedFrame> frames)
