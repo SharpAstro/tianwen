@@ -387,9 +387,11 @@ internal static class CanvasGeometry
     /// <param name="transformToCanvas">Frame's source -> canvas affine.</param>
     /// <param name="srcW">Source frame width.</param>
     /// <param name="srcH">Source frame height.</param>
-    /// <param name="halo">Pixels to expand on each side for sampler safety
-    /// (bilinear: 1 px; AHD: 5 px; drizzle forward-project: 1 px is sufficient
-    /// since the drop covers a unit cell at most).</param>
+    /// <param name="halo">Pixels to expand on each side: as far as the kernel that
+    /// samples the rect reads. A bilinear warp: 1 px. A Lanczos-3 warp: 3 px (its
+    /// six taps run from floor(p) - 2 to floor(p) + 3). Drizzle forward-project:
+    /// 1 px, since the drop covers a unit cell at most. A demosaic into the rect
+    /// needs none of its own: it reads the source as far as it has to.</param>
     public static PixelRect ProjectCanvasRectToSourceRect(
         PixelRect canvasRect, Matrix3x2 transformToCanvas, int srcW, int srcH, int halo)
     {

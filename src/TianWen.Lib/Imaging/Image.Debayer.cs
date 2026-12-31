@@ -86,8 +86,8 @@ public partial class Image
     /// Debayers a sub-region of the source into pre-allocated full-canvas
     /// destination channels. Only the pixels inside <paramref name="sourceRect"/>
     /// are written, each as the whole frame's demosaic has it; the rest of the
-    /// destination keeps whatever the caller put there (typically pool garbage,
-    /// harmless because downstream consumers sample inside the rect).
+    /// destination keeps whatever the caller put there (another frame's pixels, where
+    /// the caller reuses it), so a consumer must read inside the rect alone.
     /// </summary>
     /// <param name="destination">Pre-allocated full-canvas channels (3 for
     /// AHD/VNG, 1 for BilinearMono). Caller owns and reuses across calls.</param>
