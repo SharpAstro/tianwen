@@ -4,6 +4,7 @@ using Shouldly;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
@@ -653,6 +654,101 @@ namespace TianWen.Lib.Tests
             }
         }
 
+        /// <summary>
+        /// The live loop has every frame solved near where a frame last solved, phase A's second at first, and never near the mount's word, which may be off by far more than the radius: one that a hand on the knobs blurred shows no sky anywhere, and the readout waits for the answer. After three in a row that do
+        /// not solve that place is doubted and the whole sky is looked over; the frame that solves is where the next one is looked for.
+        /// </summary>
+        [Fact]
+        public async Task RefineAsync_LooksNearTheLastSolvedPlaceUntilThreeFramesInARowDoNotSolve()
+        {
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 4, 27, 10, 0, 0, TimeSpan.Zero));
+            var word = new WCS(2.0, -40.0);
+            var (v1, v2) = (PolarAxisSolver.RaDecToUnitVec(0.0, -88.0), PolarAxisSolver.RaDecToUnitVec(4.0, -88.0));
+            var solver = new AskedPlateSolver(new WCS(5.0, -87.5), matchedStars: 25, solvedCalls: [4, 5]);
+            var config = PolarAlignmentConfiguration.Default with
+            {
+                RotationDeg = 60.0, SettleSeconds = 0, MaxFrame2Retries = 0, ReferenceFrameAverages = 1, RotationMinStars = 25, MinStarsForSolve = 25, SmoothingWindow = 1,
+                UseIncrementalSolver = false, RefineFullSolveInterval = 0,
+            };
+            await using var session = new PolarAlignmentSession(Substitute.For<IExternal>(), BuildMockMount(), new ScriptedTwoFrameSource(v1, v2, matchedStars: 25, word), solver, time, NullLogger.Instance,
+                new PolarAlignmentSite(LatitudeDeg: -37.5, LongitudeDeg: 145.9, ElevationM: 50.0, PressureHPa: 1010.0, TemperatureC: 10.0), config);
+            (await session.SolveAsync(TestContext.Current.CancellationToken)).Success.ShouldBeTrue();
+
+            using var enough = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            await foreach (var _ in session.RefineAsync(enough.Token))
+            {
+                if (solver.Asked.Count == 5)
+                {
+                    enough.Cancel();
+                    break;
+                }
+            }
+
+            (double?, double?, double?) atFrame2 = (4.0, -88.0, CaptureResult.MountWordRadiusDeg);
+            (double?, double?, double?) atSolved = (5.0, -87.5, CaptureResult.MountWordRadiusDeg);
+            solver.Asked.Select(static asked => (Rounded(asked.Origin?.CenterRA), Rounded(asked.Origin?.CenterDec), asked.Radius))
+                .ShouldBe([atFrame2, atFrame2, atFrame2, (null, null, null), atSolved]);
+
+            static double? Rounded(double? value) => value is { } v ? Math.Round(v, 6) : null;
+        }
+
+        /// <summary>
+        /// The periodic full solve of the incremental path looks about the last solved place as well: about the word of a mount that is wrong by more than the radius it would fail at every
+        /// one, and after three in a row the loop would look over the whole sky again, for as long as it runs.
+        /// </summary>
+        [Fact(Timeout = 120_000)]
+        public async Task RefineAsync_ThePeriodicFullSolveLooksNearTheLastSolvedPlace()
+        {
+            var time = new FakeTimeProviderWrapper(new DateTimeOffset(2026, 4, 27, 10, 0, 0, TimeSpan.Zero));
+            var word = new WCS(4.0, -48.0);
+            var (v1, v2) = (PolarAxisSolver.RaDecToUnitVec(0.0, -88.0), PolarAxisSolver.RaDecToUnitVec(4.0, -88.0));
+            const double pixelScaleDeg = 1.5 / 3600.0;
+            var solved = new WCS(5.0, -87.5) { CRPix1 = 255.5, CRPix2 = 255.5, CD1_1 = pixelScaleDeg, CD1_2 = 0, CD2_1 = 0, CD2_2 = pixelScaleDeg };
+            var solver = new AskedPlateSolver(solved, matchedStars: 25, solvedCalls: [1, 2]);
+            var config = PolarAlignmentConfiguration.Default with
+            {
+                RotationDeg = 60.0, SettleSeconds = 0, MaxFrame2Retries = 0, ReferenceFrameAverages = 1, RotationMinStars = 25, MinStarsForSolve = 25, SmoothingWindow = 1,
+                UseIncrementalSolver = true, RefineFullSolveInterval = 2,
+            };
+            var source = new ScriptedTwoFrameSource(v1, v2, matchedStars: 25, word, StarFrame);
+            await using var session = new PolarAlignmentSession(Substitute.For<IExternal>(), BuildMockMount(), source, solver, time, NullLogger.Instance,
+                new PolarAlignmentSite(LatitudeDeg: -37.5, LongitudeDeg: 145.9, ElevationM: 50.0, PressureHPa: 1010.0, TemperatureC: 10.0), config);
+            (await session.SolveAsync(TestContext.Current.CancellationToken)).Success.ShouldBeTrue();
+
+            using var enough = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            var ticks = 0;
+            await foreach (var _ in session.RefineAsync(enough.Token))
+            {
+                if (++ticks >= 4 || solver.Asked.Count == 2)
+                {
+                    enough.Cancel();
+                    break;
+                }
+            }
+
+            ticks.ShouldBe(4, "premise: a full solve, two fast refines, and the periodic full solve");
+            solver.Asked.Count.ShouldBe(2);
+            var periodic = solver.Asked[1];
+            var lastSolved = periodic.Origin.ShouldNotBeNull();
+            CoordinateUtils.AngularSeparationDeg(lastSolved.CenterRA, lastSolved.CenterDec, solved.CenterRA, solved.CenterDec).ShouldBeLessThan(0.5);
+            periodic.Radius.ShouldBe(CaptureResult.MountWordRadiusDeg);
+        }
+
+        private static Image StarFrame()
+        {
+            const int size = 512;
+            var data = SyntheticStarFieldRenderer.Render(width: size, height: size, defocusSteps: 0, offsetX: 0, offsetY: 0, hyperbolaA: 2.0, hyperbolaB: 50.0,
+                exposureSeconds: 1.0, skyBackground: 50.0, readNoise: 3.0, starCount: 60, seed: 42);
+            var (min, max) = (float.MaxValue, float.MinValue);
+            foreach (var v in data)
+            {
+                (min, max) = (Math.Min(min, v), Math.Max(max, v));
+            }
+            var meta = new ImageMeta("synth", DateTime.UtcNow, TimeSpan.FromSeconds(1), FrameType.Light, "", 3.76f, 3.76f, 500, FocuserPositions.None, Filter.Luminance, 1, 1,
+                float.NaN, SensorType.Monochrome, 0, 0, RowOrder.TopDown, float.NaN, float.NaN);
+            return new Image([data], BitDepth.Float32, max, min, 0, meta);
+        }
+
         [Fact]
         public void TryBuildCorrectionArrow_AxisOnPole_ReturnsFalse()
         {
@@ -865,7 +961,7 @@ namespace TianWen.Lib.Tests
         /// <see cref="ScriptedPlateSolver"/> to drive a full Phase A + sim-sweep
         /// refine through the orchestrator.
         /// </summary>
-        private sealed class ScriptedTwoFrameSource(Vec3 v1, Vec3 v2, int matchedStars) : ICaptureSource
+        private sealed class ScriptedTwoFrameSource(Vec3 v1, Vec3 v2, int matchedStars, WCS? mountsWord = null, Func<Image>? liveFrame = null) : ICaptureSource
         {
             private int _captureAndSolveCount;
 
@@ -879,10 +975,11 @@ namespace TianWen.Lib.Tests
                 ct.ThrowIfCancellationRequested();
                 // Refine path consumes the WCS off the paired plate solver, not
                 // off the image -- a 2x2 stub keeps allocations minimal.
-                var stub = Image.FromChannel(new float[2, 2], maxValue: 1f, minValue: 0f);
+                // A test of the fast path hands in a picture with stars instead.
+                var stub = liveFrame?.Invoke() ?? Image.FromChannel(new float[2, 2], maxValue: 1f, minValue: 0f);
                 return ValueTask.FromResult(new CaptureResult(
                     Success: true, Image: stub, OwnershipTransferredToUi: false,
-                    SearchOrigin: null, ExposureUsed: exposure, FitsPath: null));
+                    SearchOrigin: mountsWord, ExposureUsed: exposure, FitsPath: null));
             }
 
             public ValueTask<CaptureAndSolveResult> CaptureAndSolveAsync(TimeSpan exposure, IPlateSolver solver, CancellationToken ct = default)
@@ -920,6 +1017,23 @@ namespace TianWen.Lib.Tests
                 var i = Math.Min(_index, wcsSequence.Count - 1);
                 _index++;
                 return new PlateSolveResult(wcsSequence[i], TimeSpan.FromMilliseconds(1)) { MatchedStars = matchedStars };
+            }
+        }
+
+        /// <summary>Notes where it is told to look, and solves its calls of those numbers alone, the first being 1.</summary>
+        private sealed class AskedPlateSolver(WCS wcs, int matchedStars, int[] solvedCalls) : IPlateSolver
+        {
+            public List<(WCS? Origin, double? Radius)> Asked { get; } = [];
+
+            public string Name => "AskedPlateSolver";
+            public float Priority => 1.0f;
+            public ValueTask<bool> CheckSupportAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(true);
+            public Task<PlateSolveResult> SolveFileAsync(string fitsFile, ImageDim? imageDim = null, float range = 0.03f, WCS? searchOrigin = null, double? searchRadius = null, CancellationToken cancellationToken = default)
+                => throw new NotSupportedException("The live loop solves the picture that it holds.");
+            public Task<PlateSolveResult> SolveImageAsync(Image image, ImageDim? imageDim = null, float range = 0.03f, WCS? searchOrigin = null, double? searchRadius = null, CancellationToken cancellationToken = default)
+            {
+                Asked.Add((searchOrigin, searchRadius));
+                return Task.FromResult(new PlateSolveResult(solvedCalls.Contains(Asked.Count) ? wcs : null, TimeSpan.FromMilliseconds(1)) { MatchedStars = matchedStars });
             }
         }
 

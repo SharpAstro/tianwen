@@ -164,11 +164,9 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 ct).ConfigureAwait(false);
             var stampElapsed = System.Diagnostics.Stopwatch.GetElapsedTime(stampStart);
 
-            // Search-origin hint for the plate solver. Built-in
-            // CatalogPlateSolver isn't a blind solver and ASTAP is
-            // dramatically faster with a hint -- the mount knows where
-            // it's pointing, withholding that from the solver makes no
-            // sense.
+            // Search-origin hint for the plate solver, which is much
+            // faster with one -- the mount knows where it's pointing,
+            // withholding that from the solver makes no sense.
             WCS? searchOrigin = _camera.Target is { } tgt ? new WCS(tgt.RA, tgt.Dec) : null;
 
             await _camera.StartExposureAsync(exposure, FrameType.Light, ct);
@@ -251,7 +249,7 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 var solveStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 try
                 {
-                    solveResult = await solver.SolveImageAsync(image, searchOrigin: capture.SearchOrigin, cancellationToken: ct);
+                    solveResult = await solver.SolveImageAsync(image, searchOrigin: capture.SearchOrigin, searchRadius: capture.SearchRadiusDeg, cancellationToken: ct);
                 }
                 catch (PlateSolverException ex)
                 {

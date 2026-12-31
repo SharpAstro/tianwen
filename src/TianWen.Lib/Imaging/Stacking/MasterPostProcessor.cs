@@ -147,9 +147,9 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
         }
 
         // 1) Plate solve against the supplied catalog. The FITS-header
-        //    WCS hint tells the solver where to look. When the caller
-        //    didn't supply a catalog DB we skip the solve entirely (the
-        //    master FITS gets written without WCS).
+        //    WCS hint tells the solver where to look; without one it asks
+        //    the stars alone. When the caller didn't supply a catalog DB we
+        //    skip the solve entirely (the master FITS gets written without WCS).
         //
         //    Prefer the autocrop as the plate-solve input. Drizzle's
         //    per-channel coverage map leaves NaN cells around the canvas
@@ -177,7 +177,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             logger.LogInformation("  [plateSolve] the canvas was laid on the sky: RA={RA:F4}h Dec={Dec:F4}°, {Scale:F3}\"/px", known.CenterRA, known.CenterDec, known.PixelScaleArcsec);
             StateFocalLength(known);
         }
-        else if (searchHint is { } hint && catalogDb is { } db)
+        else if (catalogDb is { } db)
         {
             try
             {
@@ -205,7 +205,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                     logger.LogInformation("  [plateSolve] using autocrop ({W}x{H}) as solver input",
                         autocropRect.Width, autocropRect.Height);
                 }
-                var psResult = await solver.SolveImageAsync(solveImage, imageDim: solveImageDim, searchOrigin: hint, cancellationToken: ct);
+                var psResult = await solver.SolveImageAsync(solveImage, imageDim: solveImageDim, searchOrigin: searchHint, cancellationToken: ct);
                 if (psResult.Solution is { } w)
                 {
                     // Shift CRPIX back to the full-canvas coordinate
@@ -232,10 +232,6 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             {
                 logger.LogWarning("  [plateSolve] failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
             }
-        }
-        else if (searchHint is null)
-        {
-            logger.LogInformation("  [plateSolve] skipped (no search hint)");
         }
         else
         {

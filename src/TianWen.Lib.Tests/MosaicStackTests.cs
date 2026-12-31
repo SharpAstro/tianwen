@@ -251,21 +251,30 @@ public class MosaicStackTests(ITestOutputHelper output)
         log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && line.Contains("no star catalogue"));
     }
 
-    /// <summary>Photos that do not say where they point have no plate solution either, however good the catalogue is. The log says that it was that.</summary>
-    [Fact]
-    public async Task WherePhotosDoNotSayWhereTheyPointTheLogSaysSo()
+    /// <summary>
+    /// Photos whose headers do not say where they point are laid on the sky as others are, one panel beside the other or all of one: their stars say it. Such a stack was laid flat, and its picture had no
+    /// place on the sky, so its colours were not measured by its stars either.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PhotosThatDoNotSayWhereTheyPointAreLaidOnTheSkyByTheirStars(bool mosaic)
     {
         using var workspace = new TempStackingWorkspace();
         var sky = await DrawnSky.OfAsync(SensorType.Monochrome, TestContext.Current.CancellationToken);
         sky.Take(workspace.LightsDir, "Vela", (0, 0), count: 2, saysWhere: false);
-        sky.Take(workspace.LightsDir, "Vela", (0.66, 0), count: 2, saysWhere: false);
+        sky.Take(workspace.LightsDir, "Vela", (mosaic ? 0.66 : 0, 0), count: 2, saysWhere: false);
 
         var log = new RecordingLogger(new XunitLogger(output));
-        var result = await StackAsync(workspace, sky.Catalogue, static options => options, log);
+        var result = await StackAsync(workspace, sky.Catalogue, options => options with { Mosaic = mosaic }, log);
 
         result.FramesMatched.ShouldBe(4);
-        log.Messages.ShouldContain(static line => line.Contains("does not say where it points"));
-        log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && !line.Contains("no star catalogue"));
+        log.Messages.ShouldContain(static line => line.Contains("the frame states no place"), "premise: no header of these photos says it");
+        log.Messages.ShouldNotContain(static line => line.Contains("as if the sky were flat"));
+        Image.TryReadFitsFile(result.MasterFitsPath.ShouldNotBeNull(), out var master, out var solution).ShouldBeTrue();
+        var stars = sky.MeasuredOn(master.ShouldNotBeNull(), solution.ShouldNotBeNull());
+        stars.Length.ShouldBeGreaterThan(60);
+        stars.Select(static star => star.Off).Order().ElementAt((int)(0.95 * stars.Length)).ShouldBeLessThan(0.5);
     }
 
     /// <summary>What a mosaic cannot be stacked with is refused in words, before a photo is read.</summary>
