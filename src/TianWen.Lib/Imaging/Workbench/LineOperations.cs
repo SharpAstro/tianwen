@@ -49,7 +49,8 @@ public sealed class SeparateLinesOperation : Operation<NoSettings>
         CancellationToken cancellationToken)
     {
         var input = inputs[0];
-        if (!input.TryRead(out var picture, out var wcs, out var refusal))
+        // As a master, so that the border no frame reached has no data: a share of the skies would come out of its zeros, and a later step would take it for sky.
+        if (!input.TryReadMaster(out var picture, out var wcs, out var refusal))
         {
             return OperationOutcome.BadInput(refusal);
         }

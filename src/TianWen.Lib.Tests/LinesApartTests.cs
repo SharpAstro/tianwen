@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
+using CommunityToolkit.HighPerformance;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
@@ -138,22 +140,17 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
     /// is there, or green would have a hole where red is bright. Its blue holds more than the leak, and there the curves count.
     /// </summary>
     /// <remarks>Also where a small core is far brighter than the rest: its blocks differ so much among each other that the darkest of them once stood for the edge at their
-    /// middle, and a fifth less was found than was there.</remarks>
+    /// middle, and a fifth less was found than was there. And also where the balance stands in the header only: what the pixels show is in units of their own then.</remarks>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NoMoreIsTakenOutThanThePictureShows(bool hasABrightCore)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task NoMoreIsTakenOutThanThePictureShows(bool hasABrightCore, bool isBalanced)
     {
-        var meta = Osc(s_balance);
+        var meta = Osc(s_balance with { Applied = isBalanced });
         var leak = await LeakAsync(meta);
-        var rng = new Random(5);
-        double Grain() => 0.0004 * ((rng.NextDouble() + rng.NextDouble() + rng.NextDouble()) - 1.5);
-        var nebula = Picture((x, y) =>
-        {
-            var red = hasABrightCore ? (0.1 * Glow(x, y, 360, 330, 150)) + (0.5 * Glow(x, y, 360, 330, 30)) : 0.3 * Glow(x, y, 360, 330, 150);
-            return (red + Grain(), (0.5 * leak.InGreen * red) + Grain(), (1.6 * leak.InBlue * red) + Grain());
-        }, meta);
 
+        var nebula = HalfTheGreen(leak, meta, hasABrightCore, isBalanced ? (1, 1, 1) : (0.7, 1, 0.9));
         var held = leak.NoMoreThanIn(nebula);
 
         output.WriteLine($"by the curves {leak.Words}{Environment.NewLine}by the picture {held.Words}");
@@ -162,10 +159,35 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         nebula.WithLinesApart(held)[1, 330, 360].ShouldBe(Sky, 0.003f, "no hole in green where hydrogen is brightest");
     }
 
+    // A nebula of hydrogen with half as much green beside its red as the curves say, and more blue.
+    private static Image HalfTheGreen(LineLeak leak, ImageMeta meta, bool hasABrightCore = false, (double R, double G, double B)? gains = null)
+    {
+        var rng = new Random(5);
+        return Picture((x, y) =>
+        {
+            var red = hasABrightCore ? (0.1 * Glow(x, y, 360, 330, 150)) + (0.5 * Glow(x, y, 360, 330, 30)) : 0.3 * Glow(x, y, 360, 330, 150);
+            return (red + Grain(rng), (0.5 * leak.InGreen * red) + Grain(rng), (1.6 * leak.InBlue * red) + Grain(rng));
+        }, meta, gains);
+    }
+
+    private static double Grain(Random rng) => 0.0004 * ((rng.NextDouble() + rng.NextDouble() + rng.NextDouble()) - 1.5);
+
+    /// <summary>A picture that shows nothing but grain says nothing of its colours: a slope read off grain is none at all, and nothing would be taken out of what is too faint to see.</summary>
+    [Fact]
+    public async Task WhereThereIsNothingButGrainTheCurvesCount()
+    {
+        var meta = Osc(s_balance);
+        var leak = await LeakAsync(meta);
+        var rng = new Random(6);
+
+        leak.NoMoreThanIn(Picture((_, _) => (Grain(rng), Grain(rng), Grain(rng)), meta)).ShouldBe(leak);
+    }
+
     [Theory]
     [InlineData(TwoLines, null, 3, "states no white balance")]
     [InlineData(TwoLines, ColourCalibrationSource.SkyBackground, 3, "states no white balance")]
     [InlineData("Optolong L-Quad Enhance", ColourCalibrationSource.Spcc, 3, "lets more through than emission lines")]
+    [InlineData("Chroma R", ColourCalibrationSource.Spcc, 3, "does not pass both a red line and oxygen")]
     [InlineData("Ha", ColourCalibrationSource.Spcc, 3, "names no filter whose curve is known")]
     [InlineData("", ColourCalibrationSource.Spcc, 3, "names no filter whose curve is known")]
     [InlineData(TwoLines, ColourCalibrationSource.Spcc, 1, "not colour")]
@@ -214,6 +236,44 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
 
         var (again, _, _) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), result);
         again.Message.ShouldContain("apart already");
+    }
+
+    /// <summary>What is wrong with a picture is said: a raw mosaic is refused, and one that shows less than the curves say, or that was stretched before, is worked on and told of.</summary>
+    [Fact]
+    public async Task TheStepSaysWhatIsNotAsItShouldBe()
+    {
+        var meta = Osc(s_balance);
+        var leak = await LeakAsync(meta);
+
+        var mosaic = new Image([new float[64, 64]], BitDepth.Float32, 1f, 0f, 0f, meta with { SensorType = SensorType.RGGB, ColourCalibration = null });
+        (await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(mosaic))).Outcome.Message.ShouldContain("debayer it first");
+
+        var (_, _, asItShouldBe) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(Picture(Squares(leak), meta)));
+        asItShouldBe.ShouldNotContain(static line => line.Contains("not quite right") || line.Contains("looks stretched"));
+
+        var (_, _, less) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(HalfTheGreen(leak, meta)));
+        less.ShouldContain(static line => line.Contains("its white balance is not quite right"));
+
+        var (_, _, stretched) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(Stretched(oxygen: 0.15, meta)));
+        stretched.ShouldContain(static line => line.Contains("looks stretched"));
+    }
+
+    /// <summary>A master is exactly zero where no frame reached, and every step after this one knows its border by that. A share of the skies stood there once.</summary>
+    [Fact]
+    public async Task WhereNoFrameReachedThereIsStillNothing()
+    {
+        var meta = Osc(s_balance with { Applied = false });
+        var master = Picture(Squares(await LeakAsync(meta)), meta, (0.7, 1, 0.9));
+        for (var c = 0; c < 3; c++)
+        {
+            master.GetChannelArray(c).AsSpan2D()[.., ..24].Clear();
+        }
+
+        var (_, result, _) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(master));
+
+        Image.TryReadFitsFile(result, out var apart).ShouldBeTrue();
+        var border = apart.ShouldNotBeNull().AbsentPixels().ShouldNotBeNull("a border without data");
+        (border[300, 0], border[300, 23], border[300, 24]).ShouldBe((true, true, false));
     }
 
     // A stretched picture: a grainy sky, a nebula of hydrogen, one of oxygen that lies half over it, white stars, and a white square.
@@ -271,6 +331,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
     public void WeakOxygenIsMadeAsBrightAsHydrogen()
     {
         var picture = Stretched(oxygen: 0.15, Osc(s_balance));
+        picture.GetChannelArray(1)[610, 610] = 1.5f;
 
         var whole = picture.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts);
         var half = picture.WithLinesEquallyBright(ColourChannel.Red, 0.5, oneOxygen: true, out _);
@@ -282,6 +343,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         after.ShouldBe(0.543, 0.015, "its light as bright as hydrogen's on average; at its brightest that is 0.65");
         Mean(whole, 1, 60, 660).ShouldBe(Mean(picture, 1, 60, 660), 0.007, "the sky moves by less than half its grain");
         whole[1, 620, 620].ShouldBe(1f, 1e-6f, "white stays white");
+        whole[1, 610, 610].ShouldBe(1.5f, "and what stands above it, as a deblurred star does");
         whole.GetChannelSpan(0).SequenceEqual(picture.GetChannelSpan(0)).ShouldBeTrue("hydrogen is the yardstick");
         lifts.Length.ShouldBe(2);
         lifts[0].Lift.ShouldBe(lifts[1].Lift, 1e-9, "green and blue hold one line and get one curve");
@@ -316,6 +378,49 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
 
         lifts.ShouldAllBe(static lift => lift.Lift == 1);
         same.GetChannelSpan(1).SequenceEqual(picture.GetChannelSpan(1)).ShouldBeTrue();
+    }
+
+    /// <summary>Three mono masters made into one picture have hydrogen in green: it stays as it is there, and red and blue, a line of their own each, are lifted each by its own.</summary>
+    [Fact]
+    public void HydrogenMayLieInGreen()
+    {
+        var (h, o) = (Stretched(oxygen: 0.15, Osc(s_balance)), Stretched(oxygen: 0.3, Osc(s_balance)));
+        var sho = new Image([h.GetChannelArray(1), h.GetChannelArray(0), o.GetChannelArray(1)], BitDepth.Float32, 1f, 0f, 0f, h.ImageMeta).WithObservedRange();
+
+        var level = sho.WithLinesEquallyBright(ColourChannel.Green, 1, oneOxygen: false, out var lifts);
+
+        level.GetChannelSpan(1).SequenceEqual(sho.GetChannelSpan(1)).ShouldBeTrue("hydrogen is the yardstick");
+        lifts.Select(static lift => lift.Colour).ShouldBe([ColourChannel.Red, ColourChannel.Blue]);
+        (lifts[0].Lift, lifts[1].Lift).ShouldSatisfyAllConditions(
+            it => it.Item1.ShouldBe(3.36, 0.17, "sulphur, the weaker one"),
+            it => it.Item2.ShouldBe(1.61, 0.08, "oxygen"));
+    }
+
+    /// <summary>
+    /// How far a line is lifted is read where the picture has data, and not at its edge: exact zeros, where no frame reached, say as little as pixels that are missing, and
+    /// the outer tenth, where few frames lie, may hold any light at all.
+    /// </summary>
+    [Fact]
+    public void NeitherAnEmptyBorderNorTheEdgeSaysHowFarALineIsLifted()
+    {
+        float Lift(float border, float atTheEdge)
+        {
+            var picture = Stretched(oxygen: 0.15, Osc(s_balance));
+            for (var c = 0; c < 3; c++)
+            {
+                picture.GetChannelArray(c).AsSpan2D()[500.., ..].Fill(border);
+            }
+            picture.GetChannelArray(0).AsSpan2D()[..70, ..].Fill(atTheEdge);
+            _ = picture.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts);
+            return (float)lifts[0].Lift;
+        }
+
+        var expected = Lift(border: float.NaN, atTheEdge: 0.2f);
+        output.WriteLine($"lifted {expected:F3} times");
+
+        expected.ShouldBeGreaterThan(1.5f);
+        Lift(border: 0f, atTheEdge: 0.2f).ShouldBe(expected);
+        Lift(border: float.NaN, atTheEdge: 0.9f).ShouldBe(expected);
     }
 
     [Fact]
