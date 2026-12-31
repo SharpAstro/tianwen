@@ -119,6 +119,8 @@ jobs:
           done
       - name: Verify they ask for nothing newer than Ubuntu 24.04 has
         run: bash packaging/linux/check-glibc.sh linux-x64
+      - name: Verify they are made for processors with SSE4.2
+        run: bash packaging/check-instruction-set.sh linux-x64
       # The command line starts the tianwen-server beside it, and the profile goes through that.
       - name: Start tianwen and its server
         env:

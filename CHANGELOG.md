@@ -157,6 +157,14 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
+**The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
+processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
+seconds of it instead of 2.0 to 2.3, and to find its place on the sky 2.2 instead of 3.5. On an older computer a program ends at its start and says that the processor does not have
+the instructions. The ARM downloads stay as they were.
+
+**A plate solution no longer waits for programs that it does not need.** Before the first solution TianWen asked every solver whether it is there, astrometry.net by starting WSL, which
+takes 5 to 7 seconds where that is asleep: of the 8.5 seconds of a `tianwen solve` 7 were that wait. Now one is asked only when its turn comes, and TianWen's own comes first.
+
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
 a panel that is only shifted and turned lies many pixels off at its far edge. The panels may be of many nights, with other exposures, gains and temperatures: every night is calibrated with the dark
