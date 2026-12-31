@@ -321,6 +321,8 @@ public sealed class StreamingFrameReader : IDisposable
             ((IDisposable?)_ahead)?.Dispose();
             _ahead = ScratchMemory.Rent<byte>(length);
         }
+        // What was there before is written over, also by a read that then fails.
+        _rowsAhead = default;
         ReadExactly(_ahead.AsSpan()[..length], PlaceOf(channel, first));
         _rowsAhead = (channel, first, end);
     }

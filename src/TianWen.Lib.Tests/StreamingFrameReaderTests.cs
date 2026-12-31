@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Geometry;
@@ -62,6 +63,32 @@ public sealed class StreamingFrameReaderTests : IDisposable
         ShouldRead(fromMemory, (c, y, x) => (float)(Half)frame[c, y, x]);
     }
 
+    /// <summary>Rows that were read ahead are those of the file, and so are the others: before and behind them, partly among them, of another channel, and once others have taken their place.</summary>
+    [Theory]
+    [MemberData(nameof(Footprints))]
+    public void WhatWasReadAheadChangesNothing(int x, int y, int width, int height)
+    {
+        var (frame, footprint) = (Frame(), new PixelRect(x, y, width, height));
+        var folder = _folders.Create("reader-").FullName;
+        var (cropped, half) = (Path.Combine(folder, "cropped.bin"), Path.Combine(folder, "half.bin"));
+        StreamingFrameStaging.WriteWithFootprint(frame, cropped, footprint);
+        StreamingFrameStaging.WriteHalf(frame, half);
+        using var croppedReader = new StreamingFrameReader(cropped);
+        using var halfReader = new StreamingFrameReader(half);
+        using var inMemory = StreamingFrameReader.InMemoryOnly(frame);
+        (croppedReader.BytesPerSampleInItsFile, halfReader.BytesPerSampleInItsFile, inMemory.BytesPerSampleInItsFile).ShouldBe((4, 2, 0));
+
+        foreach (var (channel, first, count) in new[] { (1, 8, 20), (2, 0, Height), (0, Height - 4, 4), (0, 13, 1) })
+        {
+            croppedReader.ReadAhead(channel, first, count);
+            halfReader.ReadAhead(channel, first, count);
+            inMemory.ReadAhead(channel, first, count);
+            ShouldRead(croppedReader, (c, row, column) => footprint.Contains(column, row) ? frame[c, row, column] : float.NaN);
+            ShouldRead(halfReader, (c, row, column) => (float)(Half)frame[c, row, column]);
+            ShouldRead(inMemory, (c, row, column) => frame[c, row, column]);
+        }
+    }
+
     /// <summary>A frame that was given to its reader is given back when that one is done, and one that was only shown to it is not.</summary>
     [Fact]
     public void OnlyAFrameThatWasGivenIsReleased()
@@ -97,7 +124,14 @@ public sealed class StreamingFrameReaderTests : IDisposable
         var rows = new float[Width * 2];
 
         reader.ReadStripe(Channels - 1, Height - 3, 2, rows);
+        var before = rows.ToArray();
         Should.Throw<EndOfStreamException>(() => reader.ReadStripe(Channels - 1, Height - 2, 2, rows));
+
+        // Nor is what a failed read left behind taken for rows of the file.
+        reader.ReadAhead(Channels - 1, Height - 5, 4);
+        Should.Throw<EndOfStreamException>(() => reader.ReadAhead(Channels - 1, Height - 2, 2));
+        reader.ReadStripe(Channels - 1, Height - 3, 2, rows);
+        rows.ShouldBe(before);
     }
 
     // Strips of one to nine rows from every row on, each by its own piece of work.
