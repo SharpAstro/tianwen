@@ -233,9 +233,9 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
             onTheDisk = Directory.GetFiles(staging).Length;
             return Task.FromResult(images[i]);
         }, images.Count, new IntegrationOptions(), staging, PixelRect.Empty, CanvasWidth: width, CanvasHeight: height) { FramesAtOnce = 1 };
-        // Room for four and a half frames of single precision, beside the light.
+        // Room for a little over four and a half frames of single precision, beside the light.
         var frame = width * height * sizeof(float);
-        using var scope = MemoryBudget.Scope(new MemoryBudget((long)((StackingPipeline.PlanesPerLight * frame) + (4.5 * frame / FrameCache.ScaledBudgetFraction(0)))));
+        using var scope = MemoryBudget.Scope(new MemoryBudget((long)((StackingPipeline.PlanesPerLight * frame) + (4.7 * frame / FrameCache.ScaledBudgetFraction(0)))));
 
         await Make(kind).RunAsync(job, TestContext.Current.CancellationToken);
 

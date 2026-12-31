@@ -2,6 +2,7 @@ using Microsoft.Win32.SafeHandles;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using TianWen.Lib.Geometry;
 
 namespace TianWen.Lib.Imaging.Stacking;
@@ -206,6 +207,7 @@ public sealed class StreamingFrameReader : IDisposable
     // The rows of a channel that were read ahead, those within the footprint, as the file has them.
     private ScratchMemory<byte>? _ahead;
     private (int Channel, int First, int End) _rowsAhead;
+    private int _timesRead;
 
     public string Path { get; }
     public int Channels { get; }
@@ -301,6 +303,9 @@ public sealed class StreamingFrameReader : IDisposable
         }
     }
 
+    /// <summary>How often this frame's file was asked for samples: a disk that has to seek takes its time for each. Told for the tests.</summary>
+    internal int TimesRead => Volatile.Read(ref _timesRead);
+
     /// <summary>The bytes that a sample takes in this frame's file; 0 for a frame in memory.</summary>
     internal int BytesPerSampleInItsFile => _file is null ? 0 : _isHalf ? sizeof(short) : sizeof(float);
 
@@ -323,6 +328,7 @@ public sealed class StreamingFrameReader : IDisposable
         }
         // What was there before is written over, also by a read that then fails.
         _rowsAhead = default;
+        Interlocked.Increment(ref _timesRead);
         ReadExactly(_ahead.AsSpan()[..length], PlaceOf(channel, first));
         _rowsAhead = (channel, first, end);
     }
@@ -386,6 +392,7 @@ public sealed class StreamingFrameReader : IDisposable
             return;
         }
         using var read = ArrayPoolHelper.Rent<byte>(length);
+        Interlocked.Increment(ref _timesRead);
         ReadExactly(read.AsSpan(0, length), PlaceOf(channel, first));
         Unpack(read.AsSpan(0, length), rows);
     }

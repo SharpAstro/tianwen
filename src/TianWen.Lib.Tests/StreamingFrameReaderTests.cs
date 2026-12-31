@@ -83,6 +83,9 @@ public sealed class StreamingFrameReaderTests : IDisposable
             croppedReader.ReadAhead(channel, first, count);
             halfReader.ReadAhead(channel, first, count);
             inMemory.ReadAhead(channel, first, count);
+            var read = halfReader.TimesRead;
+            halfReader.ReadStripe(channel, first, count, new float[count * Width]);
+            halfReader.TimesRead.ShouldBe(read, "what was read ahead is not asked for again");
             ShouldRead(croppedReader, (c, row, column) => footprint.Contains(column, row) ? frame[c, row, column] : float.NaN);
             ShouldRead(halfReader, (c, row, column) => (float)(Half)frame[c, row, column]);
             ShouldRead(inMemory, (c, row, column) => frame[c, row, column]);
@@ -123,14 +126,14 @@ public sealed class StreamingFrameReaderTests : IDisposable
         using var reader = new StreamingFrameReader(path);
         var rows = new float[Width * 2];
 
-        reader.ReadStripe(Channels - 1, Height - 3, 2, rows);
-        var before = rows.ToArray();
         Should.Throw<EndOfStreamException>(() => reader.ReadStripe(Channels - 1, Height - 2, 2, rows));
+        reader.ReadStripe(Channels - 1, Height - 5, 2, rows);
+        var before = rows.ToArray();
 
         // Nor is what a failed read left behind taken for rows of the file.
         reader.ReadAhead(Channels - 1, Height - 5, 4);
         Should.Throw<EndOfStreamException>(() => reader.ReadAhead(Channels - 1, Height - 2, 2));
-        reader.ReadStripe(Channels - 1, Height - 3, 2, rows);
+        reader.ReadStripe(Channels - 1, Height - 5, 2, rows);
         rows.ShouldBe(before);
     }
 
