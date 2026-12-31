@@ -257,20 +257,25 @@ public class PlateSolverTests(ITestOutputHelper output)
         dec.ShouldBeInRange(dimAndCoords.WCS.CenterDec - accuracy, dimAndCoords.WCS.CenterDec + accuracy);
     }
 
-    [Fact]
-    public async Task GivenNoSearchOriginWhenCatalogPlateSolvingThenItReturnsNull()
+    [Theory]
+    [InlineData("PlateSolveTestFile")]
+    [InlineData("image_file-snr-20_stars-28_1280x960x16")]
+    public async Task GivenNoSearchOriginWhenCatalogPlateSolvingThenTheStarsSayWhereItLies(string name)
     {
         // given
         var cancellationToken = TestContext.Current.CancellationToken;
         var db = await SharedCatalogDB.InitAsync(cancellationToken);
-        var image = await SharedTestData.ExtractGZippedFitsImageAsync(SharedTestData.PlateSolveTestFile, cancellationToken: cancellationToken);
+        var image = await SharedTestData.ExtractGZippedFitsImageAsync(name, cancellationToken: cancellationToken);
         var solver = new CatalogPlateSolver(db, NullLogger.Instance);
 
         // when: no searchOrigin provided
         var result = await solver.SolveImageAsync(image, cancellationToken: cancellationToken);
 
         // then
-        result.Solution.ShouldBeNull();
+        output.WriteLine($"{result}");
+        var solution = result.Solution.ShouldNotBeNull();
+        var (_, at) = SharedTestData.TestFileImageDimAndCoords[name];
+        CoordinateUtils.AngularSeparationDeg(solution.CenterRA, solution.CenterDec, at.CenterRA, at.CenterDec).ShouldBeLessThan(0.03);
     }
 
     [Theory]

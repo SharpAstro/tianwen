@@ -333,11 +333,10 @@ public partial class Image
     /// starts pass 1 where the first RETRY would have started, and adds no pass to any frame: the
     /// ladder's own judgement about how high a useful detection level can be, applied at the top
     /// instead of one pass later.</para>
-    /// <para><b>Why not simply allow the retries instead.</b> <c>CatalogPlateSolver</c> pins
-    /// <c>maxRetries: 0</c> deliberately (commit 88bde225): on an under-exposed polar-align rung two
-    /// extra passes over an un-binned IMX455 frame burn 2 x 1-2 s and blow the 5.5 s rung budget, and
-    /// they cannot conjure stars that are not there. So on the caller that matters here the ladder
-    /// cannot run.</para>
+    /// <para><b>The retries are no substitute.</b> They run where a pass found too few stars, and one
+    /// that starts at 94 sigma may find just enough of a nebula's own texture. The solver has both since
+    /// 2026-12-31; before, it pinned <c>maxRetries: 0</c>, for a pass over an un-binned IMX455 frame took
+    /// 1 to 2 s of a polar alignment rung's 5.5 (22 ms now).</para>
     /// <para><b>It is OPT-IN per call, and the default is uncapped.</b> Capping every detection was
     /// measured and rejected: it is the right trade for a solver, which wants the most stars it can get
     /// and cares only about their positions in aggregate, and the wrong one for everything else. On the

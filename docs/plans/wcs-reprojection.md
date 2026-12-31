@@ -152,7 +152,8 @@ One master for the mosaic with its maps, and its canvas's plate solution in the 
   panel 1" and "Vela SNR panel 2"; `mosaic` where they have nothing in common).
 - **What is left out, and said:** a light with too few stars; a light that shows its stars twice and lies on no panel; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
   canvas would be mostly empty (six times what the panels cover), which is what two targets in one folder look like.
-- **Without a plate solution** the panels are laid side by side as if the sky were flat, with a warning.
+- **Without a plate solution** (no star catalogue, or no match) the panels are laid side by side as if the sky were flat, with a warning. Photos that do not say where they point have one all the
+  same: their stars say it (`plate-solver-performance.md`, "G.").
 - A mosaic refuses a comet, starless lights, a split at the meridian and a manifest (`StackingOptions.MosaicRefusal`).
 
 The panels' stacks lie in memory until they are joined: 44 bytes for each of their pixels and as many for each of the canvas's, 0.4 GB for a panel of 9 megapixels and 14 GB for a mosaic of 20 that share a
