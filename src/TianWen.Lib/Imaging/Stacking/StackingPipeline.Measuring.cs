@@ -33,11 +33,8 @@ public sealed partial class StackingPipeline
         /// <summary>How many samples were read.</summary>
         public required long Pixels { get; init; }
 
-        /// <summary>How far apart its two greens stood, in a pixel's noise; 0 where they were on one level.</summary>
-        public required float GreensApart { get; init; }
-
-        /// <summary>The part of its dark's warmth that it has (<see cref="DarkWarmth"/>); NaN where nothing says so.</summary>
-        public required float Warmth { get; init; }
+        /// <summary>What it said of itself as it was calibrated, which the passes that combine the lights need not ask again.</summary>
+        public required LightSays Says { get; init; }
 
         /// <summary>The photosites that stand out in it; null where nobody asks, or it cannot vote.</summary>
         public BadPixelVotes? Votes { get; init; }
@@ -117,7 +114,7 @@ public sealed partial class StackingPipeline
             ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
             : (float.NaN, float.NaN);
         var own = setup.Calibration.OfLight(light);
-        var calibrated = own.Masters.Apply(raw, out var apart, out var warmth);
+        var calibrated = own.Masters.Apply(raw, out LightSays says);
         // The votes see the same values the integration producers' own Apply emits.
         // (The outlier test is scale-invariant per frame, but seeing the producer's values
         // is the invariant worth stating.)
@@ -178,8 +175,7 @@ public sealed partial class StackingPipeline
         return new LightReading(light, stars, FrameRegistration.MetricsFrom(stars))
         {
             Pixels = pixels,
-            GreensApart = apart,
-            Warmth = warmth,
+            Says = says,
             Votes = votes,
             Dark = dark,
             Digest = digest,

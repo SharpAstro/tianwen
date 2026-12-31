@@ -235,28 +235,20 @@ internal sealed class DarkWarmth
         return new Reading(parts.MoveToImmutable(), _middles, _spread, _middle);
     }
 
-    /// <summary>Gives back to <paramref name="calibrated"/> what the dark took too much of, or takes what it took too little.</summary>
-    /// <param name="calibrated">The light with the whole dark subtracted, in planes of its own: changed in place.</param>
-    /// <param name="light">The light before.</param>
-    /// <param name="dark">The dark that was subtracted.</param>
-    /// <param name="pedestal">What was added then.</param>
+    /// <summary>A row of the light less that of the dark, with no more of the dark's unevenness than the light has: nothing under zero, as the plain subtraction has it.</summary>
+    /// <param name="y">Which row.</param>
+    /// <param name="own">The light's.</param>
+    /// <param name="off">The dark's, whole.</param>
+    /// <param name="pedestal">What is added.</param>
     /// <param name="has">What the light has.</param>
     /// <param name="scale">What the dark was multiplied by.</param>
-    public void Correct(Image calibrated, Image light, Image dark, float pedestal, Reading has, float scale = 1f)
-    {
-        var (to, own, off, width) = (calibrated.GetChannelArray(0), light.GetChannelArray(0), dark.GetChannelArray(0), light.Width);
-        ParallelFor.RunBands(light.Height, (from, until) =>
-        {
-            for (var y = from; y < until; y++)
-            {
-                CorrectRow(MemoryMarshal.CreateSpan(ref to[y, 0], width), MemoryMarshal.CreateReadOnlySpan(ref own[y, 0], width), MemoryMarshal.CreateReadOnlySpan(ref off[y, 0], width),
-                    MemoryMarshal.CreateReadOnlySpan(ref _over[y, 0], width), pedestal, has, scale);
-            }
-        });
-    }
+    /// <param name="to">Where it goes, which may be the light's own row.</param>
+    public void SubtractRow(int y, ReadOnlySpan<float> own, ReadOnlySpan<float> off, float pedestal, in Reading has, float scale, Span<float> to)
+        => SubtractRow(own, off, MemoryMarshal.CreateReadOnlySpan(ref _over[y, 0], own.Length), pedestal, has, scale, to);
 
-    /// <summary><see cref="Correct"/> for a row, eight photosites at a time: only the warm ones among them ask <see cref="Reading.At"/>, the others all have one of two parts.</summary>
-    internal static void CorrectRow(Span<float> to, ReadOnlySpan<float> own, ReadOnlySpan<float> off, ReadOnlySpan<float> over, float pedestal, in Reading has, float scale)
+    /// <summary>The same by what each photosite of the dark has <paramref name="over"/> its neighbours, eight at a time: only the warm ones among them ask <see cref="Reading.At"/>, the others all have one of two
+    /// parts. One that has no neighbours to be held against, and so no number there, is subtracted whole.</summary>
+    internal static void SubtractRow(ReadOnlySpan<float> own, ReadOnlySpan<float> off, ReadOnlySpan<float> over, float pedestal, in Reading has, float scale, Span<float> to)
     {
         var x = 0;
         if (Vector128.IsHardwareAccelerated)
@@ -272,17 +264,14 @@ internal sealed class DarkWarmth
                     var i = BitOperations.TrailingZeroCount(ask);
                     part = part.WithElement(i, has.At(its[i]));
                 }
-                var corrected = Vector256.Max(Vector256<float>.Zero, Vector256.Create(own[x..]) - Vector256.Create(off[x..]) + ((one - part) * scale * its) + Vector256.Create(pedestal));
-                Vector256.ConditionalSelect(Vector256.Equals(its - its, Vector256<float>.Zero), corrected, Vector256.Create<float>(to[x..])).CopyTo(to[x..]);
+                var back = Vector256.ConditionalSelect(Vector256.Equals(its - its, Vector256<float>.Zero), (one - part) * scale * its, Vector256<float>.Zero);
+                Vector256.Max(Vector256<float>.Zero, Vector256.Create(own[x..]) - Vector256.Create(off[x..]) + back + Vector256.Create(pedestal)).CopyTo(to[x..]);
             }
         }
         for (; x < to.Length; x++)
         {
-            if (over[x] is var its && float.IsFinite(its))
-            {
-                // As the subtraction itself has it: nothing under zero.
-                to[x] = Math.Max(0f, own[x] - off[x] + ((1f - has.At(its)) * scale * its) + pedestal);
-            }
+            var back = over[x] is var its && float.IsFinite(its) ? (1f - has.At(its)) * scale * its : 0f;
+            to[x] = MathF.Max(0f, own[x] - off[x] + back + pedestal);
         }
     }
 

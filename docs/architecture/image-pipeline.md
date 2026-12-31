@@ -707,9 +707,9 @@ design, ownership vocabulary and ALL measurements below: `docs/plans/frame-lifec
 Five things deliberately mutate `data[c]` or its planes in place, and any new mutating public API
 follows the same `Adopt*` naming, never a neutral `CreateFrom*`: `ScaleFloatValuesToUnitInPlace`,
 `Normalizer.ApplyCfaInPlace`, `Calibrator.Apply` (the one deliberate exception to "ownership transfer
-is visible in the name", pinned by `CalibratorOwnershipTests`; the first step that makes a picture makes the only one, and the
-flat (`Image.DivideInPlace`), the greens and what lay on the sensor work in it, while the masters are never written, nor is the
-light itself unless its planes are the pool's (`Image.IsPooled`), `GreenBalanceTests`, `PooledFramesTests`), `AstroImageDocument.AdoptImageAsync`,
+is visible in the name", pinned by `CalibratorOwnershipTests`; the bias, the dark and the flat go over the light together, a row at a
+time, in its own planes where those are the pool's (`Image.IsPooled`), else into new ones, and the greens and what lay on the sensor
+work on in the same picture, while the masters are never written, `GreenBalanceTests`, `PooledFramesTests`), `AstroImageDocument.AdoptImageAsync`,
 and plane RESIDENCY (`TryEvictFloatPlanes`/`Image.ResidentPlanes()`), the one that is NOT opt-in,
 costs +8.7% to +20.3% on bilinear resample loops if resolved per-sample instead of once per operation,
 and is pinned by `ImagePlaneResidencyConcurrencyTests`. A step that borrows a frame may write into it where it puts every value

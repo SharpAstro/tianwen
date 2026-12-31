@@ -67,18 +67,11 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
             off[x] = 500f + (30f * random.NextSingle());
             own[x] = random.Next(40) == 0 ? float.NaN : 520f + (200f * random.NextSingle());
             over[x] = random.Next(12) switch { 0 => float.NaN, 1 => -MathF.Exp(random.NextSingle() * 6f), 2 or 3 => MathF.Exp(random.NextSingle() * 13f), 4 => middles[random.Next(11)], _ => 12f * (random.NextSingle() - 0.5f) };
-            to[x] = own[x] - off[x];
         }
-        var expected = to.ToArray();
-        for (var x = 0; x < width; x++)
-        {
-            if (float.IsFinite(over[x]))
-            {
-                expected[x] = Math.Max(0f, own[x] - off[x] + ((1f - has.At(over[x])) * 0.8f * over[x]) + 3f);
-            }
-        }
+        // One without neighbours to be held against is subtracted whole.
+        float[] expected = [.. Enumerable.Range(0, width).Select(x => Math.Max(0f, own[x] - off[x] + (float.IsFinite(over[x]) ? (1f - has.At(over[x])) * 0.8f * over[x] : 0f) + 3f))];
 
-        DarkWarmth.CorrectRow(to, own, off, over, pedestal: 3f, has, scale: 0.8f);
+        DarkWarmth.SubtractRow(own, off, over, pedestal: 3f, has, scale: 0.8f, to);
 
         for (var x = 0; x < width; x++)
         {

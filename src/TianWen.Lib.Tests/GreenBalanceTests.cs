@@ -136,7 +136,9 @@ public class GreenBalanceTests(ITestOutputHelper output)
         }
         var (lightWas, flatWas, darkWas) = (light.GetChannelArray(0).Copy(), flat.GetChannelArray(0).Copy(), dark?.GetChannelArray(0).Copy());
         var calibrator = new Calibrator(Dark: dark, Flat: flat, Pedestal: 50f) { Covered = [place] };
-        var stepByStep = GreenBalance.Level((dark is null ? light : light.Subtract(dark, addedPedestal: 50f)).Divide(flat, calibrator.FlatEpsilon), out var expectedApart);
+        var divided = (dark is null ? light : light.Subtract(dark, addedPedestal: 50f)).Divide(flat, calibrator.FlatEpsilon);
+        var (step, expectedApart) = GreenBalance.StepOf(divided);
+        var stepByStep = GreenBalance.Level(divided, step);
         stepByStep = SensorDroplets.Without(stepByStep, [place]);
 
         var calibrated = calibrator.Apply(light, out var apart);

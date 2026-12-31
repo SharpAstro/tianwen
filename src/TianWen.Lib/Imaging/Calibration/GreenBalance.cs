@@ -117,23 +117,28 @@ internal static class GreenBalance
     }
 
     /// <summary>
-    /// <paramref name="mosaic"/> with its greens on one level, or itself where they are on one already. <paramref name="apart"/> is how far they
-    /// stood apart, in a pixel's noise, and 0 where nothing was done. The caller owns what comes back; where that is a new frame, the one given is
+    /// How far the greens of the odd rows stand over those of the even ones, where they surely do, and how far apart that is in a pixel's noise; 0 and 0 where they are on one level.
+    /// </summary>
+    internal static (float Step, float Apart) StepOf(Image mosaic)
+    {
+        var (step, noise, count) = Read(mosaic);
+        // Half of the photosites are of each kind, and the errors of the two kinds' means add up: the root of 4 / count.
+        return count == 0 || MathF.Abs(step) < Math.Max(LeastApart, LeastErrors * MathF.Sqrt(4f / count)) * noise ? (0f, 0f) : (step, MathF.Abs(step) / noise);
+    }
+
+    /// <summary>
+    /// <paramref name="mosaic"/> with its greens on one level, or itself where they are on one already. The caller owns what comes back; where that is a new frame, the one given is
     /// released.
     /// </summary>
     /// <param name="mosaic">The frame.</param>
-    /// <param name="apart">How far its greens stood apart.</param>
+    /// <param name="step">How far its odd rows' greens stand over the others (<see cref="StepOf"/>).</param>
     /// <param name="inPlace">Whether the frame's plane is levelled itself, for one that nobody else reads; otherwise a new one is.</param>
-    internal static Image Level(Image mosaic, out float apart, bool inPlace = false)
+    internal static Image Level(Image mosaic, float step, bool inPlace = false)
     {
-        apart = 0f;
-        var (step, noise, count) = Read(mosaic);
-        // Half of the photosites are of each kind, and the errors of the two kinds' means add up: the root of 4 / count.
-        if (count == 0 || MathF.Abs(step) < Math.Max(LeastApart, LeastErrors * MathF.Sqrt(4f / count)) * noise)
+        if (step == 0f)
         {
             return mosaic;
         }
-        apart = MathF.Abs(step) / noise;
 
         var (width, height) = (mosaic.Width, mosaic.Height);
         var levelled = inPlace ? mosaic.GetChannelArray(0) : mosaic.GetChannelArray(0).Copy();

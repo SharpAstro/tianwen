@@ -104,6 +104,25 @@ public class ImageArithmeticTests
         }
     }
 
+    /// <summary>What has no data on either side has none afterwards, wherever in the row it stands: the last few of a row are done one by one, and the others many at once.</summary>
+    [Fact]
+    public void WhatHasNoDataHasNoneOnceSomethingWasSubtracted()
+    {
+        const int len = 17;   // deliberately not a multiple of any vector width
+        var (lhs, rhs) = (new float[len], new float[len]);
+        for (var i = 0; i < len; i++)
+        {
+            (lhs[i], rhs[i]) = (i % 4 == 0 ? float.NaN : 3f, i % 4 == 2 ? float.NaN : 1f);
+        }
+
+        var result = Image.FromChannel(MakeChannel(lhs, height: 1, width: len)).Subtract(Image.FromChannel(MakeChannel(rhs, height: 1, width: len)));
+
+        for (var i = 0; i < len; i++)
+        {
+            result[0, 0, i].ShouldBe(i % 2 == 0 ? float.NaN : 2f, $"photosite {i}");
+        }
+    }
+
     [Fact]
     public void Subtract_returnsFloat32_throwsOnShapeMismatch()
     {

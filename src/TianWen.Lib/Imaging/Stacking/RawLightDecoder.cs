@@ -47,7 +47,7 @@ internal static class RawLightDecoder
             throw new InvalidDataException($"{strategyName}: failed to read raw FITS at {source.Path}");
         }
 
-        var calibrated = calibrator.Apply(raw, out _, out _, keeps);
+        var calibrated = calibrator.Apply(raw, out LightSays _, keeps: keeps);
         // Captured HERE because this is the one place every strategy calibrates through, so a
         // dump taken anywhere else would be per-strategy and could disagree with itself.
         intermediates?.SaveCalibrated(calibrated, source.Path);
