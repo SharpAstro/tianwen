@@ -176,10 +176,22 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), NullLogger<CatalogPlateSolver>.Instance);
         var tenDegreesOff = new Astrometry.WCS(pointed.CenterRA, pointed.CenterDec + 10.0);
 
-        (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct)).Solution.ShouldBeNull();
+        var refused = await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct);
+        refused.Solution.ShouldBeNull();
         solver.LastStarPattern.ShouldBeNull();
+        refused.DetectedStars.ShouldBeGreaterThan(500, "the frame's own count, not that of the brightest that matching carries");
+
+        // Off by more than the radius and by less than a frame, where the race from the hint still locks.
+        var lessThanAFrameOff = new Astrometry.WCS(pointed.CenterRA, pointed.CenterDec + 0.6);
+        (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.36, cancellationToken: ct)).Solution.ShouldBeNull();
+        (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.8, cancellationToken: ct)).Solution.ShouldNotBeNull();
+
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
         within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
+
+        var blank = await solver.SolveImageAsync(new Image([new float[64, 64]], image.BitDepth, 1f, 0f, 0f, image.ImageMeta, true), cancellationToken: ct);
+        blank.Solution.ShouldBeNull();
+        blank.CatalogStars.ShouldBe(0, "no catalogue stars were asked for, whatever the solve before this one asked");
 
         image.Release();
     }

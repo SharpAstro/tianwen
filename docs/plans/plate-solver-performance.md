@@ -1414,7 +1414,9 @@ seconds of the 5.5 that a step has; it takes 22 ms now (`FirstPassDetectionLevel
 a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
 
 **What stays as it was.** The quad seed, the scale recovery and the race run first where the header states a place and a scale, so a photo that solved before is solved as before. A caller's radius
-is a limit: nothing outside it is looked for or answered. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
+is a limit: nothing outside it is looked for or answered, by the quad seed and the race neither, whose answer farther from the hint than the radius is dropped. Of a circle of the sky only the patches
+about it are kept, never all round its declinations (a narrow field rented 600 to 800 MB for that), the whole sky is cut no smaller than 0.2 degrees, and a part of it no smaller than what 2.5 million
+patches hold. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
 
 **Found on the way:** the directions of two stars a tenth of a degree apart are as long as each other to seven digits only, which tilted the ruler between them by up to 4 arc seconds. The frame was laid
 up to eleven pixels beside its stars at 0.6 arc seconds a pixel (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).

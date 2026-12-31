@@ -508,6 +508,9 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
             // spent before it is part of what this solve cost.
             _seedHypothesesStd = 0;
             _seedHypothesesMirror = 0;
+            // A solve that stops early reports what it counted, never what the solve before it did.
+            _catalogStars = 0;
+            _detectedStars = 0;
             LastQuadSeed = null;
             LastOriginSource = OriginSource.Hint;
             LastStarPattern = null;
@@ -965,6 +968,12 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
 
         winner = ApplyAcceptanceGate(winner, loser, catalogCoords, detectedStars, dim, tolerance);
 
+        // The race and the quad seed look where the catalogue was asked for, which reaches farther than the caller's radius: an answer out there is dropped, and the stars are asked within the radius.
+        if (winner.Wcs is { } answered && LiesOutside(answered, origin, searchRadius))
+        {
+            winner = winner with { Wcs = null };
+        }
+
         // Learn from an ACCEPTED solve only. A rejected one's parity and scale are whatever noise it
         // latched onto, and caching those would aim the next solve at a window with nothing in it --
         // the cache would then be slower than having none, which is the failure mode to avoid in a
@@ -993,13 +1002,26 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
 
             var fromThere = await SolveFromOriginAsync(image, new ImageDim(found.ScaleArcsec, image.Width, image.Height), range, new WCS(found.RaHours, found.DecDeg), searchRadius: null,
                 given: found, cancellationToken);
-            if (fromThere.Solution is null)
+            // The stars were asked within the radius, and the fit from there may still end outside it.
+            if (fromThere.Solution is not { } solution || (hint is { } from && LiesOutside(solution, from, searchRadius)))
             {
                 return null;
             }
             LastOriginSource = OriginSource.StarPatterns;
             return fromThere;
         }
+    }
+
+    /// <summary>Whether an answer's middle lies farther from the hint than a caller's radius, which says that the frame lies within it; never where the caller gave none.</summary>
+    private bool LiesOutside(WCS answer, WCS hint, double? searchRadiusDeg)
+    {
+        if (searchRadiusDeg is not { } radius
+            || CoordinateUtils.AngularSeparationDeg(hint.CenterRA, hint.CenterDec, answer.CenterRA, answer.CenterDec) is var off && off <= radius)
+        {
+            return false;
+        }
+        _logger.LogDebug("CatalogPlateSolver: a solution {Off:F3} deg from the hint is outside the caller's radius of {Radius:F3} deg and is not an answer", off, radius);
+        return true;
     }
 
     /// <summary>
@@ -1013,7 +1035,11 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: cancellationToken);
         // On the whole frame where nothing says how it is sampled; a solve that then does not bin reads this same detection back from the image's cache.
         var stars = new List<ImagedStar>(detected ?? await DetectStarsAsync(image, cancellationToken));
-        _detectedStars = stars.Count;
+        // A list handed over is the one that matching carries, cut to its brightest, and the frame's own count is set already.
+        if (detected is null)
+        {
+            _detectedStars = stars.Count;
+        }
         stars.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
         var points = new Vector2[stars.Count];
         for (var i = 0; i < points.Length; i++)
@@ -1031,7 +1057,7 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         var found = StarPatternFinder.TryFind(points, image.Width, image.Height, db, stated?.PixelScale, near, nowhereElse: hint is not null && searchRadiusDeg is not null, _logger, cancellationToken);
         LastStarPattern = found;
         _logger.LogInformation("CatalogPlateSolver: {Reason}; its {Stars} stars {Outcome} after {Ms:F0} ms",
-            (hint, stated) switch { (null, _) => "the frame states no place", (_, null) => "the frame states no scale", _ => "no solution where the frame says it lies" }, stars.Count,
+            (hint, stated) switch { (null, _) => "the frame states no place", (_, null) => "the frame states no scale", _ => "no solution where the frame says it lies" }, _detectedStars,
             found is { } f ? $"say {f.RaHours:F4}h {f.DecDeg:F3} deg at {f.ScaleArcsec:F3}\"/px ({f.Matched} of {f.Expected} more of the catalogue's stars there)" : "say nothing of where it lies",
             stageSw.Elapsed.TotalMilliseconds);
         return found;

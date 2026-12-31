@@ -69,6 +69,15 @@ internal static class StarPatternFinder
     /// <summary>The smallest patches the whole sky is cut into, in degrees: the catalogue has two or three stars in each.</summary>
     private const double SmallestOnTheWholeSky = 0.2;
 
+    /// <summary>The smallest patches that a part of the sky is cut into, in degrees.</summary>
+    private const double SmallestInAPart = 0.03;
+
+    /// <summary>The most patches that are kept of a part of the sky, some 240 MB of their stars: a circle of 25 degrees at the smallest, where the whole sky at its smallest has a million.</summary>
+    private const int MostPatchesOfAPart = 2_500_000;
+
+    /// <summary>A scale that a frame states is taken to be wrong by no more than these.</summary>
+    private const float StatedLeast = 0.85f, StatedMost = 1.18f;
+
     /// <summary>
     /// The place whose stars are the frame's, or null where none stands out.
     /// </summary>
@@ -104,14 +113,16 @@ internal static class StarPatternFinder
         // As the frame says it is, give or take what a focal length is wrong by.
         if (scaleArcsec / 3600.0 is { } stated and > 0 && stated * longSide < 90.0)
         {
+            var (toTheCorner, radiansPerPixel) = (ToTheCorner(width, height), (float)double.DegreesToRadians(stated));
             foreach (var part in (ReadOnlySpan<double>)[0.35, 0.5, 0.24, 0.7])
             {
-                if (part * stated * shortSide < (within is null ? SmallestOnTheWholeSky : 0.03))
+                var size = part * stated * shortSide;
+                if (!IsCutAt(size, PartFor(within, toTheCorner, radiansPerPixel, StatedMost, size)))
                 {
                     continue;
                 }
                 using var asStated = new Frame(stars, width, height, stated, part * 0.8 * shortSide, part * LongestRuler * 1.25 * shortSide);
-                if (Ask(sky, asStated, part * stated * shortSide, (0.85f, 1.18f), within, logger, cancellationToken) is { } answer)
+                if (Ask(sky, asStated, size, (StatedLeast, StatedMost), within, logger, cancellationToken) is { } answer)
                 {
                     return answer;
                 }
@@ -154,9 +165,7 @@ internal static class StarPatternFinder
     private static Found? Ask(Sky sky, Frame frame, double sizeDegrees, (float Least, float Most) scales, (Vector3 Middle, float Angle)? within, ILogger? logger, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
-        // A frame reaches as far from its middle as to its corner, and what is looked up may lie there.
-        var reach = MathF.Atan(frame.ToTheCorner * frame.RadiansPerPixel * scales.Most) + (float)double.DegreesToRadians(2.0 * sizeDegrees);
-        using var patches = new Patches(sky, sizeDegrees, within is { } part && part.Angle + reach < 1.2f ? (part.Middle, part.Angle + reach) : null);
+        using var patches = new Patches(sky, sizeDegrees, PartFor(within, frame.ToTheCorner, frame.RadiansPerPixel, scales.Most, sizeDegrees));
         var (best, asked, gate) = (default(Candidate), 0L, new Lock());
         Parallel.For(0, patches.Bands, new ParallelOptions { CancellationToken = cancellationToken }, () => new Search(patches, frame, scales, within),
             (band, _, search) =>
@@ -178,6 +187,63 @@ internal static class StarPatternFinder
         logger?.LogDebug("StarPatternFinder: {Patterns} patterns of the frame, those of the sky {Size:F2} deg long: {Asked} places asked about, the best has {Matched} of {Expected} stars (score {Score:F1}, {Needed:F1} needed), in {Ms:F0} ms",
             frame.Count, sizeDegrees, asked, best.Matched, best.Expected, best.Score, needed, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         return best.Score > needed ? new Search(patches, frame, scales, within).Refined(best).ToFound(frame) : null;
+    }
+
+    private static float ToTheCorner(int width, int height) => 0.5f * MathF.Sqrt(((float)width * width) + ((float)height * height));
+
+    // The circle of the sky that patterns of a size are looked for in; null where that is as good as all of it.
+    private static (Vector3 Middle, float Angle)? PartFor((Vector3 Middle, float Angle)? within, float toTheCorner, float radiansPerPixel, float most, double sizeDegrees)
+    {
+        // A frame reaches as far from its middle as to its corner, and what is looked up may lie there.
+        var reach = MathF.Atan(toTheCorner * radiansPerPixel * most) + (float)double.DegreesToRadians(2.0 * sizeDegrees);
+        return within is { } part && part.Angle + reach < 1.2f ? (part.Middle, part.Angle + reach) : null;
+    }
+
+    /// <summary>Whether the sky, or a circle of it (a direction and an angle in radians), is cut into patches as small as this: what is kept of them has to stay small.</summary>
+    internal static bool IsCutAt(double sizeDegrees, (Vector3 Middle, float Angle)? part)
+        => part is null ? sizeDegrees >= SmallestOnTheWholeSky : sizeDegrees >= SmallestInAPart && PatchesKept(sizeDegrees, part) <= MostPatchesOfAPart;
+
+    /// <summary>How many patches of the sky, or of a circle of it, are kept.</summary>
+    internal static long PatchesKept(double sizeDegrees, (Vector3 Middle, float Angle)? part) => Layout.Of(sizeDegrees, part).Count;
+
+    /// <summary>Which patches of the sky are kept: every band's run of them, from the column it begins at, of as many as go once round.</summary>
+    private readonly record struct Layout(int[] FirstOfBand, int[] Round, int[] Left, double Height, int Lowest, int Highest, long Count)
+    {
+        public static Layout Of(double sizeDegrees, (Vector3 Middle, float Angle)? part)
+        {
+            var bands = Math.Max(2, (int)Math.Ceiling(180.0 / sizeDegrees));
+            var height = 180.0 / bands;
+            var (firstOfBand, round, left) = (new int[bands + 1], new int[bands], new int[bands]);
+            var (lowest, highest, turn, aside) = (0, bands - 1, 0.0, 0.5);
+            if (part is { } circle)
+            {
+                (turn, var dec) = Patches.TurnAndDeclination(circle.Middle);
+                var degrees = double.RadiansToDegrees(circle.Angle);
+                (lowest, highest) = (Patches.BandAt(dec - degrees, height, bands), Patches.BandAt(dec + degrees, height, bands));
+                // Farther to either side than the circle, by what a patch in it looks about itself for stars.
+                aside = Patches.Aside(dec, degrees + (2.5 * sizeDegrees));
+            }
+            var count = 0L;
+            for (var band = 0; band < bands; band++)
+            {
+                (round[band], var kept) = (1, 0);
+                if (band >= lowest && band <= highest)
+                {
+                    // By the band's wider edge, so that no patch is wider than the size.
+                    var nearestToTheEquator = Math.Max(0.0, Math.Min(Math.Abs((band * height) - 90.0), Math.Abs(((band + 1) * height) - 90.0)));
+                    kept = round[band] = Math.Max(1, (int)Math.Ceiling(360.0 * Math.Cos(double.DegreesToRadians(nearestToTheEquator)) / sizeDegrees));
+                    var (from, to) = ((int)Math.Floor((turn - aside) * round[band]), (int)Math.Floor((turn + aside) * round[band]));
+                    if (aside < 0.5 && to - from + 1 < round[band])
+                    {
+                        (left[band], kept) = ((from + round[band]) % round[band], to - from + 1);
+                    }
+                }
+                count += kept;
+                // A count past what an array takes is only ever counted, never rented.
+                firstOfBand[band + 1] = (int)Math.Min(count, int.MaxValue);
+            }
+            return new Layout(firstOfBand, round, left, height, lowest, highest, count);
+        }
     }
 
     /// <summary>A place that a pattern of the sky and one of the frame gave: which directions of the sky are the frame's right, down and forward, and how many of the stars there are in it.</summary>
@@ -272,7 +338,7 @@ internal static class StarPatternFinder
         public float DensityOf(int stars) => stars / ((float)_width * _height);
 
         /// <summary>From its middle to its corner, in pixels.</summary>
-        public float ToTheCorner => 0.5f * MathF.Sqrt(((float)_width * _width) + ((float)_height * _height));
+        public float ToTheCorner => StarPatternFinder.ToTheCorner(_width, _height);
 
         /// <summary>The patterns by their cells, for as long as one walk lasts.</summary>
         public readonly ref struct Table(ReadOnlySpan<int> first, ReadOnlySpan<int> entries, ReadOnlySpan<Pattern> patterns)
@@ -575,7 +641,7 @@ internal static class StarPatternFinder
 
         private readonly double _height;
         private readonly (Vector3 Middle, float Cosine)? _part;
-        private readonly int[] _firstOfBand;
+        private readonly int[] _firstOfBand, _round, _left;
         private readonly ScratchMemory<Vector3> _stars;
         private readonly ScratchMemory<float> _magnitudes;
 
@@ -585,30 +651,16 @@ internal static class StarPatternFinder
         public Patches(Sky sky, double sizeDegrees, (Vector3 Middle, float Angle)? part)
         {
             Size = (float)double.DegreesToRadians(sizeDegrees);
-            Bands = Math.Max(2, (int)Math.Ceiling(180.0 / sizeDegrees));
-            _height = 180.0 / Bands;
-            _firstOfBand = new int[Bands + 1];
-            var (lowest, highest) = (0, Bands - 1);
+            var layout = Layout.Of(sizeDegrees, part);
+            (_firstOfBand, _round, _left, _height) = (layout.FirstOfBand, layout.Round, layout.Left, layout.Height);
+            Bands = _round.Length;
             if (part is { } circle)
             {
                 _part = (circle.Middle, MathF.Cos(circle.Angle));
-                var (_, dec) = TurnAndDeclination(circle.Middle);
-                (lowest, highest) = (BandAt(dec - double.RadiansToDegrees(circle.Angle)), BandAt(dec + double.RadiansToDegrees(circle.Angle)));
-            }
-            for (var band = 0; band < Bands; band++)
-            {
-                if (band < lowest || band > highest)
-                {
-                    _firstOfBand[band + 1] = _firstOfBand[band];
-                    continue;
-                }
-                // By the band's wider edge, so that no patch is wider than the size.
-                var nearestToTheEquator = Math.Max(0.0, Math.Min(Math.Abs((band * _height) - 90.0), Math.Abs(((band + 1) * _height) - 90.0)));
-                _firstOfBand[band + 1] = _firstOfBand[band] + Math.Max(1, (int)Math.Ceiling(360.0 * Math.Cos(double.DegreesToRadians(nearestToTheEquator)) / sizeDegrees));
             }
             var count = _firstOfBand[Bands];
             (_stars, _magnitudes) = (ScratchMemory.Rent<Vector3>(count * StarsOfEach), ScratchMemory.Rent<float>(count * StarsOfEach));
-            Parallel.For(lowest, highest + 1, band => Keep(sky, band));
+            Parallel.For(layout.Lowest, layout.Highest + 1, band => Keep(sky, band));
         }
 
         // The brightest stars of a band's patches.
@@ -633,7 +685,14 @@ internal static class StarPatternFinder
                 {
                     continue;
                 }
-                var first = Math.Min((int)(turns[i] * inBand), inBand - 1) * StarsOfEach;
+                var round = _round[band];
+                var number = Math.Min((int)(turns[i] * round), round - 1) - _left[band];
+                number += number < 0 ? round : 0;
+                if (number >= inBand)
+                {
+                    continue;
+                }
+                var first = number * StarsOfEach;
                 var place = first + StarsOfEach - 1;
                 if (bright >= kept[place])
                 {
@@ -668,12 +727,15 @@ internal static class StarPatternFinder
         public (int First, int End) OfBand(int band) => (_firstOfBand[band], _firstOfBand[band + 1]);
 
         /// <summary>The middle of a patch, as a part of the whole turn and a declination in degrees.</summary>
-        public (double Turn, double DecDeg) MiddleOf(int band, int patch) => ((patch - _firstOfBand[band] + 0.5) / (_firstOfBand[band + 1] - _firstOfBand[band]), ((band + 0.5) * _height) - 90.0);
+        public (double Turn, double DecDeg) MiddleOf(int band, int patch) => ((ColumnOf(band, patch) + 0.5) / _round[band], ((band + 0.5) * _height) - 90.0);
+
+        // Which of the patches that go once round a band this one of those kept is.
+        private int ColumnOf(int band, int patch) => (_left[band] + patch - _firstOfBand[band]) % _round[band];
 
         /// <summary>A patch's four edges.</summary>
         public Edges EdgesOf(int band, int patch)
         {
-            var (inBand, number) = (_firstOfBand[band + 1] - _firstOfBand[band], patch - _firstOfBand[band]);
+            var (inBand, number) = (_round[band], ColumnOf(band, patch));
             var ((sinFrom, cosFrom), (sinTo, cosTo)) = (Math.SinCos(2.0 * Math.PI * number / inBand), Math.SinCos(2.0 * Math.PI * (number + 1) / inBand));
             return new Edges(band == 0 ? -2f : (float)Math.Sin(double.DegreesToRadians((band * _height) - 90.0)), band == Bands - 1 ? 2f : (float)Math.Sin(double.DegreesToRadians(((band + 1) * _height) - 90.0)),
                 new Vector2((float)cosFrom, (float)sinFrom), new Vector2((float)cosTo, (float)sinTo), inBand);
@@ -699,13 +761,19 @@ internal static class StarPatternFinder
         /// <summary>Whether a patch's middle lies in the part of the sky that is wanted.</summary>
         public bool Covers(Vector3 middle) => _part is not { } part || Vector3.Dot(middle, part.Middle) >= part.Cosine;
 
-        private static (double Turn, double DecDeg) TurnAndDeclination(Vector3 direction)
+        public static (double Turn, double DecDeg) TurnAndDeclination(Vector3 direction)
         {
             var turn = Math.Atan2(direction.Y, direction.X) / (2.0 * Math.PI);
             return (turn < 0 ? turn + 1.0 : turn, double.RadiansToDegrees(Math.Asin(Math.Clamp((double)direction.Z, -1.0, 1.0))));
         }
 
-        private int BandAt(double decDeg) => Math.Clamp((int)((decDeg + 90.0) / _height), 0, Bands - 1);
+        private int BandAt(double decDeg) => BandAt(decDeg, _height, Bands);
+
+        public static int BandAt(double decDeg, double height, int bands) => Math.Clamp((int)((decDeg + 90.0) / height), 0, bands - 1);
+
+        /// <summary>How far a circle reaches to either side of its middle, as a part of the whole turn: all round where a pole lies in it.</summary>
+        public static double Aside(double decDeg, double degrees)
+            => Math.Abs(decDeg) + degrees >= 89.9 ? 0.5 : Math.Asin(Math.Min(1.0, Math.Sin(double.DegreesToRadians(degrees)) / Math.Cos(double.DegreesToRadians(decDeg)))) / (2.0 * Math.PI);
 
         /// <summary>The kept stars of a run of patches, and their magnitudes: infinite where a patch has fewer.</summary>
         public (ReadOnlyMemory<Vector3> Stars, ReadOnlyMemory<float> Magnitudes) Kept => (_stars.AsMemory(), _magnitudes.AsMemory());
@@ -718,11 +786,9 @@ internal static class StarPatternFinder
 
         /// <summary>The bands that a circle reaches, and how far it reaches to either side, as a part of the whole turn.</summary>
         public (int From, int To, double Aside) Reach(double decDeg, double degrees)
-            => (BandAt(decDeg - degrees), BandAt(decDeg + degrees),
-                // All round where a pole lies in it.
-                Math.Abs(decDeg) + degrees >= 89.9 ? 0.5 : Math.Asin(Math.Min(1.0, Math.Sin(double.DegreesToRadians(degrees)) / Math.Cos(double.DegreesToRadians(decDeg)))) / (2.0 * Math.PI));
+            => (BandAt(decDeg - degrees), BandAt(decDeg + degrees), Aside(decDeg, degrees));
 
-        /// <summary>The patches that a circle about a direction may reach, as runs of their numbers. Returns how many runs there are; <paramref name="runs"/> has room for two of each band.</summary>
+        /// <summary>The kept patches that a circle about a direction may reach, as runs of their numbers. Returns how many runs there are; <paramref name="runs"/> has room for two of each band.</summary>
         public int Around(Vector3 middle, float angle, Span<(int First, int End)> runs)
         {
             var (turn, dec) = TurnAndDeclination(middle);
@@ -735,29 +801,27 @@ internal static class StarPatternFinder
             var count = 0;
             for (var band = from; band <= to && count + 2 <= runs.Length; band++)
             {
-                var (first, inBand) = (_firstOfBand[band], _firstOfBand[band + 1] - _firstOfBand[band]);
-                if (inBand == 0)
+                var (first, kept, round) = (_firstOfBand[band], _firstOfBand[band + 1] - _firstOfBand[band], _round[band]);
+                if (kept == 0)
                 {
                     continue;
                 }
-                var (left, right) = ((int)Math.Floor((turn - aside) * inBand), (int)Math.Floor((turn + aside) * inBand));
-                if (right - left + 1 >= inBand)
+                var (left, right) = ((int)Math.Floor((turn - aside) * round), (int)Math.Floor((turn + aside) * round));
+                var length = right - left + 1;
+                if (length >= round)
                 {
-                    runs[count++] = (first, first + inBand);
+                    runs[count++] = (first, first + kept);
+                    continue;
                 }
-                else if (left < 0)
+                // Where the run begins among the kept ones, which may be past their end; it may come round to their beginning.
+                var from = (((left - _left[band]) % round) + round) % round;
+                if (from + length > round)
                 {
-                    runs[count++] = (first, first + right + 1);
-                    runs[count++] = (first + left + inBand, first + inBand);
+                    runs[count++] = (first, first + Math.Min(from + length - round, kept));
                 }
-                else if (right >= inBand)
+                if (from < kept)
                 {
-                    runs[count++] = (first, first + right - inBand + 1);
-                    runs[count++] = (first + left, first + inBand);
-                }
-                else
-                {
-                    runs[count++] = (first + left, first + right + 1);
+                    runs[count++] = (first + from, first + Math.Min(from + length, kept));
                 }
             }
             return count;
