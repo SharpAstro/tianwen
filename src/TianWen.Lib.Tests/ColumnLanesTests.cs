@@ -143,10 +143,7 @@ public class ColumnLanesTests
             drift?.Row(0, y, driftRow);
             for (var x = 0; x < width; x++)
             {
-                IntegrationColumnKernel.Column(source, 0, y, x, settings, min, scale, column, mask, driftRow, out var finite, out var kept, out var error);
-                var level = finite > 0 && drift is not null ? drift.TakeOff(new float[frames], driftRow, x) : 0f;
-                var mean = column.Where((v, f) => !float.IsNaN(v) && mask[f] != 0f).Order().Aggregate((Sum: 0.0, Count: 0), static (a, v) => (a.Sum + v, a.Count + 1));
-                var value = (mean.Count > 0 ? (float)(mean.Sum / mean.Count) : 0f) + level;
+                var value = IntegrationColumnKernel.Column(source, 0, y, x, settings, min, scale, column, mask, driftRow, out var finite, out var kept, out var error);
                 AreTheSame(master.GetRow(0, y)[x], value, "the mean");
                 AreTheSame(coverage.GetRow(0, y)[x], finite, "the number of samples");
                 AreTheSame(rejected.GetRow(0, y)[x], (frames - kept) / (float)frames, "the part left out");

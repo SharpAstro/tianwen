@@ -198,6 +198,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// between its two directions can fall the other way.
     /// Version 20 (2026-12-31): where a stack is not drizzled, a pixel's mean is
     /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.
+    /// Not so for <see cref="Stacking.ChunkedTwoPassStrategy"/>, which holds no column and adds in float, as before.
     /// Version 21 (2026-12-31): a stack staged in half precision has every frame rounded to it (<see cref="StagedStrategy"/>), where one that the memory still held was not, by how much was free.
     /// Version 22 (2027-01-01, #2787): a colour stack is drizzled from 5 lights on (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>), where it took 60, if they were moved enough to feed
     /// every cell (<see cref="DrizzleStrategy.ThinReason"/>), and of fewer than 30 lights a drizzle judges a cell together with its neighbours (<see cref="DrizzleClip.WithNeighbours"/>).</remarks>

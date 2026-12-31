@@ -1101,6 +1101,8 @@ instead of 7. What is left there is mostly one photo after another being made re
 - **A column comes out as if it were alone**: the same values are left out, and mean, counts and error are the same to the bit (`ColumnLanesTests`, against the rejectors themselves).
 - **The mean is summed in double**, in which a column's values add up without rounding (they would have to lie some million times apart). So it is the same for four lanes, for eight and for one by
   one, and for any order of the photos. In single precision it was not, and the last digit of a master moves.
+- **The two-pass strategy is the exception** (`ChunkedTwoPassStrategy`, which the selector can take for a stack that is not drizzled). It holds no column: it clips each photo against the mean and
+  spread of a first pass and adds what is kept in single precision, so neither of the two points above is true of it.
 - **A rejector that changes has to change in both places**, in its own class and in `ColumnLanes`. One that is not known there (`Plan.For`: percentiles, the lowest and highest values, any combiner but
   the mean) still works, a column at a time.
 - The winsorized clip that 30 to 59 photos get is taken for the clip by sigmas, which is what it comes to at any limit from 1.35 sigma up (`WinsorizedSigmaClipRejector`, #3055).
