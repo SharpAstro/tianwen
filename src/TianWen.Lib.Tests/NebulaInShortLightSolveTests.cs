@@ -53,13 +53,15 @@ public class NebulaInShortLightSolveTests(ITestOutputHelper output)
     [Fact(Timeout = 120_000)]
     public async Task APhotoWithHardlyAStarToMeasureItByIsLeftToALongerExposure()
     {
+        var ct = TestContext.Current.CancellationToken;
         var (solver, frame, truth, inside) = await DrawnAsync(3.6, 1000, bright: 4);
-        FrameStarFinder.Find(frame, float.NaN, cancellationToken: TestContext.Current.CancellationToken).Length.ShouldBeGreaterThan(inside * 3 / 4, "premise: it does show its stars");
+        FrameStarFinder.Find(frame, float.NaN, cancellationToken: ct).Length.ShouldBeGreaterThan(inside * 3 / 4, "premise: it does show its stars");
 
-        var result = await SolveAsync(solver, frame, truth, 3.6);
-
-        result.Solution.ShouldBeNull();
-        result.DetectedStars.ShouldBe(4);
+        foreach (var (told, result) in new[] { ("a place", await SolveAsync(solver, frame, truth, 3.6)), ("its scale alone", await solver.SolveImageAsync(frame, new ImageDim(3.6, frame.Width, frame.Height), cancellationToken: ct)) })
+        {
+            result.Solution.ShouldBeNull(told);
+            result.DetectedStars.ShouldBe(4, told);
+        }
         solver.LastStarPattern.ShouldBeNull();
     }
 

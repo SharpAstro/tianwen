@@ -1021,24 +1021,23 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
 
             // On the whole frame where nothing says how it is sampled; a solve that then does not bin reads this same detection back from the image's cache.
             var stars = detected ?? await DetectStarsAsync(image, cancellationToken);
-            if (await SolveByAsync(stars, others: null) is { } solved)
-            {
-                return solved;
-            }
+            // How many stars the frame can be measured by, which is what a failed solve says of it: all of them, where matching took the brightest only.
+            var measurable = detected is null ? stars.Count : _detectedStars;
+            var solved = await SolveByAsync(stars, others: null);
 
             // Those are the stars that a frame can be measured by. On a bright nebula, and where the light was short, they are few: then every star that it shows is asked. Not of a frame with
             // fewer than a solve needs, which is under-exposed or clouded: the ramp of a polar alignment is to go on to its next exposure, and not to end at one that nothing can follow.
-            if (stars.Count < MinStarsForMatch)
+            if (solved is null && stars.Count >= MinStarsForMatch)
             {
-                return null;
+                var every = EveryStarOf(image, MedianStarFwhm(stars), cancellationToken);
+                solved = await SolveByAsync(every, others: every);
             }
-            var every = EveryStarOf(image, MedianStarFwhm(stars), cancellationToken);
-            var byAll = await SolveByAsync(every, others: every);
-            if (byAll is null)
+
+            if (solved is null)
             {
-                _detectedStars = stars.Count;
+                _detectedStars = measurable;
             }
-            return byAll;
+            return solved;
 
             async Task<PlateSolveResult?> SolveByAsync(StarList asked, StarList? others)
             {
@@ -1088,7 +1087,6 @@ internal sealed class CatalogPlateSolver(ICelestialObjectDB db, ILogger logger) 
         var stageSw = Stopwatch.StartNew();
         await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: cancellationToken);
         var stars = new List<ImagedStar>(detected);
-        _detectedStars = stars.Count;
         stars.Sort(static (a, b) => b.Flux.CompareTo(a.Flux));
         var points = new Vector2[stars.Count];
         for (var i = 0; i < points.Length; i++)

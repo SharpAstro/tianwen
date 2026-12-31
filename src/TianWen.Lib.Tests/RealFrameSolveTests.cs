@@ -176,7 +176,9 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         var solver = new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), NullLogger<CatalogPlateSolver>.Instance);
         var tenDegreesOff = new Astrometry.WCS(pointed.CenterRA, pointed.CenterDec + 10.0);
 
-        (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct)).Solution.ShouldBeNull();
+        var outside = await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 8.0, cancellationToken: ct);
+        outside.Solution.ShouldBeNull();
+        outside.DetectedStars.ShouldBe((await solver.DetectStarsAsync(image, ct)).Count, "what a failed solve says of the photo is how many stars it can be measured by, not every one that it was asked for");
         solver.LastStarPattern.ShouldBeNull();
         solver.LastSeedHypotheses.ShouldBeGreaterThan(1_000_000, "no photo is given up before the race has tried every pair, not only those of its short first go");
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
