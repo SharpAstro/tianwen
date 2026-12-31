@@ -1389,7 +1389,8 @@ mirrored. A hit lays the frame on the sky, and the other stars of that place say
 by 9. It is asked near the hint first, for the fewer places are asked about the fewer stars settle it, then over the whole sky; at the stated scale first, then at any.
 
 **It answers how a frame lies, never a solution.** Place, scale, turn and mirroring together are where the fit starts, one attempt in one parity with nothing left to seek, and the acceptance
-gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and after a solve that failed from the header's.
+gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and where the
+place that it does state leads nowhere.
 
 | drawn frames of the real sky (one star in twelve missing, 0.4 mag and 0.3 px of noise, one in eight false), nothing stated | found | a search |
 |---|---|---|
@@ -1400,7 +1401,8 @@ gate decides as for any other solve. So a wrong answer costs a failed solve. It 
 | 0.7 degrees | 9 of 20: the others hold too few stars of the catalogue | 1.4 s |
 | 0.7 degrees, place and scale stated | 77 of 120: of those with nine or more stars of the catalogue 72 of 72, of those with fewer 5 of 48 | 0.07 s |
 
-None of them was given a wrong place, and of 16 pictures that show no sky (stars strewn at random and in clumps) none was given any; to give up takes 0.9 s here and 7 s of processor time.
+None of them was given a wrong place, and of 16 pictures that show no sky (stars strewn at random and in clumps) none was given any. To give up takes 0.1 to 0.3 s and about half a second of processor
+time near a place, and 1.3 to 4 s and 8 to 14 s of processor time over the whole sky (four processors, three kinds of camera, 8 to 300 stars).
 
 **Twenty photos of these nights**, by our solver alone. Told nothing at all, neither a place nor a scale, all twenty are solved, in 0.1 to 1.4 s with the finding of their stars, the Triangulum Galaxy's two
 by nine stars of the catalogue. With a place that is seven tenths of a frame or 40 degrees off, or a scale that is a fifth too large or too small, it is 80 of 80, to within three pixels of the same
@@ -1409,6 +1411,29 @@ place. And 20 of 20 are answered with nothing where the caller says that the fra
 **A second look for stars.** The two H-alpha photos of Orion were no question of where: beside so bright a nebula the first pass, which starts at 30 times the noise, found 33 and 37 stars, most of them
 the nebula's own texture. The deeper pass finds 148 and 158, of which 38 and 34 are the catalogue's. The solver had forbidden itself that pass since a pass over a polar alignment's 61 megapixels took one to two
 seconds of the 5.5 that a step has; it takes 22 ms now (`FirstPassDetectionLevelTests.TheSolverLooksDeeperWhereTheFirstPassFindsTooFewStars`).
+
+**A third, with the star remover's eyes** (`NebulaInShortLightSolveTests`). The solver's own finder holds a star against the noise of the whole frame, which a glow makes larger. `FrameStarFinder`, made
+for the star remover and the star overlay, holds it against the sky beside it, and finds 59 of the 60 stars of the catalogue in each of the two photos. Cut to an eighth and a sixteenth of their light,
+as a shorter exposure has it, they show the solver's own finder 7 to 12 stars, which say nothing, and this one still enough for a place and a scale out of nothing. It is asked last, for it takes three
+times as long and finds nothing on a drawn frame without noise:
+
+- Only those of its marks count that stand out from a ring drawn closely round them (`FindStandingOut`). Its sky is of blocks eight stars wide and does not follow the top of a glow, where each ripple of
+  the noise then counts as a star: a glow drawn without a single star gave up to 2,137. Of the marks on the two photos at an eighth of their light a third stand out (122 of 366, 111 of 294), with 30
+  of 32 and 28 of 30 stars of the catalogue among them.
+- It looks at the picture as the solve reads it, so at a binned one where the solve bins.
+- It is not asked where the solver's own finder sees fewer stars than a solve needs. Such a photo is under-exposed, and the ramp of a polar alignment is to go on to its next exposure.
+
+**A wrong place where the sky is full of stars.** The race tries every pair of stars about the place that it is told: in the Carina Nebula, from three degrees off, nine million of them in 12 to 24 s,
+for a photo whose stars alone say in a tenth of a second where it lies. So the race has a short first go now (`QuickRaceHypothesisBudget`), then the stars are asked, and only where they say nothing
+does it run to its end: 0.3 s (`AWrongPlaceAmongManyStarsIsGivenUpSoon`). Of 900 drawn frames, 0.4 to 1 degree wide and told a place up to a whole frame off, none had its place by that end alone;
+`ArchiveSolveSurvey` says of each light whether it did.
+
+**A radius says how far off the answer may lie**, and not how much of the sky there is to read. Read as the circle itself, a narrow one hid the frame's own stars and a wide one brought tens of thousands
+that the race never looks at. The catalogue is read as far as a frame at the radius's edge reaches, and never farther than one and a half times the frame's longer side
+(`ANarrowRadiusHidesNoStarOfThePhotoAndAWideOneBringsNoMoreThanTheSolveReads`).
+
+**A polar alignment gives one**, 15 degrees about the mount's word, for each exposure under a second and for the frames of its live loop: `docs/plans/polar-alignment.md`, "What a solve that finds
+nothing costs".
 
 **What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
 a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
@@ -1419,7 +1444,8 @@ is a limit: nothing outside it is looked for or answered. A solve by the stars a
 **Found on the way:** the directions of two stars a tenth of a degree apart are as long as each other to seven digits only, which tilted the ruler between them by up to 4 arc seconds. The frame was laid
 up to eleven pixels beside its stars at 0.6 arc seconds a pixel (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).
 
-**Open.** The new search could go first for every photo and leave one path in place of the quad seed, the recovery and the race; that has to be measured over the archive. #2269 is about speed only now. A
+**Open.** Whether the race's long go is still needed is the census's to say. The new search could then go first for every photo and leave one path in place of the quad seed, the recovery and the race;
+that has to be measured over the archive too. #2269 is about speed only now. A
 frame with fewer than nine stars of the catalogue in it has hardly a chance, and away from the Milky Way a field of half a degree has no more: it needs a deeper catalogue than Tycho-2 (#1685).
 
 ### The installed rung of the Gaia ladder: ASTAP's star database, read in place (2026-11-19, #1685)

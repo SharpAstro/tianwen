@@ -217,7 +217,8 @@ Full rules: `docs/plans/plate-solver-performance.md`.
 - **A header hint is `OBJCTRA`/`OBJCTDEC` before `RA`/`DEC`** (CRVAL first); `WCS.FromHeader` and
   `Image.Fits.ParseTargetCoords` must agree.
 - **No light that is properly exposed and free of cloud may fail our own solver**, whatever its header leaves out or states wrong (the owner's rule;
-  `ArchiveSolveSurvey` asks it of the archive): nothing refuses a frame for want of a place or a scale. A caller's `searchRadius` is a limit, never a hint.
+  `ArchiveSolveSurvey` asks it of the archive): nothing refuses a frame for want of a place or a scale. A caller's `searchRadius` is a limit, never a hint, and one that
+  has seconds only gives one (`CaptureResult.SearchRadiusDeg`): a look over the whole sky that finds nothing takes 8 to 14 s of processor time.
 - A remembered parity (`SolveHintCache`) is a hypothesis budget, never a skip. The quad seed answers where the frame is,
   never a solution, and so do a frame's stars alone (`StarPatternFinder`: the whole sky, any scale). `MinSampledFwhmPx` only un-does a bin.
 - **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`), and a solver is asked whether it is there only when its turn
