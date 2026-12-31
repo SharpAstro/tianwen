@@ -747,6 +747,45 @@ This composes with what we have: `SharpenPipeline` already models star removal w
 stars/starless lineage (`SharpenIntermediates.StarsAndStarlessLineage`), so phase 6 is a different
 *filling* for the stars plate rather than new pipeline structure.
 
+### I. The palette pickers (`Narrowband_Palette_Picker`, `PalettePicker`)
+
+[Source](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/Narrowband_Palette_Picker.py) and, after Seti Astro's,
+[a second one](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/PalettePicker.py) (both GPL-3.0; the owner's pointer,
+read 2026-12-31). The maths is the smallest part. What they add is the way of choosing: every palette is drawn as a small preview
+of the person's own picture, and a click takes it.
+
+- **Permutations** of the three lines: SHO, HSO, HOS, OSH, OHS, SOH and the ones with a line in two colours, HOO, HSS, OSS, OHH, SHH,
+  SOO, SSH. Foraxx for two lines and for three. Two natural-looking mixes: `R = (H + S) / 2, G = 0.3 H + 0.7 O, B = 0.9 O + 0.1 H`, and
+  `R = 0.7 H + 0.3 S, G = 0.3 S + 0.7 O, B = O`. And a custom one, a colour for each line.
+- **A balance before it**, on request: each line's own black point is taken off, and the dimmer ones are multiplied up to the brightest
+  one's median. That is technique F's aim by a gain in place of a curve.
+- **A colour camera gives two lines per filter:** `H = R`, `O = (G + B) / 2`, and with a second stack through a sulphur and oxygen filter
+  `S = R` of that one, the oxygen of both averaged. [A third script](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/Hubble_Palette_from_Dual-Band_OSC.py)
+  makes a sulphur up where there is none, `(H + O) / 2`, `0.3 R` or `0.3 R^1.4`, and offers the palettes of three lines with it. Such a
+  palette shows no sulphur, and has to say so.
+
+### J. HOComposer (two lines, kept apart)
+
+[Source](https://gitlab.com/free-astro/siril-scripts/-/blob/main/processing/HOComposer.py) (GPL-3.0, Ray Gorley 2026; the owner's pointer,
+read 2026-12-31). Hydrogen and oxygen on [0, 1], stretched. Where Foraxx makes gold of both together, this one lets the stronger line win:
+
+```
+a, b = H (1 - split), O split                           # split 0.5: neither is favoured
+wH   = clamp(depth a / max(a, b) + 1 - depth, 0, 1)     # the weaker line is turned down by its ratio to the stronger one; wO the same with b
+h, o = wH mtf(H), wO mtf(O)                             # a small stretch for each, on request
+R    = h
+G    = h (y0 + H (y1 - y0)) + o (c0 + O (c1 - c0))      # hydrogen runs from red to yellow as it brightens, oxygen from blue to cyan
+B    = o
+```
+
+Defaults: `y0 = c0 = 0.2`, `y1 = c1 = 0.7`, each share held in [0, 1], and a depth of 1.75. A floor leaves the sky out of it, and the result
+is divided by its largest value.
+Its help asks for the leak between the lines to be taken out first (phase 3), which is right: green sees a fifth of the hydrogen.
+
+**The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): the leak out on the linear picture
+(phase 3 for two lines), the normalization (technique F's curves and technique B's linear gains, both tried on real nights), then the
+palettes of I and J beside Foraxx, chosen by preview in the workbench.
+
 ## Candidates raised 2026-08-28, not yet researched
 
 Flagged in conversation while diagnosing the wrong SPCC white balance on a real L-Ultimate/OSC
