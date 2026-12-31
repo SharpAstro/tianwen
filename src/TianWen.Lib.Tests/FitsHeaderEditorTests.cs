@@ -763,6 +763,22 @@ namespace TianWen.Lib.Tests
             FitsHeaderEditor.NumericCard("WBRED", red, "Red white-balance multiplier"),
         ];
 
+        /// <summary>
+        /// Stamps <paramref name="path"/>, and says whether it is still the file it was, not a copy that took its place: what is written where a file
+        /// stands shows through a handle that was open on it before, and a copy that takes its name does not. On every system, where
+        /// <see cref="IdentityOf"/> has an answer on Windows alone.
+        /// </summary>
+        private static async Task<(FitsHeaderEditor.TagResult Result, bool SameFile)> StampAsync(string path, FitsHeaderEditor.CardEdit[] cards)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var before = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var result = await FitsHeaderEditor.StampOwnAsync(path, cards, ct);
+            var throughIt = new byte[before.Length];
+            await before.ReadExactlyAsync(throughIt, ct);
+            var there = await File.ReadAllBytesAsync(path, ct);
+            return (result, throughIt.AsSpan().SequenceEqual(there));
+        }
+
         [Theory]
         [InlineData(27, true)]  // 6 + 27 cards, the two and END: the block is full
         [InlineData(28, false)] // one more, and the header needs a second block
@@ -771,9 +787,9 @@ namespace TianWen.Lib.Tests
             var dir = CreateTempDir();
             var filler = Enumerable.Range(0, fillers).Select(i => $"FILLER{i:D2}= {i,20} / padding").ToArray();
             var (path, payload) = WriteFits(dir, "master.fits", filler);
-            var (length, identity) = (new FileInfo(path).Length, IdentityOf(path));
+            var length = new FileInfo(path).Length;
 
-            var result = await FitsHeaderEditor.StampOwnAsync(path, Balance(1.25), TestContext.Current.CancellationToken);
+            var (result, sameFile) = await StampAsync(path, Balance(1.25));
 
             result.Outcome.ShouldBe(FitsHeaderEditor.TagOutcome.Tagged);
             HeaderValue(path, "WBSOURCE").ShouldBe("SPCC");
@@ -783,8 +799,7 @@ namespace TianWen.Lib.Tests
                 RawCard(path, card[..8])?.TrimEnd().ShouldBe(card);
             }
             Sha(PayloadOf(path)).ShouldBe(Sha(payload));
-            // A copy that takes the file's place is another file.
-            (IdentityOf(path) == identity).ShouldBe(whereItStands);
+            sameFile.ShouldBe(whereItStands);
             new FileInfo(path).Length.ShouldBe(whereItStands ? length : length + Block);
             Directory.GetFiles(dir).ShouldBe([path]);
         }
@@ -795,17 +810,16 @@ namespace TianWen.Lib.Tests
         public async Task GivenAFileThatWasStampedBefore_WhenStampingIt_ThenTheCardsAreReplaced(int fillers)
         {
             var dir = CreateTempDir();
-            var ct = TestContext.Current.CancellationToken;
             var (path, payload) = WriteFits(dir, "master.fits", Enumerable.Range(0, fillers).Select(i => $"FILLER{i:D2}= {i,20}"));
-            await FitsHeaderEditor.StampOwnAsync(path, Balance(1.25), ct);
-            var (length, identity) = (new FileInfo(path).Length, IdentityOf(path));
+            await StampAsync(path, Balance(1.25));
+            var length = new FileInfo(path).Length;
 
-            await FitsHeaderEditor.StampOwnAsync(path, Balance(0.5), ct);
+            var (_, sameFile) = await StampAsync(path, Balance(0.5));
 
             HeaderValue(path, "WBRED").ShouldBe("0.5");
             Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, Block).Split("WBRED").Length.ShouldBe(2, "one card, not one more");
             Sha(PayloadOf(path)).ShouldBe(Sha(payload));
-            (new FileInfo(path).Length, IdentityOf(path)).ShouldBe((length, identity));
+            (new FileInfo(path).Length, sameFile).ShouldBe((length, true));
         }
 
         [Fact]
