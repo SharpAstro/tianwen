@@ -197,7 +197,8 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it. A sum in the demosaic is rounded differently too, so anywhere a near tie
     /// between its two directions can fall the other way.
     /// Version 20 (2026-12-31): where a stack is not drizzled, a pixel's mean is
-    /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.</remarks>
+    /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.
+    /// Not so for <see cref="Stacking.ChunkedTwoPassStrategy"/>, which holds no column and adds in float, as before.</remarks>
     public override OperationDescription Description { get; } = new(
         Id, Version: 20, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
