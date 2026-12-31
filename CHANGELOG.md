@@ -203,7 +203,7 @@ extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync
 
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
 giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
-redder: by about 6 % through a 3 nm filter for hydrogen and oxygen, and by about 4 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
+redder: by about 5 % through a 3 nm filter for hydrogen and oxygen, and by about 3 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
 viewer and the workbench alike. A master keeps the balance that is written in it; stack it again, or balance it again in the viewer, for the new one.
 
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line

@@ -100,10 +100,13 @@ public static class FilterCurveDatabase
     }
 
     /// <summary>
-    /// The spectra a star can be given by its colour, sorted by it: for every B-V the kind of star a catalogue limited by brightness holds most
-    /// of, dwarfs up to K0 and giants beyond. The colour is the one the spectrum itself shows, through Bessell's B and V and zero for an A0 dwarf.
+    /// The kinds of star whose spectra a star can be given by its colour: for every B-V the kind that a catalogue limited by brightness holds most
+    /// of, dwarfs up to K0 and giants beyond.
     /// </summary>
     /// <remarks>
+    /// <para><b>Every spectrum of a kind, each by the colour it shows itself.</b> The library holds up to three under one name, the ordinary star's and
+    /// its metal-poor and metal-rich ones', and their B-V lie up to 0.17 apart. So the colour is read off the spectrum
+    /// (<see cref="InstrumentalColour"/>) and written down nowhere: a table of names and colours gave one spectrum the colour of its namesake.</para>
     /// <para><b>A K5 giant is the last.</b> From there to M6 the B-V of a giant stays at 1.5 to 1.6 while its green falls to a third of its red, so
     /// the colour of a redder star no longer says which it is, and reddened ones stand there too. Of K5, M0, M1 and M2 as the last one, K5 agrees
     /// best with the other stars, in 30 stacks through a 3 nm filter with 47,788 stars, and in 25 through wide filters with 28,845 no other does
@@ -112,26 +115,52 @@ public static class FilterCurveDatabase
     /// orange giant, the most common red star, was given an M giant's spectrum, with nearly twice the red through a 3 nm filter; and it read the
     /// name of the average galaxy's spectrum as an A star's, and gave it to some of those.</para>
     /// </remarks>
-    private static readonly (string Name, double Bv)[] StarsByColour =
-    [
-        ("O5V", -0.40), ("B0V", -0.36), ("O9V", -0.35), ("B1V", -0.26), ("B3V", -0.22), ("B57V", -0.16), ("B8V", -0.12), ("B9V", -0.06),
-        ("A0V", 0.00), ("A2V", 0.01), ("A3V", 0.07), ("A5V", 0.14), ("A7V", 0.19), ("F0V", 0.29), ("F2V", 0.38), ("F5V", 0.43), ("F6V", 0.50),
-        ("F8V", 0.56), ("G0V", 0.58), ("G2V", 0.62), ("G5V", 0.69), ("G8V", 0.74), ("K0V", 0.83),
-        ("K0III", 0.99), ("K1III", 1.10), ("K2III", 1.19), ("K3III", 1.31), ("K4III", 1.41), ("K5III", 1.50),
-    ];
+    private static readonly FrozenSet<string> StarsByColour = new[]
+    {
+        "O5V", "O9V", "B0V", "B1V", "B3V", "B57V", "B8V", "B9V", "A0V", "A2V", "A3V", "A5V", "A7V", "F0V", "F2V", "F5V", "F6V", "F8V",
+        "G0V", "G2V", "G5V", "G8V", "K0V",
+        "K0III", "K1III", "K2III", "K3III", "K4III", "K5III",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    // Bessell's B and V (1990, PASP 102, 1181), which define the B-V a catalogue states: how much of the light passes, every 100 Angstrom from 3600 and from 4700.
+    private static ReadOnlySpan<double> BessellB =>
+        [0, .03, .134, .567, .92, .978, 1, .978, .935, .853, .74, .64, .536, .424, .325, .235, .15, .095, .043, .009, 0];
+    private static ReadOnlySpan<double> BessellV =>
+        [0, .03, .163, .458, .78, .967, 1, .973, .898, .792, .684, .574, .461, .359, .27, .197, .135, .081, .045, .025, .017, .013, .009, 0];
 
     private static void IndexStarsByColour()
     {
-        var builder = ImmutableArray.CreateBuilder<(double Bv, FilterCurve Sed)>(StarsByColour.Length);
-        foreach (var (name, bv) in StarsByColour)
+        // A B-V of zero is an A0 dwarf's, by definition. The spectra are looked through as read so far: the lookups by name answer only once the load
+        // that runs this is done.
+        if (!TryFindSed("A0V", out var white))
         {
-            // Among those read so far: TryGetSedByName answers only once the load that runs this is done.
-            if (TryFindSed(name, out var sed))
-            {
-                builder.Add((bv, sed));
-            }
+            return;
         }
-        _sedsByBv = builder.ToImmutable();
+
+        var zero = InstrumentalColour(white);
+        _sedsByBv = [.. _allSeds.Where(static sed => StarsByColour.Contains(sed.Name))
+            .Select(sed => (Bv: InstrumentalColour(sed) - zero, Sed: sed))
+            .OrderBy(static star => star.Bv)];
+    }
+
+    /// <summary>How much fainter a spectrum is in B than in V, in magnitudes, without the constant that makes an A0 dwarf's zero.</summary>
+    private static double InstrumentalColour(FilterCurve sed)
+    {
+        return -2.5 * Math.Log10(Through(sed, 3600, BessellB) / Through(sed, 4700, BessellV));
+
+        // Both bands begin and end at nothing, so the plain sum is the trapezoidal one.
+        static double Through(FilterCurve sed, double from, ReadOnlySpan<double> passes)
+        {
+            const int Steps = 10;
+            var sum = 0.0;
+            for (var i = 0; i < (passes.Length - 1) * Steps; i++)
+            {
+                var (at, part) = (i / Steps, (double)(i % Steps) / Steps);
+                sum += sed.Interpolate(from + (100.0 / Steps * i)) * (passes[at] + (part * (passes[at + 1] - passes[at])));
+            }
+
+            return sum;
+        }
     }
 
     private static bool TryFindSed(string name, out FilterCurve sed)

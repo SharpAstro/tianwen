@@ -546,7 +546,26 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
             var bv = hundredths / 100.0;
             FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
             sed.Name.Contains("GALAXY").ShouldBeFalse($"B-V {bv:F2} is a star's, and was given {sed.Name}");
-            ColourOf(sed).ShouldBe(bv, 0.09, $"B-V {bv:F2} was given {sed.Name}");
+            ColourOf(sed).ShouldBe(bv, 0.07, $"B-V {bv:F2} was given {sed.Name}");
+        }
+    }
+
+    /// <summary>
+    /// The library holds up to three spectra under one name, an ordinary star's and its metal-poor and metal-rich ones'. A star is given the one of
+    /// them that shows its colour, where the first of the name was given to all, by the colour of the last.
+    /// </summary>
+    [Theory]
+    [InlineData("K0V", 0.76, 0.83)]
+    [InlineData("K3III", 1.14, 1.21, 1.31)]
+    public async Task SpectraOfOneNameAreToldApartByTheirColour(string name, params double[] colours)
+    {
+        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
+
+        foreach (var bv in colours)
+        {
+            FilterCurveDatabase.TryGetSedByBv(bv, out var sed).ShouldBeTrue();
+            sed.Name.ShouldBe(name);
+            ColourOf(sed).ShouldBe(bv, 0.01);
         }
     }
 
@@ -556,8 +575,8 @@ public sealed class FilterCurveDatabaseTests(ITestOutputHelper output)
     /// </summary>
     [Theory]
     [InlineData(0.80, "K0V")]
-    [InlineData(1.00, "K0III")]
-    [InlineData(1.16, "K2III")]
+    [InlineData(0.98, "K0III")]
+    [InlineData(1.19, "K2III")]
     [InlineData(1.30, "K3III")]
     [InlineData(1.52, "K5III")]
     [InlineData(1.90, "K5III")] // a B-V no longer tells the cooler giants apart

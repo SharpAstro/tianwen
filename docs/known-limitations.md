@@ -193,10 +193,12 @@ them, so it had to stand a B-V-matched star in for the galaxy.
 says which spectrum a star of a given B-V gets held the M giants 0.16 to 0.32 too blue, so an orange giant got
 an M giant's spectrum. Measured on the star lists of 25 finished stacks of open nights through wide filters
 (28,845 stars, four cameras: L-Quad Enhance, IDAS LPS-D3, UV/IR cut, Semi-APO), old table against
-`StarsByColour`: the reddest stars ask for 1.34 against 0.99 times the red the others do, 91 against 95 % of the
-stars are kept, and one star scatters by 16.1 against 14.2 % in red and 16.4 against 14.5 % in blue. The
-balance's red moves by +3.7 % (-1.5 to +8.1) and its blue by -3.2 % (-5.8 to +1.6). **What is left is a slope in
-blue** (hot stars ask for 1.11 of the balance's blue, stars redder than B-V 1.1 for 0.90 to 0.96), **and about
+`StarsByColour`: the reddest stars ask for 1.33 against 0.99 times the red the others do, 91 against 94 % of the
+stars are kept, and one star scatters by 16.1 against 14.6 % in red and 16.1 against 13.1 % in blue. The
+balance's red moves by +2.7 % (-1.5 to +5.5) and its blue by -2.7 % (-5.2 to +2.1). The library holds up to three
+spectra under one name, an ordinary star's and its metal-poor and metal-rich ones', so each is known by the colour it
+shows itself; with one of each name alone the stars agree as well. **What is left is a slope in
+blue** (hot stars ask for 1.11 of the balance's blue, stars redder than B-V 1.1 for 0.92 to 0.95), **and about
 half of it is the noise of the catalogue's colours.** Tycho-2 gives a star's magnitude to 0.013 mag below 9 and
 to 0.10 mag over all of them ([HEASARC](https://heasarc.gsfc.nasa.gov/w3browse/all/tycho2.html)), so a faint
 star listed as very blue or very red is less so on average. By brightness, what the same stars ask for beside
@@ -205,13 +207,14 @@ the balance:
 | V | hot stars, B-V below 0.2: red / blue | B-V 1.1 to 1.4 | redder than 1.4 |
 |---|---|---|---|
 | below 9.5 | 1.04 / 1.05 | 0.98 / 0.92 | 0.94 / 0.96 |
-| 9.5 to 11.25 | 1.04 / 1.06 | 1.01 / 0.94 | 0.99 / 0.96 |
-| 11.25 to 12 | 0.94 / 1.10 | 1.06 / 0.92 | 1.18 / 0.87 |
-| fainter | 0.83 / 1.19 | 1.18 / 0.84 | 1.33 / 0.76 |
+| 9.5 to 11.25 | 1.04 / 1.06 | 1.02 / 0.94 | 0.99 / 0.96 |
+| 11.25 to 12 | 0.94 / 1.11 | 1.07 / 0.93 | 1.18 / 0.87 |
+| fainter | 0.83 / 1.19 | 1.19 / 0.85 | 1.33 / 0.76 |
 
 Where the bright ones' own slope comes from is not known. The faint ones pull the balance a little: on the stars
-brighter than 11.25 alone its red comes out 2 % stronger (30 stacks through a 3 nm filter, 25 through wide ones,
-where blue also comes out 2 % weaker), with 0.7 to 0.9 % of its own uncertainty. The fit still takes them all.
+brighter than 11.25 alone its red comes out 2 % stronger through a 3 nm filter (27 stacks with a hundred of them) and
+1 % through wide ones (20 stacks), where blue also comes out 2 % weaker, with 0.7 to 0.9 % of its own uncertainty.
+The fit still takes them all.
 Three things that look wrong in the model were tried on the same stars and are not the cause: the sensor's
 sensitivity that `BuildChannelThroughputs` counts twice (the colour curves hold it already), a spectrum added up
 as energy where a camera counts photons, and a plain UV/IR cut, for which no curve is found. Each moves the
