@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging.Sources;
+using TianWen.Lib.Stat;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -38,14 +39,17 @@ public class BackgroundMapTests
                     _ => 1000f + noise,
                 };
             }
-            var expected = Sorted(values, 3f, 5);
-            foreach (var near in new[] { (float.NaN, float.NaN), (expected.Median, expected.Mad), (expected.Median + 1f, expected.Mad * 1.05f), (0f, 1f), (1e9f, 1e9f), (expected.Median, 0f) })
+            var (expected, before) = (Sorted(values, 3f, 5), Sorted(values, 3f, 0));
+            foreach (var near in new[]
+            {
+                (float.NaN, float.NaN), (before.Median, before.Mad), (before.Median + 1f, before.Mad * 1.05f), (before.Median - (3f * before.Mad), before.Mad * 0.6f), (0f, 1f), (1e9f, 1e9f), (before.Median, 0f),
+            })
             {
                 var lookedFor = near;
-                var (median, sigma, kept) = BackgroundMap.ClippedMedianAndSigma([.. values], 3f, 5, new float[2 * length], ref lookedFor);
+                var (median, sigma, kept) = BackgroundMap.ClippedMedianAndSigma([.. values], 3f, 5, new float[ClipRounds.Scratch * length], ref lookedFor);
 
                 (median, sigma, kept).ShouldBe((expected.Median, 1.4826f * expected.Mad, expected.Kept), $"{length} of {what}, looked for near {near}");
-                lookedFor.ShouldBe((expected.Median, expected.Mad), "what the next cell is told");
+                lookedFor.ShouldBe((before.Median, before.Mad), "what the next cell is told: its numbers before a clip, for that is where the next one's are looked for");
             }
         }
     }

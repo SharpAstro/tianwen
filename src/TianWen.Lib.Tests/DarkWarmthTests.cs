@@ -48,6 +48,45 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// The photosites that a light is asked for are read eight at a time where all of their neighbours count, and each says to the bit what it says by itself: beside a warm neighbour, at the picture's edge,
+    /// next to one without a value, in a photosite that is full.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhatALightIsAskedForIsWhatEachPhotositeSaysByItself(bool isMosaic)
+    {
+        var warm = WarmPhotosites(0.13);
+        var warmth = DarkWarmth.Of(Dark(warm), isMosaic).ShouldNotBeNull();
+        var plane = Light(warm, _ => 0.4f).GetChannelArray(0);
+        var random = new Random(4);
+        for (var i = 0; i < 2000; i++)
+        {
+            plane[random.Next(Size), random.Next(Size)] = random.Next(4) switch { 0 => float.NaN, 1 => float.PositiveInfinity, 2 => float.NegativeInfinity, _ => 60_000f };
+        }
+        var asked = warmth.AskedOnes;
+        asked.Count(static one => one.IsWhole).ShouldBeInRange(asked.Length / 4, asked.Length * 9 / 10, "both ways are taken");
+        var classes = asked.Max(static one => one.Class) + 1;
+        int[] ofClass = [.. Enumerable.Range(0, classes).Select(c => asked.Count(one => one.Class == c))];
+        int[] first = [.. Enumerable.Range(0, classes).Select(c => ofClass[..c].Sum())];
+        var (counts, has, inTheDark) = (new int[classes], new float[asked.Length], new float[asked.Length]);
+
+        warmth.ReadOverNeighbours(plane, full: 50_000f, scale: 0.7f, first, counts, has, inTheDark);
+
+        for (var c = 0; c < classes; c++)
+        {
+            (float Has, float InTheDark)[] expected = [.. asked.Where(one => one.Class == c && plane[one.At / Size, one.At % Size] < 50_000f)
+                .Select(one => (Has: warmth.OverNeighbours(plane, one.At), 0.7f * one.Over)).Where(static each => float.IsFinite(each.Has))];
+            counts[c].ShouldBe(expected.Length, $"class {c}");
+            for (var i = 0; i < expected.Length; i++)
+            {
+                (has[first[c] + i], inTheDark[first[c] + i]).ShouldBe(expected[i], $"the {i}th of class {c}");
+            }
+        }
+        Should.Throw<ArgumentException>(() => warmth.ReadOverNeighbours(new float[Size, Size - 2], 50_000f, 1f, first, counts, has, inTheDark), "a light of another size has other photosites");
+    }
+
     /// <summary>A row is corrected eight photosites at a time, and every one of them gets to the bit what it gets by itself: the cool ones, the warm ones among them, those without a value.</summary>
     [Theory]
     [InlineData(1)]

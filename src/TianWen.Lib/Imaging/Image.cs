@@ -1212,7 +1212,7 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// established up front, so the flat index cannot leave the plane.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-    private static float SubpixelValue(ReadOnlySpan<float> plane, int width, int height, float x1, float y1)
+    internal static float SubpixelValue(ReadOnlySpan<float> plane, int width, int height, float x1, float y1)
     {
         // assumes that maxVal < long.MaxValue
         var x_trunc = (long)MathF.Truncate(x1);
