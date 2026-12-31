@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -188,11 +189,23 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.8, cancellationToken: ct)).Solution.ShouldNotBeNull();
 
         // Off by a hair more than the radius: the stars name a place, and the fit from there ends outside. What the failed solve says of the catalogue is what it read about the hint.
-        var justOutside = await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.59, cancellationToken: ct);
+        // The stars name a place to within a hair of the fit's, so the hint is set 0.6 degrees from the fit on the side of that place, and the radius between the two.
+        var fit = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, cancellationToken: ct)).Solution.ShouldNotBeNull();
+        var named = solver.LastStarPattern.ShouldNotBeNull();
+        var cosDec = Math.Cos(double.DegreesToRadians(fit.CenterDec));
+        var (east, north) = ((named.RaHours - fit.CenterRA) * 15.0 * cosDec, named.DecDeg - fit.CenterDec);
+        var toHint = 0.6 / Math.Sqrt((east * east) + (north * north));
+        var besideTheFit = new Astrometry.WCS(fit.CenterRA + (toHint * east / (15.0 * cosDec)), fit.CenterDec + (toHint * north));
+        var namedOff = CoordinateUtils.AngularSeparationDeg(besideTheFit.CenterRA, besideTheFit.CenterDec, named.RaHours, named.DecDeg);
+        var fitOff = CoordinateUtils.AngularSeparationDeg(besideTheFit.CenterRA, besideTheFit.CenterDec, fit.CenterRA, fit.CenterDec);
+        namedOff.ShouldBeLessThan(fitOff, "premise: the place that the stars name is nearer to the hint than the fit's middle");
+        var between = (namedOff + fitOff) / 2.0;
+
+        var justOutside = await solver.SolveImageAsync(image, stated, searchOrigin: besideTheFit, searchRadius: between, cancellationToken: ct);
         justOutside.Solution.ShouldBeNull();
         solver.LastStarPattern.ShouldNotBeNull("premise: the stars named a place, so a second solve read the catalogue about it");
         var across = Math.Max(stated.FieldOfView.width, stated.FieldOfView.height);
-        var readAboutHint = solver.QueryCatalogStarsInRegion(lessThanAFrameOff, Math.Min(0.59 + (0.75 * across), 1.5 * across), image.ImageMeta.ExposureStartTime.JulianYearsSinceJ2000());
+        var readAboutHint = solver.QueryCatalogStarsInRegion(besideTheFit, Math.Min(between + (0.75 * across), 1.5 * across), image.ImageMeta.ExposureStartTime.JulianYearsSinceJ2000());
         justOutside.CatalogStars.ShouldBe(readAboutHint.Count);
 
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
