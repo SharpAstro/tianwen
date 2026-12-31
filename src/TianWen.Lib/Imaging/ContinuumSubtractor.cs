@@ -71,10 +71,10 @@ public static class ContinuumSubtractor
         _ => -1,
     };
 
-    private static readonly char[] s_wordSeparators = [' ', '\t', '_', ',', ';', '/', '(', ')', '[', ']', '+', '&', '|'];
+    private static readonly char[] s_wordSeparators = [' ', '\t', '_', '-', ',', ';', '/', '(', ')', '[', ']', '+', '&', '|'];
 
     // The one colour every line named in a descriptive filter name falls into, else -1. Each word is asked of Filter.FromName, and so is
-    // each pair of neighbours ("H alpha", "O III"); a width ("3nm", also glued as in "Ha3nm") is no part of a name.
+    // each pair of neighbours ("H alpha", "O III"); a hyphen parts words as a space does ("Ha-3nm"), and a width ("3nm", also glued as in "Ha3nm") is no part of a name.
     private static int ColourNamedIn(string text)
     {
         var words = Regex.Replace(text, @"\d+(?:[.,]\d+)?\s*nm", " ", RegexOptions.IgnoreCase)
@@ -100,11 +100,13 @@ public static class ContinuumSubtractor
         return colour;
     }
 
-    /// <summary>What is said of a mono line whose colour <see cref="ContinuumChannel"/> cannot tell, with the filter's text as the file states it.</summary>
+    /// <summary>What is said of a mono line whose colour <see cref="ContinuumChannel"/> cannot tell, with the filter's text as the file states it, or a recognised filter's display name.</summary>
     public static string UnknownColourRefusal(Image line)
     {
         var filter = line.ImageMeta.Filter;
-        var named = filter.IdentityKey.Length > 0 ? filter.IdentityKey : "none";
+        // A recognised filter keeps no text of its own, and its identity key is a code name ("HydrogenAlphaOxygenIII").
+        var named = filter.IsUnknown || filter.IdentityKey.Length == 0 ? filter.IdentityKey : filter.DisplayName;
+        named = named.Length > 0 ? named : "none";
         return $"the continuum is a colour picture, and the line master's filter ('{named}') does not say in which of its colours the line lies. "
             + "Name the filter on the line master (Ha, SII, OIII or Hb), or give that one colour as a mono picture.";
     }

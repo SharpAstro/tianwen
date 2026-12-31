@@ -161,6 +161,9 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
     [InlineData("Optolong H-Alpha 7nm", 0)]
     [InlineData("OIII 3nm", 1)]
     [InlineData("Antlia O III 3nm", 1)]
+    [InlineData("Ha-3nm", 0)] // a hyphen parts words as a space does
+    [InlineData("OIII-3nm", 1)]
+    [InlineData("Antlia-3nm-Ha", 0)]
     public async Task AMonoLineIsReadAgainstTheColourThatHoldsIt(string filter, int held)
     {
         var (stars, glow) = Field();
@@ -177,10 +180,11 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
     }
 
     [Theory]
-    [InlineData("Unknown")]
-    [InlineData("Antlia ALP-T 5nm")]
-    [InlineData("Askar Ha OIII 7nm")] // two lines of two colours
-    public async Task AMonoLineWithoutANamedLineAsksWhichColourToTake(string filter)
+    [InlineData("Unknown", "Unknown")]
+    [InlineData("Antlia ALP-T 5nm", "Antlia ALP-T 5nm")]
+    [InlineData("Askar Ha OIII 7nm", "Askar Ha OIII 7nm")] // two lines of two colours
+    [InlineData("Ha+OIII", "H-Alpha + OIII")] // recognised, so its display name is what is said
+    public async Task AMonoLineWithoutANamedLineAsksWhichColourToTake(string filter, string namedAs)
     {
         var (stars, glow) = Field();
         var line = Write("line.fits", [Plane(stars[0], s_scales[0], glow, 60, 1)], filter);
@@ -190,7 +194,7 @@ public class ContinuumByColourTests(ITestOutputHelper output) : IDisposable
 
         outcome.Failure.ShouldNotBe(OperationOutcome.Done.Failure);
         outcome.Message.ShouldContain("Name the filter on the line master");
-        outcome.Message.ShouldContain($"('{filter}')", Case.Sensitive, "the text the file states");
+        outcome.Message.ShouldContain($"('{namedAs}')", Case.Sensitive, "the filter as a person reads it");
         pure.ShouldBeNull("and nothing is written");
     }
 }

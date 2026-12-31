@@ -197,7 +197,7 @@ that is measured from the stars, for everything in the picture. `separate` brigh
 emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
 is gold. That one is a look and no measurement; its formula is from
 [The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
-balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer, a rig's preview and the thumbnails draw it
+balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it
 the same way; the stacked pixels do not depend on them. **Left out, a picture through a line filter looks different from before**: its balance was measured and
 then cancelled, so a hydrogen nebula was orange. Now the balance counts, against a star like the Sun, and the nebula is red. `--colours separate` gives the old look. In the viewer
 the choice is the Stretch menu, with *Foraxx* in it, and the white is two buttons under the colour button. In the workbench the White balance step has the white,
