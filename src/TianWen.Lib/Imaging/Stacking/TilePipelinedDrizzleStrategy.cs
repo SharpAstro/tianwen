@@ -485,7 +485,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
             // Unnormalised, every sample was divided by sourceMaxValue and nothing subtracted, so the
             // frames' pedestal is still in the data in those units (same as DrizzleStrategy).
             pedestal: firstCalibrated.Pedestal * invMax,
-            imageMeta: refMeta), normalised: applyNormalization);
+            imageMeta: refMeta), normalised: applyNormalization, onUnitScale: !applyNormalization);
         var coverageMap = CoveragePlane.FromDrizzleWeights(masterWeight, refMeta);
 
         var uncovered = totalCells - coveredCells;

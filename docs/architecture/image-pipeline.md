@@ -547,8 +547,16 @@ through the same one-scale routine and declare nothing new, so a file nothing li
 its peak decides. (Declaring at every read was
 tried first and dropped: the older verbs read their file themselves, so a step's file and its verb's differed by the
 card.) A rescale clears it (`ImageMeta.Rescale` with a factor other than one): after one, 1.0 is no longer the full
-scale, and the peak decides again. Stacked masters are not declared; they are written on `[0, 1]`
+scale, and the peak decides again. A stack's masters are not declared; they are written on `[0, 1]`
 (`ScaleFloatValuesToUnitCeiling`) and their peak says it.
+
+**A dataset's drizzled master declares it too (2027-01-01, #2787).** Its frames are not normalised, so the drizzle
+divides them by the first one's full scale, or by that frame's peak where it states none, and it is kept as it comes
+out: 66 of the 201 masters of the survey of 2026-12-14 (`docs/plans/star-remover-training.md`, "One [0, 1] rule") peak
+between 1 and 2. Nothing holds a peak under 2: where the first frame is hazy and has no saturated star, the frames
+that follow stand more than twice as high, and such a master was taken for counts, so no star was found in it and its star
+profiles were left out of the report. It came to light in the first small drizzled set of the tests, whose drawn stars
+are higher than their frames say; none of the 34 drizzled masters of the October 2026 bake whose headers were read peaks above 2. The strategy knows what it divided by, so `IntegratedMaster.Labelled` says it for both drizzles.
 
 **A model still takes `[0, 1]`.** GraXpert's background model and TianWen's ONNX denoiser, deconvolvers and star
 remover refuse a peak above 1.5. A declared image above 1.0 reaches one divided by its peak (`Image.ModelRangeDivisor`):

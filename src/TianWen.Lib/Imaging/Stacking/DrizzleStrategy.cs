@@ -643,7 +643,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 maxValue: 1.0f,
                 minValue: 0f,
                 pedestal: _sourcePedestal * invMax,
-                imageMeta: refMeta), normalised: applyNormalization);
+                imageMeta: refMeta), normalised: applyNormalization, onUnitScale: !applyNormalization);
 
             // Coverage map doubles as the rejection map: per-channel weight
             // accumulated; low-coverage cells are effectively "rejected" by

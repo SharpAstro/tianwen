@@ -1312,8 +1312,8 @@ sample count) and the line. `SessionFrameAnalyzer.ApplyGate` passes the guiding 
 ### Q. A few photos of a colour camera are drizzled too
 
 Done for #2787 (2027-01-01). Until then a colour stack was drizzled from 60 photos on, and fewer were turned into pictures by AHD one by one. An interpolation
-loses more of a small star's red and blue than of its green and none of a nebula's, so the balance that is measured from the stars came out wrong. The same night
-of Eta Carinae, 60 s photos of an ASI533MC Pro through a 3 nm filter, green as 1:
+gives a small star other shares of red and blue than its photosites hold (AHD up to half as much again, VNG a quarter too little) and leaves a nebula's as they are, so the balance that is measured from the stars came out
+wrong. The same night of Eta Carinae, 60 s photos of an ASI533MC Pro through a 3 nm filter, green as 1:
 
 | Photos | Drizzled: red, blue | Demosaiced: red, blue |
 |---|---|---|
@@ -1339,6 +1339,18 @@ from neighbours any more.
 - **Another question whether the photos were moved enough**: how many cells would hang on one photosite (`DrizzleCoverage`; `docs/architecture/stacking-render-pipeline.md`, "A colour camera's lights are drizzled where
   hardly a cell would hang on one photosite"). A drawn drizzle whose worst cells got 0.1 to 0.25 of a photosite's light still gave a star's red to 1.6 %, and a grain that differed between the four cells of the mosaic by a
   factor of 1.2 at most.
+  Of the archive's 49 nights of 10 to 59 registered photos from a colour camera (where each photo lies is in the October 2026 bake's log; no photo was opened for this) it takes 46. The question before, at most 40 % of them in
+  one place, would have left out 14: also the Prawn of 2022-05-29, where 47 of 50 lie within 2 px and still feed every cell. The three it leaves out are the Lobster of the same evening (0.62 of the cells hang on one photosite;
+  20 photos), the ASI294MC's Rosette of 2021-12-31 (0.57; 10) and the Uranus-C's Lagoon of 2023-08-09 (0.08; 19).
+  Two nights that hardly moved, stacked both ways, neither with a pixel without data:
+
+  | Night | Taken | Drizzled: red, blue | Demosaiced: red, blue | How far the grain of the four cells is apart, drizzled: red, green, blue |
+  |---|---|---|---|---|
+  | Orion 2022-12-03, 31 photos | yes | 0.652, 1.425 | 0.664, 1.205 | 1.11, 1.14, 1.50 |
+  | Lobster 2022-05-29, 21 photos, no dark | no | 0.788, 1.576 | 0.685, 1.227 | 1.28, 1.24, 1.25 |
+
+  The Lobster stays out because a cell with one photosite has nothing left where that one is a known defect, and nothing to judge it by where it is an unknown one: that night has no dark, and single red, green and blue
+  cells stand in its drizzle. Its demosaiced stack has the wrong balance and black and red pixels round its bright stars.
 - **An outlier test for few samples** (`DrizzleClip.WithNeighbours`; the same document, "Drizzle rejects per DEPOSITED SAMPLE"). Drawn stacks of the noise, the stars and the cosmic rays of that camera, a trail 2.5 px wide in one
   photo and 100 times as high as its noise, and what is left of it, in the stack's own noise. The demosaiced stack is judged by the linear fit clip that so few photos get:
 
