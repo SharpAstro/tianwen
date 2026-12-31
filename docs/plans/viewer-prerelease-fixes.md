@@ -166,7 +166,8 @@ unexpected failure takes down the chain whose entire purpose is fallback.
 requires a `searchOrigin` and returns no solution without one. A TIFF carries no WCS headers, so
 there is nothing to seed it with. It is a hint-refining solver (~6 matched stars, used by the polar
 alignment refine loop), not a blind solver; blind solving is ASTAP's job. So "catalog solver failed
-on a TIFF" is partly correct behaviour that was reported as an error.
+on a TIFF" is partly correct behaviour that was reported as an error. (Since 2026-12-31 it does solve one: its stars alone say
+where it lies, `plate-solver-performance.md`, "G.".)
 
 **Fix.**
 1. `CatalogPlateSolver.SolveFileAsync` reads via the format-agnostic path, keeping

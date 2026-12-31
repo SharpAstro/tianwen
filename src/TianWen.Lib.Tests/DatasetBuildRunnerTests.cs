@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.AI.Imaging;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Dataset;
 using TianWen.Lib.Imaging.Stacking;
@@ -491,7 +492,8 @@ namespace TianWen.Lib.Tests
                 SubsPerCell = 3,
             };
 
-            var first = await DatasetBuildRunner.RunAsync(options, cancellationToken: ct);
+            var solver = new FixedPlateSolver(new WCS(5.5881, -5.3911) { CRPix1 = 10, CRPix2 = 20, CD1_1 = -0.001, CD1_2 = 0, CD2_1 = 0, CD2_2 = 0.001 });
+            var first = await DatasetBuildRunner.RunAsync(options, plateSolver: solver, cancellationToken: ct);
             first.Registered.ShouldBe(1);
 
             var mastersDir = Path.Combine(outDir, "session-masters");
@@ -509,10 +511,14 @@ namespace TianWen.Lib.Tests
             Path.GetFileNameWithoutExtension(masters[0]).ShouldBe(Path.GetFileName(tileDirs[0]));
 
             // It is a readable FITS carrying the integration, not a stub.
-            Image.TryReadFitsFile(masters[0], out var master, out _).ShouldBeTrue();
+            Image.TryReadFitsFile(masters[0], out var master, out var wcs).ShouldBeTrue();
             master.ShouldNotBeNull();
             master.Width.ShouldBeGreaterThan(0);
             master.Height.ShouldBeGreaterThan(0);
+
+            // And it has its place on the sky, though its lights do not say where they point: the solver is asked without it, where it used not to be asked at all.
+            solver.Asked.ShouldHaveSingleItem().Origin.ShouldBeNull();
+            wcs.ShouldNotBeNull().CenterRA.ShouldBe(5.5881, 1e-6);
             output.WriteLine($"retained master {Path.GetFileName(masters[0])}: {master.Width}x{master.Height}x{master.ChannelCount}");
 
             // Resume with everything already done: the master must not be rewritten.
