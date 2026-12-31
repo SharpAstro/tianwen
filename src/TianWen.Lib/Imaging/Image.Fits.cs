@@ -661,7 +661,7 @@ public partial class Image
             ? new ColourCalibration(wbR, wbG, wbB, ColourCalibration.FromCard(hdu.Header.GetStringValue("WBSOURCE")),
                 Applied: hdu.Header.GetBooleanValue(ColourCalibration.AppliedCard, false))
             {
-                White = ColourWhite.FromCard(hdu.Header.GetStringValue(PictureColoursExtensions.WhiteCard)),
+                White = ColourWhite.FromCard(hdu.Header.GetStringValue(ColourWhiteExtensions.Card)),
             }
             : (ColourCalibration?)null;
         // Guiding: GUIDERMS alone decides presence. The others are refinements of it, and a frame that
@@ -1296,7 +1296,7 @@ public partial class Image
             AddHeaderValueIfHasValue("WBBLUE", wb.B, "Blue white-balance multiplier");
             if (wb.Source is ColourCalibrationSource.Spcc)
             {
-                AddHeaderValueIfHasValue(PictureColoursExtensions.WhiteCard, wb.White.CardValue, "What the white balance holds to be white");
+                AddHeaderValueIfHasValue(ColourWhiteExtensions.Card, wb.White.CardValue, "What the white balance holds to be white");
             }
             if (wb.Applied)
             {

@@ -586,13 +586,16 @@ loads, then distinct names. A count is one consequence of the invariant, not the
 
 Two separate things, both easily mistaken for a broken colour pipeline.
 
-**SPCC is broadband-only.** `Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance` integrates
-a Pickles SED against QE x CFA across the whole visible band. That is the right model for an OSC
-broadband frame and the wrong one for a 3 nm passband, so an Ha/OIII/SII master gets no calibration
-at all: the palette is whatever channel assignment plus per-channel autostretch produce. Do not
-"fix" this by pointing a narrow passband at the existing SEDs: a Pickles template is a spectral
-*type average* and cannot know whether a given star shows Ha in absorption or emission over 3 nm, so
-it would return a confidently wrong answer rather than no answer.
+**SPCC has no per-star spectrum, so mono Ha/OIII/SII masters get no calibration.**
+`Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance` integrates a Pickles SED against QE x CFA x filter. That is
+the right model for a broadband frame and a rougher one for a 3 nm passband: a Pickles template is a spectral *type average*
+and cannot know whether a given star shows Ha in absorption or emission. Composed of three mono masters, a picture's palette
+is whatever channel assignment plus per-channel autostretch produce.
+
+**A colour camera behind a line filter is another case, and since 2026-12-31 its balance counts** (ADR-14 of the plan below):
+every star of the field shines through both windows into one frame, so their colours say how strongly the camera sees each.
+How good that is, and what it is not (a calibrated ratio of two lines), stands there with the measurement. Per-star spectra
+(Gaia, #684) would make it better.
 
 **Naive HOO is rank-deficient.** `R = Ha`, `G = OIII`, `B = OIII` makes G and B the *same array*.
 Two independent signals in a three-dimensional colour space means every OIII region lands on exactly
@@ -602,8 +605,9 @@ to introduce a third quantity, normally ~15% Ha mixed into blue standing for H-b
 decrement ties Hb to Ha; intrinsic ratio 2.86, with dust extinction accounting for the gap between
 that 0.35 and the 15-20% used in practice).
 
-Both are planned, with the algorithms and thirteen ADRs, in
-[docs/plans/narrowband-colour.md](plans/narrowband-colour.md).
+Both are planned, with the algorithms and fifteen ADRs, in
+[docs/plans/narrowband-colour.md](plans/narrowband-colour.md). For a colour camera's two lines the Foraxx palette is there
+(ADR-15): oxygen blue, and gold where both lines are strong.
 
 ### Normalisation invalidates derived floors
 

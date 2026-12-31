@@ -355,8 +355,10 @@ the planetary stacker.
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.
 - **Render model:** one SPCC white balance, then each plate self-stretches. An enhance solves it on the linear master
-  first and applies a broadband fit into the pixels (`ColourCalibration.Applied`, `WBAPPLD`). SPCC is broadband-only as a
-  model, not a gate. The filter-curve matcher never answers with a brand.
+  first and applies the fit into the pixels (`ColourCalibration.Applied`, `WBAPPLD`). A balance measured from the stars counts through any
+  filter; one guessed from the sky never does behind a line filter (ADR-14). The filter-curve matcher never answers with a brand.
+- **How a picture gets its colours is the person's choice and is stated on the file** (`PictureColours`, `ColourWhite`; `COLOURS`, `WBWHITE`), resolved in
+  `ResolveAuto` alone; it changes no linear pixel.
 
 ### Planetary (`TianWen.Lib.Imaging.Planetary`)
 

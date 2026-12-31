@@ -507,7 +507,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                     "Blue white-balance multiplier", overwriteExisting: true, apply: true, cancellationToken: ct);
                 if (source is ColourCalibrationSource.Spcc)
                 {
-                    await FitsHeaderEditor.SetStringCardAsync(target, PictureColoursExtensions.WhiteCard, calibration.White.CardValue,
+                    await FitsHeaderEditor.SetStringCardAsync(target, ColourWhiteExtensions.Card, calibration.White.CardValue,
                         "What the white balance holds to be white", overwriteExisting: true, apply: true, cancellationToken: ct);
                 }
                 stamped++;

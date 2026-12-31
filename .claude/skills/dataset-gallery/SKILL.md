@@ -183,14 +183,17 @@ ones they have, so the gallery reads as mixed until the batch catches up.
 - **A dual-narrowband master is rank-deficient, and that does NOT license an unbalanced enhance. This
   entry used to say the teal was "the DATA, not the render" and it was wrong.** The physics half is
   real: under an L-Ultimate or L-eNhance the OSC frame carries Ha in red and OIII in BOTH green and
-  blue, two real channels in three slots, and SPCC has no honest curve to fit. What did NOT follow is
+  blue, two real channels in three slots. What did NOT follow is
   that a red channel at ZERO is that physics showing through. It was a render bug, fixed 2026-09-19 in
   `MasterPreviewRenderer`: it hardcoded `StretchMode.Linked` and never called `ResolveAuto`, so the
   line-selective veto the viewer has had since 2026-09-06 never reached anything headless. Linked
   takes one shared shadow point off the mean of three unequal medians; after a 3 nm master's SPCC
   triple (`1.136, 1.000, 1.860`) red is the weakest channel, and the enhance's MAD shrink lifts that
   shadow point over red's median. Five of 139 cards, sky `R 0.5 G 74.8 B 74.7` before and
-  `R 38.4 G 46.3 B 35.4` after.
+  `R 38.4 G 46.3 B 35.4` after. **Since 2026-12-31 such a master is drawn Linked again, on purpose**: its balance is measured
+  from its stars and so is shown (`docs/plans/narrowband-colour.md`, ADR-14), and the clip was cured where it was made, by a
+  black point sized with the noise from before the enhance. A nebula that reads red and teal is right. A red at ZERO still is
+  not, and `crushed` still says so.
 - **The lesson worth keeping: a filter NAME is not a diagnosis.** Twice in one session a real defect
   was waved off by reading the row's `filter`, annotating "narrowband, #51, not a render fault", and
   not looking further. The check that would have caught it both times costs nothing and is now in

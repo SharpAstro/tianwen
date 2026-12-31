@@ -10,6 +10,7 @@ using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.ColorCalibration;
 using TianWen.Lib.Imaging.Enhancement;
@@ -143,8 +144,8 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         one.G.ShouldBe(one.B, 0.03f, "and as much green as blue is neither");
         other.R.ShouldBeGreaterThan(one.R + 0.03f, "a balance with more red shows a redder nebula");
         var (alone, aloneRedder) = (Shown(image, separate.Uniforms), Shown(image, separateRedder.Uniforms));
-        aloneRedder.R.ShouldBe(alone.R, 0.002f, "each colour by itself: the balance is cancelled again");
-        aloneRedder.G.ShouldBe(alone.G, 0.002f);
+        aloneRedder.R.ShouldBe(alone.R, 0.005f, "each colour by itself: the balance is cancelled again, but for the rounding of its curve");
+        aloneRedder.G.ShouldBe(alone.G, 0.005f);
     }
 
     [Fact]
@@ -188,7 +189,9 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     {
         var grey = r;
         Image.Foraxx(ref r, ref g, ref b);
-        (r, g, b).ShouldBe((grey, grey, grey));
+        r.ShouldBe(grey);
+        g.ShouldBe(grey, 1e-6f);
+        b.ShouldBe(grey, 1e-6f);
     }
 
     [Fact]
@@ -239,7 +242,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         palette.R.ShouldBe(r, 0.01f);
         palette.G.ShouldBe(g, 0.01f);
         palette.B.ShouldBe(b, 0.01f);
-        palette.G.ShouldNotBe(separate.G, 0.01f, "premise: the palette changes this colour");
+        MathF.Abs(palette.G - separate.G).ShouldBeGreaterThan(0.01f, "premise: the palette changes this colour");
     }
 
     // ---- What white is ----
