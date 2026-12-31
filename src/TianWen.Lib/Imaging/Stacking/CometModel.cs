@@ -1222,9 +1222,9 @@ internal sealed class CometModel
                 // survivor tilts the gain.
                 var res = new float[xs.Count];
                 for (var i = 0; i < xs.Count; i++) { res[i] = MathF.Abs(ys[i] - (first.Gain * xs[i] + first.Offset)); }
-                // `res` is built here and used for nothing else, so it can be permuted in place:
-                // no copy, no sort. NthSmallest keeps the sorted[n / 2] convention exactly.
-                var sigma = StatisticsHelper.NthSmallest(res, res.Length / 2) * 1.4826f;
+                // The clip reads res[i] beside xs[i] and ys[i], and a selection may reorder what it is
+                // handed, so it is handed a copy. NthSmallest keeps the sorted[n / 2] convention exactly.
+                var sigma = StatisticsHelper.NthSmallest([.. res], res.Length / 2) * 1.4826f;
                 if (sigma > 0f)
                 {
                     fit = FitLine(xs, ys, (first, 3f * sigma, res));

@@ -332,6 +332,45 @@ namespace TianWen.Lib.Tests
             fitted.ShouldBe(amplitude, amplitude * 0.03f);
         }
 
+        [Theory]
+        [InlineData(9f, 2f, 20)] // under 1,024 cells: the clip's median is found by reordering what it is handed
+        [InlineData(12f, 6f, 40)] // over it: by asking a sample, which may leave the values where they are
+        public async Task AStarInTheFitAnnulusIsClippedOutOfTheRawCoreFit(float innerPx, float featherPx, int radius)
+        {
+            var body = new Vector2(450.4f, 449.7f);
+            var master = StarlessCometMaster(900, body, sky: 0.5f, noise: 0.002f, seed: 21);
+            var model = await BuildAsync(master, body);
+            model.ShouldNotBeNull();
+
+            // The raw core is the model itself at a known gain and offset, with little noise and one bright star
+            // beside the body, inside the annulus the two are fitted over.
+            const float gain = 3500f;
+            const float offset = 1000f;
+            var rng = new Random(23);
+            var rawCore = new float[3][,];
+            for (var c = 0; c < 3; c++)
+            {
+                rawCore[c] = new float[2 * radius + 1, 2 * radius + 1];
+                for (var dy = -radius; dy <= radius; dy++)
+                {
+                    for (var dx = -radius; dx <= radius; dx++)
+                    {
+                        var star = dx is >= 10 and <= 14 && dy is >= 3 and <= 7 ? 3000f : 0f;
+                        rawCore[c][radius + dy, radius + dx] = offset + gain * model.ValueAt(c, new Vector2(dx, dy)) + 2f * Gaussian(rng) + star;
+                    }
+                }
+            }
+
+            var fits = model.SpliceCore(rawCore, innerPx, featherPx, NullLogger.Instance);
+
+            for (var c = 0; c < 3; c++)
+            {
+                fits[c].ShouldNotBeNull();
+                fits[c]!.Value.Gain.ShouldBe(gain, gain * 0.005f);
+                fits[c]!.Value.Offset.ShouldBe(offset, 3f);
+            }
+        }
+
         [Fact]
         public async Task TheNucleusIsRestoredFromTheRawCoreInTheModelsOwnUnits()
         {
