@@ -7,7 +7,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 
 /// <summary>
 /// The plane through the photosites of one block that a few of them, a star's, do not move: each value weighted by its share times Tukey's biweight of how far it stands off the plane, which
-/// moves step by step from a level near the median until it comes to rest. One worker's, for it holds the buffers.
+/// moves step by step from a level near the median until it comes to rest. A block that leaves that in doubt is fitted again with more care. One worker's, for it holds the buffers.
 /// </summary>
 /// <remarks>
 /// <para><b>A frame has some 36,000 of these fits with about 290 values each</b>, so they are made eight values at a time and in single precision. Nothing is lost by that: each step fits what
@@ -15,6 +15,10 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <para><b>Two steps do for nineteen blocks in twenty.</b> The first starts from a few of the values (<see cref="StartFromEvery"/>), each goes further than its sums say (<see cref="Further"/>),
 /// and one that hardly moves the plane is the last (<see cref="Enough"/>). On two real frames and a drawn one of 9 megapixels the skies lie 0.0004 to 0.0015 of the frame's noise from where a
 /// hundred steps lead, and the noise of 290 values moves a sky by forty times that (2026-12-31).</para>
+/// <para><b>A block that a bright, sharp-edged object covers by about half has two places where the fit rests</b>, one on the sky and one on the object or part way up it, and a start from few
+/// values with long steps finds the second far more often than a plain fit does. There the spread about the plane is not what the noise from one photosite to the next says, which an edge or a
+/// star hardly moves (<see cref="Noise"/>). Such a block (<see cref="Careful"/>) is fitted again from the median of all its values, in <see cref="CarefulSteps"/> plain steps, each about the
+/// middle of what it leaves. Few blocks of clean sky, under a slope or not, are one (2026-12-31).</para>
 /// <para><b>Each sum is eight partial sums</b>, a value going to the one of its number modulo eight, and those are added up in one order (<see cref="PlaneSamples.Sum"/>), so the fit is the same
 /// on every processor (<c>RobustPlaneTests</c> holds it as a plain loop).</para>
 /// <para><b>How far the values spread is asked about the plane itself</b>, one median a step, and about where that lies is known from the step before, or from the block before, so
@@ -22,8 +26,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// </remarks>
 internal sealed class RobustPlane
 {
-    /// <summary>Every so many eights of a block's values say where the fit of it starts. That need not be exact, for the steps lead to the same place from anywhere near it: a hundred values put it
-    /// within an eighth of their spread.</summary>
+    /// <summary>Every so many eights of a block's values say where the fit of it starts. That need not be exact where the steps lead to one place from anywhere near it, as they do over sky: a hundred
+    /// values put it within an eighth of their spread. Where they do not, the block is in doubt (<see cref="Doubt"/>).</summary>
     internal const int StartFromEvery = 3;
 
     /// <summary>No fewer values than these are started from, so a block with few starts from all it has.</summary>
@@ -46,6 +50,16 @@ internal sealed class RobustPlane
     /// <summary>A step that moves the plane by less than this part of the values' spread, at the edge of the block, is the last: what is left of the way is about a twentieth of it.</summary>
     internal const float Enough = 0.05f;
 
+    /// <summary>A fit whose spread is more than this many times the noise from photosite to photosite, or less than one part in as many of it, is in doubt: it may rest on an object. The noise is
+    /// read off some 85 pairs, which is known to an eighth.</summary>
+    internal const float Doubt = 1.6f;
+
+    /// <summary>The steps of the fit of a block in doubt.</summary>
+    internal const int CarefulSteps = 5;
+
+    /// <summary>How far from the median before it each careful step's is looked for, in robust sigmas.</summary>
+    private static ReadOnlySpan<float> FromCarefulStepToStep => [0.3f, 0.12f, 0.08f, 0.06f, 0.06f];
+
     /// <summary>From the middle of a block to its edge, on the canvas.</summary>
     internal const float ToTheEdge = LocalSky.BlockPx / 2f;
 
@@ -61,8 +75,11 @@ internal sealed class RobustPlane
         Array.Fill(_last, (float.NaN, float.NaN));
     }
 
-    /// <summary>How many steps the last fit took.</summary>
+    /// <summary>How many steps the last fit took, the one whose answer was given.</summary>
     public int Steps { get; private set; }
+
+    /// <summary>Whether the last block was in doubt and was fitted again.</summary>
+    public bool Careful { get; private set; }
 
     /// <summary>
     /// The height of the plane through the <paramref name="samples"/> at the middle that they share, and how far they spread about it (a robust sigma), the slope not in it.
@@ -97,7 +114,47 @@ internal sealed class RobustPlane
             HowFar(samples, plane);
             (mad, sigma) = StatisticsHelper.SigmaNear(_far.AsSpan(0, samples.Count), mad, FromStepToStep[Steps - 1], _near);
         }
-        return (plane.Height, (float)sigma);
+        var noise = Noise(samples);
+        Careful = !(noise > 0 && sigma <= Doubt * noise && sigma * Doubt >= noise);
+        return Careful ? Carefully(samples, kind) : (plane.Height, (float)sigma);
+    }
+
+    // The fit of a block in doubt: from the median of all its values, in plain steps, none of them the last before its time.
+    private (float Height, float Spread) Carefully(PlaneSamples samples, int kind)
+    {
+        var (median, mad, sigma) = Start(samples, kind, 1);
+        var plane = new Plane(median, 0f, 0f);
+        var near = 0f; // of what is left of the values, which the plane goes through the middle of
+        for (Steps = 0; Steps < CarefulSteps && sigma > 0; Steps++)
+        {
+            if (ToGo(samples, plane, 1f / ((float)StatisticsHelper.BiweightReach * (float)sigma)) is not { } way)
+            {
+                break;
+            }
+            plane = plane.Plus(way);
+            Left(samples, plane);
+            (near, mad, sigma) = StatisticsHelper.RobustSigmaNear(_far.AsSpan(0, samples.Count), near, mad, FromCarefulStepToStep[Steps], _near);
+        }
+        // What is said of it is how far the values spread about the plane, as of every block.
+        HowFar(samples, plane);
+        return (plane.Height, (float)StatisticsHelper.SigmaNear(_far.AsSpan(0, samples.Count), mad, FromStepToStep[0], _near).Sigma);
+    }
+
+    // The noise of one value, from how far one of a block's stands off the next, in the eights that a start reads: an object's edge and a star are in few of those pairs, and a slope adds little.
+    private float Noise(PlaneSamples samples)
+    {
+        var values = samples.Values.AsSpan(0, samples.Count);
+        var every = samples.Count >= StartFromEvery * FewestToStartFrom ? StartFromEvery : 1;
+        var pairs = 0;
+        for (var first = 0; first + Vector256<float>.Count <= values.Length; first += every * Vector256<float>.Count)
+        {
+            for (var i = first + 1; i < first + Vector256<float>.Count; i++)
+            {
+                _near[pairs++] = MathF.Abs(values[i] - values[i - 1]);
+            }
+        }
+        // The difference of two values of even noise spreads by the root of two times theirs.
+        return pairs == 0 ? 0f : (float)(1.4826 / Math.Sqrt(2)) * StatisticsHelper.MedianFast(_near.AsSpan(0, pairs));
     }
 
     // The middle of every so many eights of the values and how far those spread about it.
@@ -128,6 +185,9 @@ internal sealed class RobustPlane
     {
         /// <summary>How high it stands at the edge of a block, where it stands highest.</summary>
         public float AtTheEdge => MathF.Abs(Height) + (ToTheEdge * (MathF.Abs(SlopeX) + MathF.Abs(SlopeY)));
+
+        /// <summary>This one with <paramref name="way"/> added to it.</summary>
+        public Plane Plus(Plane way) => new(Height + way.Height, SlopeX + way.SlopeX, SlopeY + way.SlopeY);
 
         /// <summary>This one after a step of <paramref name="way"/>, and a little further.</summary>
         public Plane Moved(Plane way) => new(Height + (Further * way.Height), SlopeX + (Further * way.SlopeX), SlopeY + (Further * way.SlopeY));
@@ -178,6 +238,19 @@ internal sealed class RobustPlane
         // Photosites on one line say nothing across it, whether it goes along the rows, where they lie a rounding apart, or slanting, where the two products are each a rounding off.
         var (slopeX, slopeY) = determinant > MathF.Max(1e-6f * w * w, 1e-4f * xx * yy) ? (((xv * yy) - (yv * xy)) / determinant, ((yv * xx) - (xv * xy)) / determinant) : (0f, 0f);
         return new Plane((sumV - (slopeX * sumX) - (slopeY * sumY)) / w, slopeX, slopeY);
+    }
+
+    // What the plane leaves of each value.
+    private void Left(PlaneSamples samples, Plane plane)
+    {
+        var values = samples.Eights(samples.Values);
+        var xs = samples.Eights(samples.X);
+        var ys = samples.Eights(samples.Y);
+        var left = MemoryMarshal.Cast<float, Vector256<float>>(_far.AsSpan());
+        for (var i = 0; i < values.Length; i++)
+        {
+            left[i] = plane.TakenOff(values[i], xs[i], ys[i]);
+        }
     }
 
     // How far each value stands off the plane, to either side.
