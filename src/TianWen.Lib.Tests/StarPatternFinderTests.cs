@@ -175,6 +175,40 @@ public class StarPatternFinderTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>A search near a hint keeps the patches of the sky about it alone, on both sides of the first hour and about a pole as anywhere.</summary>
+    [Theory]
+    [InlineData(0.0005, 30.657, 1.0)]
+    [InlineData(23.9995, 30.657, 1.0)]
+    [InlineData(3.0, 89.5, 3.2)]
+    public async Task ANarrowFrameIsFoundNearAHintAcrossTheFirstHourAndAtAPole(double raHours, double decDeg, double wideDeg)
+    {
+        var db = await SharedCatalogDB.InitAsync(TestContext.Current.CancellationToken);
+        var frame = new Drawn(raHours, decDeg, wideDeg, 180, Mirrored: false);
+        var (stars, inside) = frame.Stars(db, seed: 1);
+        var near = (Towards((raHours + 0.002) % 24.0, decDeg + 0.1), 0.2f);
+
+        var found = StarPatternFinder.TryFind(stars, Drawn.Width, Drawn.Height, db, frame.ScaleArcsec, near, nowhereElse: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        output.WriteLine($"{inside} stars of the catalogue in it: {found}");
+        ShouldBe(found, frame);
+    }
+
+    /// <summary>What is kept of the sky stays small: of a circle the patches about it, not all round its declinations, and small patches only of as little of the sky as that leaves room for.</summary>
+    [Fact]
+    public void TheSkyIsNeverCutSmallerThanWhatItKeepsAllows()
+    {
+        var near = (Towards(6.0, 20.0), (float)double.DegreesToRadians(13.0));
+        var wide = (Towards(6.0, 20.0), (float)double.DegreesToRadians(68.0));
+
+        // A circle of 13 degrees has 531 square degrees, so 590,000 patches; all round its 26 degrees of declination there are ten million.
+        StarPatternFinder.PatchesKept(0.03, near).ShouldBeLessThan(1_000_000L);
+        StarPatternFinder.IsCutAt(0.03, near).ShouldBeTrue();
+        StarPatternFinder.IsCutAt(0.03, wide).ShouldBeFalse();
+        StarPatternFinder.IsCutAt(0.2, wide).ShouldBeTrue();
+        StarPatternFinder.IsCutAt(0.19, part: null).ShouldBeFalse();
+        StarPatternFinder.IsCutAt(0.2, part: null).ShouldBeTrue();
+    }
+
     /// <summary>What the header says is asked first and is not believed: a frame is found at another scale too, and elsewhere, unless its place is said to be certain.</summary>
     [Fact]
     public async Task WhatTheHeaderSaysIsNotBelieved()

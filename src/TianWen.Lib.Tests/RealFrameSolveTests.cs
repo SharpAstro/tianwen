@@ -181,8 +181,18 @@ public class RealFrameSolveTests(ITestOutputHelper output)
         outside.DetectedStars.ShouldBe((await solver.DetectStarsAsync(image, ct)).Count, "what a failed solve says of the photo is how many stars it can be measured by, not every one that it was asked for");
         solver.LastStarPattern.ShouldBeNull();
         solver.LastRaceRanToItsEnd.ShouldBeTrue("no photo is given up before the race has tried every pair, and not only those of its short first go");
+
+        // Off by more than the radius and by less than a frame, where the race from the hint still locks.
+        var lessThanAFrameOff = new Astrometry.WCS(pointed.CenterRA, pointed.CenterDec + 0.6);
+        (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.36, cancellationToken: ct)).Solution.ShouldBeNull();
+        (await solver.SolveImageAsync(image, stated, searchOrigin: lessThanAFrameOff, searchRadius: 0.8, cancellationToken: ct)).Solution.ShouldNotBeNull();
+
         var within = (await solver.SolveImageAsync(image, stated, searchOrigin: tenDegreesOff, searchRadius: 12.0, cancellationToken: ct)).Solution.ShouldNotBeNull();
         within.CenterDec.ShouldBe(pointed.CenterDec, 0.2);
+
+        var blank = await solver.SolveImageAsync(new Image([new float[64, 64]], image.BitDepth, 1f, 0f, 0f, image.ImageMeta, true), cancellationToken: ct);
+        blank.Solution.ShouldBeNull();
+        blank.CatalogStars.ShouldBe(0, "no catalogue stars were asked for, whatever the solve before this one asked");
 
         image.Release();
     }
