@@ -161,7 +161,7 @@ takes 5 to 7 seconds where that is asleep: of the 8.5 seconds of a `tianwen solv
 **A photo is solved whatever its header says of where it points** (#2637, #2268, #1528). TianWen's own plate solver needs neither a position nor a scale any more: the photo's
 stars alone say where on the whole sky it lies, how large it is drawn and which way round, mostly within a second. It refused a photo that states no position and found none whose position was
 off by more than about a photo's width, so such a photo was left to another program, or to none. A photo of a long telescope with ten stars of the catalogue in it is solved as well, where it took
-ten pairs of stars that agree. So the viewer, `tianwen solve`, *Solve & sync*, a preview and a stack have their place on the sky, and with it the colours that are measured by the stars; a mosaic of
+ten pairs of stars that agree, and so is one whose stars stand beside a bright nebula, for which the solver looks a second time. So the viewer, `tianwen solve`, *Solve & sync*, a preview and a stack have their place on the sky, and with it the colours that are measured by the stars; a mosaic of
 photos that do not say where they point is laid on the sky and not flat. `--search-radius` is a limit: nothing outside it is answered.
 
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each

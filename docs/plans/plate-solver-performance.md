@@ -1372,7 +1372,16 @@ The owner, 2026-12-31: "we shouldnt have a single frame in the dataset of proper
 **What failed** (`ArchiveSolveSurvey` over the archive's open nights, our solver alone, with the program of 30 December): of up to four lights of each of 97 folders 340 of 388 had a place, of every
 tenth light 887 of 936. All the others lay in these nights:
 
-@@TABLE@@
+| night | camera and scale | what its lights state | had a place |
+|---|---|---|---|
+| Eta Carinae, 2023-02-24 | Uranus-C, 2.24"/px | no place, or one that is 5.8 degrees off | 0 of 16 |
+| Orion, 2021-11-28 | ASI294MC and ASI294MM, 3.58"/px | no focal length; the colour camera's no place either | 0 of 10 |
+| Orion, 2022-12-03 | QHY178M, 3.58"/px | neither | 0 of 3 |
+| Orion, 2022-12-03 | ASI533MC, 2.90"/px | a place 4.5 degrees off, and 250 mm where it is 267 | 0 of 2 |
+| Rosette, 2021-12-31 and 2022-01-09 | ASI183MM, ASI294MC and ASI294MM, 3.58"/px | no focal length; two of the cameras' no place either | 0 of 5 |
+| Carina, 2025-03-19 | ASI585MC and a 24 mm lens, 23.92"/px | one place for the whole night, from which two of its series lie 7 and 10 degrees off | 10 of 21 |
+| Orion in H-alpha, 2020-12-07 | FLI at 2,262 mm, 1.09"/px | both, and rightly | 0 of 2 |
+| Triangulum Galaxy, 2021-12-29 (first run only) | STL-6303 at 2,541 mm, 0.73"/px | both, and rightly; the catalogue has nine or ten stars in the field | 0 of 16 |
 
 **What asks now** (`StarPatternFinder`, whose remarks say how it works). Four stars are a pattern: the two farthest apart are its ruler, the other two give four numbers that no shift, turn or scale
 alters. The patterns of the frame's 60 brightest stars go into a table; the sky is walked patch by patch, and the patterns of each patch's brightest stars are looked up in it, as they are and
@@ -1380,21 +1389,26 @@ mirrored. A hit lays the frame on the sky, and the other stars of that place say
 by 9. It is asked near the hint first, for the fewer places are asked about the fewer stars settle it, then over the whole sky; at the stated scale first, then at any.
 
 **It answers how a frame lies, never a solution.** Place, scale, turn and mirroring together are where the fit starts, one attempt in one parity with nothing left to seek, and the acceptance
-gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked in three cases: no place, no scale, and a solve that failed from the header's.
+gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and after a solve that failed from the header's.
 
 | drawn frames of the real sky (one star in twelve missing, 0.4 mag and 0.3 px of noise, one in eight false), nothing stated | found | a search |
 |---|---|---|
-| 1.0 degree wide | 39 of 40 | 0.5 to 0.6 s |
-| 1.6 degrees | 25 of 25 | 0.5 s |
+| 1.0 degree wide | 20 of 20 | 0.8 s |
+| 1.6 degrees | 20 of 20 | 0.35 s |
 | 2.6 degrees | 20 of 20 | 0.2 s |
-| 5 degrees | 20 of 20 | 0.05 s |
-| 12, 18, 26, 45 degrees | 10 of 10 each | 0.1 s |
-| 0.7 degrees | 11 of 20: the others hold too few stars of the catalogue | 0.7 to 1.0 s |
-| 0.7 degrees, place and scale stated | 77 of 120; of those with nine or more stars of the catalogue 72 of 72 | 0.06 s |
+| 5, 8, 12, 18, 26, 45 degrees | 20 of 20 each | 0.04 to 0.1 s |
+| 0.7 degrees | 9 of 20: the others hold too few stars of the catalogue | 1.4 s |
+| 0.7 degrees, place and scale stated | 77 of 120: of those with nine or more stars of the catalogue 72 of 72, of those with fewer 5 of 48 | 0.07 s |
 
 None of them was given a wrong place, and of 16 pictures that show no sky (stars strewn at random and in clumps) none was given any; to give up takes 0.9 s here and 7 s of processor time.
 
-@@PHOTOS@@
+**Twenty photos of these nights**, by our solver alone. Told nothing at all, neither a place nor a scale, all twenty are solved, in 0.1 to 1.4 s with the finding of their stars, the Triangulum Galaxy's two
+by nine stars of the catalogue. With a place that is seven tenths of a frame or 40 degrees off, or a scale that is a fifth too large or too small, it is 80 of 80, to within three pixels of the same
+place. And 20 of 20 are answered with nothing where the caller says that the frame lies within three degrees of a place that it does not.
+
+**A second look for stars.** The two H-alpha photos of Orion were no question of where: beside so bright a nebula the first pass, which starts at 30 times the noise, found 33 and 37 stars, most of them
+the nebula's own texture. The deeper pass finds 148 and 158, of which 38 and 34 are the catalogue's. The solver had forbidden itself that pass since a pass over a polar alignment's 61 megapixels took one to two
+seconds of the 5.5 that a step has; it takes 22 ms now (`FirstPassDetectionLevelTests.TheSolverLooksDeeperWhereTheFirstPassFindsTooFewStars`).
 
 **What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
 a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
@@ -1403,10 +1417,10 @@ a stack's master, a mosaic's panels (which were laid flat), the bake's masters, 
 is a limit: nothing outside it is looked for or answered. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
 
 **Found on the way:** the directions of two stars a tenth of a degree apart are as long as each other to seven digits only, which tilted the ruler between them by up to 4 arc seconds. The frame was laid
-eleven pixels beside its stars at half an arc second a pixel, and its refinement lost them (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).
+up to eleven pixels beside its stars at 0.6 arc seconds a pixel (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).
 
-**Open.** The new search takes 50 to 300 ms on most real photos, no more than the quad recovery, the seed and the race together, and less on wide fields (0.1 s for the Carina frame of 24 mm, which takes 1.5 s from its
-own hint). So it could go first for every photo and leave one path; that has to be measured over the archive. #2269 is about speed only now. A frame of ten stars that states no scale is not found.
+**Open.** The new search could go first for every photo and leave one path in place of the quad seed, the recovery and the race; that has to be measured over the archive. #2269 is about speed only now. A
+frame with fewer than nine stars of the catalogue in it has hardly a chance, and away from the Milky Way a field of half a degree has no more: it needs a deeper catalogue than Tycho-2 (#1685).
 
 ### The installed rung of the Gaia ladder: ASTAP's star database, read in place (2026-11-19, #1685)
 
