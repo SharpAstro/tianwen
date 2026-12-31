@@ -1847,6 +1847,63 @@ public partial class Image
         }
     }
 
+    /// <summary>
+    /// The Foraxx palette on one stretched pixel of a colour camera behind a filter that passes hydrogen and oxygen lines, in place: red
+    /// stays hydrogen, blue is the oxygen, and green is mixed of the two by how much of both is there. Where both are strong it goes with
+    /// the hydrogen, which turns gold, and elsewhere with the oxygen, which stays blue. A grey sky stays grey. CPU twin of the shader's
+    /// <c>foraxx</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>The formula is The Coldest Nights' dynamic combination for two lines, on stretched pictures whose skies agree:
+    /// <c>f = (O H)^(1 - O H)</c>, <c>G = f H + (1 - f) O</c>
+    /// (https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/, written here from the formula, and
+    /// credited as its author asks). The name is that of Paulyman Astro's PixInsight script.</para>
+    /// <para>The camera's green and blue both see the oxygen line. Two in three of its photosites that do are green, so the oxygen is two
+    /// parts green and one part blue.</para>
+    /// </remarks>
+    public static void Foraxx(ref float r, ref float g, ref float b)
+    {
+        var oxygen = (2f * g + b) / 3f;
+        var both = Math.Clamp(r * oxygen, 0f, 1f);
+        var hydrogensShare = MathF.Pow(both, 1f - both);
+        g = hydrogensShare * r + (1f - hydrogensShare) * oxygen;
+        b = oxygen;
+    }
+
+    /// <summary>
+    /// <see cref="Foraxx"/> on every pixel of a stretched colour image, for a picture that is saved (the workbench's Foraxx step). One that is
+    /// only drawn gets it in the stretch itself (<see cref="StretchUniforms.IsForaxx"/>). A no-op copy for a mono image.
+    /// </summary>
+    /// <remarks>
+    /// Where the image asked for its colours in a certain way (<see cref="ImageMeta.Colours"/>), that is done now, so the result asks for
+    /// nothing: shown again as it was asked for, the palette would be put on a second time.
+    /// </remarks>
+    public Image WithForaxxPalette()
+    {
+        var planes = CopyChannelData();
+        if (planes.Length >= 3)
+        {
+            var (red, green, blue) = (planes[0], planes[1], planes[2]);
+            var width = Width;
+            Parallel.For(0, Height, y =>
+            {
+                var r = MemoryMarshal.CreateSpan(ref red[y, 0], width);
+                var g = MemoryMarshal.CreateSpan(ref green[y, 0], width);
+                var b = MemoryMarshal.CreateSpan(ref blue[y, 0], width);
+                for (var x = 0; x < r.Length; x++)
+                {
+                    // A pixel one colour is missing from stays as it is: there is nothing to mix it with.
+                    if (!float.IsNaN(r[x] + g[x] + b[x]))
+                    {
+                        Foraxx(ref r[x], ref g[x], ref b[x]);
+                    }
+                }
+            });
+        }
+
+        return new Image(planes, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Colours = PictureColours.Auto }, SamplesAreUnitReferred);
+    }
+
     private static float PickChannel((float R, float G, float B) v, int ch) => ch switch
     {
         0 => v.R,
@@ -2157,6 +2214,12 @@ public partial class Image
                 rOut = StretchChannelCpu(rRaw, 0, u);
                 gOut = StretchChannelCpu(gRaw, 1, u);
                 bOut = StretchChannelCpu(bRaw, 2, u);
+            }
+
+            // The palette mixes what the stretch gave, before anything else is done to it.
+            if (u.IsForaxx)
+            {
+                Foraxx(ref rOut, ref gOut, ref bOut);
             }
         }
         else

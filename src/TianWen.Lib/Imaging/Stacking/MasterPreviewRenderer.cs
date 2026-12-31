@@ -47,24 +47,36 @@ public readonly record struct SpccDiagnostics(
 /// differs from the master would inherit the wrong bg-neut and pick up a cast.)
 /// </summary>
 public readonly record struct PreviewRender(
-    SpccDiagnostics? Spcc, StretchUniforms Uniforms, (float R, float G, float B)? WhiteBalance);
+    SpccDiagnostics? Spcc, StretchUniforms Uniforms, (float R, float G, float B)? WhiteBalance)
+{
+    /// <summary>
+    /// The balance this render worked out itself, with where it comes from and what it holds to be white. Null where the render was handed
+    /// one, and where the frame carries one in its pixels.
+    /// </summary>
+    public ColourCalibration? Solved { get; init; }
+}
 
 /// <summary>
 /// A colour frame's white balance, solved once (<see cref="MasterPreviewRenderer.SolveWhiteBalanceAsync"/>).
 /// </summary>
 /// <param name="Calibration">The triple and how it was derived: SPCC, else the sky-background estimate, else none.</param>
 /// <param name="Spcc">SPCC's diagnostics when SPCC answered, for the CLI summary.</param>
-/// <param name="LineSelective">The light came through a line-selective filter, where SPCC has no continuum to fit
-/// (<see cref="FilterCurveDatabase.IsLineSelective"/>).</param>
+/// <param name="LineSelective">The light came through a line-selective filter (<see cref="FilterCurveDatabase.IsLineSelective"/>), where a
+/// guess from the sky says nothing about colour (<see cref="ColourIsAGuess"/>).</param>
 public readonly record struct WhiteBalanceSolve(ColourCalibration? Calibration, SpccDiagnostics? Spcc, bool LineSelective)
 {
     /// <summary>
-    /// The calibration to multiply into the linear pixels before an enhance (<see cref="Enhancement.WhiteBalanceStep"/>): a
-    /// PHOTOMETRIC one, which is a broadband SPCC fit and nothing else. The sky-background estimate is a guess about the
-    /// sky, and a fit through a line-selective filter is a fit of nothing; both stay display multipliers, so the linear
-    /// data never carries them.
+    /// The calibration to multiply into the linear pixels before an enhance (<see cref="Enhancement.WhiteBalanceStep"/>): one MEASURED
+    /// from the stars, through whatever filter. The sky-background estimate is a guess about the sky and stays a display multiplier, so
+    /// the linear data never carries it.
     /// </summary>
-    public ColourCalibration? ToApply => Calibration is { Source: ColourCalibrationSource.Spcc } c && !LineSelective ? c : null;
+    public ColourCalibration? ToApply => Calibration is { Source: ColourCalibrationSource.Spcc } c ? c : null;
+
+    /// <summary>
+    /// Whether the balance says nothing about colour: guessed from the sky of a frame that a nebula's lines fill. A render then stretches
+    /// every colour by itself, which cancels it.
+    /// </summary>
+    public bool ColourIsAGuess => LineSelective && Calibration is { Source: ColourCalibrationSource.SkyBackground };
 }
 
 /// <summary>How a camera and its filter together see colour (<see cref="MasterPreviewRenderer.ColourResponseAsync"/>).</summary>
@@ -76,8 +88,8 @@ public enum ColourResponse
     /// <summary>Broad bands of the visible range: a white balance is a statement about colour.</summary>
     Broadband,
 
-    /// <summary>A few emission lines and nothing between them (<see cref="FilterCurveDatabase.IsLineSelective"/>): a star's colour is
-    /// not there to be fitted, so a balance is for the display only.</summary>
+    /// <summary>A few emission lines and nothing between them (<see cref="FilterCurveDatabase.IsLineSelective"/>). The stars shine through
+    /// those windows too, so a balance is measured there as well, but nothing can be told from the sky, which a nebula fills.</summary>
     LineSelective,
 }
 
@@ -93,6 +105,22 @@ public enum ColourResponse
 /// </summary>
 public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger logger)
 {
+    /// <summary>
+    /// How every picture this renderer draws is coloured. <see cref="PictureColours.Auto"/> (the default) goes by what the image's own header
+    /// states (<see cref="ImageMeta.Colours"/>), and by the frame itself where that states nothing.
+    /// </summary>
+    public PictureColours Colours { get; init; }
+
+    /// <summary>
+    /// What a balance this renderer measures holds to be white; null (the default) goes by the balance the image states, so a master keeps the
+    /// white it was stacked with, and by the filter where it states none (<see cref="ColourWhite.For"/>). A balance that the image states, in
+    /// its pixels or still to be applied, is brought to it, and one that is handed in is taken as it is.
+    /// </summary>
+    public ColourWhite? White { get; init; }
+
+    /// <summary>This renderer with other colours and another white, for a host that is handed one and draws several pictures.</summary>
+    public MasterPreviewRenderer With(PictureColours colours, ColourWhite? white) => new(catalogDb, logger) { Colours = colours, White = white };
+
     /// <summary>
     /// Render <paramref name="master"/> to a stretched preview PNG at
     /// <paramref name="outputPath"/>. Mono masters (single channel) skip
@@ -127,6 +155,8 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// SPCC / sky-bg solve is skipped -- the per-plate stretch path passes the one shared
     /// SPCC balance so each plate self-stretches its own background + MTF while inheriting
     /// the master's colour calibration. Null = solve the WB from this image.</param>
+    /// <param name="colourIsAGuess">The supplied triple says nothing about colour (<see cref="WhiteBalanceSolve.ColourIsAGuess"/>), so
+    /// every colour is stretched by itself unless another look was chosen.</param>
     /// <param name="maskedBoost">Opt-in masked finish (saturation and contrast against the background), the stretch's own
     /// stage (<see cref="StretchUniforms.FinishContrast"/>, <see cref="Image.ApplyFinish"/>), the one the viewer's Tone
     /// popover drives. Display-render stage only: the linear FITS / EXR masters and the split-plate TIFFs are never touched.
@@ -164,6 +194,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         ScreenedStars? starScreen = null,
         float backgroundSky = 1f,
         Image? saturationMap = null,
+        bool colourIsAGuess = false,
         CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
@@ -191,8 +222,8 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // catalogue stars onto the cropped pixel grid.
         var effectiveWcs = statsWcs ?? wcs;
 
-        var (uniforms, spccDiagnostics, wbGains) = await ComputeStretchUniformsAsync(
-            master, stats, effectiveWcs, sensorMeta, whiteBalanceOverride, ct, saturationMap);
+        var (uniforms, spccDiagnostics, wbGains, solved) = await ComputeStretchUniformsAsync(
+            master, stats, effectiveWcs, sensorMeta, whiteBalanceOverride, colourIsAGuess, ct, saturationMap);
 
         // ------------------------------------------------------------
         // Render PNG from the computed uniforms.
@@ -235,6 +266,16 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             logger.LogInformation("  [reduce] sky {Sky:F3} to {Reduced:F3} (level {Level:F3})",
                 finishBackground, uniforms.ReducedBackground(finishBackground), backgroundSky);
         }
+        // A measured balance reaches the picture through its own pixels, its stretch, or (another white than the pixels hold) both. The stars
+        // screened over it pass neither, so they are brought to the same balance here. Beside a picture that holds one in its pixels a stars
+        // plate that says nothing of its own is left as it is: it may well hold the same.
+        var inPicture = master.ImageMeta.ColourCalibration is { Applied: true } held ? held.Gains : ((float R, float G, float B)?)null;
+        if (wbGains is { } shown && !colourIsAGuess && solved is not { Source: ColourCalibrationSource.SkyBackground }
+            && starScreen is { } laidOver && (inPicture is null || laidOver.Stars.ImageMeta.ColourCalibration is { Applied: true }))
+        {
+            var (r, g, b) = inPicture ?? (1f, 1f, 1f);
+            starScreen = laidOver.Balanced(new ColourCalibration(shown.R * r, shown.G * g, shown.B * b, ColourCalibrationSource.Spcc));
+        }
         master.RenderStretchedRgba16(uniforms, rgba, curvesMidpoint: finishBackground, starScreen: starScreen);
         // Ultra HDR (gain-map JPEG) emit -- taken from the sRGB `rgba` here, BEFORE any PQ
         // re-encode below mutates it in place. Shares the one stretch solve with the PNG,
@@ -271,7 +312,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
 
         logger.LogInformation("  [preview] total {Ms} ms", sw.ElapsedMilliseconds);
 
-        return new PreviewRender(spccDiagnostics, uniforms, wbGains);
+        return new PreviewRender(spccDiagnostics, uniforms, wbGains) { Solved = solved };
     }
 
     /// <summary>
@@ -345,12 +386,12 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// input <paramref name="plate"/> is not mutated.
     /// </summary>
     public async Task RenderStretchedPlateTiffAsync(
-        Image plate, (float R, float G, float B)? sharedWhiteBalance, string tiffPath, CancellationToken ct = default)
+        Image plate, (float R, float G, float B)? sharedWhiteBalance, string tiffPath, bool colourIsAGuess = false, CancellationToken ct = default)
     {
         // Per-plate solve: WB is supplied (shared), bg-neut + shadow/MTF come from the
         // plate's own statistics. No WCS / catalog -- the WB override skips SPCC.
-        var (uniforms, _, _) = await ComputeStretchUniformsAsync(
-            plate, plate, effectiveWcs: null, plate.ImageMeta, sharedWhiteBalance, ct);
+        var (uniforms, _, _, _) = await ComputeStretchUniformsAsync(
+            plate, plate, effectiveWcs: null, plate.ImageMeta, sharedWhiteBalance, colourIsAGuess, ct);
 
         var (channelCount, width, height) = plate.Shape;
         var rgba = new ushort[width * height * 4];
@@ -410,6 +451,24 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     private static Image WithZeroPedestal(Image img) => img.WithZeroPedestal();
 
     /// <summary>
+    /// <paramref name="stats"/> carried into the coordinates the pixels are in after the background neutralisation
+    /// (<c>norm * bn + (1 - bn)</c>), so a stretch's black point lands where the shader sees the sky. Shared with
+    /// <see cref="ThumbnailRenderer"/>, which draws a calibrated master as this renderer does.
+    /// </summary>
+    internal static ChannelStretchStats[] PreNeutralised(ReadOnlySpan<ChannelStretchStats> stats, (float R, float G, float B)? backgroundNeutralization)
+    {
+        var (bgR, bgG, bgB) = backgroundNeutralization ?? (1f, 1f, 1f);
+        var adjusted = new ChannelStretchStats[stats.Length];
+        for (var c = 0; c < adjusted.Length; c++)
+        {
+            var s = stats[c];
+            var bn = c switch { 0 => bgR, 1 => bgG, 2 => bgB, _ => 1f };
+            adjusted[c] = new ChannelStretchStats(s.Pedestal, s.Median * bn + (1f - bn), s.Mad * MathF.Abs(bn));
+        }
+        return adjusted;
+    }
+
+    /// <summary>
     /// The post-stretch background of <paramref name="stats"/> under <paramref name="uniforms"/>, the level the finish's mask
     /// and the curve boost pivot on: its background region scanned as the solve scans it (zero pedestal), then carried through
     /// the stretch by <see cref="StretchUniforms.ComputePostStretchBackground"/>, the same call the viewer makes.
@@ -433,19 +492,22 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// keeping the master's colour calibration). Stats come from <paramref name="statsImage"/>;
     /// the uniforms are sized to <paramref name="renderImage"/> (the image that will be
     /// stretched). Returns the uniforms, the SPCC diagnostics (null when WB was supplied or
-    /// SPCC was skipped), and the WB actually used (so the caller can share it across plates).
+    /// SPCC was skipped), the WB actually used (so the caller can share it across plates), and
+    /// the whole of a balance solved here.
     /// </summary>
-    private async Task<(StretchUniforms Uniforms, SpccDiagnostics? Spcc, (float R, float G, float B)? Wb)>
+    private async Task<(StretchUniforms Uniforms, SpccDiagnostics? Spcc, (float R, float G, float B)? Wb, ColourCalibration? Solved)>
         ComputeStretchUniformsAsync(
             Image renderImage,
             Image statsImage,
             WCS? effectiveWcs,
             ImageMeta sensorMeta,
             (float R, float G, float B)? wbOverride,
+            bool colourIsAGuess,
             CancellationToken ct,
             Image? saturationMap = null)
     {
         SpccDiagnostics? spccDiagnostics = null;
+        ColourCalibration? solved = null;
 
         // Force the stretch to a ZERO pedestal. The pedestal (MinValue/MaxValue)
         // is subtracted from the per-channel median inside
@@ -491,9 +553,8 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // sampling runs on `stats`, not `renderImage`, so the gains are
         // anchored to the well-covered region.
         // ------------------------------------------------------------
-        // The throughput is computed for every colour frame, whichever white-balance path runs: the shared-triple and
-        // already-applied paths skip the solve but still need to know whether the light was line-selective.
-        var (throughputs, colourIsNotPhotometric) = await ChannelThroughputsAsync(stats.ChannelCount, sensorMeta, ct);
+        // A supplied triple's caller says whether it is a guess, and a solve here says it of its own.
+        var colourIsNotPhotometric = false;
 
         (float R, float G, float B)? wbGains = null;
         if (stats.ImageMeta.ColourCalibration is { Applied: true } inPixels)
@@ -506,22 +567,29 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             // balance it rendered the linear one with (`image render --white-balance`, as the dataset gallery does)
             // applied it twice: R x 1.65^2 and B x 2.0^2 on an Omega Centauri master, a magenta cluster over a sky the
             // neutralisation kept grey. MasterPostProcessor already passed none here; now no caller can.
-            wbGains = (1f, 1f, 1f);
-            logger.LogInformation("  [WB] {Source} white balance ({R:F3}, {G:F3}, {B:F3}) already in the pixels; rendered as it is{Ignored}",
+            // Another white is the ratio of the two whites' gains on top, the same for every pixel, so it can still be had.
+            var towards = await AgainstWhiteAsync(inPixels, White, sensorMeta, ct);
+            wbGains = (towards.R / inPixels.R, towards.G / inPixels.G, towards.B / inPixels.B);
+            logger.LogInformation("  [WB] {Source} white balance ({R:F3}, {G:F3}, {B:F3}) already in the pixels; rendered {How}{Ignored}",
                 ColourCalibration.CardOf(inPixels.Source), inPixels.R, inPixels.G, inPixels.B,
+                towards.White == inPixels.White ? "as it is" : $"against {towards.White.Words}",
                 wbOverride is null ? "" : ", the supplied triple ignored");
         }
         else if (wbOverride is { } shared)
         {
             wbGains = shared;
-            logger.LogInformation("  [WB] shared SPCC white balance ({R:F3}, {G:F3}, {B:F3}) -- plate self-stretches its own bg + MTF",
+            colourIsNotPhotometric = colourIsAGuess;
+            logger.LogInformation("  [WB] shared white balance ({R:F3}, {G:F3}, {B:F3}) -- plate self-stretches its own bg + MTF",
                 shared.R, shared.G, shared.B);
         }
         else if (stats.ChannelCount >= 3)
         {
-            var solve = await SolveWhiteBalanceCoreAsync(stats, effectiveWcs, throughputs, colourIsNotPhotometric, ct, saturationMap);
-            wbGains = solve.Calibration?.Gains;
+            var (throughputs, lineSelective) = await ChannelThroughputsAsync(stats.ChannelCount, sensorMeta, ct);
+            var solve = await SolveWhiteBalanceCoreAsync(stats, effectiveWcs, throughputs, lineSelective, ct, saturationMap);
+            solved = solve.Calibration;
+            wbGains = solved?.Gains;
             spccDiagnostics = solve.Spcc;
+            colourIsNotPhotometric = solve.ColourIsAGuess;
         }
 
         // ------------------------------------------------------------
@@ -550,21 +618,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // ------------------------------------------------------------
         var channelCount = renderImage.ChannelCount;
         var baseStats = StretchSolver.CollectPerChannelStats(stats, channelCount);
-        var perChannelStats = new ChannelStretchStats[channelCount];
-        Span<float> bgPerCh = stackalloc float[3];
-        if (bgGains is { } gIn) { bgPerCh[0] = gIn.R; bgPerCh[1] = gIn.G; bgPerCh[2] = gIn.B; }
-        else { bgPerCh[0] = bgPerCh[1] = bgPerCh[2] = 1f; }
-        for (var c = 0; c < channelCount; c++)
-        {
-            var s = baseStats[c];
-            // Pre-adjust into post-bg-neut coordinate space so the
-            // shadow lands where the shader sees the pixel after
-            // norm = norm * bn + (1 - bn).
-            var bn = c < 3 ? bgPerCh[c] : 1f;
-            var adjMed = s.Median * bn + (1f - bn);
-            var adjMad = s.Mad * MathF.Abs(bn);
-            perChannelStats[c] = new ChannelStretchStats(s.Pedestal, adjMed, adjMad);
-        }
+        var perChannelStats = PreNeutralised(baseStats, bgGains);
         // LINKED for a photometric white balance, so the balance this method just went to the
         // trouble of measuring actually reaches the PNG. Unlinked auto-normalises each channel
         // against its own stats and therefore absorbs any per-channel gain: three very different
@@ -578,18 +632,16 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // neutralisation flattens the sky (applied below, and pre-folded into the stats above), then
         // the shared curve lets the calibrated channels keep their relative levels.
         //
-        // THE CHOICE IS StretchModeExtensions.ResolveAuto's, NOT A LITERAL HERE. The rule that a
-        // line-selective frame must not be rendered Linked already existed and was already measured
-        // (FilterCurveDatabase.IsLineSelective, a 38 nm threshold taken over all 183 shipped
-        // curves), but its only caller was AstroImageDocument -- the VIEWER -- so every headless
-        // render asserted a fit of nothing as colour. That is not a cosmetic difference: Linked
-        // takes ONE shadow point from the mean of three medians, and on a 3 nm L-Ultimate master
-        // whose SPCC triple came out (1.136, 1.000, 1.860) the red channel sat below it and CLIPPED
-        // TO ZERO once the enhance had shrunk the MAD, which is the teal dual-narrowband card.
-        // Broadband masters are unaffected by construction: colourIsNotPhotometric is false there,
-        // a calibration is active, and ResolveAuto still answers Linked.
+        // THE CHOICE IS StretchModeExtensions.ResolveAuto's, NOT A LITERAL HERE, and the person's own comes first: this
+        // renderer's, else what the image's header states. Where neither says anything a balance measured from the stars is
+        // shown, through a filter that passes lines only too. Such a master once rendered teal that way: Linked takes ONE
+        // shadow point from the mean of three medians, and on a 3 nm L-Ultimate master whose SPCC triple came out
+        // (1.136, 1.000, 1.860) red CLIPPED TO ZERO once the enhance had shrunk the MAD. The black point has since been sized
+        // by the noise that the data had before the enhance (noiseScale below, NOISERED), so skies that are level to within
+        // that noise stay above it; until 2026-12-31 the balance was refused there as well, for a fit of nothing, which it is
+        // not.
         //
-        // ALL FOUR INPUTS, the same four the viewer resolves from. The fourth is whether the frame's
+        // ALL FOUR INPUTS OF THE FRAME, the same four the viewer resolves from. The fourth is whether the frame's
         // own backgrounds are already level (StretchSolver.ChannelsAgree over the UNADJUSTED medians,
         // before this method's own neutralisation is folded in), which makes a levelled colour master
         // with no calibration to show render Linked rather than have three curves fitted to the noise
@@ -600,13 +652,10 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             isColour: stats.ChannelCount >= 3,
             calibrationActive: wbGains is not null,
             colourIsNotPhotometric: colourIsNotPhotometric,
-            channelsAlreadyAgree: channelsAlreadyAgree);
-        if (colourIsNotPhotometric)
-        {
-            logger.LogInformation(
-                "  [stretch] line-selective filter: SPCC has no continuum to fit, rendering {Mode} so a fit of nothing is not asserted as colour",
-                stretchMode);
-        }
+            channelsAlreadyAgree: channelsAlreadyAgree,
+            colours: Colours is PictureColours.Auto ? stats.ImageMeta.Colours : Colours);
+        logger.LogInformation("  [stretch] {Mode}{Why}", stretchMode,
+            colourIsNotPhotometric ? ": the filter passes lines only and the balance is a guess from the sky, which says nothing about colour" : "");
         var uniforms = StretchSolver.ComputeStretchUniforms(
             stretchMode,
             StretchParameters.Default,
@@ -620,7 +669,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         {
             uniforms = uniforms with { BackgroundNeutralization = bg2 };
         }
-        return (uniforms, spccDiagnostics, wbGains);
+        return (uniforms, spccDiagnostics, wbGains, solved);
     }
 
     /// <summary>
@@ -652,19 +701,34 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// <summary>
     /// A white balance a frame STATES (its <c>WB*</c> cards, or a triple a caller inherited) when it may be multiplied into
     /// the linear pixels before an enhance, else null: an SPCC fit, not yet applied, through a throughput the capture's
-    /// metadata shows to be broadband, which is the throughput SPCC itself integrates (a colour frame naming no filter
+    /// metadata shows, which is the throughput SPCC itself integrates (a colour frame naming no filter
     /// reads as unfiltered, as its fit did). A capture no curve describes has none to show, so its triple stays a display
-    /// multiplier, as the sky-background estimate and a line-selective fit always do (<see cref="WhiteBalanceSolve.ToApply"/>
+    /// multiplier, as the sky-background estimate always does (<see cref="WhiteBalanceSolve.ToApply"/>
     /// is the same rule for a balance solved here).
     /// </summary>
-    public static async Task<ColourCalibration?> StatedToApplyAsync(ColourCalibration? stated, ImageMeta sensorMeta, CancellationToken ct = default)
+    /// <param name="stated">The balance, or null for none.</param>
+    /// <param name="sensorMeta">The capture's metadata, which names the camera and the filter.</param>
+    /// <param name="white">The white the result is to hold, which the stated gains are brought to without a star being looked at again
+    /// (<see cref="Tycho2ColorCalibration.WithWhite"/>); null takes the balance as it is stated.</param>
+    /// <param name="ct">Cancels the load of the curves.</param>
+    public static async Task<ColourCalibration?> StatedToApplyAsync(ColourCalibration? stated, ImageMeta sensorMeta, ColourWhite? white = null,
+        CancellationToken ct = default)
     {
         if (stated is not { Source: ColourCalibrationSource.Spcc, Applied: false } spcc)
         {
             return null;
         }
-        return await ColourResponseAsync(sensorMeta, 3, ct) is ColourResponse.Broadband ? spcc : null;
+        return await ColourResponseAsync(sensorMeta, 3, ct) is ColourResponse.Unknown ? null : await AgainstWhiteAsync(spcc, white, sensorMeta, ct);
     }
+
+    /// <summary>
+    /// A stated balance brought to the white that is asked for, without a star being looked at again (<see cref="Tycho2ColorCalibration.WithWhite"/>).
+    /// It comes back as it is where none is asked for, and where no curve describes the capture, so nothing can be said of another white.
+    /// </summary>
+    public static async Task<ColourCalibration> AgainstWhiteAsync(ColourCalibration stated, ColourWhite? white, ImageMeta sensorMeta, CancellationToken ct = default)
+        => white is { } wanted && (await ChannelThroughputsAsync(3, sensorMeta, ct)).Throughputs is { } throughputs
+            ? Tycho2ColorCalibration.WithWhite(stated, wanted, throughputs) ?? stated
+            : stated;
 
     /// <summary>
     /// How a capture's camera and filter together see colour, read off its metadata alone: whether a balance fitted against star
@@ -679,17 +743,25 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
 
     /// <summary>
     /// Whether a colour capture's light came through a line-selective filter (<see cref="FilterCurveDatabase.IsLineSelective"/>
-    /// over the system throughput SPCC integrates), the same answer a render and a solve read: a balance stated for such a
-    /// frame is a display multiplier, never colour. False for a capture no curve describes and for fewer than three channels.
+    /// over the system throughput SPCC integrates), the same answer a render and a solve read: a balance guessed from the sky of such a
+    /// frame says nothing about colour. False for a capture no curve describes and for fewer than three channels.
     /// </summary>
     public static async Task<bool> IsLineSelectiveAsync(ImageMeta sensorMeta, int channelCount, CancellationToken ct = default)
         => await ColourResponseAsync(sensorMeta, channelCount, ct) is ColourResponse.LineSelective;
 
     /// <summary>
+    /// Whether a colour capture NAMES a filter that passes broad bands, so its colours are its own and a palette for emission lines is out of
+    /// place. False where it names none: such a capture is fitted as an unfiltered one, but a dual-band master whose header lost its filter
+    /// looks the same, and a person who asks for the palette knows better.
+    /// </summary>
+    public static async Task<bool> NamesABroadbandFilterAsync(ImageMeta sensorMeta, int channelCount, CancellationToken ct = default)
+        => sensorMeta.Filter.IdentityKey is { Length: > 0 } && await ColourResponseAsync(sensorMeta, channelCount, ct) is ColourResponse.Broadband;
+
+    /// <summary>
     /// The system throughput (sensor QE x filter) and whether it is line-selective, for a colour frame; nothing for one of
     /// fewer than three channels. It answers TWO questions, which is why it is computed apart from the solve: it is what
-    /// SPCC integrates its SEDs against, AND it says whether the light was line-selective, a property of the FRAME that the
-    /// shared-triple path needs for its stretch mode while skipping the solve.
+    /// SPCC integrates its SEDs against, AND it says whether the light was line-selective, a property of the FRAME that chooses
+    /// the white where nobody did and says whether a guess from the sky means anything.
     /// </summary>
     private static async Task<((FilterCurve R, FilterCurve G, FilterCurve B)? Throughputs, bool LineSelective)> ChannelThroughputsAsync(
         int channelCount, ImageMeta sensorMeta, CancellationToken ct)
@@ -713,6 +785,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     {
         ColourCalibration? calibration = null;
         SpccDiagnostics? spccDiagnostics = null;
+        var white = White ?? (stats.ImageMeta.ColourCalibration is { Source: ColourCalibrationSource.Spcc } held ? held.White : ColourWhite.For(lineSelective));
         // Detect stars once (cap at 500 -- SPCC's photometry +
         // catalog match scales with detection count and the
         // brightest 500 give the same WB answer as 10k+).
@@ -759,10 +832,11 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
                 if (throughputs is { } t)
                 {
                     var spcc = Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance(
-                        stats, statsStars, w, db, t.R, t.G, t.B, logger: logger, saturationMap: saturationMap);
+                        stats, statsStars, w, db, t.R, t.G, t.B, whiteReference: Tycho2ColorCalibration.WhiteReference.Of(white),
+                        logger: logger, saturationMap: saturationMap);
                     if (spcc is { } gains)
                     {
-                        calibration = new ColourCalibration(gains.R, gains.G, gains.B, ColourCalibrationSource.Spcc);
+                        calibration = new ColourCalibration(gains.R, gains.G, gains.B, ColourCalibrationSource.Spcc) { White = white };
                         spccDiagnostics = new SpccDiagnostics(
                             gains.R, gains.G, gains.B,
                             gains.InitialMatches, gains.FinalMatches,
@@ -770,8 +844,8 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
                             gains.Funnel,
                             spccSw.Elapsed);
                         logger.LogInformation(
-                            "  [SPCC] WB=({R:F3}, {G:F3}, {B:F3}) from {Final}/{Initial} Tycho-2 matches in {Iters} kappa-sigma iter(s) ({Ms} ms)",
-                            gains.R, gains.G, gains.B,
+                            "  [SPCC] WB=({R:F3}, {G:F3}, {B:F3}), white is {White}, from {Final}/{Initial} Tycho-2 matches in {Iters} kappa-sigma iter(s) ({Ms} ms)",
+                            gains.R, gains.G, gains.B, white.Words,
                             gains.FinalMatches, gains.InitialMatches, gains.Iterations,
                             spccSw.ElapsedMilliseconds);
                     }
@@ -790,6 +864,15 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
                 // A cancelled solve ends as cancelled: answered with the sky-background estimate, a caller would go on with it.
                 logger.LogWarning("  [SPCC] failed: {Type}: {Msg}", ex.GetType().Name, ex.Message);
             }
+        }
+
+        // A balance the image states and that is still to be applied was measured from its stars when it had them: the rest of a frame whose
+        // stars were taken out goes by it, never by its sky.
+        if (calibration is null && stats.ImageMeta.ColourCalibration is { Source: ColourCalibrationSource.Spcc, Applied: false } stated)
+        {
+            calibration = throughputs is { } through && White is { } wanted ? Tycho2ColorCalibration.WithWhite(stated, wanted, through) ?? stated : stated;
+            logger.LogInformation("  [WB] ({R:F3}, {G:F3}, {B:F3}), as the image states it, white is {White}", calibration.Value.R, calibration.Value.G,
+                calibration.Value.B, calibration.Value.White.Words);
         }
 
         if (calibration is null && statsStars is { StarMask: { } mask })

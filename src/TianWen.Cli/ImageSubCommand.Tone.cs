@@ -35,6 +35,27 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image foraxx -------------------------------------
+
+    private Command BuildForaxxCommand()
+    {
+        var inputArg = new Argument<string>("input") { Description = "A FITS image stretched with each colour by itself (image stretch). A linear one is taken too, and the step says it is linear." };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_foraxx.fits." };
+        var cmd = new Command("foraxx", "Colour a picture taken through a hydrogen and oxygen filter by the Foraxx palette: oxygen blue, hydrogen red, gold where both are strong. A look, not a "
+            + "measurement. The formula is from thecoldestnights.com. To only draw a picture in it, use image render --colours foraxx.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt },
+        };
+        var foraxx = new ForaxxOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            return await RunStepAsync("foraxx", foraxx, new NoSettings(), [input], StepOutput(input, "_foraxx", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image compress-highlights ------------------------
 
     private Command BuildCompressHighlightsCommand()

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using nom.tam.fits;
 using SharpAstro.Ser;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging
 {
@@ -23,7 +24,8 @@ namespace TianWen.Lib.Imaging
     /// <b>It stretches through <see cref="StretchSolver"/> and <see cref="Image.RenderStretchedRgba"/>, the
     /// one pipeline the GPU viewer, the TUI and the hosted JPEG preview share</b>, with the stretch mode the
     /// viewer itself would pick for a fresh document (<see cref="StretchModeExtensions.ResolveAuto"/>:
-    /// colour without a calibration renders Unlinked, mono renders Linked). So the thumbnail Explorer draws
+    /// colour without a calibration renders Unlinked, colour whose header states a measured balance Linked with that
+    /// balance, mono renders Linked). So the thumbnail Explorer draws
     /// is what the viewer shows when the file is opened, not a third rendering of the same frame.
     /// </para>
     /// <para>
@@ -149,7 +151,9 @@ namespace TianWen.Lib.Imaging
         }
 
         // The stretch the viewer opens the frame in (StretchMode.ForFrame): a planet's frame in the planetary stretch, anything else
-        // in the auto-stretch, resolved as the viewer resolves it for a frame with no calibration.
+        // in the auto-stretch, resolved as the viewer resolves it. The calibration it has is the one the header states: a balance
+        // measured from stars, multiplied in here, or one already in the pixels. A guess from the sky that is still to be applied
+        // is none, as the viewer adopts none. A calibrated frame has its sky neutralised too, as every renderer of one does.
         private static StretchUniforms Uniforms(Image small, ImageMeta meta)
         {
             if (StretchMode.ForFrame(meta, StretchMode.Auto) is StretchMode.Planetary)
@@ -157,16 +161,34 @@ namespace TianWen.Lib.Imaging
                 return small.ComputePlanetaryStretchUniforms();
             }
             var channels = small.ChannelCount;
-            var mode = StretchMode.Auto.ResolveAuto(isColour: channels >= 3, calibrationActive: false);
-            var stats = StretchSolver.CollectPerChannelStats(small, channels);
-            return StretchSolver.ComputeStretchUniforms(
+            var isColour = channels >= 3;
+            var balance = isColour ? meta.ColourCalibration : null;
+            var toApply = balance is { Source: ColourCalibrationSource.Spcc, Applied: false } stated ? stated.Gains : ((float R, float G, float B)?)null;
+            var calibrated = toApply is not null || balance is { Applied: true };
+            var mode = StretchMode.Auto.ResolveAuto(isColour, calibrationActive: calibrated, colours: meta.Colours);
+
+            // A calibrated frame's statistics are taken with a zero pedestal, so the neutralisation and the shader share one
+            // coordinate space (MasterPreviewRenderer says why).
+            var statsImage = calibrated ? small.WithZeroPedestal() : small;
+            var stats = StretchSolver.CollectPerChannelStats(statsImage, channels);
+            (float R, float G, float B)? neutralisation = null;
+            if (calibrated)
+            {
+                var (sky, _) = statsImage.ScanBackgroundRegion(new float[channels]);
+                neutralisation = BackgroundNeutralization.ComputeGains(sky, BackgroundNeutralizationMethod.MinPivot, toApply ?? (1f, 1f, 1f));
+                stats = MasterPreviewRenderer.PreNeutralised(stats, neutralisation);
+            }
+
+            var uniforms = StretchSolver.ComputeStretchUniforms(
                 mode,
                 StretchParameters.Default,
                 stats,
                 lumaStats: null,
                 small.MaxValue,
+                whiteBalance: toApply,
                 noiseScale: meta.NoiseReduction,
                 imageUnitReferred: small.IsUnitReferred);
+            return neutralisation is { } bg ? uniforms with { BackgroundNeutralization = bg } : uniforms;
         }
 
         /// <summary>Sniffs the container and decodes one frame; internal so the tests can pin the dispatch.</summary>

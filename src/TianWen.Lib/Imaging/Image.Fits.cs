@@ -660,6 +660,9 @@ public partial class Image
         var colourCalibration = float.IsFinite(wbR) && float.IsFinite(wbG) && float.IsFinite(wbB)
             ? new ColourCalibration(wbR, wbG, wbB, ColourCalibration.FromCard(hdu.Header.GetStringValue("WBSOURCE")),
                 Applied: hdu.Header.GetBooleanValue(ColourCalibration.AppliedCard, false))
+            {
+                White = ColourWhite.FromCard(hdu.Header.GetStringValue(ColourWhiteExtensions.Card)),
+            }
             : (ColourCalibration?)null;
         // Guiding: GUIDERMS alone decides presence. The others are refinements of it, and a frame that
         // states a total RMS has been guided whether or not it also managed to record a peak.
@@ -775,6 +778,8 @@ public partial class Image
             UnitReferred = hdu.Header.GetBooleanValue(UnitReferredCard, false),
             // Ours (ImageMeta.NoiseReduction): absent is none, a value below 1 is not a reduction.
             NoiseReduction = hdu.Header.GetDoubleValue("NOISERED", double.NaN) is var noiseReduction && noiseReduction >= 1 ? noiseReduction : null,
+            // Ours (ImageMeta.Colours): absent is no choice made.
+            Colours = PictureColours.FromCard(hdu.Header.GetStringValue(PictureColoursExtensions.Card)),
             // Ours (ImageMeta.LimbEdge, #1349): absent, or not a number, is none read.
             LimbEdge = hdu.Header.GetDoubleValue("LIMBEDGE", double.NaN) is var limbEdge && double.IsFinite(limbEdge) ? limbEdge : null,
             // N.I.N.A. states it without an APTDIA, so the focal length by the aperture does not give it back.
@@ -1289,10 +1294,18 @@ public partial class Image
             AddHeaderValueIfHasValue("WBRED", wb.R, "Red white-balance multiplier");
             AddHeaderValueIfHasValue("WBGREEN", wb.G, "Green white-balance multiplier");
             AddHeaderValueIfHasValue("WBBLUE", wb.B, "Blue white-balance multiplier");
+            if (wb.Source is ColourCalibrationSource.Spcc)
+            {
+                AddHeaderValueIfHasValue(ColourWhiteExtensions.Card, wb.White.CardValue, "What the white balance holds to be white");
+            }
             if (wb.Applied)
             {
                 AddHeaderValueIfHasValue(ColourCalibration.AppliedCard, true, "White balance already applied to the pixels");
             }
+        }
+        if (imageMeta.Colours.CardValue is { } colours)
+        {
+            AddHeaderValueIfHasValue(PictureColoursExtensions.Card, colours, "How a picture of this is to be coloured");
         }
         if (imageMeta.Guiding is { } guiding)
         {

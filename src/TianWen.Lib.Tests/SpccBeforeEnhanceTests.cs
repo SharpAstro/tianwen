@@ -15,12 +15,11 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// A broadband SPCC balance is multiplied into the LINEAR master before the enhance (SPCC, then the deblur, the gradient,
+/// An SPCC balance is multiplied into the LINEAR master before the enhance (SPCC, then the deblur, the gradient,
 /// the stars and the denoise; measured, not PixInsight's order), and every file and document that carries it says so
 /// (<see cref="ColourCalibration.Applied"/>, FITS <c>WBAPPLD</c>), so nothing applies it twice or solves SPCC again on
 /// stars the enhance has reshaped. Solved on the enhanced master instead, the fit read 5 to 26 percent bluer on Centaurus A
-/// (BlurX and NoiseX moving the stars it measures). The sky-background estimate and a fit through a line-selective filter
-/// stay display multipliers, as before.
+/// (BlurX and NoiseX moving the stars it measures). The sky-background estimate stays a display multiplier.
 /// </summary>
 [Collection("Stacking")]
 public sealed class SpccBeforeEnhanceTests : IDisposable
@@ -287,18 +286,19 @@ public sealed class SpccBeforeEnhanceTests : IDisposable
 
     /// <summary>
     /// A balance a file STATES goes into the pixels only when it is an SPCC fit, not yet applied, through a throughput
-    /// the metadata shows to be broadband, which is the throughput SPCC integrates: a colour sensor always has one (its
+    /// the metadata shows, which is the throughput SPCC integrates, a line filter's too: a colour sensor always has one (its
     /// CFA curves), so a colour frame naming no filter reads as unfiltered, as its SPCC fit did; a frame no curve
     /// describes at all (the last row: a monochrome sensor the database does not know) has none to show.
     /// </summary>
     [Theory]
     [InlineData(ColourCalibrationSource.Spcc, false, Broadband, true)]
-    [InlineData(ColourCalibrationSource.Spcc, false, LineSelective, false)]
+    [InlineData(ColourCalibrationSource.Spcc, false, LineSelective, true)]
     [InlineData(ColourCalibrationSource.SkyBackground, false, Broadband, false)]
+    [InlineData(ColourCalibrationSource.SkyBackground, false, LineSelective, false)]
     [InlineData(ColourCalibrationSource.Spcc, true, Broadband, false)]
     [InlineData(ColourCalibrationSource.Spcc, false, "", true)]
     [InlineData(ColourCalibrationSource.Spcc, false, null, false)]
-    public async Task AStatedBalanceIsAppliedOnlyWhenItIsABroadbandSpccFit(
+    public async Task AStatedBalanceIsAppliedOnlyWhenItIsAnSpccFit(
         ColourCalibrationSource source, bool applied, string? filterName, bool expectApplied)
     {
         await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
@@ -310,22 +310,25 @@ public sealed class SpccBeforeEnhanceTests : IDisposable
             _ => Osc(filterName),
         };
 
-        var toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, meta, TestContext.Current.CancellationToken);
+        var toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, meta, ct: TestContext.Current.CancellationToken);
 
         (toApply is not null).ShouldBe(expectApplied);
     }
 
     /// <summary>
     /// The stacking path end to end, with the caller's triple (<c>--inherit-wb</c>, the one way to have SPCC without a
-    /// catalogue in a test): a broadband master's ENHANCED files carry the balance in their pixels and say so, while the
-    /// raw master keeps its unbalanced pixels and the triple still to apply.
+    /// catalogue in a test): a master's ENHANCED files carry the balance in their pixels and say so, while the
+    /// raw master keeps its unbalanced pixels and the triple still to apply. Through a filter that passes lines only as well, whose
+    /// stars were left as green and blue as the camera saw them until 2026-12-31.
     /// </summary>
     [Theory]
-    [InlineData(MasterRenderOutputs.None)]
-    [InlineData(MasterRenderOutputs.PreviewPng)]
-    public async Task ABroadbandMastersEnhancedFilesCarryTheBalanceAndTheRawMasterKeepsItsOwn(MasterRenderOutputs outputs)
+    [InlineData(Broadband, MasterRenderOutputs.None)]
+    [InlineData(Broadband, MasterRenderOutputs.PreviewPng)]
+    [InlineData(LineSelective, MasterRenderOutputs.None)]
+    [InlineData(LineSelective, MasterRenderOutputs.PreviewPng)]
+    public async Task AMastersEnhancedFilesCarryTheBalanceAndTheRawMasterKeepsItsOwn(string filter, MasterRenderOutputs outputs)
     {
-        var (raw, sharpened) = await StackAndEnhanceAsync(Broadband, outputs);
+        var (raw, sharpened) = await StackAndEnhanceAsync(filter, outputs);
 
         raw.ImageMeta.ColourCalibration.ShouldBe(Spcc);
         raw[2, Sky, Sky].ShouldBe(0.10f, 1e-6f, "the raw master's pixels stay as integrated");
@@ -335,19 +338,19 @@ public sealed class SpccBeforeEnhanceTests : IDisposable
         Excess(sharpened, 2).ShouldBe(0.10f, 1e-5f);
     }
 
-    /// <summary>The control: through a line-selective filter SPCC's triple is a fit of nothing, so it never enters the
-    /// linear data and the enhanced master carries it as a display multiplier, as before. With a preview too, since the
-    /// render is HANDED the linear solve's triple and its own diagnostics cannot say it was SPCC: the enhanced master's
-    /// cards once read the source back off the render and called it the sky-background estimate.</summary>
+    /// <summary>The control: a guess from the sky never enters the linear data and the enhanced master carries it as a
+    /// display multiplier. With a preview too, since the render is HANDED the linear solve's triple and its own diagnostics
+    /// cannot say where it is from.</summary>
     [Theory]
     [InlineData(MasterRenderOutputs.None)]
     [InlineData(MasterRenderOutputs.PreviewPng)]
-    public async Task ALineSelectiveMastersBalanceStaysADisplayMultiplier(MasterRenderOutputs outputs)
+    public async Task ABalanceGuessedFromTheSkyStaysADisplayMultiplier(MasterRenderOutputs outputs)
     {
-        var (raw, sharpened) = await StackAndEnhanceAsync(LineSelective, outputs);
+        var guess = Spcc with { Source = ColourCalibrationSource.SkyBackground };
+        var (raw, sharpened) = await StackAndEnhanceAsync(LineSelective, outputs, guess);
 
-        raw.ImageMeta.ColourCalibration.ShouldBe(Spcc);
-        sharpened.ImageMeta.ColourCalibration.ShouldBe(Spcc);
+        raw.ImageMeta.ColourCalibration.ShouldBe(guess);
+        sharpened.ImageMeta.ColourCalibration.ShouldBe(guess);
         Excess(sharpened, 2).ShouldBe(0.20f, 1e-5f, "no balance went into the pixels");
     }
 
@@ -424,13 +427,14 @@ public sealed class SpccBeforeEnhanceTests : IDisposable
         document.PhotometricColorCalibration.ShouldBeNull();
     }
 
-    /// <summary>What the viewer's enhance multiplies in first: the document's own SPCC fit through a broadband filter,
-    /// and never the sky-background estimate nor a line-selective fit.</summary>
+    /// <summary>What the viewer's enhance multiplies in first: the document's own SPCC fit, through whatever filter,
+    /// and never the sky-background estimate.</summary>
     [Theory]
     [InlineData(AstroImageDocument.SpccMethod, false, true)]
-    [InlineData(AstroImageDocument.SpccMethod, true, false)]
+    [InlineData(AstroImageDocument.SpccMethod, true, true)]
     [InlineData("Sky background", false, false)]
-    public async Task TheViewerAppliesOnlyABroadbandSpccFit(string method, bool narrowband, bool expectApplied)
+    [InlineData("Sky background", true, false)]
+    public async Task TheViewerAppliesOnlyAnSpccFit(string method, bool narrowband, bool expectApplied)
     {
         var document = await AstroImageDocument.AdoptImageAsync(Rgb(0.3f, 0.2f, 0.1f), DebayerAlgorithm.None,
             wcs: null, filePath: "master.fits", cancellationToken: TestContext.Current.CancellationToken);

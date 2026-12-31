@@ -184,10 +184,42 @@ min would do the same without a crop. Neither is done yet; the exporter has no c
 `AverageSpiralGalaxy` = the SWIRE **Sb** template, matching PixInsight's and Siril's SPCC default.
 It resolves a REAL spectrum by record name through `FilterCurveDatabase.TryGetSedByName`: the 25
 SWIRE galaxy templates (Polletta et al.) are already embedded in `pickles_sed.gs.gz` alongside the
-131 Pickles stellar ones. They are absent from the B-V index on purpose -- `PrecomputeSedBvIndex`
-excludes `GALAXY_*` so a galaxy can never be matched to a *star's* colour index -- and that
-exclusion is also what hid them: a white reference carried as a B-V could not reach them, so it had
-to stand a B-V-matched star in for the galaxy.
+131 Pickles stellar ones. They are absent from the lookup by colour on purpose --
+`FilterCurveDatabase.StarsByColour` names stars alone, so a galaxy can never be matched to a *star's*
+colour index -- and that is also what hid them: a white reference carried as a B-V could not reach
+them, so it had to stand a B-V-matched star in for the galaxy.
+
+**The stars' own spectra count for more than that, and were wrong until 2026-12-31** (#3062). The table that
+says which spectrum a star of a given B-V gets held the M giants 0.16 to 0.32 too blue, so an orange giant got
+an M giant's spectrum. Measured on the star lists of 25 finished stacks of open nights through wide filters
+(28,845 stars, four cameras: L-Quad Enhance, IDAS LPS-D3, UV/IR cut, Semi-APO), old table against
+`StarsByColour`: the reddest stars ask for 1.33 against 0.99 times the red the others do, 91 against 94 % of the
+stars are kept, and one star scatters by 16.1 against 14.6 % in red and 16.1 against 13.1 % in blue. The
+balance's red moves by +2.7 % (-1.5 to +5.5) and its blue by -2.7 % (-5.2 to +2.1). The library holds up to three
+spectra under one name, an ordinary star's and its metal-poor and metal-rich ones', so each is known by the colour it
+shows itself; with one of each name alone the stars agree as well. **What is left is a slope in
+blue** (hot stars ask for 1.11 of the balance's blue, stars redder than B-V 1.1 for 0.92 to 0.95), **and about
+half of it is the noise of the catalogue's colours.** Tycho-2 gives a star's magnitude to 0.013 mag below 9 and
+to 0.10 mag over all of them ([HEASARC](https://heasarc.gsfc.nasa.gov/w3browse/all/tycho2.html)), so a faint
+star listed as very blue or very red is less so on average. By brightness, what the same stars ask for beside
+the balance:
+
+| V | hot stars, B-V below 0.2: red / blue | B-V 1.1 to 1.4 | redder than 1.4 |
+|---|---|---|---|
+| below 9.5 | 1.04 / 1.05 | 0.98 / 0.92 | 0.94 / 0.96 |
+| 9.5 to 11.25 | 1.04 / 1.06 | 1.02 / 0.94 | 0.99 / 0.96 |
+| 11.25 to 12 | 0.94 / 1.11 | 1.07 / 0.93 | 1.18 / 0.87 |
+| fainter | 0.83 / 1.19 | 1.19 / 0.85 | 1.33 / 0.76 |
+
+Where the bright ones' own slope comes from is not known. The faint ones pull the balance a little: on the stars
+brighter than 11.25 alone its red comes out 2 % stronger through a 3 nm filter (27 stacks with a hundred of them) and
+1 % through wide ones (20 stacks), where blue also comes out 2 % weaker, with 0.7 to 0.9 % of its own uncertainty.
+The fit still takes them all.
+Three things that look wrong in the model were tried on the same stars and are not the cause: the sensor's
+sensitivity that `BuildChannelThroughputs` counts twice (the colour curves hold it already), a spectrum added up
+as energy where a camera counts photons, and a plain UV/IR cut, for which no curve is found. Each moves the
+balance by less than 1 % in the middle of the 25 stacks, and none makes the stars agree better in red and in
+blue.
 
 Everything below was measured on one SMC OSC master (QHY294C / IMX492, 221x60s, 3837x2619), and the
 ordering is the point -- it says where accuracy actually comes from:
@@ -586,13 +618,16 @@ loads, then distinct names. A count is one consequence of the invariant, not the
 
 Two separate things, both easily mistaken for a broken colour pipeline.
 
-**SPCC is broadband-only.** `Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance` integrates
-a Pickles SED against QE x CFA across the whole visible band. That is the right model for an OSC
-broadband frame and the wrong one for a 3 nm passband, so an Ha/OIII/SII master gets no calibration
-at all: the palette is whatever channel assignment plus per-channel autostretch produce. Do not
-"fix" this by pointing a narrow passband at the existing SEDs: a Pickles template is a spectral
-*type average* and cannot know whether a given star shows Ha in absorption or emission over 3 nm, so
-it would return a confidently wrong answer rather than no answer.
+**SPCC has no per-star spectrum, so mono Ha/OIII/SII masters get no calibration.**
+`Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance` integrates a Pickles SED against QE x CFA x filter. That is
+the right model for a broadband frame and a rougher one for a 3 nm passband: a Pickles template is a spectral *type average*
+and cannot know whether a given star shows Ha in absorption or emission. Composed of three mono masters, a picture's palette
+is whatever channel assignment plus per-channel autostretch produce.
+
+**A colour camera behind a line filter is another case, and since 2026-12-31 its balance counts** (ADR-14 of the plan below):
+every star of the field shines through both windows into one frame, so their colours say how strongly the camera sees each.
+How good that is, and what it is not (a calibrated ratio of two lines), stands there with the measurement. Per-star spectra
+(Gaia, #684) would make it better.
 
 **Naive HOO is rank-deficient.** `R = Ha`, `G = OIII`, `B = OIII` makes G and B the *same array*.
 Two independent signals in a three-dimensional colour space means every OIII region lands on exactly
@@ -602,8 +637,9 @@ to introduce a third quantity, normally ~15% Ha mixed into blue standing for H-b
 decrement ties Hb to Ha; intrinsic ratio 2.86, with dust extinction accounting for the gap between
 that 0.35 and the 15-20% used in practice).
 
-Both are planned, with the algorithms and thirteen ADRs, in
-[docs/plans/narrowband-colour.md](plans/narrowband-colour.md).
+Both are planned, with the algorithms and fifteen ADRs, in
+[docs/plans/narrowband-colour.md](plans/narrowband-colour.md). For a colour camera's two lines the Foraxx palette is there
+(ADR-15): oxygen blue, and gold where both lines are strong.
 
 ### Normalisation invalidates derived floors
 

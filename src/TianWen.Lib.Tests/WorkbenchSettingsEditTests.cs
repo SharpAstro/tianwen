@@ -86,6 +86,7 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
         {
             ["flag"] = OperationSettingKind.Bool,
             ["mode"] = OperationSettingKind.Choice,
+            ["pace"] = OperationSettingKind.Choice,
             ["count"] = OperationSettingKind.Integer,
             ["gain"] = OperationSettingKind.Number,
             ["extra"] = OperationSettingKind.Number,
@@ -163,6 +164,29 @@ public sealed class WorkbenchSettingsEditTests : IDisposable
 
         (await SettingsOfFirstAsync(folder, ct))["mode"]!.GetValue<string>().ShouldBe("Thorough");
         e2e.Actions.SettingControls().Single(static c => c.Field.Name == "mode").Value.ShouldBe("Thorough", "the panel shows what the project now holds");
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AChoiceThatIsLeftOutSaysSoAndCanBeLeftOutAgain()
+    {
+        // Its box was empty, and the menu held the values alone, so a value once chosen could not be given back.
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await MadeProjectAsync("left-out");
+        await using var e2e = await OpenAndSelectFirstAsync(1f, folder, ct);
+        e2e.PanelText().ShouldContain("By the lights", Case.Sensitive);
+
+        e2e.Click(e2e.Region("Setting:m:0:pace"));
+        e2e.MenuRows().Select(row => string.Join(' ', e2e.TextsIn(row))).ShouldBe(["By the lights", "Quick", "Slow"], "left out first, then each value by its name");
+        e2e.Click(e2e.MenuRows()[1]);
+        await SettleStaleAsync(e2e, ct);
+        (await SettingsOfFirstAsync(folder, ct))["pace"].ShouldNotBeNull().GetValue<string>().ShouldBe(nameof(KnobMode.Fast), "the file holds the value, never its name on the screen");
+        e2e.PanelText().ShouldContain("Quick", Case.Sensitive);
+
+        e2e.Click(e2e.Region("Setting:m:0:pace"));
+        e2e.Click(e2e.MenuRows()[0]);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsReading && e2e.State.View?.Image?.Steps[0].State is StepState.Kept, "the step to be the one that was made", ct);
+        (await SettingsOfFirstAsync(folder, ct))["pace"].ShouldBeNull("left out again");
+        e2e.PanelText().ShouldContain("By the lights", Case.Sensitive);
     }
 
     [Theory(Timeout = 120_000)]
@@ -402,6 +426,8 @@ internal sealed record KnobSettings
 
     public KnobMode Mode { get; set; } = KnobMode.Fast;
 
+    public KnobMode? Pace { get; set; }
+
     public int Count { get; set; } = 3;
 
     public double Gain { get; set; } = 1.5;
@@ -424,7 +450,14 @@ internal sealed class KnobOperation : Operation<KnobSettings>
 
     public override OperationDescription Description { get; } = new(
         Id, Version: 1, Title: "Adjust levels", Verb: "none", OperationOutputKind.Stored, ExtraInputs: [],
-        Settings: [new OperationSetting("flag", "Does the flag thing.")])
+        Settings:
+        [
+            new OperationSetting("flag", "Does the flag thing."),
+            new OperationSetting("pace", "How long it takes.")
+            {
+                LeftOut = "By the lights", ValueNames = ImmutableDictionary<string, string>.Empty.Add(nameof(KnobMode.Fast), "Quick").Add(nameof(KnobMode.Thorough), "Slow"),
+            },
+        ])
     {
         Summary = "Copies the image, with every kind of setting to try.",
     };

@@ -396,6 +396,13 @@ public sealed class ViewerState
     public bool ColorCalibrationEnabled { get; set; } = true;
 
     /// <summary>
+    /// What the calibration is to hold to be white, as the person chose it in the colour popover; null (the default) leaves each file its own:
+    /// the white it states, else the one its filter asks for (<see cref="ColourWhite.For"/>). The balance itself is the document's, which is
+    /// brought to it (<see cref="AstroImageDocument.ChangeWhiteAsync"/>).
+    /// </summary>
+    public ColourWhite? CalibrationWhite { get; set; }
+
+    /// <summary>
     /// The Tone popover's masked contrast against the background, 0 (off) to 1 (<see cref="StretchUniforms.FinishContrast"/>):
     /// the Affinity masked contrast boost, the sky and star cores left alone. The CLI's <c>image render --contrast-boost</c>
     /// is the same stage.
@@ -1264,6 +1271,7 @@ public sealed class ViewerState
         ChannelView = ChannelView,
         DebayerAlgorithm = DebayerAlgorithm,
         ColorCalibrationEnabled = ColorCalibrationEnabled,
+        CalibrationWhite = CalibrationWhite,
         BackgroundNeutralizationEnabled = BackgroundNeutralizationEnabled,
         BackgroundNeutralizationMethod = BackgroundNeutralizationMethod,
         BackgroundNeutralizationStrength = BackgroundNeutralizationStrength,

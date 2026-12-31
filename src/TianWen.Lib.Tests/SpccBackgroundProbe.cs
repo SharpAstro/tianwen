@@ -77,7 +77,7 @@ public class SpccBackgroundProbe(ITestOutputHelper output)
         }
 
         var db = await SharedCatalogDB.InitAsync(ct);
-        var (matched, diag) = await doc.ComputeSpccColorCalibrationAsync(db, ct);
+        var (matched, diag) = await doc.ComputeSpccColorCalibrationAsync(db, cancellationToken: ct);
         output.WriteLine($"SPCC       matched={matched} diag={diag ?? "(none)"}");
         output.WriteLine($"           calibration={(doc.ColorCalibration is { } c ? $"({c.R:F4}, {c.G:F4}, {c.B:F4})" : "NULL")}");
         output.WriteLine($"           narrowband={doc.IsNarrowbandColorCalibration} summary={(doc.ColorCalibrationSummary is null ? "null" : "present")}");

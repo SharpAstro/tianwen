@@ -135,6 +135,11 @@ internal sealed class ConsoleImageRenderer
                         gv = Image.StretchChannelCpu(gRaw, 1, stretch);
                         bv = Image.StretchChannelCpu(bRaw, 2, stretch);
                     }
+
+                    if (stretch.IsForaxx)
+                    {
+                        Image.Foraxx(ref rv, ref gv, ref bv);
+                    }
                 }
                 else
                 {

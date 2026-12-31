@@ -2222,13 +2222,15 @@ namespace TianWen.UI.Abstractions
             var isColour = source is { } s && IsColour(s);
             var calibrationActive = (state.ColorCalibrationEnabled && document?.ColorCalibration is not null)
                 || document?.IsColourInPixels is true;
-            // The same four inputs the render resolves from, or the button names a mode the picture is
+            // The same five inputs the render resolves from, or the button names a mode the picture is
             // not in -- which is the one thing a label that exists to say "Auto picked this" must not do.
             return StretchMode.Auto.ResolveAuto(isColour, calibrationActive,
                 document?.ColourIsNotPhotometric ?? false,
-                source?.ChannelsAlreadyAgree ?? false) switch
+                source?.ChannelsAlreadyAgree ?? false,
+                document?.UnstretchedImage.ImageMeta.Colours ?? PictureColours.Auto) switch
             {
                 StretchMode.Unlinked => "Unlinked",
+                StretchMode.Foraxx => "Foraxx",
                 _ => "Linked",
             };
         }
@@ -2259,6 +2261,7 @@ namespace TianWen.UI.Abstractions
                     StretchMode.Auto => $"Auto ({ResolvedAutoLabel(_source, document, state)})",
                     StretchMode.Linked => "Linked",
                     StretchMode.Luma => "Luma",
+                    StretchMode.Foraxx => "Foraxx",
                     StretchMode.Planetary => "Planetary",
                     _ => "Unlinked"
                 },
