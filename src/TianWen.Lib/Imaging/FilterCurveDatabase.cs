@@ -31,7 +31,7 @@ public static class FilterCurveDatabase
         FrozenDictionary<string, int>.Empty;
     private static ImmutableArray<FilterCurve> _allSensors = ImmutableArray<FilterCurve>.Empty;
     private static ImmutableArray<FilterCurve> _allSeds = ImmutableArray<FilterCurve>.Empty;
-    // Sorted by synthetic B-V for binary-search lookup via TryGetSedByBv
+    // Sorted by B-V for the binary search of TryGetSedByBv
     private static ImmutableArray<(double Bv, FilterCurve Sed)> _sedsByBv = ImmutableArray<(double, FilterCurve)>.Empty;
     // The one load, shared by every caller (SharedLoad): no caller can cancel it, and a failed one is not kept.
     private static readonly SharedLoad _load = new(DoLoadAsync);
@@ -91,147 +91,45 @@ public static class FilterCurveDatabase
         foreach (var s in _allSensors)
             _sensorsByNormalizedName.TryAdd(s.Name.ToUpperInvariant(), s);
 
-        // Load Pickles stellar SEDs and precompute canonical B-V index
+        // The spectra, and the stars among them by colour.
         using var sedStream = await dataFiles.OpenAsync("pickles_sed.gs.gz", ct);
         LoadResource(sedStream, new ConcurrentDictionary<string, FilterCurve>(StringComparer.Ordinal),
             indexOriginStems: false, out var seds);
         ImmutableInterlocked.Update(ref _allSeds, (_, incoming) => incoming, seds);
-        PrecomputeSedBvIndex();
+        IndexStarsByColour();
     }
 
     /// <summary>
-    /// Builds a sorted index of Pickles SEDs by canonical Johnson B-V colour
-    /// index via a standard spectral-type calibration. Pickles SEDs are relative
-    /// (not absolute-flux-calibrated), so synthetic photometry gives the correct
-    /// ordering but not the absolute B-V values. Canonical values come from
-    /// Schmidt-Kaler / Allen's Astrophysical Quantities.
+    /// The spectra a star can be given by its colour, sorted by it: for every B-V the kind of star a catalogue limited by brightness holds most
+    /// of, dwarfs up to K0 and giants beyond. The colour is the one the spectrum itself shows, through Bessell's B and V and zero for an A0 dwarf.
     /// </summary>
-    private static void PrecomputeSedBvIndex()
+    /// <remarks>
+    /// <para><b>An M0 giant is the last.</b> From K5 to M6 the B-V of a giant stays at 1.5 to 1.6 while its green falls to a third of its red, so
+    /// the colour of a redder star no longer says which it is, and reddened ones stand there too. The type most of them are close to serves for all.</para>
+    /// <para><b>The colour is not looked up by type any more</b> (until 2026-12-31). That table held the M giants 0.16 to 0.32 too blue, so an
+    /// orange giant, the most common red star, was given an M giant's spectrum, with nearly twice the red through a 3 nm filter; and it read the
+    /// name of the average galaxy's spectrum as an A star's, and gave it to some of those.</para>
+    /// </remarks>
+    private static readonly (string Name, double Bv)[] StarsByColour =
+    [
+        ("O5V", -0.40), ("B0V", -0.36), ("O9V", -0.35), ("B1V", -0.26), ("B3V", -0.22), ("B57V", -0.16), ("B8V", -0.12), ("B9V", -0.06),
+        ("A0V", 0.00), ("A2V", 0.01), ("A3V", 0.07), ("A5V", 0.14), ("A7V", 0.19), ("F0V", 0.29), ("F2V", 0.38), ("F5V", 0.43), ("F6V", 0.50),
+        ("F8V", 0.56), ("G0V", 0.58), ("G2V", 0.62), ("G5V", 0.69), ("G8V", 0.74), ("K0V", 0.83),
+        ("K0III", 0.99), ("K1III", 1.10), ("K2III", 1.19), ("K3III", 1.31), ("K4III", 1.41), ("K5III", 1.50), ("M0III", 1.54),
+    ];
+
+    private static void IndexStarsByColour()
     {
-        var builder = ImmutableArray.CreateBuilder<(double Bv, FilterCurve Sed)>(_allSeds.Length);
-        foreach (var sed in _allSeds)
+        var builder = ImmutableArray.CreateBuilder<(double Bv, FilterCurve Sed)>(StarsByColour.Length);
+        foreach (var (name, bv) in StarsByColour)
         {
-            if (TryGetCanonicalBv(sed.Name, out var bv))
-                builder.Add((bv, sed));
-        }
-        builder.Sort((a, b) => a.Bv.CompareTo(b.Bv));
-        _sedsByBv = builder.ToImmutable();
-    }
-
-    /// <summary>
-    /// Returns the canonical Johnson B-V for a Pickles spectral type string
-    /// (e.g. "G2V" → 0.65). Based on Schmidt-Kaler (1982) anchor points with
-    /// linear interpolation between adjacent known values.
-    /// Non-stellar SEDs (GALAXY_*) are skipped.
-    /// </summary>
-    private static bool TryGetCanonicalBv(string spectralType, out double bv)
-    {
-        bv = 0;
-        if (string.IsNullOrEmpty(spectralType) || spectralType.StartsWith("GALAXY_", StringComparison.Ordinal))
-            return false;
-
-        // Parse: spectral class letter + subclass number + luminosity suffix
-        var span = spectralType.AsSpan().Trim();
-        if (span.Length < 1) return false;
-
-        var spClass = span[0];
-        var rest = span[1..];
-        var nDigits = 0;
-        while (nDigits < rest.Length && (char.IsDigit(rest[nDigits]) || rest[nDigits] == '.'))
-            nDigits++;
-        var subclass = nDigits > 0 && double.TryParse(rest[..nDigits],
-            System.Globalization.NumberStyles.Float,
-            System.Globalization.CultureInfo.InvariantCulture,
-            out var sc) ? sc : 5.0;
-        var lc = nDigits < rest.Length ? rest[nDigits..].ToString() : "V";
-
-        // Schmidt-Kaler (1982) anchor points: (subclass, B-V) pairs.
-        // Interpolate subclass linearly between anchors.
-        if (!BvAnchors.TryGetValue(spClass, out var lcTables)) return false;
-        if (!lcTables.TryGetValue(lc, out var anchors))
-        {
-            // Fall back to V if this luminosity class isn't tabulated
-            if (!lcTables.TryGetValue("V", out anchors)) return false;
-        }
-
-        bv = InterpolateAnchors(anchors, subclass);
-        return true;
-    }
-
-    /// <summary>Piecewise-linear interpolation between (subclass, B-V) anchor points.</summary>
-    private static double InterpolateAnchors((double Subclass, double Bv)[] anchors, double subclass)
-    {
-        if (subclass <= anchors[0].Subclass) return anchors[0].Bv;
-        if (subclass >= anchors[^1].Subclass) return anchors[^1].Bv;
-
-        for (var i = 0; i < anchors.Length - 1; i++)
-        {
-            if (subclass <= anchors[i + 1].Subclass)
+            if (TryGetSedByName(name, out var sed))
             {
-                var t = (subclass - anchors[i].Subclass) /
-                        (anchors[i + 1].Subclass - anchors[i].Subclass);
-                return anchors[i].Bv + t * (anchors[i + 1].Bv - anchors[i].Bv);
+                builder.Add((bv, sed));
             }
         }
-        return anchors[^1].Bv;
+        _sedsByBv = builder.ToImmutable();
     }
-
-    /// <summary>
-    /// Canonical B-V anchor points from Schmidt-Kaler (1982) + Cox (2000).
-    /// Keyed by spectral class letter, then by luminosity class suffix.
-    /// Each anchor is (subclass, B-V). Values between anchors are interpolated.
-    /// </summary>
-    private static readonly Dictionary<char, Dictionary<string, (double Subclass, double Bv)[]>> BvAnchors = new()
-    {
-        ['O'] = new() { ["V"] = [(5, -0.33), (9, -0.31)] },
-        ['B'] = new()
-        {
-            ["V"]   = [(0, -0.30), (5, -0.16), (9, -0.06)],
-            ["III"] = [(0, -0.25), (5, -0.16), (9, -0.05)],
-            ["I"]   = [(0, -0.20), (5, -0.08), (9, +0.03)],
-            ["II"]  = [(0, -0.23), (5, -0.12), (9, -0.02)],
-            ["IV"]  = [(0, -0.28), (5, -0.17), (9, -0.07)],
-        },
-        ['A'] = new()
-        {
-            ["V"]   = [(0, 0.00), (5, 0.15), (9, 0.30)],
-            ["III"] = [(0, 0.05), (5, 0.24), (9, 0.36)],
-            ["I"]   = [(0, 0.10), (5, 0.30), (9, 0.43)],
-            ["II"]  = [(0, 0.08), (5, 0.27), (9, 0.39)],
-            ["IV"]  = [(0, 0.02), (5, 0.20), (9, 0.33)],
-        },
-        ['F'] = new()
-        {
-            ["V"]   = [(0, 0.30), (5, 0.44), (9, 0.56)],
-            ["III"] = [(0, 0.35), (5, 0.46), (9, 0.55)],
-            ["I"]   = [(0, 0.45), (5, 0.53), (9, 0.65)],
-            ["II"]  = [(0, 0.40), (5, 0.50), (9, 0.60)],
-            ["IV"]  = [(0, 0.33), (5, 0.45), (9, 0.56)],
-        },
-        ['G'] = new()
-        {
-            ["V"]   = [(0, 0.58), (2, 0.65), (5, 0.68), (8, 0.74)],
-            ["III"] = [(0, 0.65), (5, 0.85), (8, 0.95)],
-            ["I"]   = [(0, 0.80), (5, 1.05), (8, 1.18)],
-            ["II"]  = [(0, 0.72), (5, 0.95), (8, 1.06)],
-            ["IV"]  = [(0, 0.62), (5, 0.77), (8, 0.83)],
-        },
-        ['K'] = new()
-        {
-            ["V"]   = [(0, 0.81), (2, 0.91), (5, 1.15), (7, 1.33)],
-            ["III"] = [(0, 1.00), (2, 1.16), (5, 1.45), (7, 1.53)],
-            ["I"]   = [(0, 1.20), (2, 1.35), (5, 1.58), (7, 1.65)],
-            ["II"]  = [(0, 1.10), (2, 1.26), (5, 1.51), (7, 1.59)],
-            ["IV"]  = [(0, 0.90), (5, 1.25)],
-        },
-        ['M'] = new()
-        {
-            ["V"]   = [(0, 1.40), (2, 1.49), (5, 1.64), (7, 1.79)],
-            ["III"] = [(0, 1.22), (2, 1.32), (5, 1.55), (7, 1.65)],
-            ["I"]   = [(0, 1.40), (2, 1.48), (5, 1.65), (7, 1.75)],
-            ["II"]  = [(0, 1.28), (2, 1.38), (5, 1.60), (7, 1.70)],
-        },
-    };
 
     private static void LoadResource(
         Stream? stream,
@@ -806,9 +704,8 @@ public static class FilterCurveDatabase
     // ------------------------------------------------------------------ SEDs (Pickles)
 
     /// <summary>
-    /// Returns the Pickles SED whose synthetic Johnson B-V is closest to
-    /// <paramref name="bv"/>. Returns false if SEDs are not loaded or the
-    /// B-V value is outside the Pickles library range.
+    /// The spectrum of a star of the Johnson colour <paramref name="bv"/>: the closest one of <see cref="StarsByColour"/>, the first or the
+    /// last for a colour beyond them. False where the spectra are not loaded, or the colour is not known.
     /// </summary>
     public static bool TryGetSedByBv(double bv, [NotNullWhen(true)] out FilterCurve sed)
     {

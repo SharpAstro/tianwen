@@ -184,10 +184,10 @@ min would do the same without a crop. Neither is done yet; the exporter has no c
 `AverageSpiralGalaxy` = the SWIRE **Sb** template, matching PixInsight's and Siril's SPCC default.
 It resolves a REAL spectrum by record name through `FilterCurveDatabase.TryGetSedByName`: the 25
 SWIRE galaxy templates (Polletta et al.) are already embedded in `pickles_sed.gs.gz` alongside the
-131 Pickles stellar ones. They are absent from the B-V index on purpose -- `PrecomputeSedBvIndex`
-excludes `GALAXY_*` so a galaxy can never be matched to a *star's* colour index -- and that
-exclusion is also what hid them: a white reference carried as a B-V could not reach them, so it had
-to stand a B-V-matched star in for the galaxy.
+131 Pickles stellar ones. They are absent from the lookup by colour on purpose --
+`FilterCurveDatabase.StarsByColour` names stars alone, so a galaxy can never be matched to a *star's*
+colour index -- and that is also what hid them: a white reference carried as a B-V could not reach
+them, so it had to stand a B-V-matched star in for the galaxy.
 
 Everything below was measured on one SMC OSC master (QHY294C / IMX492, 221x60s, 3837x2619), and the
 ordering is the point -- it says where accuracy actually comes from:
