@@ -164,7 +164,7 @@ public sealed class StepStore
         {
             using var source = new FileStream(stored, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
             using var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
-            using var gzip = new GZipStream(target, CompressionLevel.Optimal);
+            using var gzip = new GzipInPieces(target, CompressionLevel.Optimal);
             source.CopyTo(gzip);
         }
         else

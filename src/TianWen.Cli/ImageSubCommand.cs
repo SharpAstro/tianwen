@@ -2764,7 +2764,7 @@ internal sealed partial class ImageSubCommand(
             cicp = CicpChunk.Srgb;
         }
 
-        var png = PngWriter.EncodeRgba16(rgba, w, h, new PngWriteOptions { Cicp = cicp });
+        var png = PngWriter.EncodeRgba16(rgba, w, h, DisplayRasterExport.Png16Options(cicp));
         await File.WriteAllBytesAsync(pngPath, png, ct);
         var suffix = hdr10Pq
             ? $" (16-bit dual-stretch PNG, HDR PQ @ {peakNits:F0} nits, {(gamutToBt2020 ? "BT.2020" : "sRGB")} primaries)"

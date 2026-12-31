@@ -181,8 +181,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         var pixelScaleDeg = pixelScaleArcsec / 3600.0;
         var wcs = new WCS(targetRA, targetDec)
         {
-            CRPix1 = Width / 2.0 + 1,
-            CRPix2 = Height / 2.0 + 1,
+            CRPix1 = Width / 2.0,    // where the renderer puts the target; a WCS in memory counts from 0
+            CRPix2 = Height / 2.0,
             CD1_1 = -pixelScaleDeg,
             CD1_2 = 0,
             CD2_1 = 0,

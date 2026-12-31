@@ -157,6 +157,12 @@ Canonical example: `AppSignalHandler.PollCameraTelemetry` and `EquipmentTabState
   array, which is right for a small one. A block holds whatever was there before. `ScratchMemory.HoldStartsAsNaN()` fills every new one with
   not-a-number while a test holds it (counted, so one test's end does not turn it off under another), so an answer that reads what was never written shows it (`PlanetaryScratchTests`). A plane
   that is handed on to the caller is still `new`.
+  - **It happened again in the stacker** (2026-12-31): the level of each warped photo was read off a copy of each of its channels from the
+    pool, and 400 MB of those copies lay beside photos of 5.8 megapixels when a stack without a drizzle ran out of the 2.6 GB it was given. A
+    mosaic's plane would be 512 MB, for the pool rounds up to a power of two. `NoWholePlaneFromTheSharedPoolTests` holds the routines of the stack and of the enhance that
+    go through a whole plane to this rule: a new one belongs in its list.
+  - A routine that hands on an array as long as what it works in needs no scratch at all where the work can stand in the answer first
+    (`N2nLinearRunner.CoverageNoiseScales`).
   - **What a routine throws away and what it holds at its highest are two numbers: measure both**, the heap and the working
     set (`TIANWEN_TEST_COST_PEAKS=1`, `docs/architecture/ci-test-times.md`): the system's blocks show in the working set alone.
 - **Immutability with controlled mutability**: types immutable by default; private mutable state with read-only views

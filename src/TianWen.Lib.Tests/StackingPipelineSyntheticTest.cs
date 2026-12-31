@@ -186,6 +186,44 @@ public class StackingPipelineSyntheticTest(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// Once the lights are combined nothing reads them again. The digests that the manifest names them by were taken as each was measured, while its file was in memory; taken at the end they cost one
+    /// more read of every light.
+    /// </summary>
+    [Fact]
+    public async Task OnceTheLightsAreCombined_NothingReadsThemAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        WriteSyntheticFrames(workspace.LightsDir);
+        var digests = Directory.GetFiles(workspace.LightsDir).ToDictionary(static path => path, StackManifest.DigestData, StringComparer.OrdinalIgnoreCase);
+        digests.Count.ShouldBe(FrameCount);
+        // The lights go the moment the combining is over.
+        var progress = new SynchronousProgress<StackingProgress>(tick =>
+        {
+            if (tick.Phase is StackingPhase.PostProcessing)
+            {
+                foreach (var light in digests.Keys)
+                {
+                    File.Delete(light);
+                }
+            }
+        });
+        var pipeline = new StackingPipeline(new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir), new XunitLogger(output), progress: progress);
+
+        var results = await pipeline.RunAsync(ct).ToListAsync(ct);
+
+        File.Exists(digests.Keys.First()).ShouldBeFalse("the test took them away");
+        var manifest = await StackManifest.TryReadAsync(StackManifest.PathFor(results.ShouldHaveSingleItem().MasterFitsPath.ShouldNotBeNull()), ct);
+        manifest.ShouldNotBeNull("it was written without them");
+        manifest.Frames.Length.ShouldBe(FrameCount);
+        foreach (var frame in manifest.Frames)
+        {
+            frame.DataDigest.ShouldBe(digests[frame.Path]);
+        }
+        manifest.ReferenceDigest.ShouldBe(digests[manifest.ReferencePath]);
+    }
+
+    /// <summary>
     /// Lays down 8 synthetic mono FITS files in <paramref name="lightsDir"/>.
     /// Star field is fixed (seed=42); per-frame dither + noise vary per the
     /// arrays at the top of the class.

@@ -124,8 +124,8 @@ public class FakeFieldSolveProbe(ITestOutputHelper output)
         // disagrees with the catalog it drew from, and no solver could ever confirm it.
         var trueWcs = new WCS(targetRA, targetDec)
         {
-            CRPix1 = width / 2.0 + 1,
-            CRPix2 = height / 2.0 + 1,
+            CRPix1 = width / 2.0,    // where the renderer puts the target; a WCS in memory counts from 0
+            CRPix2 = height / 2.0,
             CD1_1 = -pixelScaleDeg,
             CD1_2 = 0,
             CD2_1 = 0,

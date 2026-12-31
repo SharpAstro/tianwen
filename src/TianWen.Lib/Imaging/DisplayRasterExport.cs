@@ -106,6 +106,16 @@ public static class DisplayRasterExport
     /// </remarks>
     private const int PngFragments = 8;
 
+    /// <summary>
+    /// How a display raster of 16 bits a channel becomes a PNG: this export's, a stack's preview and <c>image render</c>'s alike.
+    /// </summary>
+    /// <remarks>
+    /// DiscardAlpha, because a display raster has none: RenderStretchedRgba16 writes a constant 65535 into every fourth sample.
+    /// Carried into the file that plane costs a quarter of the encode and a quarter of the bytes, for a channel no viewer of an
+    /// astronomical image will ever consult.
+    /// </remarks>
+    public static PngWriteOptions Png16Options(CicpChunk cicp) => new() { Cicp = cicp, DiscardAlpha = true, ParallelFragments = PngFragments };
+
     /// <summary>The canonical extension for each format, and what the save dialog offers.</summary>
     public static string Extension(this DisplayRasterFormat format) => format switch
     {
@@ -232,17 +242,7 @@ public static class DisplayRasterExport
             {
                 var rgba = RenderRgba16();
 
-                // DiscardAlpha, because a display raster has none: RenderStretchedRgba16 writes a
-                // constant 65535 into every fourth sample. Carried into the file that plane costs a
-                // quarter of the encode and a quarter of the bytes, for a channel no viewer of an
-                // astronomical image will ever consult.
-                encoded = PngWriter.EncodeRgba16(rgba, width, height, new PngWriteOptions
-                {
-                    Cicp = CicpChunk.Srgb,
-                    DiscardAlpha = true,
-                    ParallelFragments = PngFragments,
-                    Text = text?.ToPng(),
-                });
+                encoded = PngWriter.EncodeRgba16(rgba, width, height, Png16Options(CicpChunk.Srgb) with { Text = text?.ToPng() });
                 break;
             }
 
@@ -252,7 +252,7 @@ public static class DisplayRasterExport
                 encoded = PngWriter.Encode(rgba, width, height, new PngWriteOptions
                 {
                     IccProfile = IccProfiles.SRgbV4.ToArray(),
-                    DiscardAlpha = true,        // see the 16-bit case above
+                    DiscardAlpha = true,        // see Png16Options
                     ParallelFragments = PngFragments,
                     Text = text?.ToPng(),
                 });

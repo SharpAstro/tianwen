@@ -449,6 +449,14 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
     private async Task StampColourCalibrationAsync(ImmutableArray<string> targets, ColourCalibration calibration, CancellationToken ct)
     {
         var (wb, source) = (calibration.Gains, calibration.Source);
+        // Whatever a card of these holds is replaced: nothing else writes them, so there is no user value to preserve.
+        FitsHeaderEditor.CardEdit[] cards =
+        [
+            FitsHeaderEditor.StringCard("WBSOURCE", ColourCalibration.CardOf(source), "How the white balance was derived"),
+            FitsHeaderEditor.NumericCard("WBRED", wb.R, "Red white-balance multiplier"),
+            FitsHeaderEditor.NumericCard("WBGREEN", wb.G, "Green white-balance multiplier"),
+            FitsHeaderEditor.NumericCard("WBBLUE", wb.B, "Blue white-balance multiplier"),
+        ];
         var stamped = 0;
         foreach (var target in targets)
         {
@@ -458,16 +466,13 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             }
             try
             {
-                // overwriteExisting: a re-run must be able to correct a calibration, and these cards are
-                // ours -- nothing else writes them, so there is no user value to preserve.
-                await FitsHeaderEditor.SetStringCardAsync(target, "WBSOURCE", ColourCalibration.CardOf(source),
-                    "How the white balance was derived", overwriteExisting: true, apply: true, cancellationToken: ct);
-                await FitsHeaderEditor.SetNumericCardAsync(target, "WBRED", wb.R,
-                    "Red white-balance multiplier", overwriteExisting: true, apply: true, cancellationToken: ct);
-                await FitsHeaderEditor.SetNumericCardAsync(target, "WBGREEN", wb.G,
-                    "Green white-balance multiplier", overwriteExisting: true, apply: true, cancellationToken: ct);
-                await FitsHeaderEditor.SetNumericCardAsync(target, "WBBLUE", wb.B,
-                    "Blue white-balance multiplier", overwriteExisting: true, apply: true, cancellationToken: ct);
+                // All four at once, and where the header stands: the file is this run's own.
+                var result = await FitsHeaderEditor.StampOwnAsync(target, cards, ct);
+                if (result.Outcome is not FitsHeaderEditor.TagOutcome.Tagged)
+                {
+                    logger.LogWarning("  [colourCal] could not stamp {Path}: {Outcome} {Detail}", target, result.Outcome, result.Detail);
+                    continue;
+                }
                 stamped++;
             }
             catch (Exception ex)

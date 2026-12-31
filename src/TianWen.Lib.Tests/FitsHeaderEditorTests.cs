@@ -757,6 +757,95 @@ namespace TianWen.Lib.Tests
             File.ReadAllBytes(stated).ShouldBe(before);
         }
 
+        private static FitsHeaderEditor.CardEdit[] Balance(double red) =>
+        [
+            FitsHeaderEditor.StringCard("WBSOURCE", "SPCC", "How the white balance was derived"),
+            FitsHeaderEditor.NumericCard("WBRED", red, "Red white-balance multiplier"),
+        ];
+
+        /// <summary>
+        /// Stamps <paramref name="path"/>, and says whether it is still the file it was, not a copy that took its place: what is written where a file
+        /// stands shows through a handle that was open on it before, and a copy that takes its name does not. On every system, where
+        /// <see cref="IdentityOf"/> has an answer on Windows alone.
+        /// </summary>
+        private static async Task<(FitsHeaderEditor.TagResult Result, bool SameFile)> StampAsync(string path, FitsHeaderEditor.CardEdit[] cards)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var before = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var result = await FitsHeaderEditor.StampOwnAsync(path, cards, ct);
+            var throughIt = new byte[before.Length];
+            await before.ReadExactlyAsync(throughIt, ct);
+            var there = await File.ReadAllBytesAsync(path, ct);
+            return (result, throughIt.AsSpan().SequenceEqual(there));
+        }
+
+        [Theory]
+        [InlineData(27, true)]  // 6 + 27 cards, the two and END: the block is full
+        [InlineData(28, false)] // one more, and the header needs a second block
+        public async Task GivenAFileOfThisRun_WhenStampingIt_ThenItIsWrittenWhereItStandsIfItsHeaderHasRoom(int fillers, bool whereItStands)
+        {
+            var dir = CreateTempDir();
+            var filler = Enumerable.Range(0, fillers).Select(i => $"FILLER{i:D2}= {i,20} / padding").ToArray();
+            var (path, payload) = WriteFits(dir, "master.fits", filler);
+            var length = new FileInfo(path).Length;
+
+            var (result, sameFile) = await StampAsync(path, Balance(1.25));
+
+            result.Outcome.ShouldBe(FitsHeaderEditor.TagOutcome.Tagged);
+            HeaderValue(path, "WBSOURCE").ShouldBe("SPCC");
+            HeaderValue(path, "WBRED").ShouldBe("1.25");
+            foreach (var card in filler)
+            {
+                RawCard(path, card[..8])?.TrimEnd().ShouldBe(card);
+            }
+            Sha(PayloadOf(path)).ShouldBe(Sha(payload));
+            sameFile.ShouldBe(whereItStands);
+            new FileInfo(path).Length.ShouldBe(whereItStands ? length : length + Block);
+            Directory.GetFiles(dir).ShouldBe([path]);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(26)] // the header is full once the two are in, so what follows has to take their places
+        public async Task GivenAFileThatWasStampedBefore_WhenStampingIt_ThenTheCardsAreReplaced(int fillers)
+        {
+            var dir = CreateTempDir();
+            var (path, payload) = WriteFits(dir, "master.fits", Enumerable.Range(0, fillers).Select(i => $"FILLER{i:D2}= {i,20}"));
+            await StampAsync(path, Balance(1.25));
+            var length = new FileInfo(path).Length;
+
+            var (_, sameFile) = await StampAsync(path, Balance(0.5));
+
+            HeaderValue(path, "WBRED").ShouldBe("0.5");
+            Encoding.ASCII.GetString(File.ReadAllBytes(path), 0, Block).Split("WBRED").Length.ShouldBe(2, "one card, not one more");
+            Sha(PayloadOf(path)).ShouldBe(Sha(payload));
+            (new FileInfo(path).Length, sameFile).ShouldBe((length, true));
+        }
+
+        [Fact]
+        public async Task GivenACardThatIsStated_WhenTheEditOverwrites_ThenItIsReplaced()
+        {
+            var dir = CreateTempDir();
+            var (path, _) = WriteFits(dir, "l1.fits", ["FILTER  = 'Ha'"]);
+
+            await FitsHeaderEditor.SetCardsAsync(path, [FitsHeaderEditor.StringCard("FILTER", "SII") with { Overwrites = true }], apply: true, cancellationToken: TestContext.Current.CancellationToken);
+
+            HeaderValue(path, "FILTER").ShouldBe("SII");
+        }
+
+        [Fact]
+        public async Task GivenANonFitsFile_WhenStampingIt_ThenItIsReportedUnreadableAndLeftAlone()
+        {
+            var path = Path.Combine(CreateTempDir(), "notes.fits");
+            var bytes = Encoding.ASCII.GetBytes(new string('x', Block * 2));
+            await File.WriteAllBytesAsync(path, bytes, TestContext.Current.CancellationToken);
+
+            var result = await FitsHeaderEditor.StampOwnAsync(path, Balance(1.25), TestContext.Current.CancellationToken);
+
+            result.Outcome.ShouldBe(FitsHeaderEditor.TagOutcome.Unreadable);
+            File.ReadAllBytes(path).ShouldBe(bytes);
+        }
+
         [Fact]
         public async Task GivenADryRun_WhenMerging_ThenNothingIsWritten()
         {

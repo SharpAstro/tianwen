@@ -53,7 +53,7 @@ public static class Normalizer
     /// <summary>
     /// Computes <see cref="NormalizationStats"/> for an image: the pedestal as the per-channel
     /// floor, and the per-channel median. Median via quickselect
-    /// (<see cref="StatisticsHelper.MedianFast(System.Span{float})"/>) on an ArrayPool-rented
+    /// (<see cref="StatisticsHelper.MedianFast(System.Span{float})"/>) on a <see cref="ScratchMemory"/>
     /// copy: O(n) instead of O(n log n) and zero long-lived allocations. Channels run in parallel.
     /// For a 3008^2 channel this is ~150 ms per channel (was ~1.5-2 s with sort-based path on the
     /// same hardware) -- benchmarked on the stacking-pipeline hot path where the call runs once per
@@ -74,12 +74,13 @@ public static class Normalizer
             var channel = image.GetChannelArray(ch);
             var span = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);
 
-            // Rent rather than allocate: a 3008^2 channel is 36 MB, and 244 frames x 3
-            // channels is ~26 GB of churn the GC would otherwise have to collect. The pool
-            // returns oversize buffers, so slice to the valid count.
-            using var buf = ArrayPoolHelper.Rent<float>(span.Length);
-            var n = CompactFinite(span, buf.AsSpan(), out _);
-            medians[ch] = n == 0 ? floors[ch] : MedianFast(buf.AsSpan(0, n));
+            // Never a new array: a 3008^2 channel is 36 MB, and 244 frames x 3 channels is ~26 GB of churn the GC would
+            // otherwise have to collect. Nor one of the shared pool, which rounds it up to 67 MB and keeps one for each
+            // thread that ever measured a channel (2026-12-31: 400 MB of them beside photos of 5.8 megapixels).
+            using var scratch = ScratchMemory.Rent<float>(span.Length);
+            var values = scratch.AsSpan();
+            var n = CompactFinite(span, values, out _);
+            medians[ch] = n == 0 ? floors[ch] : MedianFast(values[..n]);
         });
 
         return new NormalizationStats(floors, medians);
@@ -116,19 +117,19 @@ public static class Normalizer
             var channel = image.GetChannelArray(ch);
             var flat = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);
 
-            // Rented from the pool to avoid 3-channel x N-frame GC churn on the stacking hot
-            // path. A box row is contiguous, so the compaction runs row by row straight into the
-            // scratch with flat indexing instead of channel[y, x].
-            using var buf = ArrayPoolHelper.Rent<float>(count);
+            // Scratch memory, as above. A box row is contiguous, so the compaction runs row by row straight into it with
+            // flat indexing instead of channel[y, x].
+            using var scratch = ScratchMemory.Rent<float>(count);
+            var values = scratch.AsSpan();
             var n = 0;
             for (var y = y0; y < y1; y++)
             {
                 var row = flat.Slice(y * width + x0, x1 - x0);
-                n += CompactFinite(row, buf.AsSpan(n), out _);
+                n += CompactFinite(row, values[n..], out _);
             }
             // An all-NaN box has no median; the floor stands in, and the scale then falls back
             // to identity in ComputeScale.
-            medians[ch] = n == 0 ? floors[ch] : MedianFast(buf.AsSpan(0, n));
+            medians[ch] = n == 0 ? floors[ch] : MedianFast(values[..n]);
         });
 
         return new NormalizationStats(floors, medians);

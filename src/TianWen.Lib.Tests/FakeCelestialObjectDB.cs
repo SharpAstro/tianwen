@@ -18,6 +18,7 @@ internal sealed class FakeCelestialObjectDB : ICelestialObjectDB
     private readonly Dictionary<CatalogIndex, CelestialObject> _objects = new Dictionary<CatalogIndex, CelestialObject>();
     private readonly Dictionary<CatalogIndex, IReadOnlySet<CatalogIndex>> _crossIndices = new Dictionary<CatalogIndex, IReadOnlySet<CatalogIndex>>();
     private readonly Dictionary<CatalogIndex, CelestialObjectShape> _shapes = new Dictionary<CatalogIndex, CelestialObjectShape>();
+    private readonly Dictionary<CatalogIndex, Tycho2StarLite> _tycho2 = new Dictionary<CatalogIndex, Tycho2StarLite>();
     private readonly FakeGrid _grid;
 
     public FakeCelestialObjectDB()
@@ -94,10 +95,20 @@ internal sealed class FakeCelestialObjectDB : ICelestialObjectDB
 
     public int Tycho2StarCount => 0;
 
+    /// <summary>What Tycho-2 holds of a star that was added, its proper motion with it; without this it is none of Tycho-2's.</summary>
+    public void SetTycho2Star(CatalogIndex index, Tycho2StarLite star) => _tycho2[index] = star;
+
+    public bool TryGetTycho2Star(CatalogIndex index, out Tycho2StarLite star) => _tycho2.TryGetValue(index, out star);
+
     public int CopyTycho2Stars(Span<Tycho2StarLite> destination, int startIndex = 0) => 0;
+
+    /// <summary>How often an object was looked up by its index.</summary>
+    public int LookUps => Volatile.Read(ref _lookUps);
+    private int _lookUps;
 
     public bool TryLookupByIndex(CatalogIndex index, out CelestialObject celestialObject)
     {
+        Interlocked.Increment(ref _lookUps);
         return _objects.TryGetValue(index, out celestialObject);
     }
 

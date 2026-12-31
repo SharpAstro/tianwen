@@ -42,7 +42,10 @@ public sealed partial class StackingPipeline
         /// <summary>What is darker on it than its darkest sky (<see cref="SensorDroplets.PatchesOn"/>).</summary>
         public required DarkPatches Dark { get; init; }
 
-        /// <summary>Its data's digest, where a manifest drives the run.</summary>
+        /// <summary>Its data's digest, by which the manifest of this run names it; null where it could not be read.</summary>
+        public string? DataDigest { get; init; }
+
+        /// <summary>The digest that the manifest which drives the run knows it by, a plate's being its light's; null without one.</summary>
         public string? Digest { get; init; }
 
         /// <summary>Its entry in that manifest, where that holds its colour offsets: they are taken from there, and not measured.</summary>
@@ -108,6 +111,9 @@ public sealed partial class StackingPipeline
         // Its planes are the pool's and go back at the end, so the next light is read into them.
         var raw = await light.LoadFullAsync(pooled: true, cancellationToken);
         var pixels = (long)raw.Width * raw.Height;
+        // Its file still lies in the memory it was just read into: 4 ms for 18 MB. Taken at the end of the run, for the manifest, every light was read once more, from the disk where
+        // the memory does not hold them all.
+        var dataDigest = DataDigestOf(light);
         // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
         // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
         var (rawSky, rawPatchiness) = setup.Grades
@@ -137,7 +143,7 @@ public sealed partial class StackingPipeline
         ManifestFrame? offsetsFrom = null;
         if (setup.ManifestEntryOf is { } entryOf)
         {
-            digest = FrameProvenance.SourceDigestOf(light.Path);
+            digest = FrameProvenance.SourceDigestOf(light.Path, dataDigest);
             offsetsFrom = setup.ReadsColours && entryOf(light, digest) is { } entry && entry.TryGetColourShifts(out _, out _) ? entry : null;
         }
         StarList stars;
@@ -178,12 +184,26 @@ public sealed partial class StackingPipeline
             Says = says,
             Votes = votes,
             Dark = dark,
+            DataDigest = dataDigest,
             Digest = digest,
             OffsetsFrom = offsetsFrom,
             Mosaic = mosaic,
             Demosaiced = demosaiced,
             Grade = grade,
         };
+    }
+
+    /// <summary>The digest of a light's data (<see cref="StackManifest.DigestData"/>); null where its file cannot be read just now, and whoever needs it asks again.</summary>
+    private static string? DataDigestOf(FrameInfo light)
+    {
+        try
+        {
+            return StackManifest.DigestData(light.ReadPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
