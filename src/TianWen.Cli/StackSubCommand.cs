@@ -232,6 +232,9 @@ internal sealed class StackSubCommand(
                           + "share one calibration or their colours will not match. Background neutralisation is NOT "
                           + "inherited: each plate solves its own from its own pixels.",
         };
+        var coloursOpt = PictureColoursOption.Colours(" The masters stay linear and only state the choice in their headers (COLOURS), so the "
+            + "viewer, the workbench and image render draw them the same way.");
+        var whiteOpt = PictureColoursOption.White(" An inherited balance (--inherit-wb) is brought to it.");
         var removeStarsOpt = new Option<bool>("--remove-stars")
         {
             Description = "Remove the stars from every frame AFTER registration and BEFORE integration: the comet LAYER. "
@@ -424,7 +427,7 @@ internal sealed class StackSubCommand(
                 starRemovalModeOpt, saveCalibratedOpt, saveNormalizedOpt,
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
-                inheritWbOpt,
+                inheritWbOpt, coloursOpt, whiteOpt,
                 noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, deviceOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
@@ -769,6 +772,8 @@ internal sealed class StackSubCommand(
                 CometComposite = !parseResult.GetValue(noCompositeOpt),
                 CometMaskArcsec = parseResult.GetValue(cometMaskArcsecOpt),
                 InheritedWhiteBalance = inheritedWb,
+                Colours = parseResult.GetValue(coloursOpt),
+                White = parseResult.GetValue(whiteOpt),
                 Enhance = enhanceArg,
                 EnhanceBlend = enhanceBlendArg,
                 SplitPlates = splitPlatesArg,

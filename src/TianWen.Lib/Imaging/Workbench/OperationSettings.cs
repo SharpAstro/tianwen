@@ -105,6 +105,10 @@ public sealed record WhiteBalanceSettings
     /// <see cref="EnhanceSettings.WhiteBalance"/>; empty is the one the master's WB cards state, else one measured from its stars.</summary>
     public ImmutableArray<float> WhiteBalance { get; set; } = [];
 
+    /// <summary>What the balance holds to be white (<c>--white</c>); null goes by the filter (<see cref="ColourWhite.For"/>). A balance the
+    /// master states is brought to it.</summary>
+    public ColourWhite? White { get; set; }
+
     /// <summary>Go on with the colours as they are where there is no balance to apply, rather than stop with the reason
     /// (<c>--optional</c>).</summary>
     public bool Optional { get; set; }

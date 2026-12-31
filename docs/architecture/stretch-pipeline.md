@@ -52,10 +52,15 @@ uniform pipeline, not a mess of if else"):
 
 - **The balance has ONE source, the document's calibration.** A file that STATES an SPCC fit (its `WB*` cards, written
   by the stacker that fitted it) carries it from the moment it opens (`AstroImageDocument.AdoptStatedBalanceAsync`,
-  popover "SPCC, from the file"), exactly as a fit made in the viewer does; a fit through a line-selective filter is
-  carried as the display multiplier it is. The calibration is ON by default (`ViewerState.ColorCalibrationEnabled`), so
+  popover "SPCC, from the file"), exactly as a fit made in the viewer does, through a line-selective filter too
+  (`docs/plans/narrowband-colour.md`, ADR-14). The calibration is ON by default (`ViewerState.ColorCalibrationEnabled`), so
   such a master opens as the CLI renders it, and the enhance bakes in what is shown (`EnhanceActions.EnhanceWhiteBalance`):
-  the calibration on display, when it is photometric, and nothing when it is switched off.
+  the calibration on display, when it was measured from stars, and nothing when it is switched off.
+- **What it holds to be white is a choice** (`ColourWhite`: an average spiral galaxy, or a star like the Sun; card `WBWHITE`,
+  absent is the galaxy). Asked for by a person, else stated by the file, else by the filter: the Sun behind one that passes
+  lines only. Another white looks at no star again (`Tycho2ColorCalibration.WithWhite`, `MasterPreviewRenderer.AgainstWhiteAsync`).
+  In the viewer it is two buttons in the colour popover, there only where the balance on show was measured from stars and is
+  a display multiplier (`AstroImageDocument.CanChangeWhite`): an enhanced picture has it in its pixels, its stars included.
 - **The enhance's background stage is the gradient AND the level.** The gradient correction flattens each channel about
   its OWN level, by design; right after it the sky is levelled IN THE PIXELS on every colour frame
   (`Image.WithBackgroundNeutralised`: each channel raised by an offset to the brightest channel's sky, so the colour above
@@ -232,23 +237,37 @@ the shader's numeric values for None/Linked/Unlinked/Luma are unchanged, and `St
 stray Auto to Linked as a backstop.
 
 Resolution is the pure extension `mode.ResolveAuto(isColour, calibrationActive,
-colourIsNotPhotometric, channelsAlreadyAgree)` (`StretchModeExtensions`, TianWen.Lib, shared with the
-Explorer thumbnail renderer). It grew from two inputs to four once a literal `StretchMode.Linked` in
-`MasterPreviewRenderer` (the dataset bake and `tianwen image render`) exposed the gap: the
-line-selective veto (`FilterCurveDatabase.IsLineSelective`, a 38 nm cut measured over all 183 shipped
-curves) applied to the interactive viewer alone and to nothing the bake drew, so a 3 nm L-Ultimate
-master's SPCC (`1.136, 1.000, 1.860`, a fit against a continuum that never reached the sensor) rendered
-Linked: the one shared shadow point came off the mean of three unequal medians, and red -- weakest
-after that triple -- clipped to zero once the enhance had shrunk the MAD (five of 139 gallery cards,
-every one of them that filter). The white balance is not refused and not changed; what Unlinked stops
-is ASSERTING a fit of nothing as colour.
+colourIsNotPhotometric, channelsAlreadyAgree, colours)` (`StretchModeExtensions`, TianWen.Lib, shared with the
+Explorer thumbnail renderer, which counts a calibration where the header states a balance measured from stars or one in the pixels). The fifth input is what the person chose for the picture, or the file states
+(`PictureColours`, card `COLOURS`, `tianwen stack --colours`): it decides where it was made, and only while the mode is Auto.
+A mode picked by hand is what is seen.
+
+`colourIsNotPhotometric` came in once a literal `StretchMode.Linked` in `MasterPreviewRenderer` (the dataset bake and
+`tianwen image render`) exposed a gap: a rule for line-selective filters (`FilterCurveDatabase.IsLineSelective`, a 38 nm cut
+measured over all 183 shipped curves) applied to the interactive viewer alone and to nothing the bake drew, so a 3 nm
+L-Ultimate master's SPCC (`1.136, 1.000, 1.860`) rendered Linked: the one shared shadow point came off the mean of three
+unequal medians, and red -- weakest after that triple -- clipped to zero once the enhance had shrunk the MAD (five of 139
+gallery cards, every one of them that filter). The black point is sized by the noise the data had before the enhance now
+(`ImageMeta.NoiseReduction`), so a sky that is level to within that noise stays above it, red's too
+(`PictureColoursTests.TheSkyOfAnEnhancedMasterThroughALineFilterKeepsItsRed` draws such a master both ways). **And since 2026-12-31 the rule refuses a guess, not a
+measurement** (ADR-14): a balance fitted to catalogued stars counts through a line filter too, where refusing it cancelled the
+one thing the picture knew about its colours. What stays refused is a balance GUESSED from the sky behind such a filter, which
+a nebula's own lines fill, and one for two channels that are one plane.
 
 | input | resolves to | why |
 |---|---|---|
-| colour + a calibration being applied + the filter is photometric | Linked | the WB shows as colour |
-| colour + a calibration being applied + the filter is line-selective (narrowband) | Unlinked | no continuum reached the sensor; a shared curve clips the weakest channel |
+| colour + a balance measured from stars, whatever the filter | Linked | the WB shows as colour |
+| colour + a balance guessed from the sky + the filter is line-selective (narrowband) | Unlinked | the sky of such a frame is a nebula's light and says nothing about white |
+| colour + two channels that are one plane (HOO) | Unlinked | three gains cannot be measured on two planes |
 | colour, no calibration | Unlinked | each channel's background neutralises, no cast asserted |
 | mono | Linked | there is nothing to link |
+| colour + `COLOURS` / `--colours` says so | `separate` Unlinked, `foraxx` Foraxx, `measured` as the rows above | the person's choice |
+
+**`StretchMode.Foraxx` is Unlinked and one word more**: `StretchSolver` builds the uniforms of Unlinked with `IsForaxx` set, and the
+palette mixes green and blue anew right after the stretch, before anything else touches the pixel (`foraxx` in `image.frag`,
+`Image.Foraxx` in `StretchedPixel` and in the console's renderer). `StretchUniforms.ShownMode` names what is seen, `Mode` what
+the shader's switch runs. The formula, where it is from and why it comes after the stretch: `docs/plans/narrowband-colour.md`,
+ADR-15.
 
 The fourth input, whether the frame's backgrounds already agree, is `StretchSolver.ChannelsAgree` (the
 0.15 percent rule), which the viewer's `ChannelsAlreadyAgree` delegates to; it used to live on the
@@ -262,8 +281,8 @@ count with no calibration. So running SPCC on an Auto frame flips it to Linked o
 decision the user otherwise made by hand. The StretchLink button names what Auto resolved to
 ("Auto (Linked)"), and while the stretch is off it names the stretch STF would turn on
 (`ViewerState.StretchModeOn`, #1440): Planetary on a SER, never a mode in effect nowhere. Pinned by `ColorCalibrationToggleTests`, `ViewerActionsTests.DefaultStretchMode_IsAuto`
-and `NarrowbandStretchModeTests.TheHeadlessRendererHonoursTheSameLineSelectiveVeto` (whose broadband row
-is the control). A test or renderer that needs a fixed curve passes an explicit mode, never Auto.
+and `NarrowbandStretchModeTests.TheHeadlessRendererRefusesAGuessAndShowsAMeasurement`; the choice, the white and the palette by
+`PictureColoursTests`. A test or renderer that needs a fixed curve passes an explicit mode, never Auto.
 
 ## Background neutralisation is solved for a neutral POST-WB background
 
@@ -452,6 +471,6 @@ pedestal → rescale → MTF). Don't reimplement it.
 
 - **`StretchMode.Auto` (and `.Planetary`, resolved by the document from the frame's percentiles) is a UI
   intent, resolved before any `StretchUniforms` is built, never a shader mode**, and **every renderer must resolve through it, headless included** -- a literal
-  `StretchMode.Linked` in `MasterPreviewRenderer` once bypassed the narrowband line-selective veto and
-  clipped red to zero on 5 of 139 gallery cards. Resolver, the four inputs, and the measurements:
+  `StretchMode.Linked` in `MasterPreviewRenderer` once bypassed the rule for line-selective filters and
+  clipped red to zero on 5 of 139 gallery cards. Resolver, its inputs, and the measurements:
   this document.

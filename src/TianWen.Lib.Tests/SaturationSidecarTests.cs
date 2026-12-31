@@ -35,11 +35,13 @@ public sealed class SaturationSidecarTests : IDisposable
     private const float Sky = 100f;
     private const float Sigma = 1.6f;
 
-    /// <summary>The colour a star of this B-V shows through the (made up) true sensor, per channel.</summary>
+    /// <summary>The colour a star of this B-V shows through the (made up) true sensor, per channel: as a colour camera has it, less red and less blue
+    /// than green, and the more red the redder the star. So the stars agree on one balance, and clipping pulls all of them the same way. The first one
+    /// showed less red the redder the star: no two stars agreed, and how far the clipped ones moved the fit hung on which star stood in the middle.</summary>
     private static (float R, float G, float B) TrueColour(int index)
     {
         var bv = 0.2f + (0.1f * (index % 9));
-        return (1.6f - (0.8f * bv), 1f, 0.7f + (0.9f * (1f - bv)));
+        return (0.45f + (0.35f * bv), 1f, 0.95f - (0.35f * bv));
     }
 
     private static bool IsSaturatedInSubs(int index) => index % 2 == 0;

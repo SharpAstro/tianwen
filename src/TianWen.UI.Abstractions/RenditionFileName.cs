@@ -71,6 +71,10 @@ public static class RenditionFileName
         {
             Add(sb, "nocal");
         }
+        else if (state.CalibrationWhite is { } white)
+        {
+            Add(sb, white.Option);
+        }
         if (state.ManualWhiteBalance is var (r, g, b) && !(Same(r, 1) && Same(g, 1) && Same(b, 1)))
         {
             Add(sb, "wb", r);

@@ -677,15 +677,18 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                     _settingMenus[key] = menu;
                 }
 
-                menu.Items = [.. field.Choices.Select(static choice => DropdownItem.Text(choice))];
+                // A setting that can be left out offers that first, in words: its box was empty, and a value once chosen could not be given back.
+                menu.Items = [.. field.Nullable ? [new DropdownItem<string>(field.Shown(string.Empty), string.Empty)] : ImmutableArray<DropdownItem<string>>.Empty,
+                    .. field.Choices.Select(choice => new DropdownItem<string>(field.Shown(choice), choice))];
                 menu.OnSelect = item => actions.SetSetting(name, item.Value);
                 if (waits is not null)
                 {
                     menu.Close();
                 }
 
-                return Labelled(MenuBox(control.Value, palette.BodyText, menu, SettingHitPrefix + key,
-                    $"{control.Label}: {control.Value}. {waits ?? "Press to choose another"}", waits));
+                var shown = field.Shown(control.Value);
+                return Labelled(MenuBox(shown, palette.BodyText, menu, SettingHitPrefix + key,
+                    $"{control.Label}: {shown}. {waits ?? "Press to choose another"}", waits));
             }
 
             case OperationSettingKind.Integer or OperationSettingKind.Number or OperationSettingKind.Text:

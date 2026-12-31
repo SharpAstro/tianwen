@@ -29,6 +29,7 @@ public static class ViewerDisplayMemory
         ChannelView = state.ChannelView,
         DebayerAlgorithm = state.DebayerAlgorithm,
         ColorCalibrationEnabled = state.ColorCalibrationEnabled,
+        CalibrationWhite = state.CalibrationWhite,
         BackgroundNeutralizationEnabled = state.BackgroundNeutralizationEnabled,
         BackgroundNeutralizationMethod = state.BackgroundNeutralizationMethod,
         BackgroundNeutralizationStrength = state.BackgroundNeutralizationStrength,
@@ -61,6 +62,7 @@ public static class ViewerDisplayMemory
         state.ChannelView = record.ChannelView;
         state.DebayerAlgorithm = record.DebayerAlgorithm;
         state.ColorCalibrationEnabled = record.ColorCalibrationEnabled;
+        state.CalibrationWhite = record.CalibrationWhite;
         state.BackgroundNeutralizationEnabled = record.BackgroundNeutralizationEnabled;
         state.BackgroundNeutralizationMethod = record.BackgroundNeutralizationMethod;
         state.BackgroundNeutralizationStrength = record.BackgroundNeutralizationStrength;
@@ -147,6 +149,7 @@ public sealed record ViewerDisplayRecord
     public ChannelView ChannelView { get; init; }
     public DebayerAlgorithm DebayerAlgorithm { get; init; }
     public bool ColorCalibrationEnabled { get; init; }
+    public ColourWhite? CalibrationWhite { get; init; }
     public bool BackgroundNeutralizationEnabled { get; init; }
     public BackgroundNeutralizationMethod BackgroundNeutralizationMethod { get; init; }
     public float BackgroundNeutralizationStrength { get; init; }

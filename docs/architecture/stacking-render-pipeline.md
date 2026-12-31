@@ -1540,7 +1540,7 @@ on the LINEAR master before the enhance; each plate then computes its OWN backgr
 from its own pixels -- grafting the master's bg-neut onto a plate double-corrects it into a colour cast
 (the original `--split-plates` regression).
 
-**A broadband SPCC fit goes INTO the pixels before the enhance (option B, 2026-10-09).** The order is
+**An SPCC fit goes INTO the pixels before the enhance (option B, 2026-10-09; through a line filter too since 2026-12-31).** The order is
 SPCC on the linear data, then the deblur, the gradient, the star extraction and the denoise, so every
 enhancer sees the colour it will be shown in, and it is MEASURED, not borrowed (the paragraph below).
 It is not an order PixInsight prescribes, though the code said so until #1399: PixInsight's SPCC
@@ -1551,7 +1551,7 @@ local background from an annulus, so a smooth additive gradient cancels to first
 gain commutes with a per-channel additive model; and background neutralisation is still solved after the
 enhance, on the corrected pixels. `MasterPostProcessor` solves the balance on the linear
 master (the crop where there is one, `MasterPreviewRenderer.SolveWhiteBalanceAsync`) and, where
-`WhiteBalanceSolve.ToApply` answers (an SPCC fit through a broadband throughput), the canonical program
+`WhiteBalanceSolve.ToApply` answers (an SPCC fit, through whatever filter), the canonical program
 starts with a `WhiteBalanceStep`: `Image.WithWhiteBalanceApplied` multiplies the gains in about the
 pedestal, divided by the largest so no channel is lifted past its level. Every plate the run returns,
 and every file written from them, carries `ColourCalibration.Applied` (FITS `WBAPPLD = T`, the gains as
@@ -1559,7 +1559,7 @@ applied), and the renderer, the viewer's document (`AstroImageDocument.IsColourI
 anchor (`FrameShape.ColourInPixels`) show such a frame with an identity balance and never fit SPCC on it.
 The raw master keeps its UNBALANCED pixels and the triple still to apply. The same rule reaches every
 host of the enhance: `image sharpen` and the enhance endpoint apply the balance a file STATES
-(`MasterPreviewRenderer.StatedToApplyAsync`), the viewer its own broadband SPCC fit
+(`MasterPreviewRenderer.StatedToApplyAsync`), the viewer its own SPCC fit
 (`AstroImageDocument.PhotometricColorCalibration`).
 
 Why: solved on the ENHANCED master, SPCC read stars the deblur and the denoise had reshaped. Measured on
@@ -1578,17 +1578,25 @@ after a `WhiteBalanceStep` or on an input already `WBAPPLD`, and is skipped othe
 for display first is the caller's choice, `--dual-stretch`). `image sharpen --white-balance` takes the
 SPCC triple `image render` printed for a file that states none, so the gallery enhances in this order too.
 
-The sky-background estimate is a guess about the sky and a line-selective fit is a fit of nothing, so
-both stay display multipliers and never enter linear data. **A colour frame naming no filter is taken as
-unfiltered**, which is the throughput its SPCC fit integrated; a dual-band master whose header lost its
-FILTER card therefore has its fit applied, as it was already rendered Linked. The raw master is
-untouched either way. **Three colour defects fixed on the SWAN/10P sets, measured in
+The sky-background estimate is a guess about the sky, so it stays a display multiplier and never enters
+linear data. **A colour frame naming no filter is taken as unfiltered**, which is the throughput its SPCC
+fit integrated. The raw master is untouched either way. **Three colour defects fixed on the SWAN/10P sets, measured in
 `docs/plans/comet-integration.md` (colour section):** SPCC's clip test reads the frame's OBSERVED peak
 from the pixels, never `MaxValue` (a rewrapped `MaxValue = 1.0` is a display convention; 10P dropped
 545 of 545 stars); SPCC's matcher claims each catalogue star ONCE, brightest detection first (a deep
 master out-detects Tycho-2); the stacking normaliser anchors every frame on its PEDESTAL
 (`Image.Pedestal`), never a pixel statistic (a per-channel MINIMUM let one hot pixel swing a frame's
 gain x3.7; absolute normalised levels quoted before 2026-08-27 are in the old units).
+
+**How a master's picture gets its colours is a choice (`tianwen stack --colours`, `--white`; 2026-12-31, #3062).** `measured`: the
+SPCC balance and one stretch for all colours. `separate`: each colour stretched by itself, which cancels any balance.
+`foraxx`: that, with green mixed anew of hydrogen and oxygen. Left out it is the measured balance where there is one, else
+each colour by itself. `--white galaxy|sun` says what the balance holds to be white; left out it goes by the filter, the Sun
+behind one that passes lines only. The choice is `StackingOptions.Colours` and `.White`, resolved per master by
+`MasterPostProcessor.ColoursForAsync` (a mono master has none, and a master that names a broadband filter keeps its measured
+colours when the palette is asked for). It is written on every master (`COLOURS`, `WBWHITE`), and every later picture of the file
+follows it. **It changes no linear pixel**, so it is in no stack's key. An enhance is another matter: the white is multiplied into
+its pixels, so `EnhanceSettings.White` and `WhiteBalanceSettings.White` are in theirs.
 
 **A star is matched with the catalogue by its distance on the sky, and the catalogue is asked once (2026-12-31).** SPCC, a
 light's photometric zero point and the live session's balance match through one routine, `Tycho2ColorCalibration.MatchStars`.
@@ -1618,18 +1626,13 @@ A cell of the catalogue is a square degree, so hundreds of detections share the 
 them up, in each of the three passes. `NeighboursOf` looks a star up once and hands the passes what lies near each detection: the
 matching of these five takes 5 to 44 ms on a laptop instead of 58 to 338.
 
-**SPCC is BROADBAND-ONLY; a narrowband master has no colour path at all.** Do not extend it by
-swapping a narrow passband over the existing Pickles SEDs (a spectral type average cannot tell Ha
-absorption from emission over 3 nm). **Narrowband SPCC is BLOCKED on data, not maths** (per-star Gaia
-DR3 `xp_sampled` spectra, ADR-3). **Naive HOO is rank-deficient** (`G = B = OIII` renders uniformly
-teal by construction). Algorithms + thirteen ADRs: `docs/plans/narrowband-colour.md`.
-
-**"Broadband-only" is a statement about the MODEL, not a gate, and nothing refuses to run SPCC on a
-narrowband master.** It fits, it returns a triple, and the triple is shown, because the user asked for
-it and the manual sliders sit on top of it. The gate is downstream and is about the STRETCH: the fit
-is not asserted as colour (see `ResolveAuto` under the stretch pipeline). Reading the sentence above
-as "it will not happen" is how a 3 nm master came to render with blue up 86 percent in every headless
-output for as long as that path existed.
+**A balance measured from the stars through a line filter is a measurement and is shown** (ADR-14 of
+`docs/plans/narrowband-colour.md`, which has its error and what it is not). Until 2026-12-31 it was fitted, written on the
+master and then cancelled by stretching each colour by itself. What is still refused behind such a filter is a balance GUESSED
+from the sky (`WhiteBalanceSolve.ColourIsAGuess`, `ResolveAuto` under the stretch pipeline). **Per-star spectra would make it
+better and are BLOCKED on data, not maths** (Gaia DR3 `xp_sampled`, ADR-3): a Pickles SED is a spectral type average and cannot
+tell Ha absorption from emission over 3 nm. **Naive HOO is rank-deficient** (`G = B = OIII` renders uniformly
+teal by construction). Algorithms + fifteen ADRs: `docs/plans/narrowband-colour.md`.
 
 **The filter-curve matcher must never answer with a brand, nor a MORE SPECIFIC product.**
 `FilterCurveDatabase` matches by token overlap over 183 curves; three gates -- a two-token

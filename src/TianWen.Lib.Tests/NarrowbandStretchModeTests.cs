@@ -12,16 +12,17 @@ using Xunit;
 namespace TianWen.Lib.Tests
 {
     /// <summary>
-    /// Auto must not render a narrowband master Linked. Reported 2026-09-06: <i>"Auto mode for HOO SPCC
+    /// Auto must not render Linked a frame whose balance is a guess. Reported 2026-09-06: <i>"Auto mode for HOO SPCC
     /// looks wrong (it switches to Linked which gives it a strong colour cast), unlinked works better
-    /// there"</i>.
+    /// there"</i>, of a composite whose green and blue are one plane.
     /// </summary>
     /// <remarks>
     /// <para>The rule Auto had could not see it: it knows a frame is colour and that a calibration exists,
-    /// and both are true of an HOO master. What is false is the calibration's premise. SPCC integrates
-    /// stellar SEDs against the system throughput, which assumes a continuum reaches the sensor; through
-    /// an Ha + OIII filter almost none does, so the triple is a fit of nothing and Linked preserves it as
-    /// a cast.</para>
+    /// and both are true of an HOO master. What can be false is that the calibration MEASURED anything: three
+    /// gains cannot be fitted to two independent planes, and the sky of a frame that a nebula's lines fill says
+    /// nothing about white. Until 2026-12-31 a balance measured from the STARS through a line filter was held for
+    /// a fit of nothing too, and so never shown; it is a measurement there as well
+    /// (<c>docs/plans/narrowband-colour.md</c>, ADR-14), which <see cref="PictureColoursTests"/> holds.</para>
     /// <para>The frame is classified from the throughputs SPCC itself integrates, never from the filter's
     /// NAME. A name would have to go back through the token matcher, which can answer differently from
     /// what the fit actually used, and <c>Filter.Bandpass</c> is no help at all here: it is populated only
@@ -37,13 +38,13 @@ namespace TianWen.Lib.Tests
         /// </summary>
         [Theory]
         [InlineData(true, true, false, StretchMode.Linked)]     // an ordinary calibrated colour frame
-        [InlineData(true, true, true, StretchMode.Unlinked)]    // the HOO master
+        [InlineData(true, true, true, StretchMode.Unlinked)]    // the HOO master, or a guess behind a line filter
         [InlineData(true, false, false, StretchMode.Unlinked)]  // colour, uncalibrated
-        [InlineData(true, false, true, StretchMode.Unlinked)]   // narrowband, uncalibrated: unchanged
+        [InlineData(true, false, true, StretchMode.Unlinked)]   // a guess, uncalibrated: unchanged
         [InlineData(false, true, false, StretchMode.Linked)]    // mono, where the two modes coincide
-        [InlineData(false, true, true, StretchMode.Linked)]     // mono narrowband, likewise
-        public void AutoResolves(bool isColour, bool calibrated, bool narrowband, StretchMode expected)
-            => StretchMode.Auto.ResolveAuto(isColour, calibrated, narrowband).ShouldBe(expected);
+        [InlineData(false, true, true, StretchMode.Linked)]     // mono, likewise
+        public void AutoResolves(bool isColour, bool calibrated, bool aGuess, StretchMode expected)
+            => StretchMode.Auto.ResolveAuto(isColour, calibrated, aGuess).ShouldBe(expected);
 
         /// <summary>A mode the user picked is never second-guessed, narrowband or not.</summary>
         [Fact]
@@ -108,11 +109,11 @@ namespace TianWen.Lib.Tests
         /// concrete modes rather than by reading a flag, because what the report is about is the picture.
         /// </summary>
         [Fact]
-        public async Task ADocumentCalibratedThroughANarrowbandFilterRendersUnlinked()
+        public async Task ADocumentWhoseBalanceIsGuessedFromTheSkyBehindANarrowbandFilterRendersUnlinked()
         {
             var document = await AstroImageDocument.AdoptImageAsync(ColourFrame(), DebayerAlgorithm.None,
                 wcs: null, filePath: "hoo.fits", cancellationToken: TestContext.Current.CancellationToken);
-            var summary = new ColorCalibrationSummary("SPCC", 1.4f, 1f, 0.7f, StarCount: 120, WhiteReference: "G2V");
+            var summary = new ColorCalibrationSummary("Sky background", 1.4f, 1f, 0.7f, StarCount: 0, WhiteReference: null);
 
             document.InheritColorCalibration((1.4f, 1f, 0.7f), summary, isNarrowband: true);
 
@@ -120,6 +121,21 @@ namespace TianWen.Lib.Tests
             auto.ShouldBe(document.ComputeStretchUniforms(StretchMode.Unlinked, StretchParameters.Default));
             auto.ShouldNotBe(document.ComputeStretchUniforms(StretchMode.Linked, StretchParameters.Default),
                 "Linked is what put the cast on screen");
+        }
+
+        /// <summary>The same frame and triple, but measured from the stars, which shine through the filter's windows too: it is shown.</summary>
+        [Fact]
+        public async Task ADocumentCalibratedOnItsStarsThroughANarrowbandFilterRendersLinked()
+        {
+            var document = await AstroImageDocument.AdoptImageAsync(ColourFrame(), DebayerAlgorithm.None,
+                wcs: null, filePath: "l_ultimate.fits", cancellationToken: TestContext.Current.CancellationToken);
+            var summary = new ColorCalibrationSummary("SPCC", 1.4f, 1f, 0.7f, StarCount: 120, WhiteReference: "Sun (G2V)");
+
+            document.InheritColorCalibration((1.4f, 1f, 0.7f), summary, isNarrowband: true);
+
+            document.CalibrationIsAGuess.ShouldBeFalse();
+            document.ComputeStretchUniforms(StretchMode.Auto, StretchParameters.Default)
+                .ShouldBe(document.ComputeStretchUniforms(StretchMode.Linked, StretchParameters.Default));
         }
 
         /// <summary>
@@ -319,17 +335,19 @@ namespace TianWen.Lib.Tests
         /// (SPCC)</c>: a photometric fit against a continuum that never reached the sensor, pushing blue up
         /// 86 percent. Rendered Linked, the ONE shared shadow point comes off the mean of three unequal
         /// medians, and red -- the weakest channel after that triple -- fell under it and clipped to zero
-        /// once the enhance had shrunk the MAD. The white balance is left exactly as it was; what changes
-        /// is that it is no longer ASSERTED as colour.
+        /// once the enhance had shrunk the MAD. The clip is cured where it was made: the black point is sized by the noise
+        /// the data had BEFORE the enhance (<see cref="ImageMeta.NoiseReduction"/>). So since 2026-12-31 the triple is shown
+        /// where it was measured from the stars, and refused where it is a guess from the sky.
         /// <para>Asserted on the per-channel curve rather than on <see cref="StretchUniforms.Mode"/>, so a
         /// renderer that set the flag and went on sharing one curve would still fail: Linked writes one
         /// answer into all three slots by construction, Unlinked solves each channel from its own
         /// pixels.</para>
         /// </remarks>
         [Theory]
-        [InlineData("Optolong L-Ultimate 3nm", StretchMode.Unlinked)]
-        [InlineData("Optolong L-Quad Enhance", StretchMode.Linked)]
-        public async Task TheHeadlessRendererHonoursTheSameLineSelectiveVeto(string filterName, StretchMode expected)
+        [InlineData("Optolong L-Ultimate 3nm", true, StretchMode.Unlinked)]
+        [InlineData("Optolong L-Ultimate 3nm", false, StretchMode.Linked)]
+        [InlineData("Optolong L-Quad Enhance", false, StretchMode.Linked)]
+        public async Task TheHeadlessRendererRefusesAGuessAndShowsAMeasurement(string filterName, bool aGuess, StretchMode expected)
         {
             await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
 
@@ -344,7 +362,7 @@ namespace TianWen.Lib.Tests
                 // below would pass against a renderer that had simply stopped picking Linked.
                 var render = await renderer.RenderAsync(
                     master, master.ImageMeta, wcs: null, statsSource: null, png,
-                    whiteBalanceOverride: (1.136f, 1f, 1.860f),
+                    whiteBalanceOverride: (1.136f, 1f, 1.860f), colourIsAGuess: aGuess,
                     ct: TestContext.Current.CancellationToken);
 
                 render.Uniforms.Mode.ShouldBe(expected, filterName);

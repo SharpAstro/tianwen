@@ -423,6 +423,16 @@ public sealed record StackingOptions(
     public Astrometry.Comets.CometTrack? CometTrack { get; init; }
 
     /// <summary>
+    /// How the masters' pictures are coloured, which their files then state (<see cref="ImageMeta.Colours"/>). It never changes a linear pixel.
+    /// </summary>
+    public PictureColours Colours { get; init; }
+
+    /// <summary>
+    /// What a master's balance holds to be white; null goes by the filter (<see cref="ColourWhite.For"/>). An inherited balance is brought to it.
+    /// </summary>
+    public ColourWhite? White { get; init; }
+
+    /// <summary>
     /// Plate-solve each finished master, where the host handed the pipeline a catalogue. ON by default. Off leaves a
     /// master unsolved and still lets a comet run solve its REFERENCE frame, which it needs to place the comet's track:
     /// the verb's <c>--no-plate-solve</c>, and a workbench step, whose solve is a step of its own. Before this the two

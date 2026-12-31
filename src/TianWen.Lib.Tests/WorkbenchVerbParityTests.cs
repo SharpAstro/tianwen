@@ -101,6 +101,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new SaturateOperation(),
         new CompressHighlightsOperation(),
         new ReduceBackgroundOperation(),
+        new ForaxxOperation(),
         new MixOperation(),
         new WhiteBalanceOperation(),
         new StretchOperation(),
@@ -390,6 +391,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(RotateOperation.Id, new JsonObject { ["angle"] = 12.5 })),
             WorkbenchFixtures.Picture("colour-toned", stated,
                 WorkbenchFixtures.Edit(StretchOperation.Id),
+                WorkbenchFixtures.Edit(ForaxxOperation.Id),
                 WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 1.8 }),
                 WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 0.5, ["everywhere"] = true }),
                 WorkbenchFixtures.Edit(CompressHighlightsOperation.Id, new JsonObject { ["amount"] = 0.6, ["knee"] = 0.65 }),
@@ -420,7 +422,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
             RemoveGiantsOperation.Id, FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
-            StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
+            StretchOperation.Id, ForaxxOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,
         ]);
     }

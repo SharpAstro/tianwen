@@ -21,8 +21,8 @@ THE CHECKS, each with the incident behind it:
 * **cast**       One channel far from the other two. Two different causes, both real: no WCS means
                  no SPCC, so the render falls back to sky-background white balance and leaves the
                  signal on the raw OSC balance (Rho Ophiuchi came out uniformly green); and a
-                 dual-narrowband master is rank-deficient, because G and B both carry OIII and SPCC
-                 has no honest curve for it (#51). The check cannot tell these apart on ONE view --
+                 dual-narrowband master holds two lines in three colours, G and B both carrying OIII, so
+                 a nebula fills it with red or teal (#51). The check cannot tell these apart on ONE view --
                  it says WHICH channel and by how much. **The row's filter does NOT settle it**, and
                  believing it did is the mistake documented under `crushed` below.
 * **crushed**    A channel black in the ENHANCED half that the RAW half still carries. The one check
@@ -31,7 +31,8 @@ THE CHECKS, each with the incident behind it:
                  cards were annotated "narrowband, #51, not a render fault" on the strength of the
                  header alone while the raw half of every one of them was neutral. Rank-deficiency
                  is a property of the DATA and appears in BOTH halves of a card. Five of 139 cards
-                 were losing red entirely to a Linked stretch over a narrowband SPCC triple.
+                 were losing red entirely to a Linked stretch whose black point the enhance had
+                 lifted over red's sky.
 * **edge**      A border band darker or brighter than the interior. The partial-coverage ramp that
                  the crop is supposed to remove: the edge walk REFUSES an edge whose band never
                  settles, and a refusal keeps the ramp, which a background model then fits.
@@ -324,9 +325,9 @@ def crushed_channels(raw_path, enh_path):
     THE CHECK THAT SHOULD HAVE EXISTED FIRST, and the one a filter name talked this script out of
     for two passes. A rank-deficient palette is a property of the DATA, so it is present in both
     halves of a card; a channel that is fine in the raw view and gone in the enhanced one is a
-    RENDER fault whatever the filter says. That is exactly what the five teal cards were: the
-    headless renderer asserted a narrowband SPCC triple as colour through a Linked stretch, one
-    shared shadow point came off the mean of three unequal medians, and red clipped to zero.
+    RENDER fault whatever the filter says. That is exactly what the five teal cards were: under a
+    Linked stretch one shared shadow point came off the mean of three unequal medians, sized by a
+    noise the enhance had shrunk, and red clipped to zero.
 
     Near-black rather than exactly zero because these views are JPEG by the time anyone looks.
     Returns [(channel, raw%, enhanced%)] for each channel that crossed.

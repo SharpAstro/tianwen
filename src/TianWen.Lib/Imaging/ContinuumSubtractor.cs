@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
@@ -24,6 +25,9 @@ namespace TianWen.Lib.Imaging;
 /// of each star's flux in the line to its flux in the continuum. It needs both masters' stars at one width, since a star's
 /// flux is a fixed-aperture sum that falls as its PSF widens; if the two disagree materially, the pairing or the PSFs
 /// are the suspect, not the subtraction.</para>
+/// <para><b>Every colour has a scale of its own, against the colour that holds its light</b> (<see cref="ContinuumChannel"/>). Through a colour
+/// camera's line filter hydrogen's window lies in red and oxygen's in green and blue, and what part of each broadband colour passes such a window
+/// differs from colour to colour.</para>
 /// </remarks>
 public static class ContinuumSubtractor
 {
@@ -33,6 +37,79 @@ public static class ContinuumSubtractor
 
     /// <summary>How far above its background, in its own noise, a continuum pixel must stand to carry the fit.</summary>
     public const double DefaultSignificance = 5.0;
+
+    /// <summary>
+    /// The channel of <paramref name="continuum"/> that holds the light of <paramref name="line"/>'s channel <paramref name="lineChannel"/>: the one
+    /// plane of a mono continuum, the same colour of a colour line picture, and for a mono line the colour its filter's line falls into, red for
+    /// H-alpha and SII, green for OIII, blue for H-beta. The line is the filter's own, else the one named in the text of a filter nothing else
+    /// recognises ("Antlia 3nm Ha"). -1 for a mono line whose filter names no such line, or lines of different colours: which colour of a colour
+    /// continuum it is read from is then not to be known.
+    /// </summary>
+    public static int ContinuumChannel(Image line, int lineChannel, Image continuum)
+    {
+        if (continuum.ChannelCount == 1)
+        {
+            return 0;
+        }
+        if (line.ChannelCount > 1)
+        {
+            return Math.Min(lineChannel, continuum.ChannelCount - 1);
+        }
+        var filter = line.ImageMeta.Filter;
+        if (ColourOf(filter.Bandpass) is var known and >= 0)
+        {
+            return known;
+        }
+        return filter.IsUnknown && filter.RawName is { } text ? ColourNamedIn(text) : -1;
+    }
+
+    private static int ColourOf(Bandpass bandpass) => bandpass switch
+    {
+        Bandpass.Ha or Bandpass.SII => 0,
+        Bandpass.OIII => 1,
+        Bandpass.Hb => 2,
+        _ => -1,
+    };
+
+    private static readonly char[] s_wordSeparators = [' ', '\t', '_', '-', ',', ';', '/', '(', ')', '[', ']', '+', '&', '|'];
+
+    // The one colour every line named in a descriptive filter name falls into, else -1. Each word is asked of Filter.FromName, and so is
+    // each pair of neighbours ("H alpha", "O III"); a hyphen parts words as a space does ("Ha-3nm"), and a width ("3nm", also glued as in "Ha3nm") is no part of a name.
+    private static int ColourNamedIn(string text)
+    {
+        var words = Regex.Replace(text, @"\d+(?:[.,]\d+)?\s*nm", " ", RegexOptions.IgnoreCase)
+            .Split(s_wordSeparators, StringSplitOptions.RemoveEmptyEntries);
+        var colour = -1;
+        for (var i = 0; i < words.Length; i++)
+        {
+            var found = ColourOf(Filter.FromName(words[i]).Bandpass);
+            if (found < 0 && i + 1 < words.Length)
+            {
+                found = ColourOf(Filter.FromName(words[i] + " " + words[i + 1]).Bandpass);
+            }
+            if (found < 0)
+            {
+                continue;
+            }
+            if (colour >= 0 && colour != found)
+            {
+                return -1;
+            }
+            colour = found;
+        }
+        return colour;
+    }
+
+    /// <summary>What is said of a mono line whose colour <see cref="ContinuumChannel"/> cannot tell, with the filter's text as the file states it, or a recognised filter's display name.</summary>
+    public static string UnknownColourRefusal(Image line)
+    {
+        var filter = line.ImageMeta.Filter;
+        // A recognised filter keeps no text of its own, and its identity key is a code name ("HydrogenAlphaOxygenIII").
+        var named = filter.IsUnknown || filter.IdentityKey.Length == 0 ? filter.IdentityKey : filter.DisplayName;
+        named = named.Length > 0 ? named : "none";
+        return $"the continuum is a colour picture, and the line master's filter ('{named}') does not say in which of its colours the line lies. "
+            + "Name the filter on the line master (Ha, SII, OIII or Hb), or give that one colour as a mono picture.";
+    }
 
     /// <summary>
     /// The <c>k</c> leaving <c>line - k continuum</c> flattest (least absolute deviation, with an offset of its own), over
@@ -160,18 +237,42 @@ public static class ContinuumSubtractor
     }
 
     /// <summary>
-    /// <c>line - k (continuum - median continuum)</c> per channel, NaN where either is absent: the line with its own
-    /// background, on <paramref name="line"/>'s scale and metadata. One-channel continua serve every line channel.
+    /// <c>line - k (continuum - median continuum)</c> with one <paramref name="k"/> for every channel of <paramref name="line"/>, as
+    /// <see cref="Subtract(Image, Image, ReadOnlySpan{double})"/> does it with one for each.
     /// </summary>
     public static Image Subtract(Image line, Image continuum, double k)
     {
+        Span<double> scales = stackalloc double[line.ChannelCount];
+        scales.Fill(k);
+        return Subtract(line, continuum, scales);
+    }
+
+    /// <summary>
+    /// <c>line - k (continuum - median continuum)</c> per channel, NaN where either is absent: the line with its own
+    /// background, on <paramref name="line"/>'s scale and metadata. Which channel of the continuum serves which of the line:
+    /// <see cref="ContinuumChannel"/>.
+    /// </summary>
+    /// <param name="line">The line picture.</param>
+    /// <param name="continuum">The broadband picture, on the same grid.</param>
+    /// <param name="scales">A <c>k</c> for each channel of <paramref name="line"/>.</param>
+    public static Image Subtract(Image line, Image continuum, ReadOnlySpan<double> scales)
+    {
         RequireOneGrid(line, continuum);
         var (channels, width, height) = line.Shape;
+        if (scales.Length != channels)
+        {
+            throw new ArgumentException($"the line picture has {channels} channel(s) and {scales.Length} scale(s) were given", nameof(scales));
+        }
         var planes = new float[channels][,];
         for (var c = 0; c < channels; c++)
         {
+            if (ContinuumChannel(line, c, continuum) is not (>= 0 and var held))
+            {
+                throw new ArgumentException(UnknownColourRefusal(line), nameof(line));
+            }
+            var k = scales[c];
             var x = line.GetChannelSpan(c);
-            var y = continuum.GetChannelSpan(Math.Min(c, continuum.ChannelCount - 1));
+            var y = continuum.GetChannelSpan(held);
             var finite = new float[y.Length];
             var n = 0;
             foreach (var v in y)

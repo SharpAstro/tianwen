@@ -2204,7 +2204,11 @@ public sealed partial class StackingPipeline(
             var refImageDim = referenceRaw.GetImageDim();
             // The catalogue solves the master only where the run asks for that: a comet run may hold one for its
             // reference frame alone (StackingOptions.SolveMaster).
-            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
+            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress)
+            {
+                Colours = options.Colours,
+                White = options.White,
+            };
             var postStart = StageTimings.Start();
             var postResult = await postProcessor.WriteMasterAsync(
                 intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, reachedRect, strategyKind,
@@ -2387,7 +2391,11 @@ public sealed partial class StackingPipeline(
             }
             var composite = IntegratedMaster.Composite(starMaster, planes);
             var path = Path.Combine(outputDir, $"master_{slug}_composite.fits");
-            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
+            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress)
+            {
+                Colours = options.Colours,
+                White = options.White,
+            };
             var written = await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
                 layerReachedRect, layerStrategy,

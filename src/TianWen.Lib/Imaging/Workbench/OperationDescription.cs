@@ -30,6 +30,12 @@ public sealed record OperationSetting(string Name, string Summary, string? Measu
     /// <summary>A setting a person changes often: a panel shows it with the step; the rest are folded under More settings (the mockup's
     /// panel shows a step's few controls, not every option of its engine).</summary>
     public bool Everyday { get; init; }
+
+    /// <summary>What a panel shows for a choice that is left out (a null in the JSON), such as "By the filter"; null for "Automatic".</summary>
+    public string? LeftOut { get; init; }
+
+    /// <summary>What a panel calls each value of a choice, by the name the JSON gives it; null to show that name.</summary>
+    public ImmutableDictionary<string, string>? ValueNames { get; init; }
 }
 
 /// <summary>An image an operation takes besides the one its edit list holds: a linear fit's reference.</summary>
