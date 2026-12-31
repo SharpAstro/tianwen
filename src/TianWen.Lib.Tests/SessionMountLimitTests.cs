@@ -636,6 +636,50 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
     }
 
+    /// <summary>
+    /// #3021: a goto that lands just east of the meridian on a computed-pier mount must latch its
+    /// pier side at the landing itself. Without a poll when the wait sees the mount stand, a clock
+    /// that runs past the meridian before the next poll latches the post-flip side and silences the
+    /// meridian limit for the rest of the target.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(-1.0)]
+    [InlineData(-1.0 / 60.0)]
+    public async Task AGotoThatLandsJustEastOfTheMeridianStillStopsAtTheLimitWhenTheNextPollIsMinutesLater(double startHourAngleHours)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // No forced pier side: FakeMountDriver computes it from HA (the LX200-style case).
+        var ctx = await TrackingRigAsync(output, StopTrackingPastTheMeridian, startHourAngleHours, ct, pointingState: null);
+        ctx.Mount.PointingStateSource.ShouldBe(PointingStateSource.Computed, "premise");
+
+        // Aim 1 minute east of the meridian: the goto lands east (ThroughThePole), and the landing
+        // poll inside WaitWhileSlewingAsync latches that side immediately.
+        var lst = await ctx.Mount.GetSiderealTimeAsync(ct);
+        var target = new Target(CoordinateUtils.ConditionRA(lst + 1.0 / 60.0), 45.0, "JustEast", null);
+        var outcome = await ctx.Session.GotoTargetAsync(target, ct);
+
+        outcome.ShouldBe(Session.GotoOutcome.Arrived);
+        (await ctx.Mount.GetHourAngleAsync(ct)).ShouldBeLessThan(0.0, "premise: landed east of the meridian");
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.ThroughThePole,
+            "the landing poll must latch the east-side pointing state before the meridian is crossed");
+
+        // Five minutes pass before the next poll: the target has crossed the meridian, so the
+        // driver's computed report now reads Normal, while the tube stayed ThroughThePole.
+        ctx.TimeProvider.Advance(TimeSpan.FromMinutes(5));
+        (await ctx.Mount.GetSideOfPierAsync(ct)).ShouldBe(PointingState.Normal,
+            "premise: the computed report has turned over after crossing the meridian");
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.ThroughThePole,
+            "a later poll must not overwrite the landed pointing state");
+
+        // Advance past the 10-minute action threshold: the meridian limit must stop tracking.
+        ctx.TimeProvider.Advance(TimeSpan.FromMinutes(10));
+        await ctx.Session.PollDeviceStatesAsync(ct);
+
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse("the meridian limit must still stop the mount");
+    }
+
     /// <summary>A stop that gets lost on its way is told again at the next look, and the mount is not taken to have stopped.</summary>
     [Fact]
     public async Task AStopThatGetsLostIsToldAgain()

@@ -65,6 +65,11 @@ internal partial record Session
             return begun is SlewPostCondition.TargetBelowHorizonLimit ? GotoOutcome.BelowHorizonLimit : GotoOutcome.NotPossible;
         }
 
+        // Arm the pier-side latch once the slew is under way so even a very short goto that
+        // finishes before the first slewing poll is latched when WaitWhileSlewingAsync polls at
+        // the landing (#3021).
+        _pierSideMayHaveMoved = true;
+
         var stands = await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (stands && Volatile.Read(ref _mountOpenings) != openings)

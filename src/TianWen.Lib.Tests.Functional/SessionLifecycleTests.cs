@@ -1509,8 +1509,12 @@ public class SessionLifecycleTests(ITestOutputHelper output)
             FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0);
 
         var ct = TestContext.Current.CancellationToken;
+        // At WinterNight (22:00 UTC, Vienna 16.3°E) LST is ~4.65 h, so RA 6.5 h starts nearly two
+        // hours east of the meridian (altitude ~54°) and lands on the east side even if a busy
+        // runner advances the clock well past the first hour before the goto, then crosses and
+        // trips the 40-minute meridian limit well before "Late" at +4 h (#3021).
         await using var ctx = await SessionTestHelper.CreateSessionAsync(output, now: WinterNight,
-            observations: [FiveMinutesOf("Early", 5.588, -5.391, TimeSpan.Zero), FiveMinutesOf("Late", 8.5, 20.0, TimeSpan.FromHours(3))],
+            observations: [FiveMinutesOf("Early", 6.5, 20.0, TimeSpan.Zero), FiveMinutesOf("Late", 9.0, 20.0, TimeSpan.FromHours(4))],
             mountLimits: new MountLimitConfiguration(Enabled: true), coupleCameraToMount: false, cancellationToken: ct);
         ctx.Camera.TrueBestFocus = 1000;
         ctx.Camera.FocusPosition = 1000;

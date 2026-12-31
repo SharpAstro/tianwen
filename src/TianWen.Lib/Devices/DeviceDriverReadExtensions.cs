@@ -28,7 +28,7 @@ public static class DeviceDriverReadExtensions
         /// <see cref="IDeviceDriver.MAX_FAILSAFE"/> seconds. A cancel is thrown, also over a driver that does not look at its token, and the mount is sent
         /// nothing: what becomes of the slew is the caller's to say. <see cref="IMountDriver.WaitForSlewCompleteAsync(CancellationToken)"/> stops it.
         /// </summary>
-        /// <param name="onPoll">Called between two reads of a mount that still slews.</param>
+        /// <param name="onPoll">Called between two reads of a mount that still slews, and once more when it stands.</param>
         /// <param name="cancellationToken">Ends the wait.</param>
         internal async ValueTask<bool> WaitWhileSlewingAsync(Func<CancellationToken, ValueTask>? onPoll, CancellationToken cancellationToken)
         {
@@ -55,6 +55,10 @@ public static class DeviceDriverReadExtensions
 
             var stands = !await mount.ReadStatusAsync(mount.IsSlewingAsync, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            if (stands && onPoll is not null)
+            {
+                await onPoll(cancellationToken);
+            }
             return stands;
         }
     }

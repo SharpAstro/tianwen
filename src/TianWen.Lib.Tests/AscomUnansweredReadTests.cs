@@ -282,7 +282,8 @@ public class AscomUnansweredReadTests(ITestOutputHelper output)
             return ValueTask.CompletedTask;
         }, ct);
 
-        (arrived, polls).ShouldBe((true, 2));
+        // Two polls while slewing plus the landing poll once the mount stands (#3021).
+        (arrived, polls).ShouldBe((true, 3));
     }
 
     /// <summary>A mount refuses to read a clock and a site that nobody has set, so the connect finds none. Setting one is having it.</summary>
