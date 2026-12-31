@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
+using SharpAstro.Png;
 using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Astrometry;
@@ -440,6 +441,44 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
         balanced.Stars[0, Size / 2, Size / 2].ShouldBe(plate[0, Size / 2, Size / 2] * Stated.R / Stated.B, 1e-6f, "by the largest gain, as a balance goes into pixels");
         balanced.Balanced(Stated).ShouldBeSameAs(balanced, "a plate that has its balance in its pixels takes no second one");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StarsLaidOverAPictureAreDrawnInTheWhiteThatItIsDrawnIn(bool balancedInThePixels)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await FilterCurveDatabase.LoadAsync(ct);
+        // The stars of an enhance's split, white once they are balanced against a star like the Sun, over a sky with no nebula in it.
+        var nebula = Nebula(Osc(LineSelective) with { ColourCalibration = Stated }, red: 0f, green: 0f, blue: 0f);
+        var plate = Nebula(Osc(LineSelective), red: 0.2f / Stated.R, green: 0.2f / Stated.G, blue: 0.2f / Stated.B, sky: [0f, 0f, 0f], grain: [0f, 0f, 0f]);
+        if (balancedInThePixels)
+        {
+            (nebula, plate) = (nebula.WithWhiteBalanceApplied(Stated), plate.WithWhiteBalanceApplied(Stated));
+        }
+        var folder = _folders.Create("stars-in-white-").FullName;
+
+        var asItIs = await StarInThePictureAsync(null, "sun.png");
+        var galaxy = await StarInThePictureAsync(ColourWhite.AverageSpiralGalaxy, "galaxy.png");
+
+        asItIs.R.ShouldBe(asItIs.G, 0.02f, "a star that the balance holds to be white is drawn white");
+        asItIs.B.ShouldBe(asItIs.G, 0.02f);
+        (galaxy.R / galaxy.G).ShouldBeLessThan(0.93f, "against the redder galaxy the same star is drawn less red, as the nebula under it is");
+
+        async Task<(float R, float G, float B)> StarInThePictureAsync(ColourWhite? white, string name)
+        {
+            var path = Path.Combine(folder, name);
+            await Renderer(white: white).RenderAsync(nebula, nebula.ImageMeta, wcs: null, statsSource: null, path,
+                starScreen: new ScreenedStars(plate, Beta: 10f, Saturation: 1f), ct: ct);
+            var png = PngReader.Decode(await File.ReadAllBytesAsync(path, ct));
+            var samples = png.ColorType == 6 ? 4 : 3;
+            var at = ((Size / 2 * png.Width) + (Size / 2)) * samples * 2;
+            return (Sample(0), Sample(1), Sample(2));
+
+            // Sixteen bits a sample, the high byte first.
+            float Sample(int colour) => ((png.Pixels[at + (colour * 2)] << 8) | png.Pixels[at + (colour * 2) + 1]) / 65535f;
+        }
     }
 
     // ---- The command line ----

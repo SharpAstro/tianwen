@@ -636,7 +636,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             chosen = given with { White = white ?? ColourWhite.For(await MasterPreviewRenderer.IsLineSelectiveAsync(meta, 3, cancellationToken)) };
         }
 
-        var applying = await MasterPreviewRenderer.StatedToApplyAsync(chosen, meta, cancellationToken, white);
+        var applying = await MasterPreviewRenderer.StatedToApplyAsync(chosen, meta, white, cancellationToken);
         if (applying is { } balance)
         {
             say?.Invoke($"{ColourCalibration.CardOf(balance.Source)} white balance ({balance.R:F3}, {balance.G:F3}, {balance.B:F3}), white is "

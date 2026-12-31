@@ -2595,8 +2595,9 @@ internal sealed partial class ImageSubCommand(
             // MasterPostProcessor already shares one solve across the split-plate TIFFs.
             if (render.WhiteBalance is { } wb)
             {
-                // A frame whose balance is already in its pixels is rendered as it is, a supplied triple included.
-                var source = img.ImageMeta.ColourCalibration is { Applied: true } ? "already in the pixels"
+                // A frame whose balance is already in its pixels is rendered as it is, a supplied triple included, unless another white was asked for.
+                var source = img.ImageMeta.ColourCalibration is { Applied: true }
+                        ? wb is (1f, 1f, 1f) ? "already in the pixels" : "on top of the one in the pixels, for the white that was asked for"
                     : whiteBalanceOverride is not null ? "inherited"
                     : render.Solved is { Source: ColourCalibrationSource.Spcc } ? "SPCC"
                     : "sky background";

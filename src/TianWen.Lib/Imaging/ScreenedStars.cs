@@ -47,11 +47,25 @@ public sealed record ScreenedStars(Image Stars, float Beta, float Saturation,
     StarStretchMethod Method = StarStretchMethod.Arcsinh, float Amount = ScreenedStars.DefaultAmount)
 {
     /// <summary>
-    /// These stars in the balance the picture beneath them is drawn with, for a plate that has none in its pixels: a display balance goes to
-    /// the picture's own stretch, which the plate never sees, so without this the stars keep the camera's raw colours over a balanced nebula.
+    /// These stars in <paramref name="balance"/>, the one the picture beneath them is drawn with: a display balance goes to the picture's own
+    /// stretch, which the plate never sees, so without this the stars keep the camera's raw colours over a balanced nebula. Of a balance that the
+    /// plate holds in its pixels already only the difference is put on, which is nothing for the same one and another white where one was chosen.
     /// </summary>
     public ScreenedStars Balanced(ColourCalibration balance)
-        => Stars is { ChannelCount: >= 3, ImageMeta.ColourCalibration: not { Applied: true } } ? this with { Stars = Stars.WithWhiteBalanceApplied(balance) } : this;
+    {
+        if (Stars.ChannelCount < 3)
+        {
+            return this;
+        }
+
+        var (r, g, b) = Stars.ImageMeta.ColourCalibration is { Applied: true } own
+            ? (balance.R / own.R, balance.G / own.G, balance.B / own.B)
+            : balance.Gains;
+        // Gains count by their ratios: a balance in the pixels was scaled by its largest.
+        return MathF.Abs((r / g) - 1f) < 1e-4f && MathF.Abs((b / g) - 1f) < 1e-4f
+            ? this
+            : this with { Stars = Stars.WithWhiteBalanceApplied(balance with { R = r, G = g, B = b }) };
+    }
 
     /// <summary>The Star Stretch's default amount, SETI's own.</summary>
     public const float DefaultAmount = 5f;

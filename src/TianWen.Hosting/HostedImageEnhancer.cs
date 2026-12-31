@@ -101,10 +101,10 @@ internal sealed class HostedImageEnhancer(
 
                 // The canonical program for what serves THIS input, the same one the viewer, the CLI
                 // and MasterPostProcessor run (SharpenPipeline.CanonicalProgram): BlurX-first where a
-                // deblurrer serves, whole-frame where no star remover does. A broadband SPCC balance the
+                // deblurrer serves, whole-frame where no star remover does. An SPCC balance the
                 // file states (a stacked master's WB cards) is multiplied in first, as the stack's own
                 // --enhance applies it, and the output says so.
-                var whiteBalance = await MasterPreviewRenderer.StatedToApplyAsync(normalised.ImageMeta.ColourCalibration, normalised.ImageMeta, ct).ConfigureAwait(false);
+                var whiteBalance = await MasterPreviewRenderer.StatedToApplyAsync(normalised.ImageMeta.ColourCalibration, normalised.ImageMeta, ct: ct).ConfigureAwait(false);
                 var program = pipe.CanonicalProgram(normalised, options) with { WhiteBalance = whiteBalance };
                 // The master's coverage beside the input, on its grid, for the denoise's bound (#2652, SharpenCoverage).
                 var coverage = SharpenCoverage.For(inputPath, normalised.Width, normalised.Height);

@@ -646,7 +646,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
                 // was enhanced unbalanced (#1399).
                 var stated = inherited with { Applied = false };
                 solve = new WhiteBalanceSolve(stated, null, LineSelective: await MasterPreviewRenderer.IsLineSelectiveAsync(refMeta, master.Master.ChannelCount, ct));
-                toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, refMeta, ct);
+                toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, refMeta, ct: ct);
             }
             else
             {

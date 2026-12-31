@@ -310,7 +310,7 @@ public sealed class SpccBeforeEnhanceTests : IDisposable
             _ => Osc(filterName),
         };
 
-        var toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, meta, TestContext.Current.CancellationToken);
+        var toApply = await MasterPreviewRenderer.StatedToApplyAsync(stated, meta, ct: TestContext.Current.CancellationToken);
 
         (toApply is not null).ShouldBe(expectApplied);
     }

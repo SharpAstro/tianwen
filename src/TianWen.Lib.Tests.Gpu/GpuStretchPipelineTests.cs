@@ -191,7 +191,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
 
         var doc = await AstroImageDocument.AdoptImageAsync(bayerImage, DebayerAlgorithm.AHD, wcs, filePath: "synthetic.fits", cancellationToken: ct);
         await doc.DetectStarsAsync(ct);
-        await doc.ComputeSpccColorCalibrationAsync(db, ct: ct);
+        await doc.ComputeSpccColorCalibrationAsync(db, cancellationToken: ct);
         doc.ColorCalibration.ShouldNotBeNull();
 
         doc.UseIterativeConvergence = true;

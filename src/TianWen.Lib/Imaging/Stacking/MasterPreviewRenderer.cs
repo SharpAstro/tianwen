@@ -266,11 +266,15 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             logger.LogInformation("  [reduce] sky {Sky:F3} to {Reduced:F3} (level {Level:F3})",
                 finishBackground, uniforms.ReducedBackground(finishBackground), backgroundSky);
         }
-        // A measured balance that is a display multiplier reaches the picture through its stretch alone, so the stars screened over it take it here.
+        // A measured balance reaches the picture through its own pixels, its stretch, or (another white than the pixels hold) both. The stars
+        // screened over it pass neither, so they are brought to the same balance here. Beside a picture that holds one in its pixels a stars
+        // plate that says nothing of its own is left as it is: it may well hold the same.
+        var inPicture = master.ImageMeta.ColourCalibration is { Applied: true } held ? held.Gains : ((float R, float G, float B)?)null;
         if (wbGains is { } shown && !colourIsAGuess && solved is not { Source: ColourCalibrationSource.SkyBackground }
-            && master.ImageMeta.ColourCalibration is not { Applied: true })
+            && starScreen is { } laidOver && (inPicture is null || laidOver.Stars.ImageMeta.ColourCalibration is { Applied: true }))
         {
-            starScreen = starScreen?.Balanced(new ColourCalibration(shown.R, shown.G, shown.B, ColourCalibrationSource.Spcc));
+            var (r, g, b) = inPicture ?? (1f, 1f, 1f);
+            starScreen = laidOver.Balanced(new ColourCalibration(shown.R * r, shown.G * g, shown.B * b, ColourCalibrationSource.Spcc));
         }
         master.RenderStretchedRgba16(uniforms, rgba, curvesMidpoint: finishBackground, starScreen: starScreen);
         // Ultra HDR (gain-map JPEG) emit -- taken from the sRGB `rgba` here, BEFORE any PQ
@@ -701,11 +705,11 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
     /// </summary>
     /// <param name="stated">The balance, or null for none.</param>
     /// <param name="sensorMeta">The capture's metadata, which names the camera and the filter.</param>
-    /// <param name="ct">Cancels the load of the curves.</param>
     /// <param name="white">The white the result is to hold, which the stated gains are brought to without a star being looked at again
     /// (<see cref="Tycho2ColorCalibration.WithWhite"/>); null takes the balance as it is stated.</param>
-    public static async Task<ColourCalibration?> StatedToApplyAsync(ColourCalibration? stated, ImageMeta sensorMeta, CancellationToken ct = default,
-        ColourWhite? white = null)
+    /// <param name="ct">Cancels the load of the curves.</param>
+    public static async Task<ColourCalibration?> StatedToApplyAsync(ColourCalibration? stated, ImageMeta sensorMeta, ColourWhite? white = null,
+        CancellationToken ct = default)
     {
         if (stated is not { Source: ColourCalibrationSource.Spcc, Applied: false } spcc)
         {
