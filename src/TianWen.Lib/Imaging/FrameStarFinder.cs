@@ -17,7 +17,8 @@ namespace TianWen.Lib.Imaging;
 /// </summary>
 /// <remarks>
 /// <para><see cref="Image.FindStarsAsync"/> answers another question, which stars the frame can be MEASURED by: it stops at
-/// 2,000, skips 15 px at every edge and refuses an HFD over 28. Its callers (the grade, HFD, the solver) keep it as it is.</para>
+/// 2,000, skips 15 px at every edge and refuses an HFD over 28. Its callers (the grade, HFD, the solver) keep it as it is;
+/// the solver asks this one too, and only where those stars do not say where the frame lies.</para>
 /// <para><b>In tiles</b>, since the finder holds five planes of floats beside the frame: whole, a 60 megapixel frame would
 /// need 1.2 GB. Each tile takes its own noise too, so a vignetted corner is judged by its own sky.</para>
 /// <para><b>A mosaic is read through a running 2 by 2 mean</b>: any such square holds one red, two green and one blue
@@ -43,12 +44,28 @@ public static class FrameStarFinder
     /// <summary>The share of a lone pixel's height its brightest neighbour stays under.</summary>
     private const float LoneNeighbourShare = 0.12f;
 
+    /// <summary>How far a star stands above a ring drawn closely round it, in the noise of that difference, for <see cref="FindStandingOut"/>.</summary>
+    private const float LeastAboveRing = 4f;
+
     /// <summary>
     /// The stars of <paramref name="image"/>, the most significant first. Reads the planes, so a caller whose image can
     /// give them up holds it meanwhile. Off the render thread: seconds on a full frame.
     /// </summary>
     /// <param name="fwhm">The frame's star size in pixels (<see cref="FrameFindings.MedianFwhm"/>); NaN for not measured.</param>
     public static ImmutableArray<StarMark> Find(Image image, float fwhm, float thresholdSigma = DefaultThresholdSigma, CancellationToken cancellationToken = default)
+        => Find(image, fwhm, thresholdSigma, leastAboveRing: 0f, cancellationToken);
+
+    /// <summary>
+    /// <see cref="Find(Image, float, float, CancellationToken)"/> without the marks that do not stand out from a ring drawn closely round them, for a reader that has to know which of them are stars.
+    /// </summary>
+    /// <remarks>
+    /// The finder's sky is of blocks eight stars wide and does not follow the top of a glow, so there each ripple of the noise stands above it. Measured 2026-12-31 on two 60 s lights of M42 in
+    /// H-alpha with an eighth of their light: 122 of 366 marks and 111 of 294 stand out, with 30 of the 32 and 28 of the 30 stars of the catalogue among them.
+    /// </remarks>
+    internal static ImmutableArray<StarMark> FindStandingOut(Image image, float fwhm, CancellationToken cancellationToken)
+        => Find(image, fwhm, DefaultThresholdSigma, LeastAboveRing, cancellationToken);
+
+    private static ImmutableArray<StarMark> Find(Image image, float fwhm, float thresholdSigma, float leastAboveRing, CancellationToken cancellationToken)
     {
         var (width, height) = (image.Width, image.Height);
         var size = float.IsFinite(fwhm) && fwhm > 0f ? fwhm : DefaultFwhm;
@@ -66,7 +83,7 @@ public static class FrameStarFinder
         var found = new ConcurrentBag<StarMark>();
         Parallel.ForEach(tiles,
             new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = cancellationToken },
-            tile => FindInTile(image, tile.X, tile.Y, absent, size, thresholdSigma, found));
+            tile => FindInTile(image, tile.X, tile.Y, absent, size, thresholdSigma, leastAboveRing, found));
 
         var stars = found.ToArray();
         // The place settles a tie, so the order does not depend on which tile ended first.
@@ -76,7 +93,7 @@ public static class FrameStarFinder
         return ImmutableArray.Create(stars);
     }
 
-    private static void FindInTile(Image image, int coreX, int coreY, BitMatrix? absent, float fwhm, float thresholdSigma, ConcurrentBag<StarMark> found)
+    private static void FindInTile(Image image, int coreX, int coreY, BitMatrix? absent, float fwhm, float thresholdSigma, float leastAboveRing, ConcurrentBag<StarMark> found)
     {
         var left = Math.Max(0, coreX - TileMargin);
         var top = Math.Max(0, coreY - TileMargin);
@@ -108,15 +125,66 @@ public static class FrameStarFinder
 
         var offset = mosaic ? 0.5f : 0f;
         var (sources, _) = PointSourceFinder.Find(plane, width, height, any ? missing : null, fwhm, thresholdSigma);
+        var pairs = new List<float>();
         foreach (var source in sources)
         {
             var (x, y) = (source.X + left + offset, source.Y + top + offset);
             // Each star is its core tile's, so the margins two tiles share give it once.
-            if (x >= coreX && x < coreX + TileCore && y >= coreY && y < coreY + TileCore)
+            if (x >= coreX && x < coreX + TileCore && y >= coreY && y < coreY + TileCore
+                && (leastAboveRing <= 0f || AboveItsRing(plane, width, height, missing, source, fwhm, mosaic ? 3f : 1f, pairs) >= leastAboveRing))
             {
                 found.Add(new StarMark(x, y, source.Significance, Catalogue: null));
             }
         }
+    }
+
+    /// <summary>
+    /// How far the middle of a source stands above a ring drawn round it, two to three star widths off, in the noise of that difference. Infinite where too little of the ring is there to say.
+    /// </summary>
+    /// <remarks>
+    /// The ring is read in pairs of pixels that lie opposite each other: the mean of two such has nothing left of a slope that the star stands on, and as much of a nebula's texture as one pixel has.
+    /// </remarks>
+    /// <param name="sharing">How many pixels share their noise: one on a plane as the camera gave it. In a mosaic's running 2 by 2 mean a mean over a star's middle is as uncertain as over a third as
+    /// many pixels.</param>
+    /// <param name="pairs">Working memory, one for all sources of a tile.</param>
+    private static float AboveItsRing(ReadOnlySpan<float> plane, int width, int height, BitMatrix missing, PointSource source, float fwhm, float sharing, List<float> pairs)
+    {
+        var (core, inner, outer) = (MathF.Max(1f, 0.6f * fwhm), 2f * fwhm, (3f * fwhm) + 1f);
+        var reach = Math.Min((int)MathF.Ceiling(outer), Math.Min(Math.Min(source.PeakX, width - 1 - source.PeakX), Math.Min(source.PeakY, height - 1 - source.PeakY)));
+        var (sum, count) = (0.0, 0);
+        pairs.Clear();
+        for (var dy = 0; dy <= reach; dy++)
+        {
+            for (var dx = dy == 0 ? 0 : -reach; dx <= reach; dx++)
+            {
+                var distance = MathF.Sqrt((dx * dx) + (dy * dy));
+                if ((distance > core && distance < inner) || distance > outer
+                    || missing[source.PeakY + dy, source.PeakX + dx] || missing[source.PeakY - dy, source.PeakX - dx])
+                {
+                    continue;
+                }
+                var mean = 0.5f * (plane[((source.PeakY + dy) * width) + source.PeakX + dx] + plane[((source.PeakY - dy) * width) + source.PeakX - dx]);
+                if (distance <= core)
+                {
+                    // The source's own pixel is its own opposite, and one where the others are two.
+                    var both = dx == 0 && dy == 0 ? 1 : 2;
+                    sum += both * mean;
+                    count += both;
+                }
+                else
+                {
+                    pairs.Add(mean);
+                }
+            }
+        }
+        if (count == 0 || pairs.Count < 8)
+        {
+            return float.PositiveInfinity;
+        }
+        var (level, mad) = StatisticsHelper.UpperMedianAndMad(CollectionsMarshal.AsSpan(pairs));
+        // A pair's mean spreads by a root of two less than a pixel; and the ring's level is a median, whose variance is a mean's times pi over two.
+        var pixel = 1.4826f * MathF.Sqrt(2f) * mad;
+        return (float)((sum / count) - level) / (pixel * MathF.Sqrt(sharing * ((1f / count) + (MathF.PI / 4f / pairs.Count))));
     }
 
     /// <summary>The mean of the image's channels over one tile; NaN where any has none.</summary>

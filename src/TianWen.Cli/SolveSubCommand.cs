@@ -68,11 +68,11 @@ internal sealed class SolveSubCommand(
 
         var searchOriginOpt = new Option<string?>("--search-origin")
         {
-            Description = "Initial WCS hint as '<ra-hours>,<dec-deg>' (e.g. '11.196,-61.35'). Narrows the search dramatically when present. Falls back to a blind solve when unset.",
+            Description = "Where to look, as '<ra-hours>,<dec-deg>' (e.g. '11.196,-61.35'). Unset, the place that the file states is tried first and then the whole sky.",
         };
         var searchRadiusOpt = new Option<double>("--search-radius")
         {
-            Description = "Search radius in degrees around --search-origin. Ignored unless --search-origin is set.",
+            Description = "Search radius in degrees around --search-origin; nothing outside it is answered. Ignored unless --search-origin is set.",
             DefaultValueFactory = _ => SolveOperation.DefaultSearchRadius,
         };
         var rangeOpt = new Option<float>("--range")

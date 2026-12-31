@@ -147,8 +147,8 @@ public static class MountSolveSync
         }
 
         // Believed pointing: the solver's search origin AND the baseline the revealed
-        // pointing error is measured from. The built-in CatalogPlateSolver is not a
-        // blind solver, so a missing origin is a hard stop, not a degraded mode.
+        // pointing error is measured from. The solver could do without; a mount that does
+        // not say where it points cannot be told where it does, so that is a hard stop.
         (double RaJ2000, double DecJ2000)? pointing;
         try
         {

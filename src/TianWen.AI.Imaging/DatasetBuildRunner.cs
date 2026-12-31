@@ -1224,7 +1224,7 @@ public static class DatasetBuildRunner
 
     /// <summary>
     /// Plate-solves a session master so the retained FITS carries a WCS, or returns null when there is
-    /// no solver, no hint, or no solution.
+    /// no solver or no solution.
     /// </summary>
     /// <remarks>
     /// <para><b>Why the bake owes this at all.</b> <c>tianwen stack</c> solves the master it writes;
@@ -1234,11 +1234,11 @@ public static class DatasetBuildRunner
     /// BACKGROUND and leaves the signal on the raw OSC balance -- Rho Ophiuchi rendered uniformly
     /// green, Antares included. Anything else wanting to identify what is in a master (a catalogue
     /// overlay, a cross-night match, a gradient report's Moon geometry) had to solve it again first.</para>
-    /// <para><b>The hint comes from the reference frame's own target, and a missing one means no
-    /// solve.</b> A blind solve over ~90 sessions is minutes of CPU each; the capture software wrote
-    /// where the mount was pointing and that is within a field. Failing to solve is ordinary and never
-    /// fails the session: the master is the job, the WCS is a bonus, and this runs inside the retain
-    /// block whose whole contract is best-effort.</para>
+    /// <para><b>The hint comes from the reference frame's own target, and a frame that has none is solved
+    /// without it</b>: the solver asks its stars alone where it lies, which takes a second. The capture
+    /// software wrote where the mount was pointing and that is within a field, where it wrote it at all.
+    /// Failing to solve is ordinary and never fails the session: the master is the job, the WCS is a
+    /// bonus, and this runs inside the retain block whose whole contract is best-effort.</para>
     /// </remarks>
     private static async Task<WCS?> SolveRetainedMasterAsync(
         IPlateSolver? solver,
@@ -1253,15 +1253,9 @@ public static class DatasetBuildRunner
         }
 
         var meta = reg.Reference.Meta;
-        if (double.IsNaN(meta.TargetRA) || double.IsNaN(meta.TargetDec))
-        {
-            logger?.LogDebug("  [{Session}] no target coordinates on the reference frame; not solving the master", sessionId);
-            return null;
-        }
-
         try
         {
-            var hint = new WCS(meta.TargetRA, meta.TargetDec);
+            var hint = double.IsNaN(meta.TargetRA) || double.IsNaN(meta.TargetDec) ? null as WCS? : new WCS(meta.TargetRA, meta.TargetDec);
             // A DECLARED scale beats the one derived from FOCALLEN, which is only a hint. Both are the
             // scale of the frame's own pixels, binning included: the fallback used to be the
             // per-photosite DerivedPixelScale, a factor of BinX out on the search scale for exactly the

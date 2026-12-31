@@ -44,9 +44,8 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
         /// </summary>
         /// <param name="searchOriginAsync">Optional callback resolving the
         /// current mount pointing before each capture. Passed as
-        /// <c>searchOrigin</c> to <see cref="IPlateSolver.SolveFileAsync"/> so
-        /// the built-in <c>CatalogPlateSolver</c> can attempt a match (it is
-        /// not a blind solver) and ASTAP solves much faster.</param>
+        /// <c>searchOrigin</c> to <see cref="IPlateSolver.SolveFileAsync"/>:
+        /// a solver that knows where to look is much faster.</param>
         public GuiderCaptureSource(
             IGuider guider,
             string displayName,
@@ -173,7 +172,7 @@ namespace TianWen.Lib.Sequencing.PolarAlignment
                 PlateSolveResult solveResult;
                 try
                 {
-                    solveResult = await solver.SolveFileAsync(fitsPath, searchOrigin: capture.SearchOrigin, cancellationToken: ct);
+                    solveResult = await solver.SolveFileAsync(fitsPath, searchOrigin: capture.SearchOrigin, searchRadius: capture.SearchRadiusDeg, cancellationToken: ct);
                 }
                 catch (PlateSolverException ex)
                 {

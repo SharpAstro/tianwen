@@ -24,8 +24,8 @@ public interface IPlateSolver : IAsyncSupportedCheck
     /// <param name="fitsFile">An absolute path to a FITS file without a lock. Path should be in system native format.</param>
     /// <param name="imageDim">Image dimensions, used if FITS file does not provide enough information</param>
     /// <param name="range"></param>
-    /// <param name="searchOrigin">Prefilled WCS if known</param>
-    /// <param name="searchRadius">radius in degrees</param>
+    /// <param name="searchOrigin">Where to look first, if known: without one the whole sky is looked through.</param>
+    /// <param name="searchRadius">How far from <paramref name="searchOrigin"/> the frame may lie at most, in degrees; null where it is only a hint, and the frame may lie anywhere.</param>
     /// <param name="cancellationToken">cancellation token</param>
     /// <returns></returns>
     /// <exception cref="ArgumentOutOfRangeException">Will be thrown if any of the parameters are out of range.</exception>
@@ -47,8 +47,8 @@ public interface IPlateSolver : IAsyncSupportedCheck
     /// <param name="image">The image to plate solve.</param>
     /// <param name="imageDim">Image dimensions; if <c>null</c>, derived from image metadata.</param>
     /// <param name="range">Search tolerance.</param>
-    /// <param name="searchOrigin">Prefilled WCS if known.</param>
-    /// <param name="searchRadius">Search radius in degrees.</param>
+    /// <param name="searchOrigin">Where to look first, if known: without one the whole sky is looked through.</param>
+    /// <param name="searchRadius">How far from <paramref name="searchOrigin"/> the frame may lie at most, in degrees; null where it is only a hint, and the frame may lie anywhere.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Plate solve result containing WCS if solved.</returns>
     async Task<PlateSolveResult> SolveImageAsync(

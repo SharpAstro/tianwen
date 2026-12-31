@@ -136,9 +136,10 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// Version 20 (2026-12-31): a frame's own sky in two steps a block, as in its version 16. Version 21 (2026-12-31): the clip that fits the raw comet core to the
     /// model drops the cells that are off, where it dropped cells by where a selection had moved their residuals to
     /// (<see cref="CometModel.SpliceCore"/>).
-    /// Version 22 (2026-12-31): the sky past the place where some lights end, as in its version 17.</remarks>
+    /// Version 22 (2026-12-31): lights that do not say where they point have a plate solution too, as in its version 17.
+    /// Version 23 (2026-12-31): the sky past the place where some lights end, as in its version 18.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 22, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 23, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),
