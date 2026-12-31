@@ -156,7 +156,7 @@ internal sealed class StackSubCommand(
         };
         var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
         {
-            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}; lowering it risks NaN holes in R and B channels. Counts for every drizzle, whether the stack picks it or --strategy asks for it.",
+            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}: of fewer nothing finds a satellite trail. Raise it to have small stacks demosaiced. Counts for every drizzle, whether the stack picks it or --strategy asks for it; one that the stack picks also needs photos that were moved from one to the next.",
             DefaultValueFactory = _ => DefaultDrizzle.MinFrameCount,
         };
         var splitByPierSideOpt = new Option<bool>("--split-by-pierside")

@@ -85,8 +85,9 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         var calibratedFrameBytes = (long)probe.FrameWidth * probe.FrameHeight * sizeof(float);
         var cacheRam = calibratedFrameBytes * probe.FrameCount;
         // flux + weight, 3 channels, plus the rejecting drizzle's three strip-local moment planes and
-        // its slope plane (two halo rows are noise against StripHeight and are not counted)
-        var stripBytes = (long)probe.CanvasWidth * StripHeight * 3 * sizeof(float) * 6;
+        // its slope plane, and what few frames take beyond that (its halo rows are noise against StripHeight
+        // and are not counted)
+        var stripBytes = (long)probe.CanvasWidth * StripHeight * 3 * sizeof(float) * DrizzleStrategy.PlanesPerChannel(probe.FrameCount);
         var masterRam = (long)probe.CanvasWidth * probe.CanvasHeight * 3 * sizeof(float) * 2; // master + coverage canvases
         var inFlightRam = calibratedFrameBytes;
         var ram = cacheRam + stripBytes + masterRam + inFlightRam;
@@ -111,12 +112,12 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                 EstimatedRamBytes: ram,
                 EstimatedDiskBytes: 0,
                 EstimatedDuration: TimeSpan.Zero,
-                Rationale: $"TilePipelinedDrizzle needs >= {_minFrameCount} matched frames for robust R/B coverage (got {probe.FrameCount})")
+                Rationale: $"TilePipelinedDrizzle needs >= {_minFrameCount} matched frames (got {probe.FrameCount})")
             { FloorRamBytes = floor };
         }
-        if (DrizzleStrategy.UnmovedReason(Kind, probe) is { } unmoved)
+        if (DrizzleStrategy.ThinReason(Kind, probe) is { } thin)
         {
-            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: unmoved) { FloorRamBytes = floor };
+            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: thin) { FloorRamBytes = floor };
         }
         if (floor > budget.AllowedRam(probe))
         {
@@ -250,7 +251,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
         cache.Set(0, firstCalibrated);
         job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, 1, n, swStrat.Elapsed));
 
-        var clip = DrizzleClip.From(job.Options.Rejector);
+        var clip = DrizzleClip.From(job.Options.Rejector, n);
         for (var f = 1; f < n; f++)
         {
             ct.ThrowIfCancellationRequested();
@@ -335,18 +336,22 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
             // (xStart, yStart) -- (0, stripY0) for this strip -- so
             // canvas cell (yc, xc) lands at stripFlux[c][yc - stripY0, xc].
             // A rejecting strip's moments carry one halo row above and below it wherever the canvas
-            // has one, so ComputeSlope reads the same neighbours at the strip's edge rows as the
-            // full-canvas strategy does; the clipped deposit still covers the strip's own rows only.
-            var haloTop = stripY0 > 0 ? 1 : 0;
-            var haloBottom = stripY0 + stripH < canvasH ? 1 : 0;
+            // has one, or two where few frames have a cell judged with its neighbours, so MakeReady reads
+            // the same cells at the strip's edge rows as the full-canvas strategy does; the clipped
+            // deposit still covers the strip's own rows only.
+            var haloRows = clip?.HaloRows ?? 0;
+            var haloTop = Math.Min(haloRows, stripY0);
+            var haloBottom = Math.Min(haloRows, canvasH - (stripY0 + stripH));
             var momentsRect = new PixelRect(0, stripY0 - haloTop, canvasW, stripH + haloTop + haloBottom);
             var stripMoments = clip is null ? null : new DrizzleMoments(3, momentsRect.Height, canvasW, rowOffset: haloTop);
             var stripScatter = clip is null ? null : new DrizzleScatter(3, stripH, canvasW);
+            // Room for what the frames but the one that is deposited gave each cell and its neighbours, for few frames.
+            var stripOthers = clip is { WithNeighbours: true } ? stripMoments?.Others() : null;
             for (var pass = 0; pass < (clip is null ? 1 : 2); pass++)
             {
-                if (pass == 1)
+                if (pass == 1 && clip is { } judge)
                 {
-                    stripMoments?.ComputeSlope();
+                    stripMoments?.MakeReady(judge);
                 }
 
                 for (var f = 0; f < n; f++)
@@ -365,9 +370,9 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                     var shifts = sources[f].ColourShifts;
                     // A colour's drops sit its shift from where the transform puts them, so the source rectangle that can
                     // reach the strip grows by the longest shift (#1993).
-                    var sourceRect = CanvasGeometry.ProjectCanvasRectToSourceRect(
-                        stripMoments is not null && pass == 0 ? momentsRect : stripRect, transform, rawW, rawH,
-                        projectionHalo + shifts.HaloPx);
+                    PixelRect Reaching(PixelRect canvasRect) => CanvasGeometry.ProjectCanvasRectToSourceRect(
+                        canvasRect, transform, rawW, rawH, projectionHalo + shifts.HaloPx);
+                    var sourceRect = Reaching(stripMoments is not null && pass == 0 ? momentsRect : stripRect);
                     if (sourceRect.Width <= 0 || sourceRect.Height <= 0)
                     {
                         // Frame's source pixels can't reach this strip -- skip
@@ -386,14 +391,16 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                     }
                     else if (pass == 0)
                     {
-                        DrizzleKernel.IterateAndAccumulateMoments(
-                            calibrated, transform, pattern, halfP, stripMoments,
-                            xStart: 0, xEnd: canvasW,
-                            yStart: momentsRect.Y, yEnd: momentsRect.Y + momentsRect.Height,
-                            sourceRect, badPixelMask, hasBadPixelMask, shifts);
+                        AddMoments(stripMoments, sourceRect);
                     }
                     else if (clip is { } c)
                     {
+                        if (stripOthers is not null)
+                        {
+                            stripOthers.StartFrame();
+                            AddMoments(stripOthers, Reaching(momentsRect));
+                            stripOthers.TakeFrom(stripMoments);
+                        }
                         if (blocked is not null && blocked.Touches(f))
                         {
                             leftOut[f] ??= levelledBy[f].LeftOut(calibrated, blocked, f, hasBadPixelMask ? badPixelMask : null);
@@ -403,16 +410,22 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts);
+                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts, stripOthers);
                         rejectedDeposits += rejected;
                         totalDeposits += total;
                     }
+
+                    void AddMoments(DrizzleMoments into, PixelRect source) => DrizzleKernel.IterateAndAccumulateMoments(
+                        calibrated, transform, pattern, halfP, into,
+                        xStart: 0, xEnd: canvasW,
+                        yStart: momentsRect.Y, yEnd: momentsRect.Y + momentsRect.Height,
+                        source, badPixelMask, hasBadPixelMask, shifts);
                 }
             }
 
             if (blocked is not null)
             {
-                stripMoments?.FillEmpty(stripFlux, stripWeight);
+                stripMoments?.FillEmpty(stripFlux, stripWeight, blocked, stripY0);
             }
 
             // The strip's standard error, from its kept sums before they are copied (and later divided).

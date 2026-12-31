@@ -88,12 +88,9 @@ public class IntegrationStrategySelectorTests
     [Fact]
     public void BigGroup_RGGB_PicksBayerDrizzle()
     {
-        // RGGB sensor + 244 frames (above the 60-frame coverage gate) +
-        // 16 GB host: drizzle should auto-win. The standard path's per-
-        // frame AHD + warp + reject-combine cost (~1000 ms / frame) is
-        // ~3-5x what drizzle's load+calibrate + forward-project (~300 ms /
-        // frame) needs; under Balanced policy that speed advantage wins
-        // over the 0.92-vs-0.98 fidelity discount.
+        // RGGB sensor + 244 frames + 16 GB host: drizzled, as every colour
+        // mosaic is that can be (#2787). Which of the two drizzles does it
+        // is for the ranking to say.
         var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB);
 
         var selection = IntegrationStrategySelector.Pick(probe);
@@ -106,25 +103,36 @@ public class IntegrationStrategySelectorTests
                 or IntegrationStrategyKind.TilePipelinedDrizzle)
             .ToArray();
         drizzleCandidates.Length.ShouldBe(2,
-            "both drizzle variants should appear in the considered list on RGGB+N>=60");
+            "both drizzle variants should appear in the considered list of a colour mosaic");
         drizzleCandidates.ShouldAllBe(c => c.Fit.CanRun);
     }
 
-    [Fact]
-    public void SmallGroup_RGGB_GatesOutBayerDrizzleByFrameCount()
+    /// <summary>
+    /// A colour mosaic is drizzled wherever it can be (#2787), however few its frames are and whatever the estimates say: a small stack that fits in memory whole was demosaiced for being faster so, or for having
+    /// more memory free, and had its red a fifth too weak.
+    /// </summary>
+    [Theory]
+    [InlineData(DrizzleStrategy.AutoSelectMinFrameCount, true)]
+    [InlineData(DrizzleStrategy.AutoSelectMinFrameCount - 1, false)]
+    [InlineData(13, true)]
+    [InlineData(59, true)]
+    public void AFewFramesOfAColourCameraAreDrizzled(int frames, bool drizzled)
     {
-        // RGGB sensor BUT only 13 frames -- below the 60-frame coverage
-        // gate. The per-Bayer-position coverage (~25% per channel) leaves
-        // big NaN gaps in R and B at this N, so drizzle stays gated even
-        // though the sensor type matches.
-        var probe = SmallGroup(sensor: SensorType.RGGB);
+        var probe = SmallGroup(sensor: SensorType.RGGB) with { FrameCount = frames };
 
-        var selection = IntegrationStrategySelector.Pick(probe);
+        foreach (var free in (long[])[0L, 256L << 20, 32L << 30])
+        {
+            var selection = IntegrationStrategySelector.Pick(probe with { FreeRamBytes = free });
 
-        selection.Chosen.Kind.ShouldBe(IntegrationStrategyKind.InRamAllFrames);
-        var drizzle = selection.Considered.Single(c => c.Strategy.Kind == IntegrationStrategyKind.BayerDrizzle);
-        drizzle.Fit.CanRun.ShouldBeFalse();
-        drizzle.Fit.Rationale.ShouldContain("matched frames");
+            DrizzleStrategy.Is(selection.Chosen.Kind).ShouldBe(drizzled, $"{selection.Chosen.Kind} with {free >> 20} MB free");
+            selection.Considered.Where(static c => !DrizzleStrategy.Is(c.Strategy.Kind)).ShouldAllBe(c => c.Score == 0 || !drizzled);
+        }
+        var drizzle = IntegrationStrategySelector.Pick(probe).Considered.Single(c => c.Strategy.Kind == IntegrationStrategyKind.BayerDrizzle);
+        drizzle.Fit.CanRun.ShouldBe(drizzled, drizzle.Fit.Rationale);
+        if (!drizzled)
+        {
+            drizzle.Fit.Rationale.ShouldContain("matched frames");
+        }
     }
 
     /// <summary>
@@ -132,31 +140,31 @@ public class IntegrationStrategySelectorTests
     /// asks for a drizzle by name gets it.
     /// </summary>
     [Fact]
-    public void FramesThatLieInOnePlaceAreNotDrizzledUnasked()
+    public void FramesThatWereHardlyMovedAreNotDrizzledUnasked()
     {
         var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB);
 
-        IntegrationStrategySelector.Pick(probe with { InOnePlace = DrizzleStrategy.MostInOnePlace }).Chosen.Kind
+        IntegrationStrategySelector.Pick(probe with { ThinlyCovered = DrizzleStrategy.MostThinlyCovered }).Chosen.Kind
             .ShouldBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
-        var still = IntegrationStrategySelector.Pick(probe with { InOnePlace = 0.75f });
+        var still = IntegrationStrategySelector.Pick(probe with { ThinlyCovered = 0.75f });
 
         still.Chosen.Kind.ShouldNotBeOneOf(IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle);
         foreach (var kind in (IntegrationStrategyKind[])[IntegrationStrategyKind.BayerDrizzle, IntegrationStrategyKind.TilePipelinedDrizzle])
         {
             var drizzle = still.Considered.Single(c => c.Strategy.Kind == kind);
             drizzle.Fit.CanRun.ShouldBeFalse();
-            drizzle.Fit.Rationale.ShouldContain("lie apart");
+            drizzle.Fit.Rationale.ShouldContain("needs frames that were moved from one to the next (75 % of the red and blue would come from one photosite alone, at most 1 % may)");
         }
-        IntegrationStrategySelector.Pick(probe with { InOnePlace = 0.75f }, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
+        IntegrationStrategySelector.Pick(probe with { ThinlyCovered = 0.75f }, preferred: IntegrationStrategyKind.BayerDrizzle).Chosen.Kind.ShouldBe(IntegrationStrategyKind.BayerDrizzle);
     }
 
     /// <summary>A workbench step, and a run with <c>--nominal-host</c>, asks this computer about the strategy a second time; a drizzle asked for by name runs there too.</summary>
     [Theory]
     [InlineData(IntegrationStrategyKind.BayerDrizzle)]
     [InlineData(IntegrationStrategyKind.TilePipelinedDrizzle)]
-    public void ADrizzleStatedForFramesInOnePlaceRunsOnTheNominalHostPath(IntegrationStrategyKind kind)
+    public void ADrizzleStatedForFramesThatWereHardlyMovedRunsOnTheNominalHostPath(IntegrationStrategyKind kind)
     {
-        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB) with { InOnePlace = 1f };
+        var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB) with { ThinlyCovered = 1f };
 
         IntegrationStrategySelector.PickForHost(probe, nominalHost: true, frames: probe.FrameCount, preferred: kind).Chosen.Kind.ShouldBe(kind);
     }
@@ -182,14 +190,14 @@ public class IntegrationStrategySelectorTests
     [Fact]
     public void RGGB_BelowDefaultMinFrames_AutoPicksDrizzleWhenMinFramesLowered()
     {
-        // 50 frames, RGGB sensor. Default DrizzleStrategy uses
-        // AutoSelectMinFrameCount = 60, so the stock pool gates drizzle
+        // 4 frames, RGGB sensor. Default DrizzleStrategy uses
+        // AutoSelectMinFrameCount = 5, so the stock pool gates drizzle
         // out. When the pipeline constructs a custom pool with
-        // minFrameCount=50 (as it would under --drizzle-min-frames 50),
+        // minFrameCount=4 (as it would under --drizzle-min-frames 4),
         // drizzle becomes auto-pickable. This proves the override
         // threads through to the auto-pick path, not just the pre-gate.
         var probe = new IntegrationProbe(
-            FrameCount: 50,
+            FrameCount: 4,
             FrameWidth: 3008, FrameHeight: 3008, ChannelCount: 3,
             CanvasWidth: 3024, CanvasHeight: 3015,
             AvailableRamBytes: 16L * 1024 * 1024 * 1024,
@@ -198,29 +206,29 @@ public class IntegrationStrategySelectorTests
             SensorType: SensorType.RGGB,
             StagingDiskKind: DiskKind.Ssd);
 
-        // Default pool: drizzle gated by 60-frame minimum.
+        // Default pool: drizzle gated by its 5-frame minimum.
         var defaultPick = IntegrationStrategySelector.Pick(probe);
         var defaultDrizzle = defaultPick.Considered.Single(c => c.Strategy.Kind == IntegrationStrategyKind.BayerDrizzle);
         defaultDrizzle.Fit.CanRun.ShouldBeFalse(
-            "default pool with minFrameCount=60 should gate out drizzle at N=50");
+            "default pool with minFrameCount=5 should gate out drizzle at N=4");
         defaultDrizzle.Fit.Rationale.ShouldContain("matched frames");
 
-        // Custom pool: drizzle constructed with minFrameCount=50, matching
-        // what the pipeline would build when --drizzle-min-frames 50 is
-        // set. Both drizzle variants now accept N=50; selector picks one
-        // of them under Balanced policy.
+        // Custom pool: drizzle constructed with minFrameCount=4, matching
+        // what the pipeline would build when --drizzle-min-frames 4 is
+        // set. Both drizzle variants now accept N=4, and the selector picks
+        // one of them.
         var customPool = IntegrationStrategySelector.DefaultStrategies()
             .Select(s => s.Kind switch
             {
-                IntegrationStrategyKind.BayerDrizzle => (IIntegrationStrategy)new DrizzleStrategy(minFrameCount: 50),
-                IntegrationStrategyKind.TilePipelinedDrizzle => new TilePipelinedDrizzleStrategy(minFrameCount: 50),
+                IntegrationStrategyKind.BayerDrizzle => (IIntegrationStrategy)new DrizzleStrategy(minFrameCount: 4),
+                IntegrationStrategyKind.TilePipelinedDrizzle => new TilePipelinedDrizzleStrategy(minFrameCount: 4),
                 _ => s,
             })
             .ToArray();
         var customPick = IntegrationStrategySelector.Pick(probe, pool: customPool);
         var customDrizzle = customPick.Considered.Single(c => c.Strategy.Kind == IntegrationStrategyKind.BayerDrizzle);
         customDrizzle.Fit.CanRun.ShouldBeTrue(
-            $"custom pool with minFrameCount=50 should accept N=50 (rationale: {customDrizzle.Fit.Rationale})");
+            $"custom pool with minFrameCount=4 should accept N=4 (rationale: {customDrizzle.Fit.Rationale})");
         customPick.Chosen.Kind.ShouldBeOneOf(
             IntegrationStrategyKind.BayerDrizzle,
             IntegrationStrategyKind.TilePipelinedDrizzle);

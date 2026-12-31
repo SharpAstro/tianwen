@@ -214,7 +214,7 @@ internal static class DrizzleKernel
     /// The deposit pass of a REJECTING drizzle: every sample is tested, per cell it lands in, against
     /// that cell's statistics from <paramref name="moments"/> with the sample's OWN contribution taken
     /// out, and deposited into <paramref name="flux"/> / <paramref name="weight"/> only if it passes.
-    /// See <see cref="DrizzleClip"/> for why the test leaves the sample out.
+    /// See <see cref="DrizzleClip"/> for why the test leaves the sample out, and where it leaves out all of its frame: <paramref name="others"/> is then what the rest gave.
     /// </summary>
     /// <returns>How many (sample, cell) deposits were rejected, and how many were judged in all.</returns>
     public static (long Rejected, long Total) IterateAndDepositClipped(
@@ -234,9 +234,10 @@ internal static class DrizzleKernel
         BitMatrix badPixelMask,
         bool hasBadPixelMask,
         DrizzleScatter? scatter = null,
-        ChannelShifts shifts = default)
+        ChannelShifts shifts = default,
+        DrizzleMoments? others = null)
         => Deposit(new Part<AlreadyLevel, AffineMap>(raw, default, new AffineMap(transform), ChannelDeltas.For(shifts, transform), pattern, halfP, sourceRect, badPixelMask, hasBadPixelMask,
-            xStart, xEnd, yStart, yStart, yEnd), moments, clip, flux, weight, scatter);
+            xStart, xEnd, yStart, yStart, yEnd), moments, clip, flux, weight, scatter, others);
 
     /// <summary>
     /// A part of a frame on its way to the canvas: the photosites of <paramref name="Source"/>, on the level that <paramref name="Level"/> puts them on, where <paramref name="Map"/> and
@@ -273,14 +274,18 @@ internal static class DrizzleKernel
 
     /// <summary>The same for the clipped deposit, with how many contributions it left out and how many there were.</summary>
     internal static (long Rejected, long Total) Deposit<TLevel, TMap>(
-        in Part<TLevel, TMap> part, DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, DrizzleScatter? scatter)
+        in Part<TLevel, TMap> part, DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, DrizzleScatter? scatter, DrizzleMoments? others = null)
         where TLevel : struct, IDropLevel
         where TMap : struct, ISourceToCanvas
     {
+        if (clip.WithNeighbours == (others is null))
+        {
+            throw new ArgumentException("A cell that is judged with its neighbours is judged by what the other frames gave them, and any other by all sums.", nameof(others));
+        }
         Span<long> counts = [0, 0];
         for (var c = 0; c < flux.Length; c++)
         {
-            Iterate(part, c, new ClippedSink(moments, clip, flux, weight, counts, scatter, c));
+            Iterate(part, c, new ClippedSink(moments, clip, others, flux, weight, counts, scatter, c));
         }
         return (counts[0], counts[1]);
     }
@@ -336,15 +341,15 @@ internal static class DrizzleKernel
     public static (long Rejected, long Total) IterateAndDepositClippedParallel(
         Image raw, Matrix3x2 transform, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
-        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
+        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default, DrizzleMoments? others = null)
         => IterateAndDepositClippedParallel(raw, default(AlreadyLevel), LightPatches.InOnePiece(raw.Width, raw.Height, transform), pattern, halfP, moments, clip, flux, weight, canvasW, canvasH,
-            badPixelMask, hasBadPixelMask, scatter, shifts);
+            badPixelMask, hasBadPixelMask, scatter, shifts, others);
 
     /// <summary>The same of a frame that lies on the canvas in one piece or bent, and whose photosites come onto the stack's <paramref name="level"/> as they are deposited.</summary>
     public static (long Rejected, long Total) IterateAndDepositClippedParallel<TLevel>(
         Image raw, TLevel level, LightPatches patches, int[,] pattern, float halfP,
         DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, int canvasW, int canvasH,
-        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default)
+        BitMatrix badPixelMask, bool hasBadPixelMask, DrizzleScatter? scatter = null, ChannelShifts shifts = default, DrizzleMoments? others = null)
         where TLevel : struct, IDropLevel
     {
         long rejected = 0, total = 0;
@@ -352,7 +357,7 @@ internal static class DrizzleKernel
         {
             // Per part: a counter shared between workers would be a race, not a count.
             var (left, judged) = Deposit(new Part<TLevel, AffineMap>(raw, level, map, deltas, pattern, halfP, source, badPixelMask, hasBadPixelMask, 0, canvasW, 0, y0, y1),
-                moments, clip, flux, weight, scatter);
+                moments, clip, flux, weight, scatter, others);
             Interlocked.Add(ref rejected, left);
             Interlocked.Add(ref total, judged);
         });

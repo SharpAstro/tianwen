@@ -50,8 +50,8 @@ public enum IntegrationStrategyKind
     /// at <c>OutputScale=10</c> (same grid as reference) with
     /// <c>Pixfrac=1.0</c> -- exercises the code path without resolution
     /// recovery; classical 2x sub-Bayer drizzle is Phase 2. Auto-picked
-    /// only at scale (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> frames
-    /// or more on an RGGB sensor); <c>--strategy BayerDrizzle</c> forces it. See
+    /// for an RGGB sensor from <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> frames
+    /// on that were moved from one to the next; <c>--strategy BayerDrizzle</c> forces it. See
     /// <see cref="DrizzleOptions"/>.</summary>
     BayerDrizzle,
 

@@ -206,9 +206,8 @@ internal sealed partial class DatasetSubCommand(IConsoleHost consoleHost, IPlate
         var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
         {
             Description = $"Fewest registered subs a colour session with a matched dark is Bayer-drizzled from (default {DrizzleStrategy.AutoSelectMinFrameCount}, " +
-                          "the stacker's); under it the session is demosaiced and warped, so its tiles hold interpolated values. " +
-                          "Lower it where the sessions dither: no hole in red or blue was found from 13 subs up (#1996). A drizzled " +
-                          "half-master needs as many subs, and 20 at least.",
+                          "the stacker's); under it the session is demosaiced and warped, so its tiles hold interpolated values, and so " +
+                          "is one whose subs were hardly moved from one to the next. A drizzled half-master needs as many subs, and 20 at least.",
             DefaultValueFactory = _ => DrizzleStrategy.AutoSelectMinFrameCount,
         };
         var debayerOpt = new Option<DebayerAlgorithm>("--debayer")

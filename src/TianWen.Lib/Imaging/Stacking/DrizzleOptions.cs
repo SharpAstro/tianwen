@@ -24,14 +24,13 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// {10, 15, 20}" without float epsilon games. Phase 1 throws
 /// <see cref="System.NotSupportedException"/> for any value != 10.</param>
 /// <param name="MinFrameCount">Minimum matched-frame count before the
-/// strategy is allowed to run. Drizzle's per-cell coverage relies on many
-/// sub-pixel-dithered drops to fill the output grid; at low N the master
-/// ends up with sparse zero-weight cells (NaN holes) in R and B (each only
-/// 25% of input pixels under RGGB). The production default is
-/// <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> (60), the
-/// conservative floor, so a null <see cref="StackingOptions.DrizzleOptions"/>
-/// and a default-constructed one gate alike; tests override to 4 to exercise
-/// the code path on small synthetic fixtures.</param>
+/// strategy is allowed to run. The production default is
+/// <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> (5), under which
+/// nothing finds an outlier, so a null <see cref="StackingOptions.DrizzleOptions"/>
+/// and a default-constructed one gate alike. Whether the frames feed every
+/// cell of R and B (each only 25% of input pixels under RGGB) is asked of
+/// where they lie, not of how many they are (<see cref="DrizzleStrategy.ThinReason"/>).
+/// Tests override to 4 to exercise the code path on small synthetic fixtures.</param>
 public sealed record DrizzleOptions(
     float Pixfrac = 1.0f,
     int OutputScale = 10,

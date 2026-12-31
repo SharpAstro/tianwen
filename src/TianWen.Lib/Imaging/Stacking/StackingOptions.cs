@@ -43,7 +43,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="DrizzleOptions">Knobs for <see cref="DrizzleStrategy"/> when
 /// <paramref name="ForcedStrategy"/> is <see cref="IntegrationStrategyKind.BayerDrizzle"/>.
 /// Null falls back to <see cref="Stacking.DrizzleOptions"/> defaults
-/// (Pixfrac=1.0, OutputScale=10, MinFrameCount=60). Ignored unless drizzle
+/// (Pixfrac=1.0, OutputScale=10, MinFrameCount=5). Ignored unless drizzle
 /// is the chosen strategy.</param>
 /// <param name="SplitByPierSide">When true, sub-partition each light group
 /// by the per-frame FITS <c>PIERSIDE</c> header so pre-meridian-flip and

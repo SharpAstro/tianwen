@@ -785,7 +785,7 @@ public sealed partial class StackingPipeline(
         // construction since grouping keys on SensorType, but the group
         // key is the source of truth for the whole group's invariants.
         // Drizzle strategies key CanRun off this in their Evaluate.
-        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, float? inOnePlace) => IntegrationProbe.Snapshot(
+        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, float? thinlyCovered) => IntegrationProbe.Snapshot(
             frameCount: frames,
             frameWidth: frameWidth,
             frameHeight: frameHeight,
@@ -797,13 +797,13 @@ public sealed partial class StackingPipeline(
             stagingDiskKind: DiskKind.Ssd,
             interpolation: options.WarpInterpolation,
             debayer: options.StackDebayerAlg,
-            inOnePlace: inOnePlace);
+            thinlyCovered: thinlyCovered);
 
         // Whether the pick will be a drizzle, as far as it can be told before a light is registered: with every light of the group, a canvas of one frame's size, and
-        // frames that lie apart until they are seen not to.
+        // frames that were moved until they are seen not to have been.
         bool ADrizzleIsLikely()
         {
-            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, inOnePlace: null);
+            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, thinlyCovered: null);
             return IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var likely, out _, pool: StrategyPool(options, drizzleMinFrames))
                 && DrizzleStrategy.Is(likely.Chosen.Kind);
         }
@@ -1701,7 +1701,7 @@ public sealed partial class StackingPipeline(
                         + "--drizzle-min-frames lowers the minimum" : null;
             if (tooFew is { } drizzleReason)
             {
-                logger.LogWarning("  [skip] {Reason}; drizzle coverage would be too sparse", drizzleReason);
+                logger.LogWarning("  [skip] {Reason}", drizzleReason);
                 try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
                 return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,
                     PreviewPngPath: null, Elapsed: groupSw.Elapsed,
@@ -1945,8 +1945,7 @@ public sealed partial class StackingPipeline(
             }
 
             // Snapshot host + pick strategy.
-            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight,
-                BadPixelAccumulator.InOnePlace(bent is null ? transforms : layerTransforms, referenceRaw.Width, referenceRaw.Height));
+            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, ThinlyCoveredBy(bent is null ? transforms : layerTransforms));
             IEnumerable<IIntegrationStrategy>? pool = StrategyPool(options, drizzleMinFrames);
             // A masked layer needs a strategy that (a) consumes the producers above and (b) normalises
             // per frame. Two kinds still fail (a); BayerDrizzle no longer fails (b) (see below) but
@@ -2013,6 +2012,10 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, lights.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
+            if (selection.Chosen.Kind == preferredStrategy && DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.ThinReason(selection.Chosen.Kind, probe) is { } thin)
+            {
+                logger.LogWarning("  [drizzle] asked for, so it runs, but {Reason}: where that photosite is a defect the picture has a hole", thin);
+            }
             if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
                 RefuseTilePipelinedWhereItCannotStack(key.CalibrationKey.SensorType);
@@ -2245,8 +2248,12 @@ public sealed partial class StackingPipeline(
             return (masterPath, postResult, blanked, intResult, canvasShift, reachedRect, strategyKind);
         }
 
-        float InOnePlaceOf(IReadOnlyList<LightPatches> places)
-            => BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height);
+        // How much of a drizzle of lights that land so would hang on one photosite; null for a camera without a colour mosaic, which is never drizzled.
+        float? ThinlyCoveredBy(IReadOnlyList<Matrix3x2> places) => calKey.SensorType == SensorType.RGGB
+            ? DrizzleCoverage.ThinShare(places, referenceRaw.Width, referenceRaw.Height, (options.DrizzleOptions ?? new DrizzleOptions()).Pixfrac)
+            : null;
+
+        float? ThinlyCovered(IReadOnlyList<LightPatches> places) => ThinlyCoveredBy([.. places.Select(static place => place.Whole)]);
 
         // Whether a person said what combines a mosaic's lights, and it is something that can.
         bool StatesAMosaicStrategy() => options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated);
@@ -2262,7 +2269,7 @@ public sealed partial class StackingPipeline(
             var (drizzled, whyNot) = (0, "");
             foreach (var (number, _, lights, places, window) in panels)
             {
-                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, InOnePlaceOf(places));
+                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, ThinlyCovered(places));
                 if (!IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var pick, out _, pool: pool))
                 {
                     return false;
@@ -2302,9 +2309,9 @@ public sealed partial class StackingPipeline(
         {
             var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
             var isDrizzled = DrizzleAllPanels(plan, panels);
-            // A drizzle that was asked for is not refused for lights that lie in one place, and one that the stack chose is.
+            // A drizzle that was asked for is not refused for lights that were hardly moved, and one that the stack chose is.
             var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3,
-                isDrizzled && !StatesAMosaicStrategy() ? part => InOnePlaceOf(part.Places) : null);
+                isDrizzled && !StatesAMosaicStrategy() ? part => ThinlyCovered(part.Places) > DrizzleStrategy.MostThinlyCovered : null);
 
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
             foreach (var part in parts)

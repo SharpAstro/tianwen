@@ -80,9 +80,9 @@ public enum DiskKind
 /// Filters the strategy set down to live-capable implementations.</param>
 /// <param name="Debayer">The demosaic a colour mosaic is stacked with. Not every strategy can do every one
 /// (<see cref="TilePipelinedStrategy.RefusalFor"/>).</param>
-/// <param name="InOnePlace">The greatest share of the frames that show the sky in one place
-/// (<see cref="Calibration.BadPixelAccumulator.InOnePlace"/>), null where nobody asked. A mosaic is drizzled only from frames
-/// that lie apart (<see cref="DrizzleStrategy.UnmovedReason"/>).</param>
+/// <param name="ThinlyCovered">The share of a drizzle's cells that would hang on one photosite
+/// (<see cref="DrizzleCoverage.ThinShare"/>), null where nobody asked. A mosaic is drizzled only from frames
+/// that lie apart enough (<see cref="DrizzleStrategy.ThinReason"/>).</param>
 public sealed record IntegrationProbe(
     int FrameCount,
     int FrameWidth,
@@ -111,7 +111,7 @@ public sealed record IntegrationProbe(
     long FreeRamBytes = 0,
     WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped,
     DebayerAlgorithm Debayer = DebayerAlgorithm.AHD,
-    float? InOnePlace = null)
+    float? ThinlyCovered = null)
 {
     /// <summary>Bytes one frame occupies as float32 in RAM.</summary>
     public long FrameBytes => (long)FrameWidth * FrameHeight * ChannelCount * sizeof(float);
@@ -169,7 +169,7 @@ public sealed record IntegrationProbe(
         bool liveStacking = false,
         WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped,
         DebayerAlgorithm debayer = DebayerAlgorithm.AHD,
-        float? inOnePlace = null)
+        float? thinlyCovered = null)
     {
         var budget = MemoryBudget.Current;
         var physicalRam = budget.TotalBytes;
@@ -195,7 +195,7 @@ public sealed record IntegrationProbe(
             SensorType: sensorType,
             Interpolation: interpolation,
             Debayer: debayer,
-            InOnePlace: inOnePlace);
+            ThinlyCovered: thinlyCovered);
     }
 }
 

@@ -31,10 +31,13 @@ namespace TianWen.Lib.Tests
             return frames;
         }
 
+        /// <summary>More subs than any drawn session has, for the build that drizzles from so many on: whoever tests what is done to demosaiced and warped subs says so.</summary>
+        public const int DrizzlesNothing = 10_000;
+
         /// <summary>Writes the synthetic lights + darks under <paramref name="rootDir"/>, builds a
         /// dark-master Calibrator, and registers the session (scratch under <paramref name="rootDir"/>).</summary>
         public static async Task<SessionRegistrar.RegisteredSession> RegisterAsync(
-            string rootDir, CancellationToken ct, int minSubs = 4, string relativeDir = "synth/rggb")
+            string rootDir, CancellationToken ct, int minSubs = 4, string relativeDir = "synth/rggb", int drizzleMinFrames = DrizzleStrategy.AutoSelectMinFrameCount)
         {
             var lightsDir = Path.Combine(rootDir, "LIGHT");
             var darksDir = Path.Combine(rootDir, "DARK");
@@ -46,7 +49,7 @@ namespace TianWen.Lib.Tests
             var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(ReadFrames(darksDir, "dark_*.fits"), ct));
             var session = new ImagingSession(lightsDir, relativeDir, "SynthBayer", "SynthRgb", "", [.. ReadFrames(lightsDir, "light_*.fits")]);
             var registered = await SessionRegistrar.RegisterAsync(
-                session, calibrator, Path.Combine(rootDir, "scratch"), minSubs: minSubs, cancellationToken: ct);
+                session, calibrator, Path.Combine(rootDir, "scratch"), minSubs: minSubs, drizzleMinFrames: drizzleMinFrames, cancellationToken: ct);
             registered.ShouldNotBeNull();
             return registered;
         }

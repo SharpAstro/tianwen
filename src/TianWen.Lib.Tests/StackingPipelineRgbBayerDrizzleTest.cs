@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,20 +17,20 @@ namespace TianWen.Lib.Tests;
 /// End-to-end coverage for <see cref="DrizzleStrategy"/> (Bayer drizzle,
 /// Phase 1: scale=10, pixfrac=1.0). Shares the 4-light + 2-dark RGGB
 /// fixture with <see cref="StackingPipelineRgbBayerSyntheticTest"/>; the
-/// only difference is forcing <see cref="IntegrationStrategyKind.BayerDrizzle"/>
-/// and dropping <see cref="DrizzleOptions.MinFrameCount"/> to 4 so the
-/// synthetic fixture can actually exercise the strategy.
+/// only difference is <see cref="IntegrationStrategyKind.BayerDrizzle"/>.
 ///
-/// <para>Two cases:</para>
+/// <para>Three cases:</para>
 /// <list type="bullet">
 ///   <item><c>Stack_4Frames_RGGB_Drizzle_ProducesThreeChannelMaster</c> --
 ///     happy path. Verifies 3-channel output + non-zero per-channel
 ///     medians + coverage-map round-trip + drizzle's per-cell coverage
 ///     reporting.</item>
-///   <item><c>Stack_4Frames_DrizzleGate_SkipsWithClearReason</c> -- same
-///     fixture but leaves <see cref="DrizzleOptions.MinFrameCount"/> at
-///     its 60 default. Verifies the gate fires with a clear reason
-///     rather than silently producing a NaN-riddled master.</item>
+///   <item><c>AFewLightsAreDrizzledWhereTheyWereMoved</c> -- nobody asks
+///     for it, and the lights lie apart or on each other.</item>
+///   <item><c>Stack_4Frames_DrizzleGate_SkipsWithClearReason</c> -- four
+///     lights, one under <see cref="DrizzleOptions.MinFrameCount"/>'s
+///     default. Verifies the gate fires with a clear reason
+///     rather than silently making another picture than was asked for.</item>
 /// </list>
 /// </summary>
 public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
@@ -45,10 +46,9 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
         RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir);
         RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
 
-        // Production default MinFrameCount=60 would gate out an 8-frame
-        // synthetic test entirely; drop to 6 to allow up to 2 quad-fit
-        // failures (sub-pixel dither + Bayer interpolation noise drops
-        // ~1-2 of every 8 frames on RGGB, same as real-world sessions).
+        // 6 of the 8 frames, which allows for up to 2 quad-fit failures
+        // (sub-pixel dither + Bayer interpolation noise drops ~1-2 of
+        // every 8 frames on RGGB, same as real-world sessions).
         // Pixfrac stays at the production default (1.0) so we exercise
         // the forward-bilinear drizzle path the real workload would also
         // hit.
@@ -317,6 +317,33 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
 
     }
 
+    /// <summary>
+    /// Eight lights of a colour camera are drizzled without being asked for where they were moved from one to the next. Where they lie on each other each cell of red and blue would come from one photosite, so
+    /// they are demosaiced; whoever asks for the drizzle all the same gets it, and is told what it lacks.
+    /// </summary>
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(false, IntegrationStrategyKind.BayerDrizzle, true)]
+    public async Task AFewLightsAreDrizzledWhereTheyWereMoved(bool moved, IntegrationStrategyKind? asked, bool drizzled)
+    {
+        using var workspace = new TempStackingWorkspace();
+        RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, RgbBayerSyntheticFixture.LightCount, int.MaxValue, moved ? null : static _ => (0, 0));
+        var logger = new RecordingLogger(new XunitLogger(output));
+        var options = new StackingOptions(workspace.RootDir, workspace.OutputDir, ForcedStrategy: asked, RenderOutputs: MasterRenderOutputs.None);
+
+        var results = new List<GroupResult>();
+        await foreach (var r in new StackingPipeline(options, logger, catalogDb: null).RunAsync(TestContext.Current.CancellationToken))
+        {
+            results.Add(r);
+        }
+
+        var result = results.ShouldHaveSingleItem();
+        result.SkipReason.ShouldBeEmpty();
+        DrizzleStrategy.Is(result.Strategy.ShouldNotBeNull()).ShouldBe(drizzled);
+        logger.Messages.Any(static line => line.Contains("[drizzle] asked for, so it runs, but BayerDrizzle needs frames that were moved from one to the next")).ShouldBe(asked is not null);
+    }
+
     [Fact]
     public async Task Stack_4Frames_DrizzleGate_SkipsWithClearReason()
     {
@@ -325,12 +352,12 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
         var darksDir = Path.Combine(workspace.RootDir, "DARK");
         Directory.CreateDirectory(darksDir);
 
-        RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir);
+        RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, count: 4);
         RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
 
-        // No DrizzleOptions override -> defaults apply -> MinFrameCount=60.
-        // The 4-frame fixture trips the gate; the pipeline must skip the
-        // group with a clear reason rather than producing a NaN master.
+        // No DrizzleOptions override -> defaults apply -> MinFrameCount=5.
+        // The 4 frames trip the gate; the pipeline must skip the group
+        // with a clear reason rather than making another picture.
         var options = new StackingOptions(
             DataRoot: workspace.RootDir,
             OutputDir: workspace.OutputDir,
@@ -346,7 +373,7 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
 
         results.Count.ShouldBe(1);
         var result = results[0];
-        result.SkipReason.ShouldContain("BayerDrizzle requires >= 60 matched frames");
+        result.SkipReason.ShouldContain($"BayerDrizzle requires >= {DrizzleStrategy.AutoSelectMinFrameCount} matched frames");
         result.MasterFitsPath.ShouldBeNull("no master should be written when the drizzle gate fires");
         result.Result.ShouldBeNull();
     }

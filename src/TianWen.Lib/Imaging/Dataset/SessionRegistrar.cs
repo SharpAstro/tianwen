@@ -47,19 +47,9 @@ namespace TianWen.Lib.Imaging.Dataset;
 public static class SessionRegistrar
 {
     /// <summary>
-    /// Fewest registered subs a <b>drizzled</b> session needs before it is split into a half-master
-    /// pair. Each half has to be a usable integration in its own right, and drizzle's binding
-    /// constraint is per-Bayer-position R/B coverage
-    /// (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>), which applies to each half separately
-    /// rather than to the session; so the session needs twice it. Below this a half has coverage
-    /// HOLES in red and blue, which no amount of noise-level diversity would be worth.
-    /// </summary>
-    public const int MinSubsForHalfMastersDrizzled = 2 * DrizzleStrategy.AutoSelectMinFrameCount;
-
-    /// <summary>
-    /// Fewest frames a <b>rejection-integrated</b> (demosaic + sigma-clip) half needs. Two independent
-    /// reasons put it here, and neither is the coverage argument above, which does not apply when
-    /// nothing is being deposited per Bayer position:
+    /// Fewest frames a half needs, drizzled or demosaiced. Two independent reasons put it here. (Whether a drizzled
+    /// half's cells of red and blue are all fed is a third question, asked of where its frames lie and not
+    /// of how many they are: <see cref="DrizzleCoverage"/>.)
     /// <list type="number">
     /// <item><b>It must get a real rejector.</b> <c>StackingPipeline.BuildRejector</c> returns
     /// <see langword="null"/> below 5 frames (no rejection at all, which is the very defect that
@@ -77,10 +67,8 @@ public static class SessionRegistrar
     public const int MinSubsForHalfMastersRejected = 2 * MinFramesPerRejectedHalfMaster;
 
     /// <summary>
-    /// The half-master floor for a session, which depends on HOW its master is integrated: one number
-    /// is wrong for both cases. Measured over the 50 sessions of the current dataset (registered sub
-    /// counts, median 126, range 15 to 314): the drizzle floor admits 26 of them and the rejected
-    /// floor 48.
+    /// The half-master floor for a session: twice what a half needs. A drizzled session's is another only
+    /// where a build was told to drizzle from more subs than that.
     ///
     /// <para>Note what the floor does NOT change: the pair's noise RATIO. Each half integrates half
     /// of its own session, so halfA against halfB is sqrt(2) at every floor. Lowering it does not
@@ -98,8 +86,8 @@ public static class SessionRegistrar
     /// the second is not part of the stacker's own gate:
     /// <list type="number">
     /// <item><see cref="DrizzleStrategy.Evaluate"/> must report <c>CanRun</c>: RGGB sensor,
-    /// enough matched frames for the per-Bayer-position coverage to fill R/B, frames that lie apart
-    /// (at most <see cref="DrizzleStrategy.MostInOnePlace"/> of them showing the sky in one place), and
+    /// enough matched frames for a clip, frames that were moved enough to feed every cell of R and B from
+    /// several photosites (<see cref="DrizzleStrategy.ThinReason"/>), and
     /// the flux + weight planes inside the RAM budget. Its <c>Rationale</c> is logged when it refuses, so a
     /// session that silently fell back can be explained after the fact.</item>
     /// <item><b>A matched dark master must exist.</b> The bad-pixel mask
@@ -148,25 +136,26 @@ public static class SessionRegistrar
     /// about half a turn from it. Empty second group when the session never flipped, which is the
     /// ordinary case and the one that must cost nothing.
     ///
-    /// <para>The angle comes from each sub's own source-to-canvas transform, so it measures what the
+    /// <para>The angle comes from each sub's own transform, so it measures what the
     /// registration actually found rather than trusting a PIERSIDE card (absent from 21 of the 91
     /// sessions in the 2026-09-17 bake). The threshold is a quarter turn, which is not a tuning knob:
     /// a flip is 180 degrees and ordinary field rotation over a night is a fraction of a degree, so
     /// anything in between is a session whose frames do not belong on one canvas at all.</para>
     /// </summary>
+    /// <param name="transforms">Where each sub lies on the reference, or on the canvas.</param>
     internal static (ImmutableArray<int> First, ImmutableArray<int> Second) SplitByFieldRotation(
-        ImmutableArray<RegisteredSub> subs)
+        IReadOnlyList<Matrix3x2> transforms)
     {
-        if (subs.Length < 2)
+        if (transforms.Count < 2)
         {
             return ([], []);
         }
         var first = ImmutableArray.CreateBuilder<int>();
         var second = ImmutableArray.CreateBuilder<int>();
-        var anchor = RotationDegrees(subs[0].TransformToCanvas);
-        for (var i = 0; i < subs.Length; i++)
+        var anchor = RotationDegrees(transforms[0]);
+        for (var i = 0; i < transforms.Count; i++)
         {
-            var delta = MathF.Abs(NormaliseDegrees(RotationDegrees(subs[i].TransformToCanvas) - anchor));
+            var delta = MathF.Abs(NormaliseDegrees(RotationDegrees(transforms[i]) - anchor));
             (delta <= FlipDegrees / 2f ? first : second).Add(i);
         }
         return (first.ToImmutable(), second.ToImmutable());
@@ -472,9 +461,7 @@ public static class SessionRegistrar
     /// into a half-master pair; below it <see cref="RegisteredSession.HalfMasterA"/> and
     /// <see cref="RegisteredSession.HalfMasterB"/> stay null. <see langword="null"/> (the default)
     /// picks per master strategy via <see cref="MinSubsForHalfMasters(bool, int)"/>, which is the correct
-    /// behaviour: the drizzled floor answers a coverage constraint and the rejected floor answers a
-    /// rejection one, so a single number is wrong for one of them. Pass a value only to override
-    /// deliberately.</param>
+    /// behaviour. Pass a value only to override deliberately.</param>
     /// <param name="debayerAlgorithm">Debayer used for both measurement and warping.</param>
     /// <param name="warpInterpolation">The resampling kernel that places each sub on the canvas, the
     /// same choice <c>StackingOptions.WarpInterpolation</c> gives the stacker, so a retained master and
@@ -884,6 +871,15 @@ public static class SessionRegistrar
         // source instead (see WarpedSubSource). Not writing it takes such a session's disk cost from
         // subs x canvas bytes to nothing, and that is not a marginal saving: the 861-sub ASI294MC eta
         // Car session needs ~120 GB of scratch and died mid-warp on a full disk in the 2026-09-17 bake.
+        //
+        // The master is one of up to nine that the session is due, and all of them are drizzled or none: the pair of
+        // halves trains a model for the master, and a side of a meridian flip is tiled beside it. So the one
+        // whose subs were moved least decides (DrizzleCoverage). A night that nobody dithered can feed every cell only because the flip moved it,
+        // and neither side of it then can.
+        var all = Enumerable.Range(0, matched.Count).ToImmutableArray();
+        var (sideOne, sideTwo) = SplitByFieldRotation(transforms);
+        var sidesDue = sideOne.Length >= minSubs && sideTwo.Length >= minSubs;
+        var dueDrizzled = MastersDue(minSubsForHalfMasters ?? MinSubsForHalfMasters(drizzled: true, drizzleMinFrames));
         var probe = IntegrationProbe.Snapshot(
             frameCount: matched.Count,
             frameWidth: refW,
@@ -893,7 +889,9 @@ public static class SessionRegistrar
             canvasHeight: canvasH,
             stagingDir: sessionScratch,
             sensorType: sensorType,
-            inOnePlace: BadPixelAccumulator.InOnePlace(transforms, refW, refH));
+            thinlyCovered: sensorType == SensorType.RGGB
+                ? dueDrizzled.Max(master => DrizzleCoverage.ThinShare([.. master.Pick.Select(i => transforms[i])], refW, refH, new DrizzleOptions().Pixfrac))
+                : null);
         var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
         // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
         // rather than discovered at the frame that fills the disk: the 861-sub session above
@@ -1016,12 +1014,8 @@ public static class SessionRegistrar
                 skyReference.Red.PerChannelMedian[0], skyReference.Green.PerChannelMedian[0], skyReference.Blue.PerChannelMedian[0]);
         }
 
-        var all = Enumerable.Range(0, subsList.Length).ToImmutableArray();
-        // Per strategy unless the caller insists: the drizzled floor answers R/B coverage and the
-        // rejected one answers rejection strength, so one number would be wrong for one of them.
+        // Per strategy unless the caller insists.
         var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle, drizzleMinFrames);
-        var (sideOne, sideTwo) = SplitByFieldRotation(subsList);
-        var sidesDue = sideOne.Length >= minSubs && sideTwo.Length >= minSubs;
         var integrateStart = StageTimings.Start();
 
         // A drizzled session builds every integration it needs (the master, its halves, each pier side
@@ -1034,27 +1028,7 @@ public static class SessionRegistrar
         Dictionary<string, (ImmutableArray<int> Pick, IntegrationResult Result)>? fused = null;
         if (useDrizzle)
         {
-            var plan = new List<(string Name, ImmutableArray<int> Pick)> { ("_integrate", all) };
-            if (subsList.Length >= halfMasterFloor)
-            {
-                plan.Add(("_half_a", [.. all.Where(i => i % 2 == 0)]));
-                plan.Add(("_half_b", [.. all.Where(i => i % 2 == 1)]));
-            }
-
-            if (sidesDue)
-            {
-                foreach (var (label, pick) in new[] { (FlipSideFirst, sideOne), (FlipSideSecond, sideTwo) })
-                {
-                    plan.Add(($"_flip_{label}", pick));
-                    if (pick.Length >= halfMasterFloor)
-                    {
-                        plan.Add(($"_flip_{label}_half_a", [.. pick.Where((_, k) => k % 2 == 0)]));
-                        plan.Add(($"_flip_{label}_half_b", [.. pick.Where((_, k) => k % 2 == 1)]));
-                    }
-                }
-            }
-
-            fused = await FusedDrizzleAsync(plan);
+            fused = await FusedDrizzleAsync(dueDrizzled);
         }
 
         var integration = await IntegrateSubsetAsync(all, "_integrate");
@@ -1110,13 +1084,10 @@ public static class SessionRegistrar
         }
         else
         {
-            // Names the floor that applied AND why, because the two floors differ by 3x and a reader
-            // of the log cannot otherwise tell a coverage refusal from a rejection one.
             logger?.LogInformation(
-                "  [{Session}] no half-master pair: {Frames} subs is under the {Min} a {Kind} half needs ({Reason})",
+                "  [{Session}] no half-master pair: {Frames} subs is under the {Min} a {Kind} pair needs",
                 session.Id, subsList.Length, halfMasterFloor,
-                useDrizzle ? nameof(IntegrationStrategyKind.BayerDrizzle) : nameof(IntegrationStrategyKind.Float16Staged),
-                useDrizzle ? "per-Bayer-position R/B coverage" : "enough frames for a real rejector");
+                useDrizzle ? nameof(IntegrationStrategyKind.BayerDrizzle) : nameof(IntegrationStrategyKind.Float16Staged));
         }
 
         // 7c. Pier-side masters, when the session crossed the meridian. The flip is read off the
@@ -1201,6 +1172,31 @@ public static class SessionRegistrar
             Dropped = dropped.ToImmutable(),
         };
 
+        // The masters the session is due, each by its scratch folder's name and its subs: its own, a pair of halves from so many subs on, and the same of each side of a meridian flip.
+        List<(string Name, ImmutableArray<int> Pick)> MastersDue(int halfMasterFloor)
+        {
+            var due = new List<(string Name, ImmutableArray<int> Pick)> { ("_integrate", all) };
+            if (all.Length >= halfMasterFloor)
+            {
+                due.Add(("_half_a", [.. all.Where(i => i % 2 == 0)]));
+                due.Add(("_half_b", [.. all.Where(i => i % 2 == 1)]));
+            }
+
+            if (sidesDue)
+            {
+                foreach (var (label, pick) in new[] { (FlipSideFirst, sideOne), (FlipSideSecond, sideTwo) })
+                {
+                    due.Add(($"_flip_{label}", pick));
+                    if (pick.Length >= halfMasterFloor)
+                    {
+                        due.Add(($"_flip_{label}_half_a", [.. pick.Where((_, k) => k % 2 == 0)]));
+                        due.Add(($"_flip_{label}_half_b", [.. pick.Where((_, k) => k % 2 == 1)]));
+                    }
+                }
+            }
+            return due;
+        }
+
         async Task<IntegrationResult> IntegrateSubsetAsync(ImmutableArray<int> pick, string scratchName, PixelRect? subsetStatsRect = null)
         {
             if (fused is not null && fused.Remove(scratchName, out var done))
@@ -1243,16 +1239,15 @@ public static class SessionRegistrar
         }
 
         // Runs a drizzle plan as few fused integrations as memory allows (DrizzleStrategy.RunSubsetsAsync),
-        // each streaming only the frames its targets use. A target holds six canvas planes of three
-        // channels (flux, weight and the four moment planes), so a 13 MP canvas costs about 0.9 GB each
-        // and the nine of a flipped session fit a quarter of any machine this bake runs on in one run;
+        // each streaming only the frames its targets use. A target holds nine canvas planes of three channels, or
+        // thirteen of few frames, so a 13 MP canvas costs about 1.5 GB each or 2.1,
+        // and the nine of a flipped session fit a quarter of the 64 GB machine this bake runs on in one run;
         // a smaller machine gets several runs instead of an out-of-memory.
         async Task<Dictionary<string, (ImmutableArray<int> Pick, IntegrationResult Result)>> FusedDrizzleAsync(
             List<(string Name, ImmutableArray<int> Pick)> plan)
         {
-            // DrizzleStrategy.DrizzlePlanesPerChannel per channel per target: flux and weight, the clip's four statistics
-            // planes and the standard error's (DrizzleStrategy.Evaluate counts the same).
-            var perTarget = (long)DrizzleStrategy.DrizzlePlanesPerChannel * 3 * canvasW * canvasH * sizeof(float);
+            // Flux and weight, what the clip judges by and the standard error's (DrizzleStrategy.Evaluate counts the same); the target of the fewest subs takes most.
+            var perTarget = (long)DrizzleStrategy.PlanesPerChannel(plan.Min(static target => target.Pick.Length)) * 3 * canvasW * canvasH * sizeof(float);
             var budget = Math.Max(perTarget, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4);
             var perRun = (int)Math.Max(1, budget / perTarget);
             var results = new Dictionary<string, (ImmutableArray<int> Pick, IntegrationResult Result)>(plan.Count);

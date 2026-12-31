@@ -257,6 +257,119 @@ public class DrizzleParallelBitIdentityTests
         }
     }
 
+    /// <summary>
+    /// The same where a cell is judged by what the other frames gave it and its neighbours, as in a stack of few frames: the sums of nine cells against plain loops over them, the others' against those of a stack that never had the
+    /// judged frame, and the deposit in parts against the one in one piece.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Transforms))]
+    public void ACellAndItsNeighboursInParallel_AreTheSerialOnes(string transform)
+    {
+        const int Frames = 12;
+        var (cw, ch) = CanvasFor(transform, Frames);
+        var mask = Mask();
+        var clip = DrizzleClip.From(StackingPipeline.BuildRejector(Frames), Frames) ?? throw new InvalidOperationException("twelve frames have a clip");
+        clip.WithNeighbours.ShouldBeTrue();
+        var frames = Enumerable.Range(0, Frames).Select(static f => Frame(f)).ToArray();
+        var (one, many) = (new DrizzleMoments(3, ch, cw), new DrizzleMoments(3, ch, cw));
+        for (var f = 0; f < Frames; f++)
+        {
+            DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, one, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, many, cw, ch, mask, true);
+        }
+
+        var (sum, weight, squares) = (Around(one.Sum), Around(one.Weight), Around(one.Squares));
+        one.MakeReady(clip);
+        many.MakeReady(clip);
+        foreach (var moments in new[] { one, many })
+        {
+            ShouldBeBitIdentical(moments.Sum, sum, "sums of nine");
+            ShouldBeBitIdentical(moments.Weight, weight, "weights of nine");
+            ShouldBeBitIdentical(moments.Squares, squares, "squares of nine");
+        }
+
+        var (serial, parallel) = ((Planes(ch, cw), Planes(ch, cw)), (Planes(ch, cw), Planes(ch, cw)));
+        var (othersOne, othersMany) = (one.Others(), many.Others());
+        var (left, leftInParallel) = ((0L, 0L), (0L, 0L));
+        for (var f = 0; f < Frames; f++)
+        {
+            othersOne.StartFrame();
+            othersMany.StartFrame();
+            DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, othersOne, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, othersMany, cw, ch, mask, true);
+            othersOne.TakeFrom(one);
+            othersMany.TakeFrom(many);
+            foreach (var (had, had2, what) in new[] { (othersOne.Sum, othersMany.Sum, "sums"), (othersOne.Weight, othersMany.Weight, "weights"), (othersOne.Squares, othersMany.Squares, "squares"), (one.Slope, many.Slope, "slope") })
+            {
+                ShouldBeBitIdentical(had2, had, $"the {what} of all but frame {f}");
+            }
+            if (f == 3)
+            {
+                TheOthersAreAStackWithoutTheFrame(f);
+            }
+            var (r, t) = DrizzleKernel.IterateAndDepositClipped(frames[f], TransformFor(transform, f), Pattern, HalfP, one, clip, serial.Item1, serial.Item2, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true,
+                others: othersOne);
+            left = (left.Item1 + r, left.Item2 + t);
+            (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, many, clip, parallel.Item1, parallel.Item2, cw, ch, mask, true, others: othersMany);
+            leftInParallel = (leftInParallel.Item1 + r, leftInParallel.Item2 + t);
+        }
+
+        ShouldBeBitIdentical(parallel.Item1, serial.Item1, "clipped flux");
+        ShouldBeBitIdentical(parallel.Item2, serial.Item2, "clipped weight");
+        leftInParallel.ShouldBe(left);
+        left.Item1.ShouldBeGreaterThan(0, "the fixture's streak gives the clip something to reject");
+
+        void TheOthersAreAStackWithoutTheFrame(int left)
+        {
+            var never = new DrizzleMoments(3, ch, cw);
+            foreach (var f in Enumerable.Range(0, Frames).Where(f => f != left))
+            {
+                DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, never, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            }
+            var (itsSum, itsWeight, itsSquares) = (Around(never.Sum), Around(never.Weight), Around(never.Squares));
+            for (var c = 0; c < 3; c++)
+            {
+                for (var y = 0; y < ch; y++)
+                {
+                    for (var x = 0; x < cw; x++)
+                    {
+                        if (itsWeight[c][y, x] < 0.2f)
+                        {
+                            continue;
+                        }
+                        othersOne.Weight[c][y, x].ShouldBe(itsWeight[c][y, x], 1e-4f, $"weight at ({x}, {y})");
+                        (othersOne.Sum[c][y, x] / othersOne.Weight[c][y, x]).ShouldBe(itsSum[c][y, x] / itsWeight[c][y, x], 0.5f, $"mean at ({x}, {y})");
+                        othersOne.Squares[c][y, x].ShouldBe(itsSquares[c][y, x], 4e-6f * (squares[c][y, x] + 1f), $"squares at ({x}, {y})");
+                    }
+                }
+            }
+        }
+
+        // The sums of nine cells, row by row and then down, in the order in which the lanes add them.
+        static float[][,] Around(float[][,] planes) => [.. planes.Select(static plane =>
+        {
+            var (h, w) = (plane.GetLength(0), plane.GetLength(1));
+            var (across, around) = (new float[h, w], new float[h, w]);
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var three = x > 0 ? plane[y, x - 1] + plane[y, x] : plane[y, x];
+                    across[y, x] = x < w - 1 ? three + plane[y, x + 1] : three;
+                }
+            }
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var three = y > 0 ? across[y - 1, x] + across[y, x] : across[y, x];
+                    around[y, x] = y < h - 1 ? three + across[y + 1, x] : three;
+                }
+            }
+            return around;
+        })];
+    }
+
     [Fact]
     public void TheSimdFinalDivide_IsTheScalarOne()
     {

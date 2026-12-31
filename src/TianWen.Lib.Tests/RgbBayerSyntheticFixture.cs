@@ -57,8 +57,9 @@ internal static class RgbBayerSyntheticFixture
     ];
 
     /// <summary>
-    /// A night that really moved, for the lights' <c>offsetOf</c>: its frames lie over 17 x 13 px, so few of them show the sky in one place and a mosaic may be drizzled
-    /// (<see cref="Stacking.DrizzleStrategy.MostInOnePlace"/>). <see cref="DitherOffsets"/> lie within a few pixels, most of them in one place.
+    /// A night that really moved, for the lights' <c>offsetOf</c>: its frames lie over 17 x 13 px, so few of them show the sky in one place
+    /// (<see cref="Calibration.BadPixelAccumulator.InOnePlace"/>). <see cref="DitherOffsets"/> lie within a few pixels, most of them in one place, which is enough for a drizzle
+    /// (<see cref="Stacking.DrizzleCoverage"/>).
     /// </summary>
     public static (double DX, double DY) Moved(int frame) => ((frame * 5 % 17) - 8 + (0.31 * (frame % 3)), (frame * 3 % 13) - 6 - (0.23 * (frame % 4)));
 
@@ -74,10 +75,8 @@ internal static class RgbBayerSyntheticFixture
     /// pattern repeats with a small per-lap shift, so a deep session keeps dithering instead of
     /// stacking every ninth frame on frame 0's exact grid.
     ///
-    /// <para>Written for the drizzle side of the warp pass: the strategy gate is
-    /// <see cref="Stacking.DrizzleStrategy.AutoSelectMinFrameCount"/> frames, so a session that
-    /// drizzles cannot be built out of eight, and whether a session drizzles is what decides whether
-    /// it writes any warped scratch at all.</para>
+    /// <para>Written for the drizzle side of the warp pass, when it took more than eight frames to be
+    /// drizzled: whether a session drizzles is what decides whether it writes any warped scratch at all.</para>
     /// </summary>
     public static void WriteSyntheticLights(string lightsDir, int count) => WriteSyntheticLights(lightsDir, count, int.MaxValue);
 
