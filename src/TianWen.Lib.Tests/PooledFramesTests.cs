@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -49,6 +50,45 @@ public sealed class PooledFramesTests
         Should.Throw<ObjectDisposedException>(() => calibrated.GetChannelArray(0));
     }
 
+    /// <summary>All that the masters do to a row is done while it is at hand, and it comes to what each step makes of the whole picture, one after the other.</summary>
+    [Theory]
+    [MemberData(nameof(Masters))]
+    public void InOneWayThroughALightIsWhatTheStepsMakeOfIt(string which)
+    {
+        var (calibrator, plane) = (CalibratorOf(which), Light());
+        var expected = Mosaic(Copy(plane));
+        if (calibrator.Bias is { } bias)
+        {
+            expected = expected.Subtract(bias);
+        }
+        if (calibrator.Dark is { } dark)
+        {
+            var before = expected;
+            expected = before.Subtract(dark, calibrator.Pedestal);
+            if (calibrator.Warmth is { } warmth)
+            {
+                var has = warmth.ReadOn(before).ShouldNotBeNull();
+                for (var y = 0; y < Height; y++)
+                {
+                    warmth.SubtractRow(y, RowOf(before, y), RowOf(dark, y), calibrator.Pedestal, has, 1f, RowOf(expected, y));
+                }
+            }
+        }
+        if (calibrator.Flat is { } flat)
+        {
+            expected = expected.Divide(flat, calibrator.FlatEpsilon);
+        }
+        expected = SensorDroplets.Without(GreenBalance.Level(expected, GreenBalance.StepOf(expected).Step), calibrator.Covered);
+
+        var calibrated = calibrator.Apply(Pooled(plane));
+
+        ShouldBeTheSame(calibrated.GetChannelArray(0), expected.GetChannelArray(0), which);
+        (calibrated.MaxValue, calibrated.MinValue, calibrated.Pedestal).ShouldBe((expected.MaxValue, expected.MinValue, expected.Pedestal));
+        calibrated.Release();
+
+        static Span<float> RowOf(Image image, int y) => MemoryMarshal.CreateSpan(ref image.GetChannelArray(0)[y, 0], Width);
+    }
+
     /// <summary>A quotient is not of the depth the light was read in, also where nothing after the flat says so: a mono light has no greens to bring to one level.</summary>
     [Fact]
     public void APooledLightUnderAFlatAloneIsFloat()
@@ -80,7 +120,7 @@ public sealed class PooledFramesTests
         var plane = Light();
         var expected = calibrator.Apply(Mosaic(Copy(plane)));
 
-        var calibrated = calibrator.Apply(Pooled(plane), out _, out _, keeps: true);
+        var calibrated = calibrator.Apply(Pooled(plane), out LightSays _, keeps: true);
 
         calibrated.IsPooled.ShouldBeFalse();
         ShouldBeTheSame(calibrated.GetChannelArray(0), expected.GetChannelArray(0), which);
@@ -203,7 +243,7 @@ public sealed class PooledFramesTests
     private static Image Mosaic(float[,] plane) => new([plane], BitDepth.Int16, 65535f, 12f, 0f, Meta);
 
     /// <summary>The same in a plane of the pool, which has more of them to give, all full of not-a-number.</summary>
-    private static Image Pooled(float[,] plane, ImageMeta? meta = null)
+    internal static Image Pooled(float[,] plane, ImageMeta? meta = null)
     {
         for (var i = 0; i < 4; i++)
         {
@@ -218,7 +258,7 @@ public sealed class PooledFramesTests
         return light;
     }
 
-    private static Calibrator CalibratorOf(string which)
+    internal static Calibrator CalibratorOf(string which)
     {
         var random = new Random(3);
         var (bias, dark, flat) = (new float[Height, Width], new float[Height, Width], new float[Height, Width]);
@@ -243,7 +283,7 @@ public sealed class PooledFramesTests
     }
 
     // A sky with noise whose second green stands 60 over the first, and a droplet that takes six tenths of the light.
-    private static float[,] Light(int seed = 11)
+    internal static float[,] Light(int seed = 11)
     {
         var random = new Random(seed);
         var plane = new float[Height, Width];

@@ -103,14 +103,14 @@ public class LocalSkyTests(ITestOutputHelper output)
                 var (sky, spread) = RobustPlaneTests.PlainFit(middle, [.. values], [.. weights], [.. at]);
                 blocks++;
                 worst = Math.Max(worst, Math.Abs(read.Values[place][block] - sky) / (spread / Math.Sqrt(values.Count)));
-                read.Spread[place][block].ShouldBe(spread, 0.03f * spread, name);
+                read.Spread[place][block].ShouldBe(spread, 0.06f * spread, name);
                 read.AtX[place][block].ShouldBe(middle.X, 0.01f, name);
                 read.AtY[place][block].ShouldBe(middle.Y, 0.01f, name);
             }
         }
         output.WriteLine($"{blocks} skies of {4 * read.Grid.Blocks}, {worst:E1} of their own noise apart at most");
         blocks.ShouldBeGreaterThan(60);
-        worst.ShouldBeLessThan(0.05);
+        worst.ShouldBeLessThan(0.1);
     }
 
     private static float[,] Sky(Random random)

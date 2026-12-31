@@ -19,8 +19,8 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// <list type="bullet">
 /// <item>
 /// <see cref="Apply"/>: whole-frame, returns a new <see cref="Image"/>. Used
-/// by master-flat verification tests and one-off light calibration. Chains
-/// <see cref="Image.Subtract"/> + <see cref="Image.Divide"/> from Phase 1.
+/// wherever a light is calibrated as a whole. The arithmetic of
+/// <see cref="Image.Subtract"/> and <see cref="Image.Divide"/>, row by row.
 /// </item>
 /// <item>
 /// <see cref="ApplyTile"/>: single-channel, region-based, span output. Used by
@@ -180,80 +180,149 @@ public sealed record Calibrator(
 
     /// <summary>
     /// As <see cref="Apply(Image, out float)"/>. <paramref name="warmth"/> is the part of the dark's warmth that this light has, by the warmest photosites that say so; NaN where nothing was asked.
+    /// </summary>
+    internal Image Apply(Image light, out float greensApart, out float warmth)
+    {
+        var calibrated = Apply(light, out LightSays says);
+        (greensApart, warmth) = (says.GreensApart, says.OfTheWarm);
+        return calibrated;
+    }
+
+    /// <summary>
+    /// As <see cref="Apply(Image)"/>, and <paramref name="says"/> is what the light said of itself. With <paramref name="known"/>, what the same light said before, it is not asked again: that takes most of
+    /// the time, and by the same masters it says the same. By others it is asked.
     /// With <paramref name="keeps"/>, for a taker that holds the result and never releases it, a light that a master changes comes out in planes of its own, whosever its own are.
     /// </summary>
-    internal Image Apply(Image light, out float greensApart, out float warmth, bool keeps = false)
+    internal Image Apply(Image light, out LightSays says, LightSays? known = null, bool keeps = false)
     {
-        warmth = float.NaN;
         // Ownership arrives with the argument, so every step below can release what it consumed
         // WITHOUT asking whether it owns it -- the answer is always yes. For an intermediate with no
         // ref-counted buffer that release is a no-op and the frame stays readable (convention 2);
         // for a pooled or camera-owned input it is the handback that makes unconditional pooling
         // possible upstream.
         var result = light;
-        // A light of the pool's planes is nobody's but this call's now, so its successors are the pool's too and what can be done in place is done in the light's own.
+        // A light of the pool's planes is nobody's but this call's now, so what is done to it is done in its own. So it is with a picture that a step below has made. Only a light that is not the pool's is left
+        // as it came: who gave it may still read it.
         var pooled = !keeps && light.IsPooled;
+        bool IsOurs() => pooled || !ReferenceEquals(result, light);
 
-        if (Bias is { } bias)
+        says = known?.HoldsFor(this) is true ? known : new LightSays(this, null, 0f, 0f);
+        var asks = !ReferenceEquals(says, known);
+        var bias = Bias;
+        if (asks && Dark is not null && Warmth is { } warmth)
         {
-            // Bias subtraction with no pedestal: bias is small (~camera
-            // electronic offset), shouldn't drive pixels negative.
-            var next = result.Subtract(bias, addedPedestal: 0f, pooled);
-            result.Release();
-            result = next;
+            if (bias is not null)
+            {
+                // It is asked before its dark goes, and after its bias.
+                (result, bias) = (Swept(result, bias, dark: null, flat: null, has: null, IsOurs()), null);
+            }
+            says = says with { Warmth = warmth.ReadOn(result, ScalesDark ? DarkScale : 1f) };
+        }
+        if (bias is not null || Dark is not null || Flat is not null)
+        {
+            result = Swept(result, bias, Dark, Flat, says.Warmth, IsOurs());
+        }
+        if (asks)
+        {
+            var (step, apart) = GreenBalance.StepOf(result);
+            says = says with { GreenStep = step, GreensApart = apart };
         }
 
-        if (Dark is { } dark)
-        {
-            // Rescale the thermal component when the dark's exposure does not match the light's.
-            // The offset stays put: effective = bias + (dark - bias) * scale, which is the dark
-            // itself when scale is 1.
-            if (ScalesDark && DarkBias is { } darkBias)
-            {
-                dark = ScaleDarkThermal(dark, darkBias, DarkScale);
-            }
-
-            // Pedestal applied here, on the deeper subtract. Subtract clamps
-            // to >= 0 after adding the pedestal so the dark-pedestal trick
-            // takes effect at the right time.
-            var next = result.Subtract(dark, addedPedestal: Pedestal, pooled);
-            var scale = ScalesDark ? DarkScale : 1f;
-            if (Warmth?.ReadOn(result, scale) is { } has)
-            {
-                Warmth.Correct(next, result, dark, Pedestal, has, scale);
-                warmth = has.OfTheWarm;
-            }
-            result.Release();
-            result = next;
-        }
-
-        // A picture that a step above has made is nobody else's, so what follows works in it. Only a light that is not the pool's is left as it came: who gave it may still read it.
-        if (Flat is { } flat)
-        {
-            if (!pooled && ReferenceEquals(result, light))
-            {
-                var next = result.Divide(flat, epsilon: FlatEpsilon);
-                result.Release();
-                result = next;
-            }
-            else
-            {
-                result.DivideInPlace(flat, epsilon: FlatEpsilon);
-                // With no bias or dark this is still the light, in the depth it was read in; a quotient is not of that depth.
-                if (ReferenceEquals(result, light))
-                {
-                    result = result.HandOver(BitDepth.Float32, result.MinValue);
-                }
-            }
-        }
-
-        var level = GreenBalance.Level(result, out greensApart, inPlace: pooled || !ReferenceEquals(result, light));
+        var level = GreenBalance.Level(result, says.GreenStep, IsOurs());
         var without = SensorDroplets.Without(level, Covered, inPlace: pooled || !ReferenceEquals(level, light));
         if (!ReferenceEquals(without, level))
         {
             level.Release();
         }
         return without;
+    }
+
+    /// <summary>
+    /// One way through the light, row by row: all that the masters do to a row is done while it is at hand, in the order of the formula. A picture is several times what a processor keeps close by, and a step at a
+    /// time it had to come from memory for each.
+    /// </summary>
+    /// <param name="light">The light, which this consumes.</param>
+    /// <param name="bias">The bias, or null for none of it.</param>
+    /// <param name="dark">The dark, or null.</param>
+    /// <param name="flat">The flat, or null.</param>
+    /// <param name="has">What of the dark's warmth the light has; null subtracts the dark as it is.</param>
+    /// <param name="inPlace">Whether the light's own planes are written, for one that nobody else reads.</param>
+    private Image Swept(Image light, Image? bias, Image? dark, Image? flat, DarkWarmth.Reading? has, bool inPlace)
+    {
+        foreach (var master in (ReadOnlySpan<Image?>)[bias, dark, flat])
+        {
+            if (master is not null)
+            {
+                light.ValidateSameShape(master);
+            }
+        }
+        var (channels, width, height) = light.Shape;
+        // The thermal part of a dark of another exposure is scaled and its offset stays put: effective = bias + (dark - bias) * scale, which is the dark itself when scale is 1.
+        var (scale, offsets) = dark is not null && ScalesDark && DarkBias is { } its ? (DarkScale, its) : (1f, null);
+        if (offsets is not null)
+        {
+            light.ValidateSameShape(offsets);
+        }
+
+        var planes = inPlace ? null : Image.CreateChannelData(channels, height, width);
+        for (var c = 0; c < channels; c++)
+        {
+            var (from, to) = (light.GetChannelArray(c), planes?[c] ?? light.GetChannelArray(c));
+            var (biasPlane, darkPlane, offsetPlane, flatPlane) = (bias?.GetChannelArray(c), dark?.GetChannelArray(c), offsets?.GetChannelArray(c), flat?.GetChannelArray(c));
+            ParallelFor.RunBands(height, (first, end) =>
+            {
+                using var rented = ArrayPoolHelper.Rent<float>(offsetPlane is null ? 0 : width);
+                for (var y = first; y < end; y++)
+                {
+                    var row = MemoryMarshal.CreateSpan(ref to[y, 0], width);
+                    var own = RowOf(from, y);
+                    if (biasPlane is not null)
+                    {
+                        // Bias subtraction with no pedestal: bias is small (~camera
+                        // electronic offset), shouldn't drive pixels negative.
+                        Image.SubtractClampVec(own, RowOf(biasPlane, y), pedestal: 0f, row);
+                        own = row;
+                    }
+                    if (darkPlane is not null)
+                    {
+                        var off = RowOf(darkPlane, y);
+                        if (offsetPlane is not null)
+                        {
+                            var scaled = rented.AsSpan()[..width];
+                            ScaleThermal(off, RowOf(offsetPlane, y), scale, scaled);
+                            off = scaled;
+                        }
+                        // Pedestal applied here, on the deeper subtract, which clamps to >= 0 after adding it.
+                        if (has is { } part && Warmth is not null)
+                        {
+                            Warmth.SubtractRow(y, own, off, Pedestal, part, scale, row);
+                        }
+                        else
+                        {
+                            Image.SubtractClampVec(own, off, Pedestal, row);
+                        }
+                        own = row;
+                    }
+                    if (flatPlane is not null)
+                    {
+                        Image.DivideAbsentVec(own, RowOf(flatPlane, y), FlatEpsilon, row);
+                    }
+                }
+            });
+        }
+
+        // Nothing lies under 0 once something was subtracted, and what has been through a master is not of the depth the light was read in.
+        var minValue = bias is null && dark is null ? light.MinValue : 0f;
+        var pedestal = dark is null ? 0f : Pedestal;
+        if (planes is null)
+        {
+            return light.HandOver(BitDepth.Float32, minValue, pedestal);
+        }
+        var swept = new Image(planes, BitDepth.Float32, light.MaxValue, minValue, light.Pedestal + pedestal, light.ImageMeta, light.SamplesAreUnitReferred);
+        light.Release();
+        return swept;
+
+        static ReadOnlySpan<float> RowOf(float[,] plane, int y) => MemoryMarshal.CreateReadOnlySpan(ref plane[y, 0], plane.GetLength(1));
     }
 
     /// <summary>
@@ -336,43 +405,14 @@ public sealed record Calibrator(
         }
     }
 
-    /// <summary>
-    /// <c>bias + (dark - bias) * scale</c>, per pixel. Materialises a new dark rather than folding
-    /// the arithmetic into <see cref="Image.Subtract"/> so the whole-frame and tile paths apply an
-    /// identical expression; <see cref="Apply"/> is the one-off path (verification tests, single
-    /// light frames) while the hot integrator path is <see cref="ApplyTile"/>, which does it inline
-    /// with no allocation.
-    /// </summary>
-    private static Image ScaleDarkThermal(Image dark, Image bias, float scale)
+    // bias + (dark - bias) * scale for a row, by the expression that ApplyTile has for a tile.
+    private static void ScaleThermal(ReadOnlySpan<float> dark, ReadOnlySpan<float> bias, float scale, Span<float> scaled)
     {
-        var channelCount = dark.ChannelCount;
-        var scaled = new float[channelCount][,];
-        for (var c = 0; c < channelCount; c++)
+        for (var x = 0; x < scaled.Length; x++)
         {
-            var d = dark.GetChannelArray(c);
-            var b = bias.GetChannelArray(c);
-            var h = d.GetLength(0);
-            var w = d.GetLength(1);
-            if (b.GetLength(0) != h || b.GetLength(1) != w)
-            {
-                throw new ArgumentException(
-                    $"Dark bias shape {b.GetLength(1)}x{b.GetLength(0)} does not match dark {w}x{h}.");
-            }
-            var outCh = new float[h, w];
-            for (var y = 0; y < h; y++)
-            {
-                for (var x = 0; x < w; x++)
-                {
-                    var bv = b[y, x];
-                    outCh[y, x] = bv + (d[y, x] - bv) * scale;
-                }
-            }
-            scaled[c] = outCh;
+            var b = bias[x];
+            scaled[x] = b + (dark[x] - b) * scale;
         }
-        // Shares no buffer with the source dark, so Buffer stays null and release ownership
-        // remains entirely with the caller's original image.
-        return new Image(scaled, dark.BitDepth, dark.MaxValue, dark.MinValue, dark.Pedestal, dark.ImageMeta,
-            dark.SamplesAreUnitReferred);
     }
 
     private static void ValidateRegionInBounds(float[,]? channel, int rx, int ry, int rw, int rh, string name)

@@ -322,9 +322,23 @@ public static class StatisticsHelper
     {
         median = MedianNear(values, median, reach * 1.4826f * mad, scratch);
         AbsoluteDeviationsInPlace(values, median);
+        (mad, var sigma) = SigmaNear(values, mad, reach, scratch);
+        return (median, mad, sigma);
+    }
+
+    /// <summary>
+    /// The robust sigma (<see cref="RobustSigma"/>) of values that lie so far from where they belong, and the middle one of <paramref name="deviations"/>, which is looked for near
+    /// <paramref name="mad"/> (<see cref="MedianNear"/>), <paramref name="reach"/> robust sigmas to either side.
+    /// </summary>
+    /// <param name="deviations">How far each value lies from there, to either side, none of them NaN; may come back in another order.</param>
+    /// <param name="mad">About how far half of them lie; NaN where nobody knows.</param>
+    /// <param name="reach">How far from there to look.</param>
+    /// <param name="scratch">At least as long as <paramref name="deviations"/>; overwritten.</param>
+    internal static (float Mad, double Sigma) SigmaNear(Span<float> deviations, float mad, float reach, Span<float> scratch)
+    {
         // The deviations lie closer together than the values do, two of them for each one.
-        mad = MedianNear(values, mad, 0.6f * reach * mad, scratch);
-        return (median, mad, SigmaOf(values, mad));
+        mad = MedianNear(deviations, mad, 0.6f * reach * mad, scratch);
+        return (mad, SigmaOf(deviations, mad));
     }
 
     /// <summary>

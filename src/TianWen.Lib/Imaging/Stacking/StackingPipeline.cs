@@ -913,6 +913,7 @@ public sealed partial class StackingPipeline(
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
         // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
         // their own order, so that no result depends on how many are under way or on which is done first.
+        var said = new Dictionary<string, LightSays>(StringComparer.OrdinalIgnoreCase);
         var measuring = new Measuring(calibration, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
             ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
@@ -925,10 +926,11 @@ public sealed partial class StackingPipeline(
         {
             var (lf, stars, metrics) = measured;
             measuredPixels += measured.Pixels;
-            warmths.Add(measured.Warmth);
-            if (measured.GreensApart > 0f)
+            said[lf.Path] = measured.Says;
+            warmths.Add(measured.Says.OfTheWarm);
+            if (measured.Says.GreensApart > 0f)
             {
-                greensApart.Add(measured.GreensApart);
+                greensApart.Add(measured.Says.GreensApart);
             }
             if (badPixelAccumulators is { } accumulators && nightOf is { } nights)
             {
@@ -1847,6 +1849,8 @@ public sealed partial class StackingPipeline(
             // What of each frame went for the body, in the frame's own place: a drizzle prepares several at once, and each frame once a pass.
             var bodyPixels = new int[lights.Count];
             var bodyAmplitudes = new float[]?[lights.Count];
+            // What each frame said of itself in the first pass, for the second: a plate without stars is not the light that was measured, and says it anew.
+            var saidHere = new LightSays?[lights.Count];
             // Pooled for a taker that releases the frame once it has read it; the warp below may hand on the very frame it was given.
             async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, bool pooled, CancellationToken token)
             {
@@ -1857,7 +1861,8 @@ public sealed partial class StackingPipeline(
                 // integrationCalibration, NOT calibration: under --remove-stars these frames are the
                 // starless plates, already calibrated before star removal. Calibrating again would
                 // subtract bias and dark twice and divide by the flat twice, silently.
-                var calibrated = layerCalibration.For(lights[fi].Light).Apply(lightRaw);
+                var calibrated = layerCalibration.For(lights[fi].Light).Apply(lightRaw, out LightSays says, saidHere[fi] ?? said.GetValueOrDefault(lightInfo.Path));
+                saidHere[fi] = says;
                 // Subtracting the body beats excluding it and takes precedence. The mask throws away
                 // every frame the comet is anywhere near, which is affordable only when the body moves
                 // much further than its coma is wide -- 10P moves 45 px in 3.5 h and masking it is
