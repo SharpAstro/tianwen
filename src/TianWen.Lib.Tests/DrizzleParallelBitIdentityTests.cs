@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.HighPerformance;
@@ -484,14 +483,8 @@ public class DrizzleParallelBitIdentityTests
 
     internal static IntegrationJob Job(List<RawBayerFrame> frames, IPixelRejector? rejector, int cw, int ch)
     {
-        static async IAsyncEnumerable<Image> NoWarped([EnumeratorCancellation] CancellationToken token)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
         return new IntegrationJob(
-            WarpedFrames: NoWarped,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(Rejector: rejector, ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),

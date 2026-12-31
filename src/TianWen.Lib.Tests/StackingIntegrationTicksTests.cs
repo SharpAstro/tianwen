@@ -66,11 +66,13 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
         return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, default);
     }
 
-    [Fact]
-    public void TheInRamCombineTicksAFrameMeasuredThenAStripCombinedInOrderOnItsOwnThread()
+    // 150 rows are three strips of a channel (64, 64 and 22 rows), so three channels are nine; 1,100 rows are eighteen, more than the threads are woken for at once.
+    [Theory]
+    [InlineData(150, 9)]
+    [InlineData(1100, 54)]
+    public void TheInRamCombineTicksAFrameMeasuredThenAStripCombinedInOrderOnItsOwnThread(int rows, int strips)
     {
-        // 150 rows are three strips of a channel (64, 64 and 22 rows), so three channels are nine.
-        var frames = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, 150)).ToList();
+        var frames = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, rows)).ToList();
         var me = Environment.CurrentManagedThreadId;
         var heard = new List<(IntegrationPhase Phase, int Done, int Total)>();
         var threads = new List<int>();
@@ -84,14 +86,16 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
         threads.ShouldAllBe(t => t == me, "told on the combine's own thread, so the ticks come in order");
         heard.ShouldBe(
             Enumerable.Range(1, 5).Select(d => (IntegrationPhase.Normalizing, d, 5))
-                .Concat(Enumerable.Range(1, 9).Select(d => (IntegrationPhase.Integrating, d, 9))),
+                .Concat(Enumerable.Range(1, strips).Select(d => (IntegrationPhase.Integrating, d, strips))),
             "a tick a frame measured, then a tick a strip combined, every frame measured before the first strip");
     }
 
-    [Fact]
-    public void TheStreamingCombineTicksAStripeCombinedInOrderOnItsOwnThread()
+    [Theory]
+    [InlineData(150, 9)]
+    [InlineData(1100, 54)]
+    public void TheStreamingCombineTicksAStripeCombinedInOrderOnItsOwnThread(int rows, int strips)
     {
-        var staged = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, 150))
+        var staged = Enumerable.Range(0, 5).Select(f => Frame(f, 3, 8, rows))
             .Select(static i => new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(i), i.ImageMeta, i.MaxValue, i.Pedestal, null, null))
             .ToList();
         try
@@ -107,8 +111,8 @@ public class StackingIntegrationTicksTests(ITestOutputHelper output)
             });
 
             threads.ShouldAllBe(t => t == me, "told on the combine's own thread");
-            heard.ShouldBe(Enumerable.Range(1, 9).Select(d => (IntegrationPhase.Integrating, d, 9)),
-                "a tick a stripe of 64 rows combined: three a channel of 150 rows, three channels");
+            heard.ShouldBe(Enumerable.Range(1, strips).Select(d => (IntegrationPhase.Integrating, d, strips)),
+                "a tick a stripe of 64 rows combined, of each of three channels");
         }
         finally
         {

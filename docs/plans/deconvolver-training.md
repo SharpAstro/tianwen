@@ -1186,7 +1186,7 @@ E2.10's pairs cannot be built from masters whose width does not follow their inp
 #### R1: the warp kernel (pre-registered 2026-09-07 evening)
 
 *Change.* `StackingOptions.WarpInterpolation` (`Bilinear`, the default and byte-identical to today;
-`Lanczos3`), on the CLI as `--warp-interpolation`, threaded through `FrameRegistration.WarpToCanvasAsync`
+`Lanczos3`), on the CLI as `--warp-interpolation`, threaded through `FrameRegistration.AdoptOntoCanvasAsync`
 to `Image.WarpToReferenceGridAsync` and its region variant; Lanczos-3 is a = 3, six taps an axis,
 weights normalised per sample, a tap on a NaN or outside the source drops out with its weight.
 

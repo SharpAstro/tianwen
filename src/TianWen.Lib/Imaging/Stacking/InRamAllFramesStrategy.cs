@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -66,19 +67,32 @@ public sealed class InRamAllFramesStrategy : IIntegrationStrategy
         var swStrat = Stopwatch.StartNew();
         var n = job.ExpectedFrameCount;
         var frames = new List<Image>(n);
-        await foreach (var frame in job.WarpedFrames(ct).WithCancellation(ct))
+        var plane = (long)job.CanvasWidth * job.CanvasHeight * sizeof(float);
+        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor(((3L * n) + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
+        using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
+        try
         {
-            frames.Add(frame);
-            job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frames.Count, n, swStrat.Elapsed));
-        }
+            await foreach (var frame in SideBySide.SelectAsync([.. Enumerable.Range(0, n)], atOnce, job.WarpedFrameAt, ct))
+            {
+                frames.Add(frame);
+                job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, frames.Count, n, swStrat.Elapsed));
+            }
 
-        // Honour the selector's sink decision (in-RAM by default; MMF when
-        // canvas occupies a non-trivial share of available RAM). Reject map
-        // stays ArraySink internally -- it's 1-channel and small.
-        var (c, w, h) = frames[0].Shape;
-        var masterSink = job.MasterSinkFactory?.Invoke(c, w, h);
-        return Integrator.Integrate(frames, job.Options, masterSink: masterSink, intermediates: job.Intermediates,
-            tick: IntegrationProgress.Ticks(job.Progress, swStrat));
+            // Honour the selector's sink decision (in-RAM by default; MMF when
+            // canvas occupies a non-trivial share of available RAM). Reject map
+            // stays ArraySink internally -- it's 1-channel and small.
+            var (c, w, h) = frames[0].Shape;
+            var masterSink = job.MasterSinkFactory?.Invoke(c, w, h);
+            return Integrator.Integrate(frames, job.Options, masterSink: masterSink, intermediates: job.Intermediates,
+                tick: IntegrationProgress.Ticks(job.Progress, swStrat));
+        }
+        finally
+        {
+            foreach (var frame in frames)
+            {
+                frame.Release();
+            }
+        }
     }
 }
 

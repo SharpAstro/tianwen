@@ -56,6 +56,7 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         var at = OnTheCanvas(droplet.X, droplet.Y, 0);
         float.IsNaN(plane[at.Y, at.X]).ShouldBeTrue();
         float.IsFinite(plane[at.Y + 40, at.X]).ShouldBeTrue();
+        first.Release();
     }
 
     /// <summary>The stacker a person runs.</summary>

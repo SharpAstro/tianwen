@@ -127,7 +127,7 @@ internal sealed class ColumnLanes : IDisposable
     /// </summary>
     public long Row<TSource>(in TSource source, int channel, int row, ReadOnlySpan<float> min, ReadOnlySpan<float> scale, ReadOnlySpan<float> driftRow,
         Span<float> master, Span<float> rejected, Span<float> coverage, Span<float> standardError)
-        where TSource : struct, IColumnSamples
+        where TSource : struct, IColumnSamples, allows ref struct
     {
         var rejections = 0L;
         for (var first = 0; first < master.Length; first += _plan.Part)
@@ -145,7 +145,7 @@ internal sealed class ColumnLanes : IDisposable
 
     /// <summary>The samples of <paramref name="count"/> columns, normalised and levelled, those not there and those left out NaN.</summary>
     private void Fill<TSource>(in TSource source, int channel, int row, int first, int count, ReadOnlySpan<float> min, ReadOnlySpan<float> scale, ReadOnlySpan<float> driftRow)
-        where TSource : struct, IColumnSamples
+        where TSource : struct, IColumnSamples, allows ref struct
     {
         var lanes = Vector<float>.Count;
         var blocks = (count + lanes - 1) / lanes;

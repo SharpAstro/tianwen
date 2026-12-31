@@ -174,7 +174,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
             throw new InvalidOperationException(
                 "TilePipelinedStrategy requires job.RawLightSources + job.Calibrator. The orchestrator " +
                 "must build the raw-source list from the matched-frame transforms and pass the same " +
-                "Calibrator used by the WarpedFrames producer for the other strategies.");
+                "Calibrator that WarpedFrameAt makes the frames of the other strategies with.");
         }
 
         var sources = job.RawLightSources;
@@ -385,7 +385,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
     /// frame's buffer lifetime -- see there for why that rule cannot be
     /// duplicated per strategy.</para>
     /// <para>The sensor's known defects are repaired here (<paramref name="knownBad"/>, #453), as
-    /// <see cref="FrameRegistration.WarpToCanvasAsync"/> repairs them for the strategies that take warped frames. The frame
+    /// <see cref="FrameRegistration.AdoptOntoCanvasAsync(Image, LightPatches, DebayerAlgorithm, int, int, WarpInterpolation, ChannelShifts, BitMatrix[], CancellationToken)"/> repairs them for the strategies that take warped frames. The frame
     /// they were repaired from is this method's own then, and goes back.</para></summary>
     private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator, BitMatrix[]? knownBad,
         IntermediateFrameWriter? intermediates = null)

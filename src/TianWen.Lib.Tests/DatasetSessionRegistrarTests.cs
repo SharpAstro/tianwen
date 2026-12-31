@@ -468,6 +468,8 @@ namespace TianWen.Lib.Tests
                     compared++;
                 }
             }
+            fromScratch.Release();
+            rewarped.Release();
             compared.ShouldBeGreaterThan(0);
             output.WriteLine($"compared {compared} samples, max |diff| = {maxDiff}");
             // A float32 FITS round trip is exact, and so is running the same kernels over the same
@@ -512,6 +514,7 @@ namespace TianWen.Lib.Tests
             rewarped.Width.ShouldBe(registered.CanvasWidth);
             rewarped.Height.ShouldBe(registered.CanvasHeight);
             rewarped.ChannelCount.ShouldBe(3);
+            rewarped.Release();
         }
 
         /// <summary>
@@ -554,7 +557,7 @@ namespace TianWen.Lib.Tests
         /// would have fitted with 34 GB to spare, and the re-bake it cost was never needed.
         /// </para>
         /// <para>
-        /// The cause is that <c>FrameRegistration.WarpToCanvasAsync</c> debayers BEFORE warping and
+        /// The cause is that <c>FrameRegistration.AdoptOntoCanvasAsync</c> debayers BEFORE warping and
         /// <c>Image.DebayerAsync</c> is a documented no-op for a monochrome sensor, so the frame that
         /// reaches the warp still carries its single plane.
         /// </para>

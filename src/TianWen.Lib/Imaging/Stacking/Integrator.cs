@@ -239,24 +239,14 @@ public static class Integrator
         using IIntegrationSink standardErrorSink = new ArraySink(channelCount, width, height);
         var drift = FrameDrift.From(skies, width, height, rejector);
 
-        long totalRejections = 0;
-
-        // One channel at a time, a strip of StripRows rows at a time, the strip's rows in parallel (the column kernel); a
-        // tick once each strip is combined, from this thread, so they come in order. Rows are independent, so the strips
+        // One channel at a time, some strips of StripRows rows at a time, their rows in parallel (the column kernel); a
+        // tick for each strip once they are combined, from this thread, so they come in order. Rows are independent, so the strips
         // change no pixel.
         var sinks = new IntegrationColumnKernel.Sinks(masterSinkInUse, rejectSinkInUse, coverageSinkInUse, standardErrorSink);
         var settings = new IntegrationColumnKernel.Settings(n, width, rejector, combiner, drift);
-        var stripsPerChannel = (height + StripRows - 1) / StripRows;
-        var strips = channelCount * stripsPerChannel;
-        for (var strip = 0; strip < strips; strip++)
-        {
-            var channelIdx = strip / stripsPerChannel;
-            var firstRow = (strip % stripsPerChannel) * StripRows;
-            totalRejections += IntegrationColumnKernel.Strip(
-                new FrameArrays(inputChannels[channelIdx]), channelIdx, firstRow, Math.Min(height, firstRow + StripRows), settings,
-                frameMin?[channelIdx], frameScale?[channelIdx], sinks);
-            tick?.Invoke(IntegrationPhase.Integrating, strip + 1, strips);
-        }
+        var totalRejections = IntegrationColumnKernel.Stack(
+            (channelCount, height), StripRows, IntegrationColumnKernel.MostStripsAtOnce, settings, frameMin, frameScale, sinks,
+            (channel, _, _) => new FrameArrays(inputChannels[channel]), holdsRows: false, ready: null, tick);
 
         return IntegrationColumnKernel.Finish(sinks, n, channelCount, width, height, rejector is not null, totalRejections,
             alignedFrames[0].ImageMeta, alignedFrames[0].MaxValue, alignedFrames[0].Pedestal, normalised: frameMin is not null);

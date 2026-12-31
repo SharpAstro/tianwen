@@ -198,9 +198,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// between its two directions can fall the other way.
     /// Version 20 (2026-12-31): where a stack is not drizzled, a pixel's mean is
     /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.
-    /// Not so for <see cref="Stacking.ChunkedTwoPassStrategy"/>, which holds no column and adds in float, as before.</remarks>
+    /// Not so for <see cref="Stacking.ChunkedTwoPassStrategy"/>, which holds no column and adds in float, as before.
+    /// Version 21 (2026-12-31): a stack staged in half precision has every frame rounded to it (<see cref="StagedStrategy"/>), where one that the memory still held was not, by how much was free.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 20, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 21, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

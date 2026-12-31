@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -80,7 +79,7 @@ public class StackEdgeTests(ITestOutputHelper output) : IDisposable
         }
 
         async Task<Image> StackAsync(IIntegrationStrategy strategy, IntegrationOptions with)
-            => (await strategy.RunAsync(new IntegrationJob(token => Produce(frames, token), frames.Count, with, Path.Combine(_folders.Create("edge-").FullName, "staging"), PixelRect.Empty), ct)).Master;
+            => (await strategy.RunAsync(new IntegrationJob((i, _) => Task.FromResult(frames[i]), frames.Count, with, Path.Combine(_folders.Create("edge-").FullName, "staging"), PixelRect.Empty), ct)).Master;
     }
 
     private void HasNoStep(string name, Image stack, Image asTheyCome, float counts)
@@ -176,16 +175,6 @@ public class StackEdgeTests(ITestOutputHelper output) : IDisposable
             frames.Add(new RawBayerFrame(new Image([plane], BitDepth.Float32, maxValue: 65535f, minValue: 0f, pedestal: 0f, imageMeta: meta), toCanvas));
         }
         return frames;
-    }
-
-    private static async IAsyncEnumerable<Image> Produce(List<Image> frames, [EnumeratorCancellation] CancellationToken ct)
-    {
-        foreach (var frame in frames)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return frame;
-            await Task.CompletedTask;
-        }
     }
 
     private static float Gaussian(Random rng)
