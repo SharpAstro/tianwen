@@ -630,8 +630,9 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // shown, through a filter that passes lines only too. Such a master once rendered teal that way: Linked takes ONE
         // shadow point from the mean of three medians, and on a 3 nm L-Ultimate master whose SPCC triple came out
         // (1.136, 1.000, 1.860) red CLIPPED TO ZERO once the enhance had shrunk the MAD. The black point has since been sized
-        // by the noise that the data had before the enhance (noiseScale below, NOISERED), which is what cured it; until
-        // 2026-12-31 the balance was refused there as well, for a fit of nothing, which it is not.
+        // by the noise that the data had before the enhance (noiseScale below, NOISERED), so skies that are level to within
+        // that noise stay above it; until 2026-12-31 the balance was refused there as well, for a fit of nothing, which it is
+        // not.
         //
         // ALL FOUR INPUTS OF THE FRAME, the same four the viewer resolves from. The fourth is whether the frame's
         // own backgrounds are already level (StretchSolver.ChannelsAgree over the UNADJUSTED medians,

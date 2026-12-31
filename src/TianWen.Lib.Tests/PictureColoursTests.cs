@@ -22,7 +22,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// How a picture gets its colours, as a choice (#534, <c>docs/plans/narrowband-colour.md</c> ADR-14 and ADR-15): the balance measured from the
+/// How a picture gets its colours, as a choice (#3062, <c>docs/plans/narrowband-colour.md</c> ADR-14 and ADR-15): the balance measured from the
 /// stars, each colour by itself, or the Foraxx palette; and what the balance holds to be white. What is chosen, where it is written, and that
 /// every host draws it.
 /// </summary>

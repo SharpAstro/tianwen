@@ -7,7 +7,7 @@ namespace TianWen.Cli;
 
 /// <summary>
 /// The two options that say how a picture gets its colours, <c>--colours</c> and <c>--white</c>, written once for every verb that has them
-/// (<c>stack</c>, <c>image render</c>, <c>image sharpen</c>, <c>image white-balance</c>), so one word means one thing (#534).
+/// (<c>stack</c>, <c>image render</c>, <c>image sharpen</c>, <c>image white-balance</c>), so one word means one thing (#3062).
 /// </summary>
 internal static class PictureColoursOption
 {

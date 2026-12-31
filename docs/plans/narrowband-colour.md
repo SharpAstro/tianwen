@@ -6,7 +6,7 @@ model for a broadband OSC frame and a rougher one for a 3 nm passband. So such a
 whatever the channel assignment plus per-channel autostretch happen to produce, which in practice
 means the familiar red-dominated HOO.
 
-**A colour camera behind a filter for lines has one since 2026-12-31** (#534, #535): the balance measured from its
+**A colour camera behind a filter for lines has one since 2026-12-31** (#3062): the balance measured from its
 stars is shown and goes into the pixels (ADR-14), or each colour is stretched by itself, or the picture is coloured by
 the Foraxx palette (ADR-15). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
 the workbench's White balance and Foraxx steps.
@@ -165,7 +165,7 @@ colour camera behind a filter for lines: how its picture gets its colours is a c
 (ADR-14) and the Foraxx palette for two lines (ADR-15). Not started: phase 1 (robust normalization), the palettes of mono masters
 beyond HaRGB, phases 3 to 5.
 
-Tracked by #874, #875, #876, #534, #535, #536, #684.
+Tracked by #874, #875, #876, #534, #535, #536, #684, and #3062 for the choice.
 
 **P1 scope, for a reader arriving from [pixinsight-parity.md](pixinsight-parity.md):** Phases 1+2
 only -- robust plane normalization + the named-preset palette mixer (ADR-1's own decision). No new

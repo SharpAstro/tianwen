@@ -183,7 +183,7 @@ back before RC-Astro starts. Where it is still too little the message says that 
 command that enhances the finished stack by itself, and it ends with exit code 1. Before, only the log said so. The stack itself is written first and is whole either way. A folder
 that holds fewer than four photos of one object is told so too, where the run used to end in "0 integrated / 0 groups".
 
-**How a picture gets its colours is your choice** (#534, #535). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
+**How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
 emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
 is gold. That one is a look and no measurement; its formula is from

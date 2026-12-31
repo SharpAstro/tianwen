@@ -107,7 +107,7 @@ public sealed class StackOptionDefaultsTests : IDisposable
         });
     }
 
-    /// <summary>How the picture is coloured, and what its balance holds to be white: left to the filter unless the line says (#534).</summary>
+    /// <summary>How the picture is coloured, and what its balance holds to be white: left to the filter unless the line says (#3062).</summary>
     [Fact]
     public async Task ThePicturesColoursAreTheLinesChoiceAndLeftOpenWhereItMakesNone()
     {

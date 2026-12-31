@@ -3,7 +3,7 @@ using System;
 namespace TianWen.Lib.Imaging;
 
 /// <summary>
-/// How a picture of a colour master gets its colours when it is stretched to be looked at (#534): a choice the person makes once,
+/// How a picture of a colour master gets its colours when it is stretched to be looked at (#3062): a choice the person makes once,
 /// with <c>tianwen stack --colours</c>, and the master then states in its header (<see cref="PictureColoursExtensions.Card"/>), so the
 /// viewer, the workbench and a later render draw it the same way. It is about the picture only and never touches the linear pixels.
 /// </summary>

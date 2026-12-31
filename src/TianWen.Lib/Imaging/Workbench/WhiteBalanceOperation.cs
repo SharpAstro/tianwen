@@ -53,7 +53,7 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-12-22, #2284): a master that states no balance has one measured, where the step refused it; a triple
     /// given for a master whose balance is in its pixels already is no longer multiplied on top; the input's coverage and saturation
-    /// go with the result. Version 3 (2026-12-31, #534): a master taken through a filter that passes emission lines only is balanced too, where
+    /// go with the result. Version 3 (2026-12-31, #3062): a master taken through a filter that passes emission lines only is balanced too, where
     /// it was refused, and there against a star like the Sun.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,

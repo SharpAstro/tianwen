@@ -113,7 +113,7 @@ public sealed class ToneAndMixOperationTests : IDisposable
         At(image, 50, 50).G.ShouldBe(2.5f, 1e-4f);
     }
 
-    /// <summary>The Foraxx palette as a step (#535): the formula on every pixel, on the scale the picture came in, and the header no longer
+    /// <summary>The Foraxx palette as a step (#3062): the formula on every pixel, on the scale the picture came in, and the header no longer
     /// asks for it, or a viewer would put it on again.</summary>
     [Theory]
     [InlineData(1f)]
