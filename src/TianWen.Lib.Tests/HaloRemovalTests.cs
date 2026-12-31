@@ -12,6 +12,7 @@ using NSubstitute;
 using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.BackgroundExtraction;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.StarRemoval;
 using TianWen.Lib.Imaging.StarRemoval.Giants;
