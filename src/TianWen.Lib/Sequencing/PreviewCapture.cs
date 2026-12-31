@@ -103,8 +103,8 @@ public static class PreviewCapture
     /// <summary>
     /// Plate-solves a captured preview frame. Feeds the frame's stamped pointing (<see cref="ImageMeta.TargetRA"/> /
     /// <c>TargetDec</c>, written by <c>CameraExposureActions.StampDenormAsync</c> before each exposure) in as a search
-    /// origin: the built-in <c>CatalogPlateSolver</c> isn't a blind solver and ASTAP converges dramatically faster with a
-    /// hint. Returns the solve result plus a user-facing message and a solved flag.
+    /// origin: a solver that knows where to look is much faster. Returns the solve result plus a user-facing message and a
+    /// solved flag.
     /// </summary>
     public static async Task<(PlateSolveResult Result, string Message, bool Solved)> SolveAsync(
         IPlateSolverFactory solver, Image image, CancellationToken ct)

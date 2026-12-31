@@ -38,7 +38,7 @@ public class PoleMasterFrameSolveTests(ITestOutputHelper output) : IDisposable
     [Theory(Timeout = 300_000)]
     [InlineData("polemaster-scp-dec-79.9", 22.9653, -79.8825)]
     [InlineData("polemaster-scp-tree", 15.6618, -83.3819)]
-    public async Task APoleMasterFrameSolvesFromAPoleHint(string fixture, double expectedRaHours, double expectedDecDeg)
+    public async Task APoleMasterFrameSolvesFromAPoleHintAndFromNone(string fixture, double expectedRaHours, double expectedDecDeg)
     {
         var ct = TestContext.Current.CancellationToken;
         var image = await LoadAsync(fixture);
@@ -59,6 +59,11 @@ public class PoleMasterFrameSolveTests(ITestOutputHelper output) : IDisposable
         separationDeg.ShouldBeLessThan(0.05, "the centre is where the fixed solver put it");
         solution.PixelScaleArcsec.ShouldBe(30.7, 0.1, "the lens's own scale, 25.2 mm at 3.75 um");
         result.MatchedStars.ShouldBeGreaterThanOrEqualTo(60);
+
+        // Told nothing, as a PNG tells nothing of where it was taken, its stars alone say it: over the whole sky, at any scale.
+        var alone = (await new CatalogPlateSolver(db, NullLogger<CatalogPlateSolver>.Instance).SolveImageAsync(image, cancellationToken: ct)).Solution.ShouldNotBeNull($"{fixture} solves without a hint");
+        CoordinateUtils.AngularSeparationDeg(alone.CenterRA, alone.CenterDec, solution.CenterRA, solution.CenterDec).ShouldBeLessThan(0.01);
+        alone.PixelScaleArcsec.ShouldBe(solution.PixelScaleArcsec, 0.02);
     }
 
     private async Task<Image> LoadAsync(string fixture)

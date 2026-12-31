@@ -224,6 +224,22 @@ at 5 s, surface a clear "no solve at 5 s; check focus, dew, light pollution"
 message instead of climbing to 30 s; if the user can't solve a 5 s wide-FOV
 frame, longer exposures are not the cure.
 
+#### What a solve that finds nothing costs
+
+A rung has five times its exposure and five seconds, so 5.5 seconds at 100 ms, and most rungs that fail simply show too
+little. Since 2026-12-31 our solver looks over the whole sky for a photo that does not solve near its hint
+(`docs/plans/plate-solver-performance.md`, "G."), which takes 8 to 14 seconds of processor time where nothing is found:
+1.3 to 4 seconds on a laptop, and by estimate the whole rung on a mini PC. Near a place it is half a second. So the
+photo carries the radius that it is solved within (`CaptureResult.SearchRadiusDeg`), 15 degrees about the mount's word for an exposure
+under a second. From one second on, where a rung has ten and more, there is none, so a mount that was set up by eye
+and never synced is aligned too.
+
+Every full solve of the live loop is within the same 15 degrees: one that a hand on the knobs blurred shows no sky
+anywhere, and the readout waits for the answer. The 15 degrees are about where a frame last solved (at first the second
+frame of phase A), not about the mount's word: a mount that was never synced may be off by more, and every frame of its
+live loop would then fail. After three frames in a row that do not solve, that place is doubted and the whole sky is
+looked over.
+
 **Persistence within a session**: the discovered exposure is stored on
 `PolarAlignmentSession._lockedExposure` after the first success and reused
 for the second-frame capture and the entire Phase B refinement loop. No

@@ -23,7 +23,7 @@ public class StarMarksTests
     private static readonly WCS Anywhere = new WCS(5.5, -5.0);
 
     /// <summary>An even sky with noise, the stars on it, and on a mosaic each photosite colour at a level of its own.</summary>
-    private static Image Frame(int width, int height, IEnumerable<(float X, float Y, float Peak)> stars, bool mosaic = false, (int X, int Y)[]? warmPixels = null)
+    private static Image Frame(int width, int height, IEnumerable<(float X, float Y, float Peak)> stars, bool mosaic = false, (int X, int Y)[]? warmPixels = null, float glow = 0f)
     {
         var random = new Random(2206);
         var plane = new float[height, width];
@@ -33,7 +33,9 @@ public class StarMarksTests
             for (var x = 0; x < width; x++)
             {
                 var gauss = MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(2f * MathF.PI * random.NextSingle());
-                plane[y, x] = (Sky * (mosaic ? levels[((y & 1) << 1) | (x & 1)] : 1f)) + (Noise * gauss);
+                // A glow over the middle, as high as asked for and a sixth of the frame wide.
+                var (fromX, fromY) = ((x - (width / 2f)) * 6f / width, (y - (height / 2f)) * 6f / height);
+                plane[y, x] = ((Sky + (glow * MathF.Exp(-((fromX * fromX) + (fromY * fromY)) / 2f))) * (mosaic ? levels[((y & 1) << 1) | (x & 1)] : 1f)) + (Noise * gauss);
             }
         }
 
@@ -99,6 +101,30 @@ public class StarMarksTests
 
         stars.ShouldAllBe(star => FoundNear(found, star.X, star.Y, 0.5f) == 1);
         found.Length.ShouldBeLessThanOrEqualTo(stars.Length + 2);
+    }
+
+    /// <summary>
+    /// The top of a glow is no star field either. The finder's own sky is too coarse to follow it, so that each ripple of the noise there stands above it, which the star remover sorts out later. A
+    /// solver has to know which are stars: those that stand out from a ring drawn closely round them, wherever on the glow they are.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnTheTopOfAGlowOnlyTheStarsStandOut(bool mosaic)
+    {
+        var stars = (from row in Enumerable.Range(0, 6) from column in Enumerable.Range(0, 6) select (X: 60.3f + (column * 96f), Y: 60.7f + (row * 96f), Peak: 0.016f)).ToArray();
+        var image = Frame(600, 600, stars, mosaic, glow: 0.3f);
+
+        var all = FrameStarFinder.Find(image, Fwhm, cancellationToken: TestContext.Current.CancellationToken);
+        var standingOut = FrameStarFinder.FindStandingOut(image, Fwhm, TestContext.Current.CancellationToken);
+
+        var found = stars.Where(star => FoundNear(all, star.X, star.Y, 1f) > 0).ToArray();
+        found.Length.ShouldBeGreaterThan(stars.Length * 3 / 4, "premise: on the steepest of the glow the finder misses a few, but no more");
+        all.Length.ShouldBeGreaterThan(2 * stars.Length, "premise: the glow's top is full of what is no star");
+        found.ShouldAllBe(star => FoundNear(standingOut, star.X, star.Y, 1f) > 0);
+        standingOut.Length.ShouldBeLessThan(found.Length * 3 / 2);
+        standingOut.ShouldBeSubsetOf(all, "and in the same order, by how significant they are");
+        standingOut.Select(static m => m.Significance).ShouldBeInOrder(SortDirection.Descending);
     }
 
     /// <summary>A frame of several tiles: a star on the line between two is one star.</summary>
