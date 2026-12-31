@@ -71,7 +71,7 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
     {
         Share([]).ShouldBe(1f);
         Share([default, default]).ShouldBe(1f, "a transform that puts all on one point places nothing");
-        Share([default, .. Enumerable.Range(0, 8).Select(static f => Matrix3x2.CreateTranslation(RgbBayerSyntheticFixture.Moved(f).X, RgbBayerSyntheticFixture.Moved(f).Y))]).ShouldBe(0f);
+        Share([default, .. Enumerable.Range(0, 8).Select(static f => RgbBayerSyntheticFixture.Moved(f)).Select(static moved => Matrix3x2.CreateTranslation((float)moved.DX, (float)moved.DY))]).ShouldBe(0f);
     }
 
     /// <summary>The drizzle itself: a photosite that is left out as a defect leaves a hole in frames that were hardly moved, and none in those that were, which is what is asked beforehand.</summary>

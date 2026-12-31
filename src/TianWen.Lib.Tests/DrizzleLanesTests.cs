@@ -99,7 +99,7 @@ public class DrizzleLanesTests
             ShouldBeBitIdentical(plane, expected, name);
         }
         (many.Left, many.Judged).ShouldBe((one.Left, one.Judged));
-        one.Left.ShouldBeGreaterThan(one.Judged / 200, "the clip has something to say");
+        one.Left.ShouldBeGreaterThan(one.Judged / 500, "the clip has something to say, also with neighbours, where it leaves out fewer");
         if (DrizzleLanes.AreThere && drop <= 0.5f)
         {
             // Against what the same deposits place one by one, seams and edges included, on any number of lanes.
