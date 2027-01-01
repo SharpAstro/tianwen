@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -247,6 +248,41 @@ public sealed class ViewerPaletteTests : IDisposable
             await (annotated ? AnnotatedRasterExport.WriteAsync(document, state, target, AnnotatedRasterFormat.Png, cancellationToken: ct)
                 : ViewerController.WriteDisplayedRasterAsync(document, state, target, DisplayRasterFormat.Png8, ct));
             return PngReader.Decode(await File.ReadAllBytesAsync(target, ct)).Pixels.ToArray();
+        }
+    }
+
+    /// <summary>
+    /// The Background popover's sky readout is measured from the zero the picture is drawn from: with the lines apart the picture has a darkest value of its own.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheSkyReadoutIsMeasuredFromTheZeroTheLookIsDrawnFrom()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder, PictureColours.Foraxx), ct);
+        var document = e2e.Controller.Document.ShouldNotBeNull();
+        e2e.State.BackgroundNeutralizationMethod = BackgroundNeutralizationMethod.Mean;
+        document.ComputeBackgroundNeutralization(BackgroundNeutralizationMethod.Mean, e2e.State.ColorCalibrationEnabled);
+        e2e.State.BackgroundNeutralizationEnabled = true;
+        e2e.Click(ToolbarAction.BackgroundNeutralize);
+        e2e.Settle();
+
+        var stretch = e2e.Viewer.Stretches.Picture;
+        var sky = document.PerChannelBackground;
+        var without = stretch with { BackgroundNeutralization = (1f, 1f, 1f) };
+        var expected = $"sky RGB {Levels(without, shifted: true)} to {Levels(stretch, shifted: true)}";
+        expected.ShouldNotBe($"sky RGB {Levels(without, shifted: false)} to {Levels(stretch, shifted: false)}", "premise: the shift moves a level");
+
+        e2e.Viewer.BackgroundLayoutForTest
+            .Select(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: var said } } ? said : null)
+            .Single(static said => said?.StartsWith("sky RGB ", StringComparison.Ordinal) is true)
+            .ShouldBe(expected);
+
+        string Levels(StretchUniforms by, bool shifted)
+        {
+            var shift = shifted ? by.SkyShift : default;
+            return string.Join(", ", new[] { shift.R, shift.G, shift.B }.Select((add, c) =>
+                ((int)MathF.Round(Math.Clamp(Image.StretchNormalisedCpu(sky[c] + add, c, by), 0f, 1f) * 255f)).ToString(CultureInfo.InvariantCulture)));
         }
     }
 

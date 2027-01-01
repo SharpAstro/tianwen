@@ -1828,8 +1828,9 @@ stretched picture, so it is worked out again, from the blocks alone, whenever th
 **Consequence.**
 
 - **What is missing does not stop a picture that is only looked at.** The step refuses a picture with no balance measured from its stars, or
-  behind a filter whose curve is not known. Here its lines stay as they are and the rest is done. `tianwen stack` and `image render` log why;
-  the viewer, `tianwen view` and the thumbnails do not.
+  behind a filter whose curve is not known. Here its lines stay as they are and the rest is done. `tianwen stack` logs why, and so does
+  `image render` unless it renders as the viewer does (`--viewer`, `--stretch`, `--boost`, `--curve`, `--stretch-params` or `--enhance`); the
+  viewer, `tianwen view` and the thumbnails do not.
 - The stretch takes a picture's darkest value off first. With the lines apart that is the darkest of the three separated colours, not of the
   mixed ones; and nothing where the picture states zero, as a master with an empty border does, which stays exactly black.
 - Reading takes some hundred milliseconds. A viewer does it with the load where the file opens in the palette, so its first frame is the
