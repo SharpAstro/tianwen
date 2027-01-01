@@ -992,7 +992,9 @@ namespace TianWen.UI.Abstractions
 
             // Retain the OUTGOING pixels before anything overwrites them. This is the only moment they
             // are still resident, which is why the request is consumed here and not where it was made.
-            if (state.RetainBeforePixelsRequested)
+            // An upload of the picture already on show (another channel or demosaic, asked for while the next
+            // one is still being read) replaces nothing, so the request waits for the upload that does.
+            if (state.RetainBeforePixelsRequested && !ReferenceEquals(_uploadedSource, source))
             {
                 state.RetainBeforePixelsRequested = false;
                 KeepOutgoingAsBefore(state);

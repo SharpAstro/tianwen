@@ -36,13 +36,25 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// Where the host shows the values under the pointer, in the surface's pixels: for a host with a place of its own for them (the workbench's pixel strip), which
-        /// says so as it paints, and says an empty one while that place is not on show. Null for a host that has none: the info panel has them.
+        /// says so as it paints, and says an empty one while no picture is on show. Null for a host that has none: the info panel has them.
         /// </summary>
         public RectF32? HostReadout { get; set; }
 
-        // The one place a move over the picture changes: the host's, or the info panel's list of values. None where neither is on show.
-        private RectF32? Readout(ViewerState state)
-            => (HostReadout ?? (state.ShowInfoPanel ? _layout.InfoPanel : default)) is { Width: > 0f, Height: > 0f } shown ? shown : null;
+        // Declares the places a move over the picture changes: the host's own, and the info panel's list of values, each where it is on show. False where
+        // neither is, and where the host says that no picture is.
+        private bool DamageReadouts(ViewerState state)
+        {
+            if (HostReadout is { } none && (none.Width <= 0f || none.Height <= 0f))
+            {
+                return false;
+            }
+
+            var host = HostReadout ?? default;
+            var panel = state.ShowInfoPanel ? _layout.InfoPanel : default;
+            RequestDamage(host);
+            RequestDamage(panel);
+            return host is { Width: > 0f, Height: > 0f } || panel is { Width: > 0f, Height: > 0f };
+        }
 
         /// <summary>Declares that an unknown region changed, so the whole surface must be repainted.</summary>
         public void RequestFullFrameDamage() => _fullDamage = true;

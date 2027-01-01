@@ -1101,6 +1101,29 @@ namespace TianWen.Lib.Tests
             viewer.UploadDocumentTextures(await PictureAsync(0.5f), state);
         }
 
+        // The workbench asks before the result is on show, and a change of channel or demosaic uploads the input again in between.
+        [Fact(Timeout = 60_000)]
+        public async Task AReUploadOfThePictureOnShowLeavesTheRequestForTheOneThatReplacesIt()
+        {
+            using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
+            var viewer = NewViewer(renderer);
+            var state = NewState();
+            var input = await PictureAsync(0.25f);
+            viewer.UploadDocumentTextures(input, state);
+            state.RetainBeforePixelsRequested = true;
+
+            viewer.UploadDocumentTextures(input, state);
+
+            state.RetainBeforePixelsRequested.ShouldBeTrue("nothing was replaced, so there is no before yet");
+            viewer.Split.BeforeDocument.ShouldBeNull();
+
+            state.NotifySourceReplaced();
+            viewer.UploadDocumentTextures(await PictureAsync(0.5f), state);
+
+            state.RetainBeforePixelsRequested.ShouldBeFalse();
+            viewer.Split.BeforeDocument.ShouldBeSameAs(input);
+        }
+
         [Fact]
         public void Case1_SplitWithNothingEnhanced_ComparesSettingsOnLivePixels()
         {
