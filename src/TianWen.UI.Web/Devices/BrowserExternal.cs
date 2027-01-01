@@ -33,6 +33,9 @@ namespace TianWen.UI.Web.Devices
         private DirectoryInfo? _images;
         private DirectoryInfo? _profiles;
 
+        /// <summary>False: the file system is this tab's memory, so the next load starts with an empty one.</summary>
+        public bool AppDataIsKept => false;
+
         // All under the WASM MEMFS base dir; created on first access.
         public DirectoryInfo AppDataFolder => _appData ??= Directory.CreateDirectory(
             Path.Combine(AppContext.BaseDirectory, "appdata"));

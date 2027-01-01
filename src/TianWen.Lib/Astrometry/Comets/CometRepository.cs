@@ -209,8 +209,10 @@ internal sealed class CometRepository : ICometRepository
         await _loadGate.WaitAsync(cancellationToken);
         try
         {
-            var cacheFile = Path.Combine(_external.CreateSubDirectoryInAppDataFolder("SmallBodies").FullName, "comets.json");
-            var cached = await _external.TryReadJsonAsync(cacheFile, SbdbJsonContext.Default.CometCacheFile, _logger, cancellationToken);
+            var cacheFile = CacheFileOrNull("comets.json");
+            var cached = cacheFile is null
+                ? null
+                : await _external.TryReadJsonAsync(cacheFile, SbdbJsonContext.Default.CometCacheFile, _logger, cancellationToken);
 
             var fresh = cached is not null && _timeProvider.GetUtcNow() - cached.FetchedUtc <= CacheTtl;
             if (cached is not null && fresh && !forceRefetch)
@@ -243,6 +245,12 @@ internal sealed class CometRepository : ICometRepository
             }
 
             Publish(comets);
+
+            if (cacheFile is null)
+            {
+                _logger.LogInformation("Loaded {Count} comets from SBDB", comets.Length);
+                return;
+            }
 
             await _logger.CatchAsync(
                 ct => _external.AtomicWriteJsonAsync(cacheFile, new CometCacheFile(_timeProvider.GetUtcNow(), comets), SbdbJsonContext.Default.CometCacheFile, ct),
@@ -367,8 +375,14 @@ internal sealed class CometRepository : ICometRepository
         });
     }
 
-    private string ApparitionCachePath
-        => Path.Combine(_external.CreateSubDirectoryInAppDataFolder("SmallBodies").FullName, "apparitions.json");
+    private const string ApparitionCacheFileName = "apparitions.json";
+
+    // Null where the next run would not find the file: a browser tab wrote every comet back as JSON, into memory, on
+    // each load.
+    private string? CacheFileOrNull(string fileName)
+        => _external.AppDataIsKept
+            ? Path.Combine(_external.CreateSubDirectoryInAppDataFolder("SmallBodies").FullName, fileName)
+            : null;
 
     /// <summary>
     /// Populates the apparition overlay once, from the publish-time seed and then the local cache.
@@ -408,8 +422,8 @@ internal sealed class CometRepository : ICometRepository
                 }
             }
 
-            var cached = await _external.TryReadJsonAsync(ApparitionCachePath, SbdbJsonContext.Default.ApparitionCacheFile, _logger, cancellationToken);
-            if (cached?.Entries is { } entries)
+            if (CacheFileOrNull(ApparitionCacheFileName) is { } cacheFile
+                && await _external.TryReadJsonAsync(cacheFile, SbdbJsonContext.Default.ApparitionCacheFile, _logger, cancellationToken) is { Entries: { } entries })
             {
                 Merge(builder, entries);
             }
@@ -441,10 +455,15 @@ internal sealed class CometRepository : ICometRepository
     // Per comet, the newer fetch wins.
     private Task PersistApparitionsAsync(CancellationToken cancellationToken)
     {
+        if (CacheFileOrNull(ApparitionCacheFileName) is not { } cacheFile)
+        {
+            return Task.CompletedTask;
+        }
+
         var snapshot = _apparitions;
 
         return _logger.CatchAsync(
-            ct => _external.UpdateJsonAsync(ApparitionCachePath, SbdbJsonContext.Default.ApparitionCacheFile, onDisk => Merged(onDisk, snapshot), _logger, ct),
+            ct => _external.UpdateJsonAsync(cacheFile, SbdbJsonContext.Default.ApparitionCacheFile, onDisk => Merged(onDisk, snapshot), _logger, ct),
             cancellationToken);
 
         static ApparitionCacheFile Merged(ApparitionCacheFile? onDisk, ImmutableDictionary<CatalogIndex, ApparitionEntry> ours)
