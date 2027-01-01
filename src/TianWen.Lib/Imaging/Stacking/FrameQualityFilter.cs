@@ -99,9 +99,15 @@ public readonly record struct FrameGateLimits(float HfdAbove, float EllipticityA
 }
 
 /// <summary>
-/// Per-frame quality filter: MAD-based outlier rejection on HFD +
-/// ellipticity, with an 80% keep floor (the worst 20% by severity get
-/// dropped at most, even when the MAD threshold would cut more).
+/// Per-frame quality filter: MAD-based outlier rejection on HFD,
+/// ellipticity, star count and guiding, with a keep floor (at most
+/// <see cref="DefaultMaxRejectFraction"/> of the frames go, the worst
+/// by severity, even when the lines would cut more).
+///
+/// <para>A frame goes for being WORSE, not for being different. Where a
+/// night's frames are all alike three spreads are next to nothing, so a
+/// spread counts as at least <see cref="LeastSpread"/>, or
+/// <see cref="LeastSpreadOfACount"/> for the stars.</para>
 ///
 /// <para>The filter is pure: in metrics + sigma, out keep/drop array. No
 /// I/O, no image access. The pipeline computes <see cref="FrameMetrics"/>
@@ -147,6 +153,26 @@ internal static class FrameQualityFilter
     /// rejection.</para>
     /// </summary>
     public const float DefaultMaxRejectFraction = 0.50f;
+
+    /// <summary>
+    /// The least that the spread of a width, a length or a guiding error counts as, in shares of its middle value: a thirtieth. At <see cref="DefaultSigma"/> no frame goes for stars that are less
+    /// than a tenth wider than usual, or less than a tenth longer for their width.
+    /// </summary>
+    /// <remarks>
+    /// Without it the gate took good light off the steadiest nights. Of 101 sessions of the archive it left out 205 of 8,628 lights that had stars enough; half of those dropped for their width alone
+    /// were at most 4.5 % wider than usual, and half of those dropped for their length alone at most 2.3 % longer. That costs a stack nothing one could see: ten in a hundred lights whose stars are a
+    /// tenth wider make its stars a hundredth wider, and its noise a twentieth less.
+    /// </remarks>
+    internal const float LeastSpread = 0.1f / DefaultSigma;
+
+    /// <summary>
+    /// The least that the spread of a count of stars counts as, in square roots of the count: the faintest stars come and go by the noise alone, also under one and the same sky.
+    /// </summary>
+    /// <remarks>
+    /// Not <see cref="LeastSpread"/>, for a count says something else: on a steady night a twentieth of the stars is not missing by chance, something lies before them. On six lights of the archive with a
+    /// power line across them a stand-in for this count was short by 4 in 100 and more, and such lights leave a darker stripe in the stack.
+    /// </remarks>
+    internal const float LeastSpreadOfACount = 0.3f;
 
     /// <summary>
     /// Minimum input length where MAD-based thresholding is statistically
@@ -259,17 +285,18 @@ internal static class FrameQualityFilter
         // Per-metric reject threshold. MadToStdDev makes sigma read
         // like a standard-deviation cutoff. HFD and ecc are right-tail
         // (reject when metric exceeds threshold); star count is
-        // left-tail (reject when metric falls below).
-        var hfdThreshold = hfdMedian + sigma * MadToStdDev * hfdMad;
-        var eccThreshold = eccMedian + sigma * MadToStdDev * eccMad;
-        var starThreshold = starMedian - sigma * MadToStdDev * starMad;
+        // left-tail (reject when metric falls below). No spread counts
+        // as less than its least, in shares of how LONG the stars are
+        // for the ellipticity, which near round stars is no measure of it.
+        var hfdThreshold = hfdMedian + sigma * MathF.Max(MadToStdDev * hfdMad, LeastSpread * hfdMedian);
+        var eccThreshold = MathF.Max(eccMedian + sigma * MadToStdDev * eccMad, EllipticityOfLonger(eccMedian, sigma * LeastSpread));
+        var starThreshold = starMedian - sigma * MathF.Max(MadToStdDev * starMad, LeastSpreadOfACount * MathF.Sqrt(starMedian));
 
         // The guiding line: on the peak when at least a gate's worth of lights state one, else on the total
         // RMS, one choice per session so every light is judged on the same quantity. Lights with no cards
         // (or too few samples) are unknown and take no part in the statistics or the verdict.
         var guidingThreshold = float.NaN;
         var guidingMedian = 0f;
-        var guidingMad = 0f;
         var guidingIsPeak = false;
         var guidingValues = new float[n];
         Array.Fill(guidingValues, float.NaN);
@@ -286,16 +313,17 @@ internal static class FrameQualityFilter
                     if (guidingValues[indices[j]] is var x && float.IsFinite(x)) scratch[count++] = x;
                 }
                 if (count < MinFramesForFilter) continue;
-                (guidingMedian, guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
-                guidingThreshold = guidingMedian + sigma * MadToStdDev * guidingMad;
+                (guidingMedian, var guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
+                guidingThreshold = guidingMedian + sigma * MathF.Max(MadToStdDev * guidingMad, LeastSpread * guidingMedian);
                 guidingIsPeak = usePeak;
             }
             if (!float.IsFinite(guidingThreshold)) Array.Fill(guidingValues, float.NaN);
         }
 
         // First pass: mark all frames that fail any metric. severity[i]
-        // is the worst per-metric breach in σ units so the floor
-        // fallback can rank without a second pass.
+        // is how far off the frame is in its worst metric, where 1 is on
+        // that metric's line, so the floor fallback can rank without a
+        // second pass.
         var severity = new float[n];
         var flaggedCount = 0;
         for (var j = 0; j < measurable; j++)
@@ -309,17 +337,9 @@ internal static class FrameQualityFilter
             reasons[i] = reason;
             if (reason != FrameRejectReason.Kept) flaggedCount++;
 
-            // Severity = worst per-metric breach in σ units. MAD = 0
-            // (all frames identical on that metric) → severity 0; the
-            // metric won't trip the threshold anyway so the floor
-            // ranking can ignore it.
-            var hfdSigma = hfdMad > 1e-6f ? (hfds[i] - hfdMedian) / (MadToStdDev * hfdMad) : 0f;
-            var eccSigma = eccMad > 1e-6f ? (eccs[i] - eccMedian) / (MadToStdDev * eccMad) : 0f;
-            // Star count breach is in the OTHER direction: severity is
-            // how many σ BELOW the median we are.
-            var starSigma = starMad > 1e-6f ? (starMedian - starCounts[i]) / (MadToStdDev * starMad) : 0f;
-            var guideSigma = float.IsFinite(guidingValues[i]) && guidingMad > 1e-6f ? (guidingValues[i] - guidingMedian) / (MadToStdDev * guidingMad) : 0f;
-            severity[i] = MathF.Max(MathF.Max(MathF.Max(hfdSigma, eccSigma), starSigma), guideSigma);
+            severity[i] = MathF.Max(
+                MathF.Max(HowFarOff(hfds[i], hfdMedian, hfdThreshold), HowFarOff(eccs[i], eccMedian, eccThreshold)),
+                MathF.Max(HowFarOff(starCounts[i], starMedian, starThreshold), float.IsFinite(guidingValues[i]) ? HowFarOff(guidingValues[i], guidingMedian, guidingThreshold) : 0f));
         }
 
         // The keep floor: at most maxRejectFraction of the MEASURABLE frames may end up rejected by
@@ -364,6 +384,12 @@ internal static class FrameQualityFilter
         return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, new FrameGateLimits(hfdThreshold, eccThreshold, starThreshold, guidingThreshold, guidingIsPeak));
     }
 
+    /// <summary>How far a value is off the middle one towards a line: 1 on it, more past it, less than nothing on the other side of the middle.</summary>
+    private static float HowFarOff(float value, float middle, float line) => line != middle ? (value - middle) / (line - middle) : 0f;
+
+    /// <summary>The ellipticity (<c>sqrt(1 - b²/a²)</c>) of stars that are longer by a share than stars of the one given, and as wide.</summary>
+    internal static float EllipticityOfLonger(float ellipticity, float share) => MathF.Sqrt(1f - ((1f - (ellipticity * ellipticity)) / ((1f + share) * (1f + share))));
+
     private static bool AreOfSeveral(ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
     {
         foreach (var frame in frames)
@@ -400,9 +426,9 @@ internal static class FrameQualityFilter
     /// too few of them.
     /// </summary>
     /// <remarks>
-    /// The other frames, for one that helps to say what is usual looks more usual than it is. Of seven panels with five good frames each the gate drops 10 in 100 where each panel is judged by itself, 7
-    /// where each frame is held against the middle one of all five, and 1 this way, as many as of a session of 35. A frame that is 8 times the usual spread off is found all the same, and one 5 times
-    /// off in 8 of 10 mosaics (made-up numbers on a bell curve).
+    /// The other frames, for one that helps to say what is usual looks more usual than it is. Of seven panels with five good frames each the gate drops 6 in 100 where each panel is judged by itself, 4
+    /// or 5 where each frame is held against the middle one of all five, and 1 this way, as many as of a session of 35. A frame that is 8 times the usual spread off is found all the same, and one 5
+    /// times off in 9 of 10 mosaics (made-up numbers on a bell curve of a tenth).
     /// </remarks>
     private static void HoldAgainstPanels(Span<float> values, ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
     {

@@ -86,6 +86,18 @@ public class GuidingGateTests
         result.Limits.GuidingAbove.ShouldBeLessThan(6f);
     }
 
+    /// <summary>Where every light was guided alike one goes for a tenth more, and not for less.</summary>
+    [Theory]
+    [InlineData(1.09f, FrameRejectReason.Kept)]
+    [InlineData(1.11f, FrameRejectReason.GuidingTooPoor)]
+    public void WhereAllWereGuidedAlikeALightGoesForATenthMore(float times, FrameRejectReason expected)
+    {
+        var guiding = new GuidingStats?[20];
+        for (var i = 0; i < 20; i++) guiding[i] = new GuidingStats(0.5f, 0.35f, 0.35f, Peak: i == 7 ? 1.5f * times : 1.5f, SampleCount: 40);
+
+        FrameQualityFilter.Filter(Metrics(20), Sigma, guiding: guiding).Reasons[7].ShouldBe(expected);
+    }
+
     [Fact]
     public void WithNoPeakCardsTheLineFallsBackToTheRms()
     {

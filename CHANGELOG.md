@@ -176,6 +176,10 @@ was taken for one.
 at the edge of a star single pixels came out purple, green or red, most in a stack of few photos. The stack keeps where each pixel's light comes from now and puts it back to the pixel's middle: on drawn stars red is off by 1.2 % of
 a star's peak in place of 2.8. And it drizzles nights whose photos were moved less than it needed until now, nearly all of those in the archive this was measured on.
 
+**A steady night's photos all go into the stack.** The stacker leaves out photos that are worse than the others of their night, and the more alike they were the less it took: of nine photos of Eta Carinae it threw away the
+one with the sharpest stars, because they were 0.4 % longer than the others'. Now a photo goes where its stars are a tenth wider or a tenth longer than usual, or more than that after a restless night. In an archive of 8,600
+photos that brings 169 back. A photo with missing stars goes as before, for something was in front of them.
+
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
 the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain. What no photo shows is a gap of a few pixels in
 the stack, which the viewer and every picture fill from what lies round it, and the log says how many pixels that are.
