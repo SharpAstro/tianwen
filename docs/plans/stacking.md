@@ -1430,11 +1430,11 @@ others say. Good lights left out in made-up mosaics, of a panel whose lights var
 | 60 | 24 % | 1 % | 1 % |
 | 20 | 35 % | 3 % | 1 % |
 | 8 | 40 % | 5 % | 3 % |
+| 5 | 43 % | 13 % | 6 % |
 
 **Of a mosaic each least spread is that of the panel's own numbers.** A panel's values are held against the middle of all panels, and the least of a length and of a count do not grow in proportion to them. So each is
 worked out from the panel's own middle value. Taken from the middle of all, a panel of 43 stars beside one of 4100 lost a light for 42, and of two panels of different ellipticity one lost a light whose stars were a
 twentieth longer.
-| 5 | 43 % | 13 % | 6 % |
 
 The bad lights are found as before: in 60 made-up mosaics of seven panels with five lights, all 60 that went soft and all 60 behind a cloud, and 8 of the 1,980 good ones go where it were 17. The stack's log names each panel's
 lines in that panel's own numbers.
