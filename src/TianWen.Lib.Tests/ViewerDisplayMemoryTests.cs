@@ -26,7 +26,7 @@ public class ViewerDisplayMemoryTests(ITestOutputHelper output) : IDisposable
     /// <see cref="ViewerState.ForAnnotatedExport"/> goes here, into <see cref="Changed"/> and into the record, or the tests below fail.
     /// <c>WaveletDerived</c> and <c>WaveletLimb</c> are deliberately absent (a capture's own, not writable).
     /// </summary>
-    private static readonly (string Name, Func<ViewerState, object?> Read)[] DisplayFields =
+    internal static readonly (string Name, Func<ViewerState, object?> Read)[] DisplayFields =
     [
         (nameof(ViewerState.StretchMode), s => s.StretchMode),
         (nameof(ViewerState.StretchParameters), s => s.StretchParameters),

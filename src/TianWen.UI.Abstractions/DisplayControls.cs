@@ -18,6 +18,8 @@ namespace TianWen.UI.Abstractions;
 /// <para>Values, not preset indices, and the same values the toolbar buttons display -- because the
 /// label has to be readable next to the button it refers to, and two presets that resolve to the same
 /// numbers render identically, so calling them different would name a difference no eye can find.</para>
+/// <para>Every dial that a <see cref="DisplayRendition"/> holds is here, for a pinned half keeps each of them: one that is left out reads "Live (same)" over two halves
+/// that differ by it. What both halves draw alike is not: the channel on show, the demosaic, a planet's sharpening, the crop.</para>
 /// </remarks>
 public readonly record struct DisplayControls(
     StretchMode StretchMode,
@@ -29,7 +31,18 @@ public readonly record struct DisplayControls(
     bool BackgroundNeutralizationEnabled,
     BackgroundNeutralizationMethod BackgroundNeutralizationMethod,
     float BackgroundNeutralizationStrength,
-    (float R, float G, float B) ManualWhiteBalance)
+    (float R, float G, float B) ManualWhiteBalance,
+    ColourWhite? CalibrationWhite,
+    bool BackgroundReduceEnabled,
+    float BackgroundSkyLevel,
+    float HdrKnee,
+    float FinishContrast,
+    float FinishSaturation,
+    float DustAmount,
+    float StarStretch,
+    StarStretchMethod StarMethod,
+    float StarAmount,
+    float StarSaturation)
 {
     /// <summary>How many controls a label names before collapsing the rest into a count.</summary>
     public const int MaxNamedControls = 2;
@@ -54,7 +67,18 @@ public readonly record struct DisplayControls(
         true,
         BackgroundNeutralizationMethod.MinPivot,
         1f,
-        (1f, 1f, 1f));
+        (1f, 1f, 1f),
+        null,
+        true,
+        ViewerState.DefaultBackgroundSkyLevel,
+        0.8f,
+        0f,
+        1f,
+        0f,
+        StarSplit.StarCurve,
+        StarStretchMethod.Arcsinh,
+        ScreenedStars.DefaultAmount,
+        StarSplit.StarSaturation);
 
     public static DisplayControls FromState(ViewerState state) => new DisplayControls(
         state.StretchMode,
@@ -66,7 +90,19 @@ public readonly record struct DisplayControls(
         state.BackgroundNeutralizationEnabled,
         state.BackgroundNeutralizationMethod,
         state.BackgroundNeutralizationStrength,
-        state.ManualWhiteBalance);
+        state.ManualWhiteBalance,
+        state.CalibrationWhite,
+        state.BackgroundReduceEnabled,
+        state.BackgroundSkyLevel,
+        state.HdrKnee,
+        state.FinishContrast,
+        state.FinishSaturation,
+        // As the rendition has it: one channel by itself is shown without.
+        state.ChannelView is ChannelView.Composite ? state.DustAmount : 0f,
+        state.StarStretch,
+        state.StarMethod,
+        state.StarAmount,
+        state.StarSaturation);
 
     /// <summary>One user-facing control, in the order a label names them.</summary>
     private enum Slot
@@ -78,6 +114,12 @@ public readonly record struct DisplayControls(
         Calibration,
         BackgroundNeutralization,
         WhiteBalance,
+        BackgroundReduce,
+        Contrast,
+        Saturation,
+        DustLanes,
+        Stars,
+        StarColour,
     }
 
     private static readonly Slot[] SlotOrder =
@@ -89,6 +131,12 @@ public readonly record struct DisplayControls(
         Slot.Calibration,
         Slot.BackgroundNeutralization,
         Slot.WhiteBalance,
+        Slot.BackgroundReduce,
+        Slot.Contrast,
+        Slot.Saturation,
+        Slot.DustLanes,
+        Slot.Stars,
+        Slot.StarColour,
     ];
 
     /// <summary>
@@ -97,7 +145,7 @@ public readonly record struct DisplayControls(
     /// <remarks>
     /// Worded like the toolbar button, because the button is what the user pressed. Null for a default
     /// is what keeps a label to the few controls that were actually touched instead of reciting all
-    /// ten every frame.
+    /// of them every frame.
     /// </remarks>
     private string? Describe(Slot slot) => slot switch
     {
@@ -111,9 +159,11 @@ public readonly record struct DisplayControls(
             CurvesMode == Defaults.CurvesMode
                 ? $"Boost {UiFormat.Percent0(CurvesBoost)}"
                 : $"Boost {UiFormat.Percent0(CurvesBoost)} {(CurvesMode == 0 ? "power" : "spline")}",
-        Slot.Hdr when HdrAmount > 0f => $"Soft clip {HdrAmount:F1}",
+        // So is its knee at zero amount.
+        Slot.Hdr when HdrAmount > 0f => HdrKnee == Defaults.HdrKnee ? $"Soft clip {HdrAmount:F1}" : $"Soft clip {HdrAmount:F1} from {HdrKnee:F2}",
         // A toggle is named when it differs from its DEFAULT, whichever way that is (Toggle): the calibration and the
         // neutralisation are on by default, so it is switching them OFF that is named.
+        Slot.Calibration when ColorCalibrationEnabled && CalibrationWhite is { } white => $"White is {white.Name}",
         Slot.Calibration => Toggle(ColorCalibrationEnabled, Defaults.ColorCalibrationEnabled, "Calibrate"),
         Slot.BackgroundNeutralization when BackgroundNeutralizationEnabled
             && (BackgroundNeutralizationMethod != Defaults.BackgroundNeutralizationMethod || BackgroundNeutralizationStrength < 0.9999f) =>
@@ -121,6 +171,15 @@ public readonly record struct DisplayControls(
         Slot.BackgroundNeutralization => Toggle(BackgroundNeutralizationEnabled, Defaults.BackgroundNeutralizationEnabled, "NeutBg"),
         Slot.WhiteBalance when ManualWhiteBalance != Defaults.ManualWhiteBalance =>
             $"WB {ManualWhiteBalance.R:F2}/{ManualWhiteBalance.G:F2}/{ManualWhiteBalance.B:F2}",
+        Slot.BackgroundReduce when BackgroundReduceEnabled && BackgroundSkyLevel != Defaults.BackgroundSkyLevel => $"Sky at {UiFormat.Percent0(BackgroundSkyLevel)}",
+        Slot.BackgroundReduce => Toggle(BackgroundReduceEnabled, Defaults.BackgroundReduceEnabled, "Reduce"),
+        Slot.Contrast when FinishContrast > 0f => $"Contrast {UiFormat.Percent0(FinishContrast)}",
+        Slot.Saturation when FinishSaturation != Defaults.FinishSaturation => $"Saturation {UiFormat.Percent0(FinishSaturation)}",
+        Slot.DustLanes when DustAmount > 0f => $"Dust lanes {UiFormat.Percent0(DustAmount)}",
+        // Each of the two ways to stretch a split's stars keeps its own dial, and only the chosen one's reaches the pixels.
+        Slot.Stars when StarMethod is StarStretchMethod.StarStretch => $"Star Stretch {StarAmount:0.00}",
+        Slot.Stars when StarStretch != Defaults.StarStretch => $"Stars {StarStretch:0}",
+        Slot.StarColour when StarSaturation != Defaults.StarSaturation => $"Star colour {UiFormat.Percent0(StarSaturation)}",
         _ => null,
     };
 
@@ -141,7 +200,13 @@ public readonly record struct DisplayControls(
         Slot.BackgroundNeutralization => Defaults.BackgroundNeutralizationEnabled
             ? NeutralisationName(Defaults.BackgroundNeutralizationMethod, Defaults.BackgroundNeutralizationStrength)
             : "No NeutBg",
-        _ => "No WB",
+        Slot.WhiteBalance => "No WB",
+        Slot.BackgroundReduce => Defaults.BackgroundReduceEnabled ? $"Sky at {UiFormat.Percent0(Defaults.BackgroundSkyLevel)}" : "No Reduce",
+        Slot.Contrast => "No Contrast",
+        Slot.Saturation => $"Saturation {UiFormat.Percent0(Defaults.FinishSaturation)}",
+        Slot.DustLanes => "No Dust lanes",
+        Slot.Stars => $"Stars {Defaults.StarStretch:0}",
+        _ => $"Star colour {UiFormat.Percent0(Defaults.StarSaturation)}",
     };
 
     private static string NeutralisationName(BackgroundNeutralizationMethod method, float strength)

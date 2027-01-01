@@ -227,6 +227,9 @@ from before with the generation it belongs to. Consequences worth keeping:
   rather than the split.
 - **It is testable without a host**: press the region through `HitTestAndDispatch`, then drive
   `HandleInput` -- which is exactly what `TheDividerArmsItsOwnDragSoNoHostNeedsAPressBranch` does.
+- **The labels name every dial that a pinned half keeps for itself** (`DisplayControls`). A new display setting goes into it as well as into
+  `DisplayRendition`, or two halves that differ by it read "Live (same)", as they did for the finish, the sky's level, the white and the
+  stars' dials until 2027-01-01. `EveryDialThatAPinnedHalfKeepsIsNamed` holds its list against all display settings there are.
 
 The four older drag flags beside it (`IsResizingFileList`, `WhiteBalanceDragChannel`, `WaveletDragBand`,
 `IsScrubbing`) are the same shape and are the remaining conversions; the file-list divider additionally

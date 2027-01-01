@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.HighPerformance;
 using DIR.Lib;
@@ -293,6 +294,60 @@ namespace TianWen.Lib.Tests
             var split = PinnedAt(DisplayControls.Defaults with { StretchMode = StretchMode.Unlinked });
 
             split.HalfLabels(DisplayControls.Defaults).ShouldBe(("Pinned: Unlinked", "Live: Auto"));
+        }
+
+        /// <summary>Each dial that a pinned half keeps for itself: turned on since the pin, and turned back since.</summary>
+        private static readonly (string Name, Action<ViewerState> Turn, string Since, string Back)[] Dials =
+        [
+            (nameof(ViewerState.StretchMode), static s => s.StretchMode = StretchMode.Luma, "+Luma", "Auto"),
+            (nameof(ViewerState.StretchParameters), static s => s.StretchParameters = new StretchParameters(0.15, -5.0), $"+Stretch {new StretchParameters(0.15, -5.0)}", $"Stretch {StretchParameters.Default}"),
+            (nameof(ViewerState.CurvesBoost), static s => s.CurvesBoost = 0.25f, "+Boost 25%", "No Boost"),
+            (nameof(ViewerState.CurvesMode), static s => (s.CurvesBoost, s.CurvesMode) = (0.25f, 0), "+Boost 25% power", "No Boost"),
+            (nameof(ViewerState.HdrAmount), static s => s.HdrAmount = 1.5f, "+Soft clip 1.5", "No Soft clip"),
+            (nameof(ViewerState.HdrKnee), static s => (s.HdrAmount, s.HdrKnee) = (1.5f, 0.6f), "+Soft clip 1.5 from 0.60", "No Soft clip"),
+            (nameof(ViewerState.ColorCalibrationEnabled), static s => s.ColorCalibrationEnabled = false, "No Calibrate", "Calibrate"),
+            (nameof(ViewerState.CalibrationWhite), static s => s.CalibrationWhite = ColourWhite.SunLikeStar, "+White is Sun", "Calibrate"),
+            (nameof(ViewerState.BackgroundNeutralizationEnabled), static s => s.BackgroundNeutralizationEnabled = false, "No NeutBg", "NeutBg Min"),
+            (nameof(ViewerState.BackgroundNeutralizationMethod), static s => s.BackgroundNeutralizationMethod = BackgroundNeutralizationMethod.GreenPivot, "+NeutBg Green", "NeutBg Min"),
+            (nameof(ViewerState.BackgroundNeutralizationStrength), static s => s.BackgroundNeutralizationStrength = 0.5f, "+NeutBg Min 50%", "NeutBg Min"),
+            (nameof(ViewerState.ManualWhiteBalance), static s => s.ManualWhiteBalance = (1.3f, 1f, 0.8f), "+WB 1.30/1.00/0.80", "No WB"),
+            (nameof(ViewerState.BackgroundReduceEnabled), static s => s.BackgroundReduceEnabled = false, "No Reduce", "Sky at 11%"),
+            (nameof(ViewerState.BackgroundSkyLevel), static s => s.BackgroundSkyLevel = 0.07f, "+Sky at 7%", "Sky at 11%"),
+            (nameof(ViewerState.FinishContrast), static s => s.FinishContrast = 0.3f, "+Contrast 30%", "No Contrast"),
+            (nameof(ViewerState.FinishSaturation), static s => s.FinishSaturation = 1.4f, "+Saturation 140%", "Saturation 100%"),
+            (nameof(ViewerState.DustAmount), static s => s.DustAmount = 1f, "+Dust lanes 100%", "No Dust lanes"),
+            (nameof(ViewerState.StarStretch), static s => s.StarStretch = 250f, "+Stars 250", $"Stars {StarSplit.StarCurve:0}"),
+            (nameof(ViewerState.StarMethod), static s => s.StarMethod = StarStretchMethod.StarStretch, $"+Star Stretch {ScreenedStars.DefaultAmount:0.00}", $"Stars {StarSplit.StarCurve:0}"),
+            (nameof(ViewerState.StarAmount), static s => (s.StarMethod, s.StarAmount) = (StarStretchMethod.StarStretch, 3.5f), "+Star Stretch 3.50", $"Stars {StarSplit.StarCurve:0}"),
+            (nameof(ViewerState.StarSaturation), static s => s.StarSaturation = 1.2f, "+Star colour 120%", "Star colour 160%"),
+        ];
+
+        /// <summary>What both halves draw alike, whatever is pinned: the pixels that were uploaded, and the crop.</summary>
+        private static readonly string[] OfBothHalves =
+        [
+            nameof(ViewerState.ChannelView), nameof(ViewerState.DebayerAlgorithm), nameof(ViewerState.WaveletSharpenEnabled), nameof(ViewerState.WaveletGains), nameof(ViewerState.DisplayCrop),
+            // The knots of the curve, which no dial of the viewer moves.
+            nameof(ViewerState.CurveData),
+        ];
+
+        /// <summary>
+        /// Two halves that differ by a dial never read "Live (same)", whichever dial it is. Seen on a picture with the dust lanes at 0 on the left and at 100 % on the right: the finish, the sky's level and the stars' dials
+        /// were left out of the labels too. Every display setting there is has to be in one of the two lists here.
+        /// </summary>
+        [Fact]
+        public void EveryDialThatAPinnedHalfKeepsIsNamed()
+        {
+            DisplayControls.FromState(new ViewerState()).ShouldBe(DisplayControls.Defaults);
+            foreach (var (name, turn, since, back) in Dials)
+            {
+                var turned = new ViewerState();
+                turn(turned);
+                var (live, plain) = (DisplayControls.FromState(turned), DisplayControls.Defaults);
+
+                PinnedAt(plain).HalfLabels(live).ShouldBe(("Pinned", $"Live: {since}"), name);
+                PinnedAt(live).HalfLabels(plain).ShouldBe(($"Pinned: {since.TrimStart('+')}", $"Live: {back}"), name);
+            }
+            ViewerDisplayMemoryTests.DisplayFields.Select(static field => field.Name).ShouldBe(Dials.Select(static dial => dial.Name).Concat(OfBothHalves), ignoreOrder: true);
         }
 
         [Fact]

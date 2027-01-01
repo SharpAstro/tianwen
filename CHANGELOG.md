@@ -260,6 +260,9 @@ before, and with little memory free both halves showed the enhanced picture and 
 workbench a linear input beside its stretched output was black, a turned picture was pulled into the other's shape, and often both halves were the
 output: a file that was still in memory could come on show in the middle of a frame, and that frame then kept the picture before it on the canvas.
 
+**Two settings of one picture side by side say what differs, whichever dial it is.** Halves that differed by contrast, saturation, the level of the sky, the white or a
+dial of the stars read "Live (same)".
+
 **The viewer holds a picture fewer times.** Counted in whole pictures, an enhanced one whose stars were taken apart was held seven times, in memory and on the
 graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.
 
