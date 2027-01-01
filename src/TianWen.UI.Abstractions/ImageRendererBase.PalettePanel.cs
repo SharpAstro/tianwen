@@ -21,9 +21,12 @@ partial class ImageRendererBase<TSurface>
 {
     private const string PalettesHeading = "Hydrogen and oxygen, taken through a two-line filter";
 
-    /// <summary>The width of a picture in its tile, in design units: three of them beside each other are the popover.</summary>
-    private const float PaletteTileWidth = 148f;
+    /// <summary>The popover's one width, in design units, whatever it says under the pictures (as the Enhance popover's).</summary>
+    private const float PalettePopoverWidth = 496f;
     private const int PaletteColumns = 3;
+
+    /// <summary>About the width that leaves a picture, which its height goes by.</summary>
+    private const float PalettePictureWidth = 148f;
 
     private PalettePreviews? _palettePreviews;
     private Task? _palettesDrawn;
@@ -77,17 +80,19 @@ partial class ImageRendererBase<TSurface>
         var small = BaseFontSize * 0.85f;
         var document = _document;
         var hasPictures = document is not null && PalettePreviews.CanShow(document);
+
+        // A picture that is very wide or very tall is drawn fitted into a tile that is not.
         var onShow = VisibleImageRegion(state);
+        var aspect = Math.Clamp(onShow.Height > 0 ? (float)onShow.Width / onShow.Height : 1.5f, 1f, 1.8f);
         var rows = new List<Layout.Node>
         {
             Layout.Builder.Text(PalettesHeading, small, ViewerTheme.Palette.DimText, trim: TextTrim.End).WStar(),
             PaletteTiles.Build([null, .. LinePalette.All], state.StretchMode.Palette, chosen => ChoosePalette(state, chosen), palette => hasPictures ? _palettePreviews?.For(palette) is not null : null,
-                onShow.Height > 0 ? (float)onShow.Width / onShow.Height : 1.5f, PaletteTileWidth, PaletteColumns, small),
+                MathF.Round(PalettePictureWidth / aspect), PaletteColumns, small),
         };
         if (document?.LinesLeftMixed is { } why)
         {
-            // A sentence is as long as it is, so it is told how wide it may be: as the pictures above it.
-            rows.Add(FormRowLayout.Paragraph(why, small, ViewerTheme.Palette.DimText).WStar(1f, max: PaletteColumns * PaletteTileWidth));
+            rows.Add(FormRowLayout.Paragraph(why, small, ViewerTheme.Palette.DimText));
         }
 
         // The Tone popover's frame: a one-unit ring round the padded body, which swallows a press anywhere on it, and scrolls where the window is shorter than it.
@@ -98,9 +103,11 @@ partial class ImageRendererBase<TSurface>
                     .Bg(ViewerTheme.InfoPanelBg)
                     .Clickable(new HitResult.ButtonHit("PalettePanelBackground"), _ => { })
                     .WithScroll(GuiTheme.Themed(_paletteScroll))
+                    .WStar()
                     .HClamp(0f, MathF.Max(0f, roomBelowAnchor - 2f)))
             .Pad(1f)
-            .Bg(ViewerTheme.Palette.SeparatorStrong);
+            .Bg(ViewerTheme.Palette.SeparatorStrong)
+            .WFixed(PalettePopoverWidth);
     }
 
     private static void ChoosePalette(ViewerState state, LinePalette? palette)

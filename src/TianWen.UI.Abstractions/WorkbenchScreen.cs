@@ -640,9 +640,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The hit of a setting's control is this followed by the setting's name (a dropdown's, by its key).</summary>
     internal const string SettingHitPrefix = "Setting:";
 
-    /// <summary>The shape of a palette's tile here. The picture is fitted into it, so a tile is the same before its picture has been read.</summary>
-    private const float PaletteTileAspect = 4f / 3f;
-    private const int PaletteTileColumns = 2;
+    /// <summary>The room for a palette's small picture here, in design units. The picture is fitted into it, so a tile is the same before its picture has been read.</summary>
+    private const float PalettePictureHeight = 105f;
+    private const int PaletteColumns = 2;
 
     /// <summary>The hit of the selected step's on/off (not a step row's hit, which begins with Step:).</summary>
     internal const string StepSwitchHit = "StepSwitch:On";
@@ -688,7 +688,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 // What a palette is called does not say what it makes of a picture, so each is shown on the step's own input.
                 var chosen = Enum.TryParse<LinePalette>(control.Value, out var on) ? on : null as LinePalette?;
                 var tiles = PaletteTiles.Build([.. LinePalette.All], chosen, Choose, one => actions.HasPalettePictures ? actions.PalettePictureOf(one) is not null : null,
-                    PaletteTileAspect, tileWidth: null, PaletteTileColumns, BaseFontSize);
+                    PalettePictureHeight, PaletteColumns, BaseFontSize);
                 void Choose(LinePalette? one)
                 {
                     if (one is { } other && other != chosen)

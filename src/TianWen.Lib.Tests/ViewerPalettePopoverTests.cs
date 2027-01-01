@@ -268,7 +268,11 @@ public class ViewerPalettePopoverTests
         await e2e.OpenAsync(e2e.WriteColourFits("frame.fits", level: 0.1f), ct);
         await WithThePicturesAsync(e2e);
 
-        var said = string.Join(' ', e2e.Viewer.PaletteLayoutForTest.Select(static arranged => arranged.Node).OfType<Layout.Node.Leaf>().Select(static leaf => (leaf.Content as Layout.Content.Text)?.Value).Where(static word => word is not null));
-        said.ShouldContain("The lines of this picture stay as the camera mixed them: it names no filter whose curve is known here");
+        var tiles = Offered.Select(palette => Tile(e2e, palette)).ToArray();
+        var underThem = tiles.Max(static tile => tile.Y + tile.Height);
+        var words = e2e.Viewer.PaletteLayoutForTest.Where(arranged => arranged.Bounds.Y >= underThem && arranged.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToArray();
+        string.Join(' ', words.Select(static word => word.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } ? text.Value : null))
+            .ShouldStartWith("The lines of this picture stay as the camera mixed them: it names no filter whose curve is known here");
+        words.ShouldAllBe(word => word.Bounds.X >= tiles[0].X - 0.5f && word.Bounds.X + word.Bounds.Width <= tiles[2].X + tiles[2].Width + 0.5f, "a sentence wraps under the tiles and never widens the popover");
     }
 }
