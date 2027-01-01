@@ -37,7 +37,7 @@ internal sealed class PalettePreviews
             DisplayRendition In(StretchMode mode)
             {
                 var shown = DisplayRendition.FromState(document.ComputeStretchUniforms(mode, state.StretchParameters, bgNeutralizationStrength: state.BackgroundNeutralizationStrength,
-                    manualWhiteBalance: state.ManualWhiteBalance, applyColorCalibration: state.ColorCalibrationEnabled), state);
+                    manualWhiteBalance: state.ManualWhiteBalance, applyColorCalibration: state.ColorCalibrationEnabled), state, document.UnstretchedImage.ChannelCount);
 
                 // Dark structures are looked for in the whole picture under each stretch (DustMap), which is too long for a preview.
                 return shown with { Stretch = shown.Stretch with { DustAmount = 0f } };

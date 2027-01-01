@@ -280,8 +280,8 @@ partial class ImageRendererBase<TSurface>
         var dustReason = _document switch
         {
             null => DustNeedsAStillReason,
-            { UnstretchedImage.IsCfaMosaic: true } => DustNeedsDemosaicReason,
-            _ when state.ChannelView is not ChannelView.Composite => DustNeedsAllChannelsReason,
+            { CanDarkenDust: false } => DustNeedsDemosaicReason,
+            _ when state.ChannelView.ShowsOneColourOf(_document.UnstretchedImage.ChannelCount) => DustNeedsAllChannelsReason,
             _ => null,
         };
         _toneDustSlider.Value = state.DustAmount;

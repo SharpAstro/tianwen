@@ -641,10 +641,14 @@ public sealed class AstroImageDocument : IPreviewSource
 
     private sealed record DustFound(DustMap? Map, DustSought Under);
 
-    private readonly record struct DustSought(StretchUniforms Shown, float Background, bool Starless);
+    /// <summary>What a picture's dark structures were looked for under. Where two of these agree the picture has the same ones.</summary>
+    internal readonly record struct DustSought(StretchUniforms Shown, float Background, bool Starless);
 
     /// <summary>The dark structures that were found in this picture last, which may be as another stretch showed it (<see cref="LacksDust"/>); null where nobody has looked yet.</summary>
     internal DustMap? Dust => _dust?.Map;
+
+    /// <summary>Whether dark structures can be drawn darker in this picture at all: not in a raw mosaic, whose colours lie in different pixels.</summary>
+    public bool CanDarkenDust => !UnstretchedImage.IsCfaMosaic;
 
     /// <summary>
     /// Whether the dark structures of this picture are to be drawn darker and nobody has looked for them in it as <paramref name="stretch"/> shows it. Never of a raw mosaic, whose colours lie in different
@@ -653,9 +657,12 @@ public sealed class AstroImageDocument : IPreviewSource
     /// <param name="stretch">The stretch, with how much darker they are to be drawn (<see cref="StretchUniforms.DustAmount"/>).</param>
     /// <param name="starless">Whether what is stretched is the starless plate of the picture's <see cref="StarSplit"/>.</param>
     internal bool LacksDust(in StretchUniforms stretch, bool starless)
-        => stretch.DustAmount > 0f && !UnstretchedImage.IsCfaMosaic && _dust?.Under != SoughtUnder(stretch, starless);
+        => stretch.DustAmount > 0f && CanDarkenDust && _dust?.Under != SoughtUnder(stretch, starless);
 
-    private DustSought SoughtUnder(in StretchUniforms stretch, bool starless)
+    /// <summary>Whether <see cref="Dust"/> is what was found under <paramref name="sought"/>, or that looking under it failed.</summary>
+    internal bool HasDustFor(in DustSought sought) => _dust?.Under == sought;
+
+    internal DustSought SoughtUnder(in StretchUniforms stretch, bool starless)
         => new(stretch.BeforeTheDust, stretch.ComputePostStretchBackground(PerChannelBackground, LumaBackground), starless);
 
     /// <summary>
@@ -672,13 +679,8 @@ public sealed class AstroImageDocument : IPreviewSource
         var sought = SoughtUnder(stretch, starless);
         try
         {
-            DustMap? map = null;
-            await ReadPixelsAsync(picture =>
-            {
-                map = DustMap.Of(picture, starless ? StarSplit?.Stars : null, sought.Shown, sought.Background);
-                _dust = new DustFound(map, sought);
-                return Task.CompletedTask;
-            }, cancellationToken).ConfigureAwait(false);
+            var map = await MakeDustMapAsync(sought, cancellationToken).ConfigureAwait(false);
+            _dust = new DustFound(map, sought);
             return map;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -686,6 +688,21 @@ public sealed class AstroImageDocument : IPreviewSource
             _dust = new DustFound(null, sought);
             throw;
         }
+    }
+
+    /// <summary>
+    /// The dark structures of this picture under <paramref name="sought"/>, handed to the caller and not kept: <see cref="Dust"/> stays as it is. For a second stretch the same picture is shown under, as a
+    /// pinned half of a comparison is.
+    /// </summary>
+    internal async Task<DustMap?> MakeDustMapAsync(DustSought sought, CancellationToken cancellationToken = default)
+    {
+        DustMap? map = null;
+        await ReadPixelsAsync(picture =>
+        {
+            map = DustMap.Of(picture, sought.Starless ? StarSplit?.Stars : null, sought.Shown, sought.Background);
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+        return map;
     }
 
     /// <summary>

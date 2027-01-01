@@ -19,6 +19,12 @@ public static class ChannelViewExtensions
     extension(ChannelView view)
     {
         /// <summary>
+        /// Whether this view shows one colour by itself of a picture that has more: a picture of one channel is the whole
+        /// picture under every view, and the view stays as it was there, from another picture or the run before.
+        /// </summary>
+        public bool ShowsOneColourOf(int channelCount) => view is not ChannelView.Composite && channelCount > 1;
+
+        /// <summary>
         /// The source channel this view displays, or <c>null</c> for
         /// <see cref="ChannelView.Composite"/>, which shows every channel at once.
         /// </summary>

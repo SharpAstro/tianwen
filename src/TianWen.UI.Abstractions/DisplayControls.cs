@@ -97,12 +97,14 @@ public readonly record struct DisplayControls(
         state.HdrKnee,
         state.FinishContrast,
         state.FinishSaturation,
-        // As the rendition has it: one channel by itself is shown without.
-        state.ChannelView is ChannelView.Composite ? state.DustAmount : 0f,
+        state.DustAmount,
         state.StarStretch,
         state.StarMethod,
         state.StarAmount,
         state.StarSaturation);
+
+    /// <summary>These controls over a picture that is drawn without dust lanes, a raw frame, a video or one colour by itself: naming none.</summary>
+    public DisplayControls WithoutDust() => this with { DustAmount = 0f };
 
     /// <summary>One user-facing control, in the order a label names them.</summary>
     private enum Slot

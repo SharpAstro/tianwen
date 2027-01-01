@@ -230,6 +230,9 @@ from before with the generation it belongs to. Consequences worth keeping:
 - **The labels name every dial that a pinned half keeps for itself** (`DisplayControls`). A new display setting goes into it as well as into
   `DisplayRendition`, or two halves that differ by it read "Live (same)", as they did for the finish, the sky's level, the white and the
   stars' dials until 2027-01-01. `EveryDialThatAPinnedHalfKeepsIsNamed` holds its list against all display settings there are.
+- **A pin keeps dials, never a map of the pixels.** The pinned half shows the picture on show, so its dust lanes are those of that picture under
+  the pinned stretch (`ImageRendererBase.Dust.cs`, handed to the pin by `HoldPinnedDust`), not the map the rendition was captured with: that one
+  drew the last picture's lanes over the next.
 
 The four older drag flags beside it (`IsResizingFileList`, `WhiteBalanceDragChannel`, `WaveletDragBand`,
 `IsScrubbing`) are the same shape and are the remaining conversions; the file-list divider additionally

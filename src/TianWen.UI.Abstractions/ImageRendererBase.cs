@@ -1705,12 +1705,13 @@ namespace TianWen.UI.Abstractions
             // Placement (fit/zoom/pan/centering) was computed once in ComputeImagePlacement
             // from the arranged image-pane rect -- read it rather than recompute the formula.
             var p = _placement;
-            var live = DisplayRendition.FromState(stretch, state);
+            var live = DisplayRendition.FromState(stretch, state, source?.ChannelCount ?? 0);
 
             // Restate the track, and settle the pin against the rendition being shown right now (the one
             // place the live uniforms exist).
             Split.SetTrack(_layout.ImageArea);
-            Split.ConsumePinRequest(live, DisplayControls.FromState(state));
+            // The pin holds the lanes as they are drawn: none of one colour by itself, whatever the dial says.
+            Split.ConsumePinRequest(live, DisplayControls.FromState(state) with { DustAmount = live.Stretch.DustAmount });
 
             var area = _layout.ImageArea;
 
@@ -1765,7 +1766,7 @@ namespace TianWen.UI.Abstractions
 
             var comparesPixels = Split.ComparesPixels;
             // An enhance's before is shown as it was shown then, by its own statistics and its own balance (PrepareBeforeStretch).
-            var comparison = _preparedBefore is { } own ? DisplayRendition.FromState(own, state) : Split.ComparisonRendition(live);
+            var comparison = _preparedBefore is { } own ? DisplayRendition.FromState(own, state, Compared?.UnstretchedImage.ChannelCount ?? 0) : Split.ComparisonRendition(live);
             var comparesDocuments = Split.Mode is SplitCompare.BeforePixels;
             var (comparedSource, comparedGrid) = comparesDocuments
                 ? (Split.BeforeDocument ?? source, BeforeGrid(gridWcs, _document))

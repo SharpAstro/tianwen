@@ -71,6 +71,21 @@ public sealed class ImageFileVerbTests : IDisposable
         }
     }
 
+    /// <summary>As the viewer shows it, a single raw frame has no dust lanes drawn, and the line that asks for them is told so.</summary>
+    [Fact]
+    public async Task RenderAsTheViewerDoesSaysThatARawFrameHasNoDustLanes()
+    {
+        var folder = _folders.Create("render-dust").FullName;
+        var from = Path.Combine(folder, "raw.fits");
+        var grey = DustInARenderTests.Linear(1);
+        new Image([grey.GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f, grey.ImageMeta with { SensorType = SensorType.RGGB }).WriteToFitsFile(from);
+
+        var (exit, said, errors) = await RunAsync("render", from, "-o", Path.Combine(folder, "dark.png"), "--viewer", "--dust-lanes", "1");
+
+        (exit, string.Join("; ", errors)).ShouldBe((0, ""));
+        said.ShouldContain(static line => line.Contains("warning: --dust-lanes needs a stacked picture", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("-0.5")]
     [InlineData("7")]

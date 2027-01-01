@@ -24,9 +24,9 @@ public sealed class ViewerDustTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private static string Write(string folder, Image? picture = null)
+    private static string Write(string folder, Image? picture = null, string name = "nebula.fits")
     {
-        var path = Path.Combine(folder, "nebula.fits");
+        var path = Path.Combine(folder, name);
         (picture ?? DustInARenderTests.Linear()).WriteToFitsFile(path);
         return path;
     }
@@ -262,6 +262,139 @@ public sealed class ViewerDustTests : IDisposable
         Looks.ShouldBeTheSame(split, right, e2e.Width, e2e.Viewer, divider, float.MaxValue, "the other half");
     }
 
+    /// <summary>A pinned half shows the picture that is on show, so when another one is opened it has that one's lanes, looked for under the stretch it was pinned with, and never those of the one before.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APinnedHalfTakesTheLanesOfThePictureOnShow()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var first = await OpenAsync(e2e, Write(e2e.Folder), ct);
+        await DarkenAsync(e2e, 1f, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        var ofTheFirst = Pinned(e2e).Dust.ShouldNotBeNull();
+
+        var second = await OpenAsync(e2e, Write(e2e.Folder, DustInARenderTests.Linear(lane: 1f), "without.fits"), ct);
+        await e2e.PumpWhenAskedAsync(() => !LacksDust(e2e) && PinnedHasLanesOf(e2e, second), "the lanes of the second picture on both halves", ct);
+        e2e.Settle();
+
+        second.ShouldNotBeSameAs(first);
+        Pinned(e2e).Dust.ShouldNotBeSameAs(ofTheFirst);
+    }
+
+    /// <summary>Pinned before the lanes were found, the half has them as soon as they are: its label says so.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AHalfPinnedBeforeTheLanesAreFoundGetsThem()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var document = await OpenAsync(e2e, Write(e2e.Folder), ct);
+        document.PlaneBudgetBytes = 0;
+        document.ReleasePlanesAfterLoad();
+        await document.ReloadGate.WaitAsync(ct);
+        (e2e.State.DustAmount, e2e.State.NeedsRedraw) = (1f, true);
+        e2e.Frame();
+        e2e.Key(InputKey.A);
+        e2e.Frame();
+        Pinned(e2e).Dust.ShouldBeNull("premise");
+
+        document.ReloadGate.Release();
+        await e2e.PumpWhenAskedAsync(() => !LacksDust(e2e) && Pinned(e2e).Dust is not null, "the lanes on both halves", ct);
+        e2e.Settle();
+
+        // The searches gave the pixels back, and what the map is held against is read from them.
+        using (await document.EnsurePlanesAsync(ct))
+        {
+            PinnedHasLanesOf(e2e, document).ShouldBeTrue();
+        }
+    }
+
+    /// <summary>The stretch moved after the pin, each half has the lanes of its own stretch, and once they are found nothing is looked for again.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task EachHalfHasTheLanesOfItsOwnStretch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var document = await OpenAsync(e2e, Write(e2e.Folder), ct);
+        await DarkenAsync(e2e, 1f, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        var pinned = Pinned(e2e).Dust.ShouldNotBeNull();
+
+        (e2e.State.StretchParameters, e2e.State.NeedsRedraw) = (new StretchParameters(0.32, -1.5), true);
+        e2e.Frame();
+        await e2e.PumpWhenAskedAsync(() => !LacksDust(e2e), "the lanes of the new stretch", ct);
+        e2e.Settle();
+
+        Pinned(e2e).Dust.ShouldBeSameAs(pinned);
+        PinnedHasLanesOf(e2e, document).ShouldBeTrue();
+        e2e.Viewer.Stretches.Picture.Dust.ShouldNotBeSameAs(pinned);
+        var search = e2e.Viewer.DustSearch;
+        e2e.Frame();
+        e2e.Frame();
+        e2e.Viewer.DustSearch.ShouldBeSameAs(search);
+    }
+
+    /// <summary>With one colour on show neither half has lanes, so neither label names them; back in colour the pinned half has them again and says so.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WithOneColourOnShowNoLabelNamesTheLanes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        await OpenAsync(e2e, Write(e2e.Folder), ct);
+        await DarkenAsync(e2e, 1f, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned: Dust lanes 100%", "Live (same)"), "premise");
+
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Green, true);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned", "Live (same)"));
+
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Composite, true);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned: Dust lanes 100%", "Live (same)"));
+
+        (string, string) Labels() => e2e.Viewer.Split.HalfLabels(DisplayControls.FromState(e2e.State));
+    }
+
+    /// <summary>A raw frame has no lanes on either half whatever the dial says, so neither label names them; a stacked picture shown again has them named.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task OverARawFrameNoLabelNamesTheLanes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var stacked = Write(e2e.Folder);
+        await OpenAsync(e2e, stacked, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        await DarkenAsync(e2e, 1f, ct);
+        Labels().ShouldBe(("Pinned", "Live: +Dust lanes 100%"), "premise");
+
+        var mono = DustInARenderTests.Linear(1);
+        await OpenAsync(e2e, Write(e2e.Folder, new Image([mono.GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f, mono.ImageMeta with { SensorType = SensorType.RGGB }), "raw.fits"), ct);
+        e2e.Settle();
+        e2e.Viewer.Split.IsOn.ShouldBeTrue("premise");
+        Labels().ShouldBe(("Pinned", "Live (same)"));
+
+        await OpenAsync(e2e, stacked, ct);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned", "Live: +Dust lanes 100%"));
+
+        (string, string) Labels() => e2e.Viewer.Split.HalfLabels(DisplayControls.FromState(e2e.State));
+    }
+
+    // What the pinned half is drawn with (SplitCompareController.ComparisonRendition).
+    private static StretchUniforms Pinned(ViewerE2E e2e) => e2e.Viewer.Split.Pinned.ShouldNotBeNull().Stretch;
+
+    // Whether the pinned half has the lanes of this picture as the pinned stretch shows it.
+    private static bool PinnedHasLanesOf(ViewerE2E e2e, AstroImageDocument document)
+    {
+        var drawn = Pinned(e2e);
+        return drawn.Dust is { } map && DustInARenderTests.MostApart(map,
+            DustMap.Of(document.UnstretchedImage, stars: null, drawn, drawn.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground))) == 0f;
+    }
+
     /// <summary>With the stars drawn apart the lanes are those of the picture without them; with one colour on show, which is drawn with its stars, there are none.</summary>
     [Fact(Timeout = 120_000)]
     public async Task OfAStarSplitTheLanesAreThoseOfThePictureWithoutItsStars()
@@ -290,17 +423,18 @@ public sealed class ViewerDustTests : IDisposable
     [InlineData("one colour", null)]
     [InlineData("raw frame", "needs a stacked picture, not a single raw frame")]
     [InlineData("one channel of three", "needs all channels on show")]
+    [InlineData("one colour under a red view", null)]
     public async Task WhereItCanDoNothingTheDialSaysWhy(string kind, string? reason)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        var picture = DustInARenderTests.Linear(kind is "one colour" or "raw frame" ? 1 : 3);
+        var picture = DustInARenderTests.Linear(kind is "one colour" or "raw frame" or "one colour under a red view" ? 1 : 3);
         if (kind is "raw frame")
         {
             picture = new Image([picture.GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f, picture.ImageMeta with { SensorType = SensorType.RGGB });
         }
         var document = await OpenAsync(e2e, Write(e2e.Folder, picture), ct);
-        if (kind is "one channel of three")
+        if (kind is "one channel of three" or "one colour under a red view")
         {
             (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Red, true);
         }
@@ -309,6 +443,9 @@ public sealed class ViewerDustTests : IDisposable
         e2e.Click(ToolbarAction.Tone);
 
         (e2e.Viewer.ToneDustSliderState.Enabled, e2e.Viewer.Stretches.Picture.DustStrength > 0f, document.Dust is not null).ShouldBe((reason is null, reason is null, reason is null));
+        // A saved file claims the lanes in its name and its text only where they are drawn.
+        ViewerController.SuggestedDisplayedFileName(document, e2e.State, "nebula").Contains("_dust", StringComparison.Ordinal).ShouldBe(reason is null);
+        ViewerController.RenditionText(document, e2e.State, StretchMode.Linked, starSplitShown: false).ToString().Contains("\"dustLanes\":1", StringComparison.Ordinal).ShouldBe(reason is null);
         Said(e2e).Where(static words => words.StartsWith("needs a stacked picture", StringComparison.Ordinal) || words.StartsWith("needs all channels", StringComparison.Ordinal)).ShouldBe(reason is null ? [] : [reason]);
     }
 

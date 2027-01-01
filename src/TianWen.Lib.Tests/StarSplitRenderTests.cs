@@ -144,7 +144,7 @@ public class StarSplitRenderTests
     {
         new DisplayRendition().StarStretch.ShouldBe(StarSplit.StarCurve);
         new DisplayRendition().StarSaturation.ShouldBe(StarSplit.StarSaturation);
-        var rendition = DisplayRendition.FromState(default, new ViewerState { StarStretch = 120f, StarSaturation = 2.2f });
+        var rendition = DisplayRendition.FromState(default, new ViewerState { StarStretch = 120f, StarSaturation = 2.2f }, 3);
         rendition.StarStretch.ShouldBe(120f);
         rendition.StarSaturation.ShouldBe(2.2f);
     }
@@ -209,7 +209,7 @@ public class StarSplitRenderTests
         // The viewer's choice reaches every CPU render through the rendition, and a new() rendition reads the defaults.
         new DisplayRendition().StarMethod.ShouldBe(StarStretchMethod.Arcsinh);
         new DisplayRendition().StarAmount.ShouldBe(ScreenedStars.DefaultAmount);
-        var rendition = DisplayRendition.FromState(default, new ViewerState { StarMethod = StarStretchMethod.StarStretch, StarAmount = 6f });
+        var rendition = DisplayRendition.FromState(default, new ViewerState { StarMethod = StarStretchMethod.StarStretch, StarAmount = 6f }, 3);
         var screen = new StarSplit(Uniform(0f), Uniform(0f)).ScreenFor(rendition);
         screen.Method.ShouldBe(StarStretchMethod.StarStretch);
         screen.Amount.ShouldBe(6f);
