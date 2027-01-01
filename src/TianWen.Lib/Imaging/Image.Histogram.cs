@@ -669,8 +669,9 @@ public partial class Image
     // So many pixels in a row along one side of a picture are empty where it lies on a canvas. A few dead ones at the edge of a camera's frame are none.
     private const int LeastSideOfACanvas = 16;
 
-    // And the picture's unbroken pieces along a row are on average at least this much of the width. A picture on a canvas is a few large pieces (a fifth of the width or more, turned, in two panels corner to corner or as an upright
-    // strip), the stars of a stars plate are many short ones (4 % at most, 5 to 70 % of the frame lit), as a star remover writes them on black.
+    // And the picture's unbroken pieces along a row are on average at least this much of the width, so a narrower picture is still counted with its canvas. A picture on a canvas is mostly a few large pieces (a fifth of the width
+    // or more, turned, in two panels corner to corner or as an upright strip), the stars of a stars plate, as a star remover writes them on black, are many short ones. Black that the stars enclose counts as picture and makes
+    // the pieces longer: with 70 % of the frame lit it is taken for a canvas, where the median is a lit pixel either way.
     private const double LeastPieceOnACanvas = 0.1;
 
     /// <summary>
@@ -682,7 +683,7 @@ public partial class Image
     /// enhancer), and so did the numbers that the viewer takes once it has found the stars, so a picture changed its look a moment after it was opened.</para>
     /// <para><b>Its sides are asked first</b>: a canvas reaches them, and to find all of it takes some 30 ms for nine megapixels in three colours. Only zeros are looked for. Where a drizzle has no data it holds NaN, which nothing
     /// here counts.</para>
-    /// <para><b>Stars on black are told from it</b> by how long an unbroken piece of picture is along a row, however much of the frame they cover and however little of it a picture on a canvas does.</para>
+    /// <para><b>Stars on black are told from it</b> by how long an unbroken piece of picture is along a row: a canvas is left out only where the picture's pieces average a tenth of the frame's width or more, so a narrower picture is still counted with its canvas.</para>
     /// <para>A camera's own mosaic has none. Nor has a walk that takes every so many pixels only: a live frame's. And a live frame is never asked
     /// (<see cref="StretchSolver.CollectFrameStats"/>): its zeros are what the sensor read, and how many of them join would change from one frame to the next.</para>
     /// </remarks>
