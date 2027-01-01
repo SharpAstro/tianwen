@@ -124,6 +124,7 @@ internal sealed class LocalSky
     {
         var (raw, level, read, spread, atX, atY, grid, colours, patches, shifts) = readings;
         steep?.LeaveOut(read, spread);
+        WhereAllOfItsPlacesAre(read, colours);
 
         var held = new float[Places][];
         Normalizer.CfaNormalizationStats? whole = null;
@@ -139,6 +140,26 @@ internal sealed class LocalSky
             }
         }
         return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, patches, shifts);
+    }
+
+    /// <summary>
+    /// Leaves a block of <paramref name="read"/> out for a colour where one of its places in the pattern is: both greens are read there, or neither.
+    /// </summary>
+    /// <remarks>A master is given one level back for each colour (<see cref="LevelOf"/>). Where one green was read and the other held from the blocks beside it, the cells that it feeds stood that much too high and those of
+    /// the other too low. In the dark bay before the core of the Orion Nebula, where the photosites of a block spread by five times the usual and its greens fell to either side of that line
+    /// (<see cref="SteepBlocks"/>), the master had a grid of green dots, up to 15 times its noise (#2787, 2027-01-01).</remarks>
+    private static void WhereAllOfItsPlacesAre(float[][] read, int[] colours)
+    {
+        for (var place = 0; place < Places; place++)
+        {
+            for (var other = 0; other < Places; other++)
+            {
+                for (var i = 0; other != place && colours[other] == colours[place] && i < read[place].Length; i++)
+                {
+                    read[place][i] = float.IsNaN(read[other][i]) ? float.NaN : read[place][i];
+                }
+            }
+        }
     }
 
     /// <summary>The sky by place of the pattern, every block of it.</summary>

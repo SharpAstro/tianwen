@@ -28,7 +28,7 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
     public void Dispose() => _folders.Dispose();
 
     /// <summary>
-    /// A plane of light comes out as it is, to the last digits, wherever in its cell the light came from: also beside a hole and at the edge, where a cell has fewer round it. Only one that would have
+    /// A plane of light comes out as it is, to the last digits, wherever in its cell the light came from: also beside a hole and at the edge, where a cell has fewer beside it. Only one that would have
     /// to be guessed from cells that hardly say it stays as it was, and a hole stays one. No size is a multiple of any number of lanes.
     /// </summary>
     [Fact]
@@ -67,21 +67,21 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
                     continue;
                 }
                 var all = x > 0 && y > 0 && x < Width - 1 && y < Height - 1
-                    && Enumerable.Range(0, 9).All(i => !float.IsNaN(before[y + (i / 3) - 1, x + (i % 3) - 1]));
+                    && !float.IsNaN(before[y - 1, x] + before[y, x - 1] + before[y, x + 1] + before[y + 1, x]);
                 var isRight = MathF.Abs(master[y, x] - Light(x, y)) < 2e-6f;
                 (isRight || (!all && master[y, x] == before[y, x])).ShouldBeTrue($"({x}, {y}) is {master[y, x]}, not {Light(x, y)}, and was {before[y, x]}");
                 (whole, parted, left) = (whole + (all ? 1 : 0), parted + (!all && isRight ? 1 : 0), left + (isRight ? 0 : 1));
             }
         }
-        output.WriteLine($"{whole} cells with all eight round them, {parted} put back with fewer, {left} left as they were, {holes} holes");
+        output.WriteLine($"{whole} cells with all four beside them, {parted} put back with fewer, {left} left as they were, {holes} holes");
         holes.ShouldBeGreaterThan(20);
         left.ShouldBeGreaterThan(0, "at an edge some light would have to go outwards");
-        parted.ShouldBeGreaterThan(4 * left);
+        parted.ShouldBeGreaterThan(3 * left);
 
         static float Light(float x, float y) => 0.31f + (0.004f * x) - (0.003f * y);
     }
 
-    /// <summary>What is noise stays noise: for light that comes from a quarter of a cell beside, its variance changes by about a hundredth, and its level not at all.</summary>
+    /// <summary>What is noise stays noise: for light that comes from a quarter of a cell beside, its variance changes by about a fiftieth, and its level not at all.</summary>
     [Fact]
     public void NoiseStaysAsItIs()
     {
@@ -102,7 +102,7 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
 
         var (levelNow, noiseNow) = Read(master);
         output.WriteLine($"noise {noise:E3}, then {noiseNow:E3}; level {level:F7}, then {levelNow:F7}");
-        (noiseNow / noise).ShouldBe(0.995, 0.01);
+        (noiseNow / noise).ShouldBe(0.99, 0.01);
         levelNow.ShouldBe(level, 2e-6);
 
         static (double Level, double Noise) Read(float[,] plane)
@@ -115,7 +115,7 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
 
     /// <summary>
     /// The drizzle itself, of a glow as steep as the one round the core of the Orion Nebula and frames without noise: where its cells were off by over a hundredth of their light, one this way and the
-    /// next that way, a twentieth of that is left. With a test for outliers and without one.
+    /// next that way, a tenth of that is left. Of forty frames the cells were hardly off, and what is left is the width of a drop, which smooths a steep light. With a test for outliers and without one.
     /// </summary>
     [Theory]
     [InlineData(6, false)]
@@ -141,9 +141,17 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
         {
             var (was, now) = (Off(flux[c]), Off(master.GetChannelArray(c)));
             output.WriteLine($"{count} frames, channel {c}: off by {100 * was:F2} % of the light there, now by {100 * now:F3} %");
-            was.ShouldBeGreaterThan(c == 1 ? 0.002 : 0.005);
-            now.ShouldBeLessThan(was / 4);
             now.ShouldBeLessThan(0.0025);
+            if (count < 30)
+            {
+                was.ShouldBeGreaterThan(c == 1 ? 0.002 : 0.005);
+                now.ShouldBeLessThan(was / 4);
+            }
+            else if (c != 1)
+            {
+                was.ShouldBeGreaterThan(0.002);
+                now.ShouldBeLessThan(was / 2);
+            }
         }
 
         // Root mean square, on the flank of the glow.

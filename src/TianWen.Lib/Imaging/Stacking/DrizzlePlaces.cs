@@ -15,7 +15,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <para><b>What came of it.</b> The places repeat from cell to cell with the sensor's pattern, so where the brightness is steep they make a fixed grid of dots, and as each colour has places of its own, the
 /// edges of a star take on other colours: the error there was 13 % of the star's peak for each pixel beside the middle, and is 6 % since the light is put back.</para>
 /// <para><b>Put back by the slope there</b> (<see cref="CellMiddles"/>). The place of every photosite is known, so the brightness at the cell's middle is the cell's, less the slope times the way.
-/// It is the same linear sum of nine cells whatever they hold, so what is noise stays noise, and hardly any is added or taken: a hundredth of its variance where the way is a quarter of a cell. The
+/// It is the same linear sum of five cells whatever they hold, so what is noise stays noise, and hardly any is added or taken: a fiftieth of its variance where the way is a quarter of a cell. The
 /// master's standard error stays as it is for that.</para>
 /// </remarks>
 internal sealed class DrizzlePlaces(int channels, int height, int width)
@@ -51,16 +51,19 @@ internal sealed class DrizzlePlaces(int channels, int height, int width)
 /// so that a canvas may come in strips.
 /// </summary>
 /// <remarks>
-/// The slope is that of the plane which fits the cell and the eight round it best, each value standing where its own light comes from. A cell beside the canvas's edge or a hole has fewer, and a slope that is known less
-/// well: its light is put back only while that adds no more than <see cref="MostAdded"/> to its variance, and stays where it is otherwise.
+/// <para>The slope is that of the plane which fits the cell and the four beside it best, each value standing where its own light comes from. With those at the corners too it is gentler than a star's: on 72 drawn stacks
+/// with the places of 29 real nights red was off by 1.32 % of a star's peak so, and by 1.23 % without them, at no more noise (2027-01-01).</para>
+/// <para>A cell beside the canvas's edge or a hole has fewer, and a slope that is known less well: its light is put back only while that adds no more than <see cref="MostAdded"/> to its variance, and stays where it
+/// is otherwise.</para>
 /// </remarks>
 internal sealed class CellMiddles
 {
-    /// <summary>The most that putting a cell's light back may add to its variance, as a share of it. With all eight cells round it nothing is added; at an edge, 0.17 for light that has to go half a cell outwards.</summary>
-    internal const float MostAdded = 0.1f;
+    /// <summary>The most that putting a cell's light back may add to its variance, as a share of it. With all four cells beside it nothing is added; at an edge, 0.18 for light that has to go half a cell outwards.</summary>
+    internal const float MostAdded = 0.2f;
 
-    /// <summary>The least that the nine cells' places have to reach over both axes (the determinant of their scatter), or they lie nearly in one line and there is no plane through them: 36 for all nine, 1 for four in a square.</summary>
-    private const float LeastSpread = 0.5f;
+    /// <summary>The least that the five cells' places have to reach over both axes (the determinant of their scatter), or they lie nearly in one line and there is no plane through them: 4 for all five, a third for the
+    /// three of a corner.</summary>
+    private const float LeastSpread = 0.2f;
 
     private readonly int _width;
     private readonly float[] _done;
@@ -121,15 +124,14 @@ internal sealed class CellMiddles
             var value = At(_here.Value, x + 1);
             var (n, sx, sy, sv) = (Vector<float>.Zero, Vector<float>.Zero, Vector<float>.Zero, Vector<float>.Zero);
             var (sxx, sxy, syy, sxv, syv) = (Vector<float>.Zero, Vector<float>.Zero, Vector<float>.Zero, Vector<float>.Zero, Vector<float>.Zero);
-            for (var i = 0; i < 9; i++)
+            for (var i = 0; i < 5; i++)
             {
-                var (row, column) = (i / 3, i % 3);
-                var cells = row == 0 ? _above : row == 1 ? _here : _beneath;
-                var v = At(cells.Value, x + column);
+                var (cells, right, beneath) = i switch { 0 => (_above, 0, -1), 1 => (_here, -1, 0), 2 => (_here, 0, 0), 3 => (_here, 1, 0), _ => (_beneath, 0, 1) };
+                var v = At(cells.Value, x + 1 + right);
                 // A cell without a value takes no part: NaN is not itself.
                 var there = Vector.AsVectorSingle(Vector.Equals(v, v));
-                var px = (At(cells.Across, x + column) + new Vector<float>(column - 1f)) & there;
-                var py = (At(cells.Down, x + column) + new Vector<float>(row - 1f)) & there;
+                var px = (At(cells.Across, x + 1 + right) + new Vector<float>(right)) & there;
+                var py = (At(cells.Down, x + 1 + right) + new Vector<float>(beneath)) & there;
                 v = (v - value) & there;
                 (n, sx, sy, sv) = (n + (one & there), sx + px, sy + py, sv + v);
                 (sxx, sxy, syy, sxv, syv) = (sxx + (px * px), sxy + (px * py), syy + (py * py), sxv + (px * v), syv + (py * v));
@@ -140,7 +142,7 @@ internal sealed class CellMiddles
             (sxv, syv) = (sxv - (sx * sv / n), syv - (sy * sv / n));
             var spread = (sxx * syy) - (sxy * sxy);
             var (across, down) = (At(_here.Across, x + 1), At(_here.Down, x + 1));
-            // Its way, by the scatter of the places: each of the nine takes part by this times its own place. The squares of those parts, and its own among them, are what the variance becomes.
+            // Its way, by the scatter of the places: each of the five takes part by this times its own place. The squares of those parts, and its own among them, are what the variance becomes.
             var (byX, byY) = (((syy * across) - (sxy * down)) / spread, ((sxx * down) - (sxy * across)) / spread);
             var added = (byX * ((sx / n * 2f) - across)) + (byY * ((sy / n * 2f) - down));
             var sure = Vector.GreaterThanOrEqual(spread, new Vector<float>(LeastSpread)) & Vector.LessThanOrEqual(added, new Vector<float>(MostAdded));

@@ -143,12 +143,12 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// too little moved, are demosaiced (<see cref="StackingOptions.DefaultDebayer"/>).
     /// </summary>
     /// <remarks>
-    /// Of the archive's nights of 5 lights and more through a colour camera, 61 of 68 lie at 0.22 or less and seven at 0.28 to 0.44. Drawn stars with the places of those nights' frames look as they should
-    /// up to 0.25, and from 0.3 on have single pixels of another colour at their edges. By the numbers a drizzled star is off by 13 % of this distance, one demosaiced by held MHC by 2 %
-    /// wherever the frames lie, and that one is too bright besides, by 2 to 9 % in green and less in red and blue, which a drizzle's never is. Frames dithered by 3 px stay under it in half of the nights of 6, in 80 of 100
-    /// of 10 and in 99 of 20.
+    /// Each cell's light is put back to its middle (<see cref="DrizzlePlaces"/>), and what that leaves grows with this distance. Drawn stars with the places of 29 nights' frames look as they should up to 0.31, and from
+    /// 0.36 on have single pixels of another colour at their edges; before the cells were put back that began at 0.3, and the limit was 0.25. By the numbers red is off by 1.4 % of a star's peak from 0.25 to 0.35 and by 2.1 %
+    /// beyond, and one demosaiced by held MHC by 1.7 and 2.1 %, whose stars are too bright besides, by 2 to 9 % in green and less in red and blue, which a drizzle's never are. Of the archive's nights of 5 lights and more
+    /// through a colour camera 65 of 68 lie under it. Frames dithered by 3 px do in 73 of 100 nights of 5, in 94 of 8 and in 98 of 10.
     /// </remarks>
-    public const float MostOffMiddle = 0.25f;
+    public const float MostOffMiddle = 0.35f;
 
     /// <summary>Whether frames that feed the cells so are too few, or were moved too little, for a drizzle that nobody asked for.</summary>
     internal static bool IsPoorlyFed(DrizzleFeed feed) => feed.ThinShare > MostThinlyCovered || feed.OffMiddle > MostOffMiddle;

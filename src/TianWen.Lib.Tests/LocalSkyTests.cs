@@ -113,6 +113,46 @@ public class LocalSkyTests(ITestOutputHelper output)
         worst.ShouldBeLessThan(0.1);
     }
 
+    /// <summary>
+    /// A block is read for both greens, or for neither, whichever of them is the one that says nothing: too steep (<see cref="LocalSky.SteepBlocks"/>), or hardly there. One level is given back for green, so with one of them
+    /// read and the other held from beside its cells stood at two, a grid of dots: the block here stands 300 over those beside it.
+    /// </summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void BothGreensOfABlockAreReadOrNeither(int place, bool isMissing)
+    {
+        const int column = 2, row = 2;
+        var random = new Random(31);
+        var plane = Sky(random);
+        var grid = Read(plane).Grid;
+        var (left, top) = ((int)(column * grid.ColumnWidth), (int)(row * grid.RowHeight));
+        for (var y = top; y < top + (int)grid.RowHeight; y++)
+        {
+            for (var x = left; x < left + (int)grid.ColumnWidth; x++)
+            {
+                plane[y, x] += 300f;
+                if ((((y & 1) << 1) | (x & 1)) == place)
+                {
+                    plane[y, x] = isMissing ? float.NaN : plane[y, x] + (600f * (random.NextSingle() - 0.5f));
+                }
+            }
+        }
+
+        var readings = Read(plane);
+        var middle = new Vector2(((column + 0.5f) * grid.ColumnWidth) - 0.5f, ((row + 0.5f) * grid.RowHeight) - 0.5f);
+        var block = (row * grid.Columns) + column;
+        var alone = Math.Abs(readings.Values[3 - place][block] - 1000f - (0.3f * middle.X));
+        var sky = LocalSky.Of(readings, new LocalSky.SteepBlocks());
+
+        output.WriteLine($"the other green of the block reads {alone:0} over the sky; levelled the two stand {sky.At(1, middle) - sky.At(2, middle):0.0} apart, green {sky.At(1, middle) - 1000f - (0.3f * middle.X):0} over it");
+        alone.ShouldBe(300f, 10f, "premise");
+        Math.Abs(sky.At(1, middle) - sky.At(2, middle)).ShouldBeLessThan(10f);
+        Math.Abs(sky.At(1, middle) - 1000f - (0.3f * middle.X)).ShouldBeLessThan(10f);
+    }
+
     private static float[,] Sky(Random random)
     {
         var plane = new float[Height, Width];
