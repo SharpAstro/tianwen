@@ -168,8 +168,9 @@ by AHD, which washed out a quarter to four fifths of the differences between the
 
 **The brightest part of a nebula has no grid of dots any more** (#2787). Each photo of a drizzled stack was scaled by how bright its sky was. When the sky got darker through the night the later photos went in with
 more contrast than the first ones, though their stars were as bright, and where neighbouring pixels get their light from different photos, as in the core of Orion on a night of three pointings, that showed. The photos are
-compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should. A fainter grid stayed beside that core, in green alone: where the light is almost too
-steep to read a photo's sky from, that sky could be read for every second green pixel and guessed for the others. It is read for both now, or for neither.
+compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should. Two fainter grids stayed in the dark places beside that core. One was green: where the light is almost too
+steep to read a photo's sky from, that sky could be read for every second green pixel and guessed for the others. It is read for both now, or for neither. The other was red: the burnt-out middle of the core, as even as a calm sky,
+was taken for one.
 
 **Stars in a drizzled stack have truer colours at their edges** (#2787). A pixel of such a stack is fed by the spots of each photo that fall on it, and those lie a little beside its middle, for each colour to another side. So
 at the edge of a star single pixels came out purple, green or red, most in a stack of few photos. The stack keeps where each pixel's light comes from now and puts it back to the pixel's middle: on drawn stars red is off by 1.2 % of
@@ -177,7 +178,7 @@ a star's peak in place of 2.8. And it drizzles nights whose photos were moved le
 
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
 the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain; where there is none the ring stays, and
-the log says at how many places.
+the log says at how many places. Before a bright nebula a drop that is drying can hide, and looked like a small star in the stack. A photo on which nobody can tell gives those few pixels up, if a quarter of the photos show that sky.
 
 **A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.

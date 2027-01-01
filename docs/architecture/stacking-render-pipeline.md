@@ -281,6 +281,15 @@ the Orion Nebula the photosites of one block spread by just about five times the
 back, and its cells of even rows stood as far under their surroundings as those of odd rows stood over them: a grid of dots, strongest in the middle of the block and gone at its neighbours', up to 15 times the master's
 noise. Red and blue had none of it there, which told the cause (`BothGreensOfABlockAreReadOrNeither`).
 
+**And the top of something steep is not read** (2027-01-01, #2787). Burnt-out photosites are all alike, so a block in the middle of a burnt-out core looks like the calmest sky there is. In the core of the Orion Nebula one block
+had 176 of its 289 red photosites burnt out and was read as a sky of 0.96 of white. The blocks round it were left out for being steep, and where a block is left out it takes the mean of its read neighbours (`BlockGrid.Hold`):
+three of them had that one alone. So the sky that was taken off the dark hole beside the core climbed from 0.12 to 0.96 of white from one block to the next. A light's sky is taken off where each photosite lies and the master
+gets it back at the cell's middle, which is a third of a pixel from there, in even rows and columns to one side and in odd ones to the other: a grid of red dots, 19 times the noise in the typical cell and up to 63. So read blocks
+that hang together with no other read one, because only steep ones lie round them, are left out with those where they stand over them by more than those spread: here by five times as much. The calm inside of a bright ring does not,
+and is read. So are more blocks than there are steep ones, which is the far side of an edge that crosses the picture (`TheTopOfSomethingSteepIsNoSky`). It is the first frame's to say, as above.
+  - *On that night's own lights*: a copy of these steps, run on a crop of the 31 raw lights, draws the stack's grid as it is (1.00 to 1.01 of its height, correlation 1.00). In noises, with both repairs and each cell put back to its middle
+    (`DrizzlePlaces`): in the dark hole the typical cell goes from 19, 13 and 3 in red, green and blue to 3, 3 and 2, and in the dark bay the worst hundredth of the green cells from 27 to 4. What is left there is the nebula's own fine structure.
+
 **What goes back is a mean of the frames' skies in which each frame has one weight for the whole picture** (`BlockSurface.LevelOf`). A frame's sky is
 one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
 whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
@@ -1810,7 +1819,12 @@ per rule and points here.
   light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`); the dataset's tiler fills nothing, so the dataset build fills its masters before they are tiled.
   Where a run is also integrated in parts (the halves and flip sides of a dataset's session), a place goes only if every part that holds it shows the sky by itself. The rule goes by what most lights with the
   droplet hide: a light outside that majority whose own sky nobody else reaches has a black disc there, written as 0 by a stack that is not drizzled, which nothing fills. From there on the run's calibrator
-  carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
+  carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. **Where
+  nobody can tell, the place goes too, if many others show that sky** (2027-01-01, #2787). After the telescope had moved on, one droplet of that night lay before the brightest flank of the nebula, beside the dark bay. Its ring took 39 % of
+  the light there at first and 15 % on the seventh light, and was brighter than the bay all the same, so nobody saw it: the stack had a small star there with a ring of coloured dots, and no star is in the sky. So a light says one of
+  three things of a place. It shows something: darker than a tenth of its surroundings. It shows nothing: a rest of a tenth would be seen, each quad taken together with the one across the place, so that a slope counts for nothing. Or it
+  cannot tell, because its sky is too uneven there or its noise too high, and then it has no data there as well, where of each integration a quarter of the lights and more show the sky that any of them has there, with photosites that
+  nothing lies on, and reach every cell of a drizzle (`SensorPlace.IsGivenUpInDoubt`). On a crop of that night's 31 raw lights, added up without that place, the nebula goes on where the star was. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark
   current, which roughly doubles with every 6 degrees and grows with the exposure. No header has to say how much of that a light has, and no bias is needed: what a photosite has over those of its own colour

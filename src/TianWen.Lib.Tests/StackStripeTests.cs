@@ -445,7 +445,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
 
         float[] Read(float[] blocks, float[] spread)
         {
-            steep.LeaveOut([blocks], [spread]);
+            steep.LeaveOut([blocks], [spread], colours: [0], new BlockGrid(6 * LocalSky.BlockPx, LocalSky.BlockPx, blocks.Length, 1));
             return blocks;
         }
     }

@@ -337,6 +337,74 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         SensorDroplets.PatchesOn(light).Patches.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// The telescope goes on, and the droplet lies beside a dark cloud, whose sky is darker still than the third that the droplet takes there: nobody can tell whether it is there, and a stack had it, with the light of its middle
+    /// for a star. Where a quarter of the lights show that sky with photosites that nothing lies on, the place is given up by those that cannot tell. Fewer are not enough, and then it stays as it is.
+    /// </summary>
+    [Theory]
+    [InlineData(6, 7, 1f, true)]
+    [InlineData(3, 12, 1f, false)]
+    // The first lights lie on each other, with their photosites on the very middle of a drizzle's cells: of them it has red for one cell in four.
+    [InlineData(6, 7, 0f, false)]
+    public void ALightThatCannotTellGivesAPlaceUpWhereManyOthersShowThatSky(int before, int after, float moved, bool isGivenUp)
+    {
+        var droplet = new Spot(240.1, 260.4, 7);
+        // Its edge lies ten photosites from the droplet's middle on the lights after the move, and far from it on those before.
+        var cloud = new Spot(droplet.X + 31 + 50, droplet.Y - 44, 40, Strength: 0.45f);
+        Matrix3x2[] night = [.. Enumerable.Range(0, before + after).Select(i => i < before ? Matrix3x2.CreateTranslation(0.3f * moved * i, 0.4f * moved * i) : Matrix3x2.CreateTranslation(31f + (0.3f * (i - before)), -44f + (0.4f * (i - before))))];
+        Image[] lights = [.. night.Select((t, i) => Light(i, t, [cloud], [droplet with { Strength = i < before ? 1f : 0.35f }]))];
+
+        var place = SensorDroplets.OnTheSensor([.. lights.Select((l, i) => (SensorDroplets.PatchesOn(l), night[i]))], Size, Size).ShouldHaveSingleItem();
+
+        Far(place.X, place.Y, droplet.X, droplet.Y).ShouldBeLessThan(2);
+        place.IsGivenUpInDoubt.ShouldBe(isGivenUp);
+        for (var i = 0; i < lights.Length; i++)
+        {
+            var with = SensorDroplets.Without(lights[i], [place with { IsGivenUpInDoubt = false }]);
+            ReferenceEquals(with, lights[i]).ShouldBe(i >= before, $"premise: light {i} shows the droplet, or nobody can tell");
+            var plane = SensorDroplets.Without(lights[i], [place]).GetChannelArray(0);
+            float.IsNaN(plane[(int)droplet.Y, (int)droplet.X]).ShouldBe(i < before || isGivenUp, $"light {i}");
+            float.IsFinite(plane[(int)droplet.Y + 20, (int)droplet.X]).ShouldBeTrue("beside it there is data");
+        }
+        // And where the sky is even, or the nebula slopes as here, it can be told that there is nothing.
+        var clear = Light(99, Matrix3x2.Identity, [cloud], []);
+        SensorDroplets.Without(clear, [place]).ShouldBeSameAs(clear);
+    }
+
+    /// <summary>Four of the eight lights of each half look elsewhere, or four of one half and one of the other: that one is enough where a place is seen, and too little where nobody can tell.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void APlaceIsGivenUpInDoubtWhereEveryIntegrationHasManyOthers(bool inOneHalf, bool isGivenUp)
+    {
+        // Lights 0, 2, 4 and so on are one half.
+        bool Elsewhere(int i) => inOneHalf ? i == 0 || i % 4 == 1 : i % 4 >= 2;
+        (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 16).Select(i => Matrix3x2.CreateTranslation((0.3f * i) + (Elsewhere(i) ? 31f : 0f), (0.4f * i) - (Elsewhere(i) ? 44f : 0f)))
+            .Select(static (toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], [Dew[1]])), toReference))];
+
+        var place = SensorDroplets.OnTheSensor(lights, Size, Size, integrations: [[.. Enumerable.Range(0, 8).Select(static i => 2 * i)], [.. Enumerable.Range(0, 8).Select(static i => (2 * i) + 1)]]);
+
+        place.ShouldHaveSingleItem().IsGivenUpInDoubt.ShouldBe(isGivenUp);
+    }
+
+    /// <summary>
+    /// Two droplets that two lights show; then the telescope goes on twice, and the sky under the first on four lights lies under the second on the next four. Nobody knows which of those can tell, so neither is given up in doubt:
+    /// that sky might have no light at all.
+    /// </summary>
+    [Fact]
+    public void TwoPlacesAreNotGivenUpForEachOther()
+    {
+        var (first, next, last) = (new Vector2(0f, 0f), new Vector2(31f, -44f), new Vector2(-40f, 30f));
+        Spot[] two = [new(240.1, 260.4, 7), new(240.1 + next.X - last.X, 260.4 + next.Y - last.Y, 7)];
+        (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 10).Select(i => Matrix3x2.CreateTranslation((i < 2 ? first : i < 6 ? next : last) + new Vector2(0.3f * i, 0.4f * i)))
+            .Select((toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], i < 2 ? two : [])), toReference))];
+
+        var places = SensorDroplets.OnTheSensor(lights, Size, Size);
+
+        places.Length.ShouldBe(2);
+        places.ShouldAllBe(static place => place.IsReachedByADrizzle && !place.IsGivenUpInDoubt);
+    }
+
     /// <summary>What calibrates the lights once they are registered leaves out what lay on the sensor, and takes over the light it is given as ever.</summary>
     [Fact]
     public void ACalibratorThatKnowsThePlacesTakesTheirData()

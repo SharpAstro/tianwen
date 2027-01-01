@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using Shouldly;
 using TianWen.Lib.Imaging;
@@ -152,6 +153,104 @@ public class LocalSkyTests(ITestOutputHelper output)
         Math.Abs(sky.At(1, middle) - sky.At(2, middle)).ShouldBeLessThan(10f);
         Math.Abs(sky.At(1, middle) - 1000f - (0.3f * middle.X)).ShouldBeLessThan(10f);
     }
+
+    /// <summary>
+    /// The burnt-out top of something steep is as calm as the sky, and it is not read as one: the steep blocks round it, which are left out, would take it over, and in the dark place beside the core of the Orion Nebula the sky
+    /// taken off rose by most of white from one block to the next. What is calm inside a bright ring is read, and so is the bright side of an edge that crosses the picture.
+    /// </summary>
+    [Theory]
+    [InlineData(Steep.Top, false)]
+    [InlineData(Steep.Ring, true)]
+    [InlineData(Steep.Edge, true)]
+    public void TheTopOfSomethingSteepIsNoSky(Steep what, bool isRead)
+    {
+        const int column = 2, row = 2;
+        var plane = Sky(new Random(37));
+        var grid = Read(plane).Grid;
+        var middle = MiddleOf(grid, column, row);
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                var far = Vector2.Distance(new Vector2(x, y), middle);
+                plane[y, x] = what switch
+                {
+                    // Burnt out over the whole block, and back at the sky's level within the next one.
+                    Steep.Top => far < 25f ? 60_000f : plane[y, x] + (59_000f * MathF.Exp((25f - far) / 3f)),
+                    // 300 over the sky inside, and 3000 on the ring, which goes through the blocks round it.
+                    Steep.Ring => plane[y, x] + (far < 25f ? 300f : 3000f * MathF.Exp(-(far - 33f) * (far - 33f) / 36f)),
+                    // Forty times as bright from the fourth column on, and back at the sky's level within the third.
+                    _ => plane[y, x] + (40_000f * MathF.Exp(MathF.Min(0f, (x - (3f * grid.ColumnWidth) + 0.5f) / 3f))),
+                };
+            }
+        }
+
+        var (readings, steep) = (Read(plane), new LocalSky.SteepBlocks());
+        // By the block to its right where there is an edge, which is of that bright side.
+        var block = (row * grid.Columns) + column + (what is Steep.Edge ? 1 : 0);
+        var at = MiddleOf(grid, block % grid.Columns, row);
+        var own = readings.Values[0][block];
+        var sky = LocalSky.Of(readings, steep);
+        var later = LocalSky.Of(Read(plane), steep);
+
+        output.WriteLine($"{what}: the block reads {own:0}, the sky there is taken to be {sky.At(0, at):0}");
+        own.ShouldBe(1000f + (0.3f * at.X) + what switch { Steep.Top => 59_000f, Steep.Ring => 300f, _ => 40_000f }, 60f, "premise");
+        for (var place = 0; place < 4; place++)
+        {
+            sky.At(place, at).ShouldBe(isRead ? own : 1000f + (0.3f * at.X), 100f);
+            later.At(place, at).ShouldBe(sky.At(place, at), "the frames after it leave out the same blocks");
+        }
+        if (what is Steep.Top)
+        {
+            // And none of the blocks beside it has taken it over.
+            for (var i = 0; i < grid.Blocks; i++)
+            {
+                var beside = MiddleOf(grid, i % grid.Columns, i / grid.Columns);
+                sky.At(0, beside).ShouldBe(1000f + (0.3f * beside.X), 150f, $"block {i}");
+            }
+        }
+    }
+
+    /// <summary>Both greens are left out where one of them is steep, so a top is enclosed for both as soon as the blocks of either close the ring round it.</summary>
+    [Fact]
+    public void TheSteepBlocksOfBothGreensEncloseATop()
+    {
+        // Three by three blocks with a top of 100 in the middle. Of one green the block beneath it is calm, of the other the one above, and blue has a steep block at two sides only.
+        float[] Blocks() => [1f, 2f, 1f, 2f, 100f, 2f, 1f, 2f, 1f];
+        float[] Spread(params int[] steep) => [.. Enumerable.Range(0, 9).Select(i => steep.Contains(i) ? 9f : 1f)];
+        float[][] read = [Blocks(), Blocks(), Blocks(), Blocks()];
+
+        new LocalSky.SteepBlocks().LeaveOut(read, [Spread(1, 3, 5, 7), Spread(1, 3, 5), Spread(3, 5, 7), Spread(3, 5)], colours: [0, 1, 1, 2], new BlockGrid(96, 96, 3, 3));
+
+        read.Select(static blocks => blocks[4]).ShouldBe([float.NaN, float.NaN, float.NaN, 100f]);
+    }
+
+    /// <summary>A block that stands high beside one that an earlier frame read as sky, and took off, is no top, whatever this frame has on its other side.</summary>
+    [Fact]
+    public void WhatHangsTogetherWithSkyThatAnEarlierFrameReadIsRead()
+    {
+        const float none = float.NaN;
+        var steep = new LocalSky.SteepBlocks();
+        var grid = new BlockGrid(4 * LocalSky.BlockPx, LocalSky.BlockPx, 4, 1);
+
+        Read([1f, 2f, none, none], [1f, 1f, none, none]).ShouldBe([1f, 2f, none, none]);
+        Read([1f, 2f, 100f, 3f], [1f, 1f, 1f, 9f]).ShouldBe([1f, 2f, 100f, none]);
+
+        float[] Read(float[] blocks, float[] spread)
+        {
+            steep.LeaveOut([blocks], [spread], colours: [0], grid);
+            return blocks;
+        }
+    }
+
+    public enum Steep
+    {
+        Top,
+        Ring,
+        Edge,
+    }
+
+    private static Vector2 MiddleOf(BlockGrid grid, int column, int row) => new(((column + 0.5f) * grid.ColumnWidth) - 0.5f, ((row + 0.5f) * grid.RowHeight) - 0.5f);
 
     private static float[,] Sky(Random random)
     {
