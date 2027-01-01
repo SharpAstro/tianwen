@@ -3207,6 +3207,8 @@
             + ",\"coalesced\":" + _rafCoalesced.ToString(CultureInfo.InvariantCulture)
             + ",\"gathers\":" + (_skyTab?.PrimOverlayGathers ?? 0).ToString(CultureInfo.InvariantCulture)
             + ",\"overlay\":" + ((_skyTab?.State.ShowObjectOverlay ?? false) ? "true" : "false")
+            // horizon - whether the ground is drawn, which cuts the markers under it off and moves with the sidereal time.
+            + ",\"horizon\":" + ((_skyTab?.State.ShowHorizon ?? false) ? "true" : "false")
             // milkyWay - the background layer is loaded AND switched on. With `frames`, it is what a test
             // waits on instead of sleeping: the texture lands asynchronously and a key toggles the layer
             // through an async interop hop, so only the app can say when a frame with the new state drew.
