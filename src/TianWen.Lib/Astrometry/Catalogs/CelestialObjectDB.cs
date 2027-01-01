@@ -1234,8 +1234,8 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// <see cref="_autoCompleteListTask"/>) once it has completed; while the bake is still
     /// in flight it builds the list synchronously on the calling thread rather than blocking
     /// on the task. Once the bake has finished, subsequent calls return the same baked array.
-    /// In a browser init starts no bake, and the first call after it makes the array the later
-    /// ones return.
+    /// In a browser init starts no bake; <see cref="PrepareAutoCompleteListAsync"/> makes the array
+    /// the later calls return, or the first call does where it comes before that.
     /// <para>
     /// Building inline is also the fallback before init, so unit tests that construct a
     /// partially-populated db can still call this without depending on init internals; that one
@@ -1257,31 +1257,30 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         return names;
     }
 
-    /// <summary>
-    /// Pure CPU bake: enumerates <see cref="AllObjectIndices"/> + <see cref="CommonNames"/>
-    /// into a deduped array, then sorts ordinal-ignore-case so callers can binary-search
-    /// the prefix range. Identical contract to the default
-    /// <see cref="ICelestialObjectDB.CreateAutoCompleteList"/>, just packaged for off-init
-    /// thread-pool execution.
-    /// </summary>
-    private string[] BuildSortedAutoCompleteList()
+    /// <inheritdoc/>
+    public async Task PrepareAutoCompleteListAsync(CancellationToken cancellationToken = default)
     {
-        var objIndices = AllObjectIndices;
-        var canonicalSet = new HashSet<string>((int)(objIndices.Count * 1.3f));
-        foreach (var objIndex in objIndices)
+        if (!_isInitialized || _autoCompleteListTask is not null)
         {
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Normal));
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Alternative));
+            return;
         }
 
-        var commonNames = CommonNames;
-        var names = new string[canonicalSet.Count + commonNames.Count];
-        canonicalSet.CopyTo(names, 0);
-        commonNames.CopyTo(names, canonicalSet.Count);
-
-        Array.Sort(names, StringComparer.OrdinalIgnoreCase);
-        return names;
+        string[] names = [];
+        foreach (var part in AutoCompleteNames.InParts(AllObjectIndices, CommonNames))
+        {
+            names = part;
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_autoCompleteListTask is not null)
+            {
+                return; // asked for in the meantime, and made there and then
+            }
+        }
+        _autoCompleteListTask = Task.FromResult(names);
     }
+
+    /// <summary>The list in one go, for the thread-pool task init starts and for a caller that cannot wait.</summary>
+    private string[] BuildSortedAutoCompleteList() => AutoCompleteNames.InParts(AllObjectIndices, CommonNames).Last();
 
     /// <summary>
     /// Snapshot of the state mutated by the most recent <see cref="BuildHdHipCrossIndicesViaTyc"/>
@@ -3490,9 +3489,16 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         var objCount = _objectsByIndex.Count + _crossIndexLookuptable.Count;
         if (objCount > 0)
         {
+            // Not UnionWith, which goes through IEnumerable: two interface calls for each of the keys.
             var index = new HashSet<CatalogIndex>(objCount);
-            index.UnionWith(_objectsByIndex.Keys);
-            index.UnionWith(_crossIndexLookuptable.Keys);
+            foreach (var key in _objectsByIndex.Keys)
+            {
+                index.Add(key);
+            }
+            foreach (var key in _crossIndexLookuptable.Keys)
+            {
+                index.Add(key);
+            }
             return index;
         }
 

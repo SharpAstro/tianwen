@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using static TianWen.Lib.Astrometry.Catalogs.CatalogUtils;
@@ -305,23 +306,12 @@ public interface ICelestialObjectDB
     /// </summary>
     /// <param name="this">Initialised object db</param>
     /// <returns>sorted (ordinal-ignore-case ascending) array of all names and canonical designations</returns>
-    public string[] CreateAutoCompleteList()
-    {
-        var commonNames = CommonNames;
-        var objIndices = AllObjectIndices;
+    public string[] CreateAutoCompleteList() => AutoCompleteNames.InParts(AllObjectIndices, CommonNames).Last();
 
-        var canonicalSet = new HashSet<string>((int)(objIndices.Count * 1.3f));
-        foreach (var objIndex in objIndices)
-        {
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Normal));
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Alternative));
-        }
-
-        var names = new string[canonicalSet.Count + commonNames.Count];
-        canonicalSet.CopyTo(names, 0);
-        commonNames.CopyTo(names, canonicalSet.Count);
-
-        Array.Sort(names, StringComparer.OrdinalIgnoreCase);
-        return names;
-    }
+    /// <summary>
+    /// Makes ahead what <see cref="CreateAutoCompleteList"/> returns, giving the thread back between two parts of the work:
+    /// for a host whose one thread also draws, where the list in one go is half a second in which nothing moves. Nothing to
+    /// do where the list is made on a thread of its own, or anew at every call.
+    /// </summary>
+    Task PrepareAutoCompleteListAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

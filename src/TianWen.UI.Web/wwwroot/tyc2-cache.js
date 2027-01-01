@@ -106,8 +106,8 @@ window.tyc2Cache = (function () {
         // Decompressed bytes of several members as ONE array: each member's length first (little-endian
         // int32, 0 for a miss), then their bytes, one member after the other. One transaction and one
         // array, because what a member costs is the trip and not the 260 KB: read one at a time, each
-        // opened the database, and crossed to .NET and back some eight times as a stream in chunks.
-        // A plain Uint8Array is also nothing Blazor holds on to, so there is nothing to dispose.
+        // opened the database and came over as a stream, a trip a chunk. A plain Uint8Array is also
+        // nothing Blazor holds on to, so there is nothing to dispose.
         loadMembers: async function (version, members, tags) {
             const found = new Array(members.length).fill(null);
             try {

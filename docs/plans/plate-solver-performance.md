@@ -378,6 +378,13 @@ proof.
 `CatalogIndex` indexes every catalog dictionary, so one differing value is a star that can never be
 looked up again and nothing would throw.
 
+**Since 2027-01-01 the decode loop is gone as well**: a record is read when its number is asked for
+(`Tycho2CrossReference`, over the file's own bytes), so the two files cost a start their reading and nothing
+more, and hold 2.3 MB where the two arrays held 3.84. What asks for a star by its HIP or HD number goes from
+the record to the star's own row without an index in between. The browser's build (`Lightweight`) embeds the
+expanded files too; it had been left out of the expansion above and decompressed both on its one thread at
+every page load ([web-showcase.md](web-showcase.md), "What a returning visitor waits for").
+
 The new largest item is `hd-hip-cross` at 121.8 ms, and note that is already the 2A snapshot's FAST
 path (read 48.8 + apply 72.0), so it is a different kind of target from a decompression that should
 never have been happening.

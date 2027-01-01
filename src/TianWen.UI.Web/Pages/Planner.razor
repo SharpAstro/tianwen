@@ -898,9 +898,9 @@
     //
     // The planner's own two costs are the ONLY part of a boot that nothing caches. Measured on the
     // deployed build, cold and then reloaded: catalog init 1306 -> 1330 ms and the sweep 1507 -> 1482
-    // ms, i.e. unchanged, while the star tiles went 12305 -> 998 ms off IndexedDB. The catalog is
-    // embedded in the assembly, so there is no fetch to cache and its cost is the parse; the sweep is
-    // pure computation, and THAT is cacheable -- not its result, but its candidate set.
+    // ms, i.e. unchanged, while the star tiles went 12305 -> 998 ms off IndexedDB. The catalog's files
+    // are in the browser's cache already, so its cost is decoding them at every load; the sweep is pure
+    // computation, and THAT is cacheable: not its result, but its candidate set.
     //
     // localStorage rather than IndexedDB: the payload is ~100 targets of a few fields, the same store
     // the pins already use, and a synchronous string get is far simpler than a keyed binary store for
@@ -1513,8 +1513,8 @@
     readonly TaskCompletionSource _starsSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // What the search fields complete from: every designation of the catalogue, with the comets and the showers among them.
-    // Made once and last. It is the longest straight run of work after the plan, everything else would wait behind it on the
-    // page's one thread, and nobody needs it before they type; a search is found without it.
+    // Made once, last, and a part at a time: in one go it is half a second in which nothing on the page moves, just when the
+    // stars have come and somebody drags the sky. Nobody needs it before they type, and a search is found without it.
     async Task BuildSearchListAsync()
     {
         if (_tycho2Requested)
@@ -1524,6 +1524,7 @@
 
         await Task.Delay(1); // the frame with the stars in it first
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        await Db.PrepareAutoCompleteListAsync();
         _autoComplete = PlannerActions.BuildAutoCompleteList(Db, Comets);
         Console.WriteLine($"[tianwen-web] search autocomplete: {sw.ElapsedMilliseconds} ms");
     }
@@ -1966,7 +1967,7 @@
     // Flattens JUST the member that landed into the accumulator. This is the incremental half: the
     // whole-catalog flatten costs the same whether one member is held or all 166 (~74 ms on the
     // deployed build, because absent regions are still walked and skipped), so doing it per settle
-    // made the pan path pay for every star it already had. Per member it is ~1 ms.
+    // made the pan path pay for every star it already had. Per member it is 3 to 4 ms.
     void AccumulateMemberStars(int member)
     {
         if (_tyc2Partial is not { } partial || !partial.TryGetRecordRange(member, out var start, out var count))

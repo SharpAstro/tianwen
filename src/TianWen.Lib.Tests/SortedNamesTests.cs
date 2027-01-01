@@ -59,7 +59,7 @@ public class SortedNamesTests
     }
 
     private static int OutOfOrder(IReadOnlyList<string> names)
-        => Enumerable.Range(1, names.Count - 1).Count(i => StringComparer.OrdinalIgnoreCase.Compare(names[i - 1], names[i]) > 0);
+        => names.Zip(names.Skip(1)).Count(pair => StringComparer.OrdinalIgnoreCase.Compare(pair.First, pair.Second) > 0);
 
     private static string[] Split(string names) => names.Split('|', StringSplitOptions.RemoveEmptyEntries);
 }
