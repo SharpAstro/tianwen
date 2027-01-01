@@ -1794,7 +1794,9 @@ per rule and points here.
   with nothing else on it there, and what counts is the sky that most of the lights with the droplet hide: near an edge of the sensor the light that looks elsewhere hides a sky that only it reaches. For a drizzle
   one light does as well, save one whose photosites land on the very middle of cells, as the reference's own do. It has red for one cell in four, and the shadow stays
   (`SensorPlace.IsReachedByADrizzle`, `DrizzleCoverage.ReachesEveryCell`). A photosite of that one light which is known to be bad leaves a hole of four cells in the drizzle, as it does wherever one
-  light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`). From there on the run's calibrator
+  light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`); the dataset's tiler fills nothing, so the dataset build fills its masters before they are tiled.
+  Where a run is also integrated in parts (the halves and flip sides of a dataset's session), a place goes only if every part that holds it shows the sky by itself. The rule goes by what most lights with the
+  droplet hide: a light outside that majority whose own sky nobody else reaches has a black disc there, written as 0 by a stack that is not drizzled, which nothing fills. From there on the run's calibrator
   carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark

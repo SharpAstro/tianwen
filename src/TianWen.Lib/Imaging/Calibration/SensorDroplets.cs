@@ -53,9 +53,12 @@ public readonly record struct SensorPlace(double X, double Y, double Radius)
 /// <para><b>How one is told from the sky.</b> A dark cloud takes the light of what lies behind it. The glow of our own air is before it, so on two lights and more nothing in the sky has a third of the light's darkest sky,
 /// and the ring of a droplet has a twentieth of it. A cloud goes with the sky, and is there for as long as the sky is. So what stays on the sensor while the sky moves is on the sensor; and so is what comes or goes while the
 /// sky stands still, on lights whose sky is not so bright that it would hide a cloud. Nothing is, however dark, that the lights that look elsewhere show at its place on the sky too. What none of this holds for stays:
-/// nobody can tell. And so does one whose sky no other light shows: a hole would be no better than a shadow.</para>
+/// nobody can tell. And so does one whose sky no other light shows: a hole would be no better than a shadow. Where the lights are also integrated in parts (the halves and sides of a dataset's session), each part that
+/// holds the droplet has to show that sky by itself.</para>
 /// <para><b>One other light is enough.</b> The sky there has the grain of one light. As long as two were asked for, thirteen of the thirty-seven stayed as black rings in the stack that is made of that night by
 /// itself: of the seventeen lights it takes, one alone looks elsewhere (2027-01-01).</para>
+/// <para><b>What counts is what most lights hide.</b> A light outside that majority whose own sky under the droplet nobody else reaches loses it all the same: a black disc stays there, out where that light alone
+/// reaches. An integration that is not drizzled writes 0 there, which is no NaN, so no reader fills it.</para>
 /// <para><b>What is done.</b> Each light is asked for itself, for a droplet fades: where the place is still darker than what lies round it, its photosites get no data (<see cref="Without"/>), before anything is demosaiced. The clean
 /// lights keep theirs, so the sky under a droplet comes from them.</para>
 /// </remarks>
@@ -146,8 +149,10 @@ internal static class SensorDroplets
     /// <param name="logger">Told what was found.</param>
     /// <param name="context">The run's name in that line.</param>
     /// <param name="drizzle">How the lights are drizzled, if they are; the defaults where nobody says.</param>
+    /// <param name="integrations">The lights of each integration that is made of the run, by their index in <paramref name="lights"/>; one of all of them where nobody says. A place is taken out only where every one
+    /// of these that holds it shows the sky under it, for a half without the one light that does would have a hole there.</param>
     public static ImmutableArray<SensorPlace> OnTheSensor(IReadOnlyList<(DarkPatches Dark, Matrix3x2 ToReference)> lights, int width, int height, ILogger? logger = null, string? context = null,
-        DrizzleOptions? drizzle = null)
+        DrizzleOptions? drizzle = null, IReadOnlyList<ImmutableArray<int>>? integrations = null)
     {
         var (run, places, alone) = (new Run(lights, width, height), ImmutableArray.CreateBuilder<SensorPlace>(), 0);
         var found = new List<(SensorPlace Place, HashSet<int> ShownBy)>();
@@ -160,9 +165,10 @@ internal static class SensorDroplets
             var place = new SensorPlace(Middle(track.Select(static t => t.Patch.X)), Middle(track.Select(static t => t.Patch.Y)), (0.5 * track.Max(static t => t.Patch.Across)) + Margin);
             found.Add((place, [.. track.Select(static t => t.Light)]));
         }
+        IReadOnlyList<ImmutableArray<int>> parts = integrations ?? [[.. Enumerable.Range(0, lights.Count)]];
         foreach (var (place, shownBy) in found)
         {
-            if (run.OthersShowTheSkyUnder(place, shownBy, found, (drizzle ?? new DrizzleOptions()).Pixfrac) is { } isReached)
+            if (run.EveryPartShowsTheSkyUnder(place, shownBy, found, parts, (drizzle ?? new DrizzleOptions()).Pixfrac) is { } isReached)
             {
                 places.Add(place with { IsReachedByADrizzle = isReached });
             }
@@ -350,22 +356,43 @@ internal static class SensorDroplets
             return without >= LeastWithout;
         }
 
+        /// <summary><see cref="OthersShowTheSkyUnder"/> for each of <paramref name="parts"/> that holds the place: null if one of them does not show the sky, else whether all of them reach every cell.</summary>
+        public bool? EveryPartShowsTheSkyUnder(SensorPlace place, HashSet<int> shownBy, List<(SensorPlace Place, HashSet<int> ShownBy)> all, IReadOnlyList<ImmutableArray<int>> parts, float pixfrac)
+        {
+            var isReached = true;
+            foreach (var part in parts)
+            {
+                int[] theirs = [.. part.Where(shownBy.Contains)];
+                if (theirs.Length == 0)
+                {
+                    continue;
+                }
+                if (OthersShowTheSkyUnder(place, theirs, part, all, pixfrac) is not { } its)
+                {
+                    return null;
+                }
+                isReached &= its;
+            }
+            return isReached;
+        }
+
         /// <summary>
         /// Whether other lights show the sky that <paramref name="place"/> hides, and if so whether they reach every cell of a drizzle there; null if not. That of most lights that show the place counts: near an edge of the
         /// sensor the last light to look elsewhere hides a sky that only it reaches, and shows what all the others hide.
         /// </summary>
         /// <param name="place">The place.</param>
         /// <param name="shownBy">The lights that it shows on.</param>
+        /// <param name="among">The lights that may show that sky: those of one integration.</param>
         /// <param name="all">Every such place: the sky under one may lie under another on the light that looks elsewhere.</param>
         /// <param name="pixfrac">How wide a drop of a drizzle is, in photosites.</param>
-        public bool? OthersShowTheSkyUnder(SensorPlace place, HashSet<int> shownBy, List<(SensorPlace Place, HashSet<int> ShownBy)> all, float pixfrac)
+        private bool? OthersShowTheSkyUnder(SensorPlace place, int[] shownBy, ImmutableArray<int> among, List<(SensorPlace Place, HashSet<int> ShownBy)> all, float pixfrac)
         {
             var (shown, hidden, isReached) = (0, 0, true);
             // Lights that look at one sky, to a pixel, hide the same, and are asked about once.
             foreach (var alike in shownBy.Select(light => SkyUnder(place, light)).GroupBy(static sky => (MathF.Round(sky[0].X), MathF.Round(sky[0].Y))))
             {
                 var sky = alike.First();
-                Matrix3x2[] others = [.. Enumerable.Range(0, lights.Count).Where(i => Shows(i, sky, place.Radius, all)).Select(i => lights[i].ToReference)];
+                Matrix3x2[] others = [.. among.Where(i => Shows(i, sky, place.Radius, all)).Select(i => lights[i].ToReference)];
                 if (others.Length == 0)
                 {
                     hidden += alike.Count();

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
 using Shouldly;
@@ -184,6 +185,21 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         places.Length.ShouldBe(Dew.Length);
         places.ShouldAllBe(place => place.IsReachedByADrizzle == isReachedByADrizzle);
         SensorDroplets.ForADrizzle(places).Length.ShouldBe(isReachedByADrizzle ? Dew.Length : 0);
+    }
+
+    /// <summary>A dataset integrates halves of a session too. The one light that shows the sky is in one half only, so the other would have a hole: the droplets stay. With two such lights, one in each half, they go.</summary>
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void ADropletGoesOnlyWhereEveryIntegrationShowsTheSkyUnderIt(int elsewhere, bool goes)
+    {
+        (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 8 + elsewhere).Select(static i => i < 8 ? Matrix3x2.CreateTranslation(0.3f * i, 0.2f * i) : Matrix3x2.CreateTranslation(30.5f, -43.5f))
+            .Select(static (toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], Dew)), toReference))];
+        ImmutableArray<int> all = [.. Enumerable.Range(0, lights.Length)];
+
+        var places = SensorDroplets.OnTheSensor(lights, Size, Size, integrations: [all, [.. all.Where(static i => i % 2 == 0)], [.. all.Where(static i => i % 2 == 1)]]);
+
+        places.Length.ShouldBe(goes ? Dew.Length : 0);
     }
 
     /// <summary>
