@@ -30,6 +30,18 @@ public readonly record struct StretchUniforms(
     /// </summary>
     public bool IsForaxx { get; init; }
 
+    /// <summary>
+    /// What takes the lines of hydrogen and oxygen apart before the stretch, none by default (<see cref="ForaxxLook"/>, whose stretch is solved from the picture with its
+    /// lines apart). The render and the shader's <c>linesApart</c> must agree. Ignored on a mono frame.
+    /// </summary>
+    public LinesTakenApart Lines { get; init; }
+
+    /// <summary>
+    /// What lifts the oxygen to the brightness of the hydrogen between the stretch and the palette, none by default (<see cref="ForaxxLook"/>). Part of
+    /// <see cref="IsForaxx"/>, so ignored without it.
+    /// </summary>
+    public OxygenCurve Oxygen { get; init; }
+
     /// <summary>The mode as a person chooses it: <see cref="Mode"/>, but for the Foraxx palette, which the shader reads as an unlinked stretch and a word beside it.</summary>
     public StretchMode ShownMode => IsForaxx ? StretchMode.Foraxx : Mode;
 
@@ -134,6 +146,12 @@ public readonly record struct StretchUniforms(
     /// stage pivots on.</summary>
     public float ReducedBackground(float background) => background * BackgroundReduceCompression(background);
     /// <summary>
+    /// What is added to a sky measured above the picture's own darkest value to measure it above <see cref="Pedestal"/>. None but where the statistics are of another
+    /// picture than the sky was measured on (<see cref="ForaxxLook"/>: the lines apart have a darkest value of their own).
+    /// </summary>
+    public (float R, float G, float B) SkyShift { get; init; }
+
+    /// <summary>
     /// Computes the post-stretch background level by stretching the measured
     /// background values through <see cref="Image.StretchValue"/>; the same pipeline as the GLSL shader.
     /// </summary>
@@ -163,13 +181,19 @@ public readonly record struct StretchUniforms(
         // the render applies (neutralisation, then white balance, then the curve), via the one
         // definition of it. The measured background is already pedestal-subtracted and unit-scaled,
         // which is why this enters after the pedestal rather than at StretchChannelCpu.
-        var r = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 0), 0, this);
-        var g = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 1), 1, this);
-        var b = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 2), 2, this);
+        var r = StretchSkyCpu(perChannelBackground, 0);
+        var g = StretchSkyCpu(perChannelBackground, 1);
+        var b = StretchSkyCpu(perChannelBackground, 2);
 
         var Y = LumaWeights.R * r + LumaWeights.G * g + LumaWeights.B * b;
         return Math.Clamp(Y, 0.01f, 0.99f);
     }
+
+    /// <summary>
+    /// One channel of the measured sky as this stretch draws it, each channel by itself: <see cref="SkyShift"/> added, then the pre-curve chain and the curve.
+    /// </summary>
+    public readonly float StretchSkyCpu(float[] perChannelBackground, int channel)
+        => Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, channel) + (channel switch { 0 => SkyShift.R, 1 => SkyShift.G, _ => SkyShift.B }), channel, this);
 
     private static float GetChannelBg(float[] perChannelBackground, int ch)
         => ch < perChannelBackground.Length ? perChannelBackground[ch] : perChannelBackground[0];

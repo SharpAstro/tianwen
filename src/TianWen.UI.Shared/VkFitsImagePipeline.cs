@@ -21,10 +21,10 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
 
     /// <summary>
     /// std140 StretchUBO: see field layout in struct definition below.
-    /// Total: 448 bytes (192 base + 16 wb + 16 bgNeut + 144 curveData + 16 lumaWeights
-    /// + 16 lumaStretch + 16 stretchBlend + 16 gridColor + 16 finishParams).
+    /// Total: 512 bytes (192 base + 16 wb + 16 bgNeut + 144 curveData + 16 lumaWeights
+    /// + 16 lumaStretch + 16 stretchBlend + 16 gridColor + 16 finishParams + 48 lines + 16 oxygen).
     /// </summary>
-    private const int StretchUboSize = 448;
+    private const int StretchUboSize = 512;
 
     /// <summary>
     /// How many independent StretchUBO slots the stretch buffer holds.
@@ -818,6 +818,8 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         float backgroundSky = 1f,
         bool foraxx = false,
         float starSaturation = 1f,
+        LinesTakenApart lines = default,
+        OxygenCurve oxygen = default,
         int slot = UboSlotPrimary)
     {
         if ((uint)slot >= StretchUboSlots)
@@ -977,10 +979,17 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         WriteFloat(p, 440, starBeta);
         WriteFloat(p, 444, starBeta > 0f && starMethod is StarStretchMethod.Arcsinh ? 1f / MathF.Asinh(starBeta) : 0f);
 
+        // The Foraxx look (vec4s at offsets 448 to 496): what takes the lines apart, with the oxygen curve's midtones in the first's w, and the
+        // oxygen's skies and gentle starts (StretchUniforms.Lines, StretchUniforms.Oxygen).
+        WriteColours(p, 448, lines.Own, oxygen.Midtones);
+        WriteColours(p, 464, lines.Other, 0f);
+        WriteColours(p, 480, lines.Rest, 0f);
+        WriteColours(p, 496, (oxygen.Sky.G, oxygen.Sky.B, oxygen.Gently.G), oxygen.Gently.B);
+
         // Every 4-byte slot from 0 to StretchUboSize is written on every call, so comparing the whole
         // range against the previous contents is exact: there is no padding hole left holding stale or
         // uninitialised bytes. The read comes back from mapped host-visible memory, which is slower
-        // than normal RAM, but it is 448 bytes -- seven cache lines -- once per draw. Staging the
+        // than normal RAM, but it is 512 bytes -- eight cache lines -- once per draw. Staging the
         // writes through a CPU-side array and copying in would avoid the read entirely; it would also
         // mean rewriting every WriteFloat above, for a cost nothing can measure.
         var written = new ReadOnlySpan<byte>(p, StretchUboSize);
@@ -991,6 +1000,14 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
             written.CopyTo(shadow);
             _stretchUboEverWritten[slot] = true;
         }
+    }
+
+    private static unsafe void WriteColours(byte* p, int offset, (float R, float G, float B) colours, float w)
+    {
+        WriteFloat(p, offset, colours.R);
+        WriteFloat(p, offset + 4, colours.G);
+        WriteFloat(p, offset + 8, colours.B);
+        WriteFloat(p, offset + 12, w);
     }
 
     /// <summary>

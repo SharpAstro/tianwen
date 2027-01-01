@@ -411,6 +411,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(StretchOperation.Id),
                 WorkbenchFixtures.Edit(NormalizeLinesOperation.Id, new JsonObject { ["strength"] = 0.8 }),
                 WorkbenchFixtures.Edit(ForaxxOperation.Id)),
+            WorkbenchFixtures.Picture("lines-mixed", stated, WorkbenchFixtures.Edit(SeparateLinesOperation.Id, new JsonObject { ["optional"] = true })),
             WorkbenchFixtures.Picture("red-mixed", red,
                 WorkbenchFixtures.Edit(MixOperation.Id, null, "green"),
                 WorkbenchFixtures.Edit(MixOperation.Id, new JsonObject { ["form"] = "screen", ["amount"] = 0.4 }, "blue")),
@@ -438,7 +439,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
             StretchOperation.Id, ForaxxOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
             DarkenDustOperation.Id, DarkenDustOperation.Id,
-            SeparateLinesOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, ForaxxOperation.Id,
+            SeparateLinesOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, ForaxxOperation.Id, SeparateLinesOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,
         ]);
     }

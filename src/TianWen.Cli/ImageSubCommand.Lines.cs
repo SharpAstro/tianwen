@@ -17,17 +17,23 @@ internal sealed partial class ImageSubCommand
                 + "or image white-balance).",
         };
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_lines.fits." };
+        var optionalOpt = new Option<bool>("--optional")
+        {
+            Description = "Where its lines cannot be told apart (a camera or a filter with no known curve, no white balance measured from its stars), write the picture as it is "
+                + "and say why, rather than stop.",
+        };
         var cmd = new Command("separate-lines", "Take the two lines of such a picture apart: a colour camera's green and blue see some of the hydrogen, its red a little of the "
             + "oxygen. White stars and the sky stay as they are. Run it before the stretch, and a palette (image foraxx) after it.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt },
+            Options = { outputOpt, optionalOpt },
         };
         var separate = new SeparateLinesOperation();
         cmd.SetAction(async (parseResult, ct) =>
         {
             var input = parseResult.Required(inputArg);
-            return await RunStepAsync("separate-lines", separate, new NoSettings(), [input], StepOutput(input, "_lines", parseResult.GetValue(outputOpt), 1), ct);
+            var settings = new SeparateLinesSettings { Optional = parseResult.GetValue(optionalOpt) };
+            return await RunStepAsync("separate-lines", separate, settings, [input], StepOutput(input, "_lines", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;
     }

@@ -1613,7 +1613,8 @@ gain x3.7; absolute normalised levels quoted before 2026-08-27 are in the old un
 
 **How a master's picture gets its colours is a choice (`tianwen stack --colours`, `--white`; 2026-12-31, #3062).** `measured`: the
 SPCC balance and one stretch for all colours. `separate`: each colour stretched by itself, which cancels any balance.
-`foraxx`: that, with green mixed anew of hydrogen and oxygen. Left out it is the measured balance where there is one, else
+`foraxx`: that, with the two lines taken apart before, the oxygen made as bright as the hydrogen after it, and green mixed anew
+of the two (`ForaxxLook`; `docs/plans/narrowband-colour.md`, ADR-18). Left out it is the measured balance where there is one, else
 each colour by itself. `--white galaxy|sun` says what the balance holds to be white; left out it goes by the filter, the Sun
 behind one that passes lines only. The choice is `StackingOptions.Colours` and `.White`, resolved per master by
 `MasterPostProcessor.ColoursForAsync` (a mono master has none, and a master that names a broadband filter keeps its measured
