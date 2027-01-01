@@ -812,6 +812,23 @@ The slope of that edge has to be taken off and asked for again until the edge li
 slice against its middle, and where a nebula has a bright core the slice is wide: in the Lagoon of 2024-07-03 it found 0.130 of green beside
 red for 0.235, as if that stack's balance were a wrong one too.
 
+### K. The other VeraLux tools
+
+[The suite](https://gitlab.com/free-astro/siril-scripts/-/tree/main/VeraLux) (GPL-3.0, Riccardo Paterniti; the owner's pointer, read 2027-01-02) has
+nine tools. Techniques B and D are two of them.
+
+| Tool | What it does | Here |
+|---|---|---|
+| Alchemy (B) | The weaker line lifted on the linear picture by a straight gain about its sky; then three sliders, how much of each line a colour gets | The gain was tried on six nights and lifts the sky's unevenness too (technique J, "What was tried on real nights"), so technique F's curve does it. ADR-19's two numbers are those sliders with red left to the hydrogen; a palette of one's own is not offered |
+| Curves (D) | Curves on lightness and on chroma, each through a mask | On lightness; on chroma with phase 5 (#875) |
+| HyperMetric Stretch | An inverse hyperbolic sine on the luminance. The colours keep their ratios and go to white as they get bright; mixed with each colour stretched by itself on request | The Luma stretch and its blend, with the midtones function |
+| Nox | The sky's gradient by a stiff membrane that spares nebulae and stars | `ClassicalBackgroundExtractor` |
+| Silentium | Noise taken off a linear picture by undecimated wavelets, and hardly where there is signal | The denoisers |
+| **Revela** | Local contrast on a stretched picture: its lightness in bands, each twice as wide as the one before. The two finest ("texture") and the next three ("structure") are made stronger where the picture stands above its noise, and not on stars | **Missing.** The owner's detail scale for the starless plate (#1791) is this, and no star has to be spared there. `WaveletSharpen` has the bands |
+| **Vectra** | Six ranges of hue, each turned and made stronger or weaker by itself. The lightness stays, the sky is spared by its noise and by how little colour it has, and stars by how sharp they are | **Missing.** Phase 5 in its simplest form (#875) |
+| StarComposer | The stars' plate stretched with their colours kept, colour fringes blurred in the chroma alone, and the plate screened over the starless picture | There, but for the blur |
+| Starting Point | Which tool when | The workbench's workflows |
+
 ## Candidates raised 2026-08-28, not yet researched
 
 Flagged in conversation while diagnosing the wrong SPCC white balance on a real L-Ultimate/OSC
