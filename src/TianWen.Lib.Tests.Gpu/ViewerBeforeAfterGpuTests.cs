@@ -37,9 +37,10 @@ public sealed class ViewerBeforeAfterGpuTests(VkViewerGpuFixture gpu, ITestOutpu
             return;
         }
 
+        var ct = TestContext.Current.CancellationToken;
         var original = await DocumentAsync(sensor, warm: true);
         var enhanced = await DocumentAsync(SensorType.Color, warm: false);
-        var state = new ViewerState { ShowFileList = false, ShowInfoPanel = false };
+        var state = new ViewerState { ShowFileList = false, ShowInfoPanel = false, ShowHistogram = false };
         var viewer = gpu.Invoke(() => new VkImageRenderer(gpu.Renderer.ShouldNotBeNull(), Width, Height)
         {
             FontPath = AppFace.Text, EmojiFontPath = AppFace.Emoji, Bus = new SignalBus(), Offer = ToolbarOffer.FileViewer.With(ToolbarAction.Enhance),
@@ -64,19 +65,18 @@ public sealed class ViewerBeforeAfterGpuTests(VkViewerGpuFixture gpu, ITestOutpu
             }
 
             var halves = Look(enhanced);
-            var half = viewer.LastComparisonHalfClip;
-            half.Width.ShouldBeGreaterThan(100f, "the divider is up");
+            var divider = viewer.Split.ResolveDividerX(viewer.HasBeforeImageTextures, 1f).ShouldNotBeNull();
             viewer.Split.Toggle(viewer.Split.HasBefore);
             var after = Look(enhanced);
             viewer.HasBeforeImageTextures.ShouldBeFalse("nobody compares any more");
 
             var folder = SharedTestData.CreateTempTestOutputDir(nameof(ViewerBeforeAfterGpuTests));
             var name = $"{sensor}-{(splitIsOnFirst ? "moved" : "uploaded")}";
-            await File.WriteAllBytesAsync(Path.Combine(folder, name + "-halves.png"), PngWriter.Encode(halves, Width, Height), TestContext.Current.CancellationToken);
-            await File.WriteAllBytesAsync(Path.Combine(folder, name + "-before.png"), PngWriter.Encode(before, Width, Height), TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(folder, name + "-halves.png"), PngWriter.Encode(halves, Width, Height), ct);
+            await File.WriteAllBytesAsync(Path.Combine(folder, name + "-before.png"), PngWriter.Encode(before, Width, Height), ct);
             output.WriteLine(folder);
 
-            var (picture, divider) = (viewer.CurrentImageRect, half.X + half.Width);
+            var picture = viewer.CurrentImageRect;
             MostOff(halves, before, picture, picture.X, divider - 12f).ShouldBe(0, "the left half against the original alone");
             MostOff(halves, after, picture, divider + 12f, picture.X + picture.Width).ShouldBe(0, "the right half against the enhanced picture alone");
             MostOff(before, after, picture, picture.X, picture.X + picture.Width).ShouldBeGreaterThan(40, "the two are different pictures");

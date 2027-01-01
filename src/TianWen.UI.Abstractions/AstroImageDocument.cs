@@ -235,6 +235,12 @@ public sealed class AstroImageDocument : IPreviewSource
     /// <summary>Whether the file could give the planes back: one a readout source serves (a plain FITS or a .fz), unchanged since it was opened.</summary>
     internal bool CanReadBack => _reloadStamp is not null && ReadoutTiles is { IsStale: false };
 
+    /// <summary>
+    /// Whether the planes can go to the file and come back from it, so that who reads them has to ask for them first. Not those of a document made in
+    /// memory, which stay, nor of one whose raster is there to make them again.
+    /// </summary>
+    internal bool ReadsItsPlanesBack => _reloadStamp is not null;
+
     /// <summary>Whether the planes went back to a file that is another one by now, so that nothing can show this document any more. Asks the disk: never on the render thread.</summary>
     internal bool HasLostItsPixels() => UnstretchedImage.PlanesNeedReload && StampOf(FilePath) != _reloadStamp;
 
@@ -259,7 +265,13 @@ public sealed class AstroImageDocument : IPreviewSource
     /// <summary>A test seam: the gate a pin and a release take turns on, so a test can stand in for a consumer arriving.</summary>
     internal SemaphoreSlim ReloadGate => _reloadGate;
 
-    internal void Unpin() =>Interlocked.Decrement(ref _pins);
+    internal void Unpin()
+    {
+        if (Interlocked.Decrement(ref _pins) == 0 && _isOffTheScreen)
+        {
+            GivePlanesBack();
+        }
+    }
 
     /// <summary>
     /// Releases the float planes to the file for the sake of the TOTAL budget, whatever this document's own size: false when
@@ -267,17 +279,50 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </summary>
     internal bool TryReleaseForBudget() => CanReadBack && TryReleasePlanes();
 
+    // Whether the document is off the screen, so that its planes stay no longer than somebody has a pin on them.
+    private volatile bool _isOffTheScreen;
+
     /// <summary>
-    /// Gives the float planes of a document that is off the screen back to where they came from: its raster in memory, else its file.
-    /// Nothing reads a pixel of it any more but an upload or a run, which awaits <see cref="EnsurePlanesAsync"/>, so its size does not matter,
-    /// nor whether a readout could do without them. One made in memory keeps them: nothing could give them back.
+    /// The document goes off the screen, and its float planes back to where they came from: its raster in memory, else its file. Now, or when the last
+    /// pin on them is let go. Nothing reads a pixel of it any more but an upload or a run, which awaits <see cref="EnsurePlanesAsync"/>, so its size
+    /// does not matter, nor whether a readout could do without them. One made in memory keeps them: nothing could give them back.
     /// </summary>
     internal void LetPlanesGo()
     {
-        if (!UnstretchedImage.TryEvictFloatPlanes() && _reloadStamp is not null)
+        _isOffTheScreen = true;
+        GivePlanesBack();
+    }
+
+    /// <summary>The document is shown again, so planes that are read back from now on stay. To be said before they are asked for.</summary>
+    internal void ComesOnShow() => _isOffTheScreen = false;
+
+    /// <summary>A test seam: done once the planes have gone that a document off the screen was last asked to let go.</summary>
+    internal Task PlanesGoing { get; private set; } = Task.CompletedTask;
+
+    private void GivePlanesBack()
+    {
+        if (UnstretchedImage.TryEvictFloatPlanes() || _reloadStamp is null || UnstretchedImage.PlanesNeedReload)
         {
-            TryReleasePlanes();
+            return;
         }
+
+        // On a thread of the pool: this one may be the one that draws, and what a draw can still ask of them is taken first, which reads every pixel.
+        // The gate is waited for, since whoever holds it may release nothing.
+        PlanesGoing = Task.Run(async () =>
+        {
+            await _reloadGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_isOffTheScreen)
+                {
+                    ReleaseUnpinnedPlanes();
+                }
+            }
+            finally
+            {
+                _reloadGate.Release();
+            }
+        });
     }
 
     private bool TryReleasePlanes()
@@ -289,19 +334,26 @@ public sealed class AstroImageDocument : IPreviewSource
 
         try
         {
-            var image = UnstretchedImage;
-            if (PinCount > 0 || image.PlanesNeedReload || !image.PlanesResident)
-            {
-                return false;
-            }
-
-            _ = _planetaryStretch.Value;
-            return image.TryEvictForReload();
+            return ReleaseUnpinnedPlanes();
         }
         finally
         {
             _reloadGate.Release();
         }
+    }
+
+    // To be called with the gate held. A consumer that reads the planes now keeps them; the next release looks again.
+    private bool ReleaseUnpinnedPlanes()
+    {
+        var image = UnstretchedImage;
+        if (PinCount > 0 || image.PlanesNeedReload || !image.PlanesResident)
+        {
+            return false;
+        }
+
+        // The one lazy reader of pixels the render thread could reach: taken now, while they are here.
+        _ = _planetaryStretch.Value;
+        return image.TryEvictForReload();
     }
 
     /// <summary>A test seam: the budget <see cref="ReleasePlanesAfterLoad"/> measures against, the policy's own by default.</summary>
@@ -329,20 +381,8 @@ public sealed class AstroImageDocument : IPreviewSource
 
         try
         {
-            // A consumer reading the planes now keeps them; the next release looks again.
-            if (PinCount > 0)
-            {
-                return false;
-            }
-
-            if (PlaneResidencyPolicy.Decide(image, canReload: ReadoutTiles is { IsStale: false }, PlaneBudgetBytes) is not PlaneResidency.Release)
-            {
-                return false;
-            }
-
-            // The one lazy reader of pixels the render thread could reach: taken now, while they are here.
-            _ = _planetaryStretch.Value;
-            return image.TryEvictForReload();
+            return PlaneResidencyPolicy.Decide(image, canReload: ReadoutTiles is { IsStale: false }, PlaneBudgetBytes) is PlaneResidency.Release
+                && ReleaseUnpinnedPlanes();
         }
         finally
         {

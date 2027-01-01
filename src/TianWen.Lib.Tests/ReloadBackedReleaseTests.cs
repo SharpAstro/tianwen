@@ -223,11 +223,15 @@ public class ReloadBackedReleaseTests : IDisposable
         var opened = Enumerable.Range(0, document.UnstretchedImage.ChannelCount).Select(c => document.UnstretchedImage.GetChannelSpan(c).ToArray()).ToArray();
 
         document.LetPlanesGo();
+        await document.PlanesGoing;
         document.ResidentPlaneBytes.ShouldBe(0);
         document.UnstretchedImage.PlanesNeedReload.ShouldBe(reads > 0);
 
+        var another = await document.EnsurePlanesAsync(ct);
         using (await document.EnsurePlanesAsync(ct))
         {
+            another.Dispose();
+            await document.PlanesGoing;
             document.PlaneReloads.ShouldBe(reads);
             for (var c = 0; c < opened.Length; c++)
             {
@@ -235,8 +239,17 @@ public class ReloadBackedReleaseTests : IDisposable
             }
 
             document.LetPlanesGo();
+            await document.PlanesGoing;
             document.UnstretchedImage.PlanesNeedReload.ShouldBeFalse("somebody is reading them");
         }
+
+        await document.PlanesGoing;
+        document.ResidentPlaneBytes.ShouldBe(0, "nobody reads them any more");
+
+        document.ComesOnShow();
+        (await document.EnsurePlanesAsync(ct)).Dispose();
+        await document.PlanesGoing;
+        (document.ResidentPlaneBytes > 0).ShouldBe(reads > 0, "on show they stay");
     }
 
     private static async Task WriteAsAsync(Image master, string path, System.Threading.CancellationToken ct)

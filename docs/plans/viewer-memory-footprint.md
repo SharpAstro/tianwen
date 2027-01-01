@@ -862,7 +862,8 @@ about to be. The original behind an enhance is neither, and it was held for the 
 
 - **`AstroImageDocument.LetPlanesGo` gives the planes back whatever the picture's size**, by the raster where one is kept, else by the file. The
   viewer calls it for what an enhance replaced and for a comparison's left half once the card has it
-  ([before-after-slider.md](before-after-slider.md#policy-pixels-only-while-somebody-compares)). A pin still wins.
+  ([before-after-slider.md](before-after-slider.md#policy-pixels-only-while-somebody-compares)). A pin still wins: the planes then go when the last one
+  does. They go on a thread of the pool, because the planetary stretch is taken from them first, two percentiles over every pixel.
 - **Every document opened from a file can be read back now** (`_reloadStamp`, `ReadAgain`): off the screen no readout needs tiles, so a drizzled
   master with filled holes, a CR2 or a PNG is read by the routine that opened it, and the holes are filled the same way again. On the screen the
   rule stays as it was: only what the readout tiles serve (`CanReadBack`), and a change of channel keeps what it read (#1852).

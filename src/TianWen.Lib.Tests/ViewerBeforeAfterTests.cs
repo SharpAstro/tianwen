@@ -172,6 +172,7 @@ public sealed class ViewerBeforeAfterTests
         await EnhanceAsync(e2e, ct);
         var result = e2e.Controller.Document.ShouldNotBeNull();
         result.ShouldNotBeSameAs(original);
+        await original.PlanesGoing;
         original.ResidentPlaneBytes.ShouldBe(0, "the original's pixels went back to its file");
         e2e.Viewer.Card.Bytes.Before.ShouldBe(0, "nobody compares");
         Copies().ShouldBe(enhanced);
@@ -181,6 +182,7 @@ public sealed class ViewerBeforeAfterTests
             e2e.Key(InputKey.A);
             await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
             e2e.Viewer.Card.Bytes.Before.ShouldBe(3 * PlaneBytes, "one picture on the card");
+            await original.PlanesGoing;
             original.ResidentPlaneBytes.ShouldBe(0, "and only there");
             Copies().ShouldBe(comparing);
 
@@ -193,6 +195,80 @@ public sealed class ViewerBeforeAfterTests
 
         static int InMemory(AstroImageDocument document)
             => (int)((document.ResidentPlaneBytes + (document.StarSplit is { } split ? PlaneResidencyPolicy.FootprintBytes(split.Stars) : 0)) / (3 * PlaneBytes));
+    }
+
+    // The read of the original ends when nobody waits for it any more: A was pressed again, or another picture is open.
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReadThatNobodyWaitsForAnyMoreLeavesNothingBehind(bool anotherFile)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        var original = e2e.Controller.Document.ShouldNotBeNull();
+        await EnhanceAsync(e2e, ct);
+
+        await original.ReloadGate.WaitAsync(ct);
+        e2e.Key(InputKey.A);
+        e2e.Frame();
+        Divider(e2e).ShouldBeNull("its pixels are not here yet");
+        if (anotherFile)
+        {
+            await OpenAsync(e2e, Write(e2e, "plain", "other.fits"), ct);
+        }
+        else
+        {
+            e2e.Key(InputKey.A);
+            e2e.State.StatusMessage.ShouldBeNull("nobody waits for pixels");
+        }
+
+        original.ReloadGate.Release();
+        await e2e.PumpUntilAsync(() => original is { PlaneReloads: 1, PinCount: 0, ResidentPlaneBytes: 0 }, "the original to go back to its file", ct);
+        e2e.Viewer.Card.Bytes.Before.ShouldBe(0);
+        e2e.Viewer.Split.IsOn.ShouldBeFalse();
+    }
+
+    // Its stars are still being looked for, or it is being written to a file, when the enhanced picture takes its place.
+    [Fact(Timeout = 120_000)]
+    public async Task AnOriginalThatSomebodyStillReadsGoesBackToItsFileWhenTheyAreDone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        var original = e2e.Controller.Document.ShouldNotBeNull();
+        using (await original.EnsurePlanesAsync(ct))
+        {
+            await EnhanceAsync(e2e, ct);
+            original.ResidentPlaneBytes.ShouldBe(3 * PlaneBytes, "they are being read");
+        }
+
+        await e2e.PumpUntilAsync(() => original.ResidentPlaneBytes == 0, "the original to go back to its file", ct);
+    }
+
+    // Off at once, while the original's planes are on their way out, or after they have gone: it is on show as it was after its open.
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOriginalBackOnShowKeepsItsPlanesAsAfterItsOpen(bool atOnce)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        var opened = Look(e2e);
+        var original = e2e.Controller.Document.ShouldNotBeNull();
+        await EnhanceAsync(e2e, ct);
+        if (!atOnce)
+        {
+            await e2e.PumpUntilAsync(() => original.ResidentPlaneBytes == 0, "the original to go back to its file", ct);
+        }
+
+        e2e.Key(InputKey.E);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsEnhanced && !e2e.State.NeedsTextureUpdate, "the original", ct);
+
+        ShouldBeTheSame(Look(e2e), opened, e2e, 0f, float.MaxValue, "the original");
+        await original.PlanesGoing;
+        original.ResidentPlaneBytes.ShouldBe(3 * PlaneBytes, "a channel is shown from them without a read");
     }
 
     // A large master holds no planes once it is open. The way back from an enhance has to read them, and leaves it as its open did.

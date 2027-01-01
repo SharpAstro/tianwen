@@ -463,6 +463,7 @@ public sealed class ViewerController(
                 {
                     // One met again may have given its planes back to its file. They are read here, on the load's own thread, so the swap
                     // below has them at once: until an upload, the picture before it would be drawn by this one's statistics.
+                    opened.ComesOnShow();
                     (await opened.EnsurePlanesAsync(loadToken)).Dispose();
                 }
                 newDoc = opened;
@@ -1186,7 +1187,7 @@ public sealed class ViewerController(
             return;
         }
 
-        if (!original.UnstretchedImage.PlanesNeedReload)
+        if (!original.ReadsItsPlanesBack)
         {
             ShowOriginal(original);
             return;
@@ -1194,6 +1195,7 @@ public sealed class ViewerController(
 
         if (_preEnhanceRead is null)
         {
+            original.ComesOnShow();
             state.StatusMessage = "Enhance off: reading the original...";
             _preEnhanceRead = Task.Run(async () => (await original.EnsurePlanesAsync().ConfigureAwait(false)).Dispose());
             _ = _preEnhanceRead.ContinueWith(_ => state.NeedsRedraw = true, TaskScheduler.Default);

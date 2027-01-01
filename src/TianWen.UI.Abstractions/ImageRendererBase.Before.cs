@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
@@ -108,15 +107,15 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         private void SyncBeforePixels(ViewerState state)
         {
-            if (Split.BeforeDocument is not { } before)
+            if (!Split.IsOn || Split.Mode is not SplitCompare.BeforePixels || Split.BeforeDocument is not { } before)
             {
-                return;
-            }
+                // Nobody waits for a read that is still under way. The planetary comparisons fill the same slots and empty them themselves.
+                if (_beforeReader.LetGo() && state.StatusMessage == ReadingPixels)
+                {
+                    state.StatusMessage = null;
+                }
 
-            if (!Split.IsOn || Split.Mode is not SplitCompare.BeforePixels)
-            {
-                // The planetary comparisons fill the same slots and empty them themselves.
-                if (ReferenceEquals(_before?.Picture, before))
+                if (_before is { } shown && ReferenceEquals(shown.Picture, Split.BeforeDocument))
                 {
                     FreeBeforeTextures();
                 }
@@ -134,7 +133,7 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
-            if (before.UnstretchedImage.PlanesNeedReload)
+            if (before.ReadsItsPlanesBack && !_beforeReader.Holds(before))
             {
                 _beforeReader.Request(before, state);
                 return;
@@ -260,46 +259,80 @@ namespace TianWen.UI.Abstractions
                 : Split.BeforeDocument?.Findings.Wcs is { HasCDMatrix: true } own ? own : null as WCS?;
         }
 
-        /// <summary>Reads a document's planes back from its file, off the render thread, and holds them there until an upload has read them.</summary>
+        /// <summary>
+        /// Gets hold of a document's planes for an upload, read back from its file where they went there: off the render thread, which alone calls
+        /// this and looks at the end of a read in its next frame.
+        /// </summary>
         private sealed class PlaneReader
         {
-            private sealed record Failure(AstroImageDocument Document, string Why);
+            private (AstroImageDocument Document, Task<PlanesPin> Read)? _current;
 
-            private Task? _read;
-            private PlanesPin? _pin;
-            private Failure? _failure;
+            /// <summary>Whether this document's planes are here, and stay until <see cref="LetGo"/>.</summary>
+            public bool Holds(AstroImageDocument document) => Of(document) is { IsCompletedSuccessfully: true };
 
-            /// <summary>Starts the read, unless one is under way, and asks for a frame when it is done.</summary>
+            /// <summary>Starts the read, unless it is under way or done, and asks for a frame at its end.</summary>
             public void Request(AstroImageDocument document, ViewerState state)
             {
-                if (_read is { IsCompleted: false })
+                if (Of(document) is not null)
                 {
                     return;
                 }
 
-                state.StatusMessage = ReadingPixels;
-                _read = Task.Run(async () =>
+                LetGo();
+                if (document.UnstretchedImage.PlanesNeedReload)
                 {
-                    try
-                    {
-                        var pin = await document.EnsurePlanesAsync().ConfigureAwait(false);
-                        Interlocked.Exchange(ref _pin, pin)?.Dispose();
-                    }
-                    catch (Exception ex)
-                    {
-                        Interlocked.Exchange(ref _failure, new Failure(document, TianWen.Lib.StatusText.FromException(ex)));
-                    }
+                    state.StatusMessage = ReadingPixels;
+                }
 
-                    state.NeedsRedraw = true;
-                });
+                var read = Task.Run(async () => await document.EnsurePlanesAsync().ConfigureAwait(false));
+                _ = read.ContinueWith(_ => state.NeedsRedraw = true, TaskScheduler.Default);
+                _current = (document, read);
             }
 
             /// <summary>Why this document's planes could not be read, told once.</summary>
             public string? TakeFailure(AstroImageDocument document)
-                => Interlocked.Exchange(ref _failure, null) is { } failed && ReferenceEquals(failed.Document, document) ? failed.Why : null;
+            {
+                if (Of(document)?.Exception is not { } failed)
+                {
+                    return null;
+                }
 
-            /// <summary>Lets the planes go: they have been uploaded, or nobody wants them any more.</summary>
-            public void LetGo() => Interlocked.Exchange(ref _pin, null)?.Dispose();
+                _current = null;
+                return TianWen.Lib.StatusText.FromException(failed.GetBaseException());
+            }
+
+            /// <summary>
+            /// Lets the planes go, which have been uploaded or which nobody wants any more; those of a read that is under way as soon as it ends.
+            /// False where there were none to let go.
+            /// </summary>
+            public bool LetGo()
+            {
+                if (_current is not { } current)
+                {
+                    return false;
+                }
+
+                _current = null;
+                if (current.Read.IsCompletedSuccessfully)
+                {
+                    current.Read.Result.Dispose();
+                }
+                else
+                {
+                    _ = current.Read.ContinueWith(static ended =>
+                    {
+                        // A failure is nobody's any more, but it is looked at, or it would be logged as one that was missed.
+                        if (ended.Exception is null)
+                        {
+                            ended.Result.Dispose();
+                        }
+                    }, TaskScheduler.Default);
+                }
+                return true;
+            }
+
+            private Task<PlanesPin>? Of(AstroImageDocument document)
+                => _current is { } current && ReferenceEquals(current.Document, document) ? current.Read : null;
         }
     }
 }

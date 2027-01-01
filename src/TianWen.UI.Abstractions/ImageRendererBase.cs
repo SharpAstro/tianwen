@@ -897,6 +897,8 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         public void UploadDocumentTextures(IPreviewSource source, ViewerState state)
         {
+            (source as AstroImageDocument)?.ComesOnShow();
+
             // A document whose float planes went back to its file has nothing to upload from yet, and a read would
             // throw: ask for them, off this thread, and keep the request until they are here. Never a disk read in
             // this call, which is the render thread's.
