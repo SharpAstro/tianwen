@@ -197,10 +197,11 @@ public sealed class GradeOperation(ILogger<StackingPipeline>? logger = null) : F
     /// made again when its bias or dark flats are other frames (<see cref="MasterSet.Pedestal"/>), so a light is judged in another group or on
     /// other masters. Version 4 (2026-12-29, #590, #682): the flat is chosen by its night and another program's finished masters are candidates, as
     /// in <see cref="StackOperation"/>'s version 11, so a light is judged on other masters again. Version 5 (2026-12-29): no flat of another known filter, as in its
-    /// version 12. Version 6 (2026-12-30): the flat by its f-number too, as in its version 15.</remarks>
+    /// version 12. Version 6 (2026-12-30): the flat by its f-number too, as in its version 15. Version 7 (2027-01-02): the gate's lines lie at least a tenth off the usual width and length
+    /// (<see cref="FrameQualityFilter.LeastSpread"/>), as in its version 26.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 6,
+        Version: 7,
         Title: "Grade",
         Verb: "stack",
         OperationOutputKind.Finding,

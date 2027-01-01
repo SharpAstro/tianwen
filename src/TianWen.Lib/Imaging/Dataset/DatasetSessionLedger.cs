@@ -86,10 +86,12 @@ public static class DatasetSessionLedger
     /// 5 to 21 are kept.
     /// 23 (2027-01-02, #2573): a droplet of dew goes whether another sub shows the sky under it or not, and a hole it leaves is filled smoothly; the smallest are found as they dry
     /// (<see cref="Calibration.SensorDroplets"/>); sessions of recipes 5 to 22 are kept.
+    /// 24 (2027-01-02): a sub is not left out for stars that are less than a tenth wider than its session's usual ones, or longer (<see cref="Stacking.FrameQualityFilter.LeastSpread"/>); sessions of
+    /// recipes 5 to 23 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 23; // #2573: a droplet of dew leaves no ring, whatever the other subs show
+    public const int RecipeVersion = 24; // the gate keeps a sub that is hardly worse than the others
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
