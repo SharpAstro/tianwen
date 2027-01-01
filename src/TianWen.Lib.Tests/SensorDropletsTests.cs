@@ -28,6 +28,9 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     private static readonly Matrix3x2[] Night = [.. Enumerable.Range(0, 12).Select(static i => i < 5 ? Matrix3x2.Identity : i < 9 ? Matrix3x2.CreateTranslation(31f, -44f) : Matrix3x2.CreateRotation(MathF.PI, new Vector2(Size / 2f)))];
     private static readonly float[] Fading = [1f, 1f, 1f, 1f, 1f, 0.9f, 0.7f, 0.5f, 0.3f, 0.12f, 0f, 0f];
 
+    // A shadow through which the sky can still be seen: its ring lets two thirds of the light through.
+    private const float Pale = 0.36f;
+
     /// <summary>
     /// How dark a light's sky is anywhere, and round each place, is looked for near the last one's and in rows that are blurred as they are read: it is what sorting the values of the whole says.
     /// </summary>
@@ -170,8 +173,8 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A stack of the M42 took seventeen lights by itself, and one of them looked elsewhere: thirteen black rings stayed for want of a second. One is enough, and for a drizzle too, but where its photosites land on
-    /// the very middle of cells: then it has red for one cell in four.
+    /// A stack of the M42 took seventeen lights by itself, and one of them looked elsewhere: thirteen black rings stayed for want of a second. One is enough, and for a drizzle too. Where its photosites land on the
+    /// very middle of cells it has red for one cell in four: the others are filled, which is better than a black ring, and a pale shadow stays.
     /// </summary>
     [Theory]
     [InlineData(30.5f, -43.5f, true)]
@@ -183,39 +186,54 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
 
         output.WriteLine(string.Join("; ", places));
         places.Length.ShouldBe(Dew.Length);
+        places.ShouldAllBe(static place => place.TakesMostOfTheLight);
         places.ShouldAllBe(place => place.IsReachedByADrizzle == isReachedByADrizzle);
-        SensorDroplets.ForADrizzle(places).Length.ShouldBe(isReachedByADrizzle ? Dew.Length : 0);
+        SensorDroplets.ForADrizzle(places).Length.ShouldBe(Dew.Length);
+
+        // Two that lie on plain sky.
+        var pale = SensorDroplets.OnTheSensor(NightThatMovedOnce(dx, dy, [Dew[0] with { Strength = Pale }, Dew[2] with { Strength = Pale }]), Size, Size);
+        pale.Length.ShouldBe(2);
+        pale.ShouldAllBe(static place => !place.TakesMostOfTheLight);
+        SensorDroplets.ForADrizzle(pale).Length.ShouldBe(isReachedByADrizzle ? 2 : 0);
     }
 
-    /// <summary>A dataset integrates halves of a session too. The one light that shows the sky is in one half only, so the other would have a hole: the droplets stay. With two such lights, one in each half, they go.</summary>
+    /// <summary>
+    /// A dataset integrates halves of a session too. The one light that shows the sky is in one half only, so the other would have a hole: pale shadows stay. With two such lights, one in each half, they go. A droplet, which hides
+    /// its sky, goes in any case.
+    /// </summary>
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
-    public void ADropletGoesOnlyWhereEveryIntegrationShowsTheSkyUnderIt(int elsewhere, bool goes)
+    [InlineData(1, Pale, false)]
+    [InlineData(2, Pale, true)]
+    [InlineData(1, 1f, true)]
+    public void AShadowGoesOnlyWhereEveryIntegrationShowsTheSkyUnderIt(int elsewhere, float strength, bool goes)
     {
+        Spot[] spots = [Dew[0] with { Strength = strength }, Dew[2] with { Strength = strength }];
         (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 8 + elsewhere).Select(static i => i < 8 ? Matrix3x2.CreateTranslation(0.3f * i, 0.2f * i) : Matrix3x2.CreateTranslation(30.5f, -43.5f))
-            .Select(static (toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], Dew)), toReference))];
+            .Select((toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], spots)), toReference))];
         ImmutableArray<int> all = [.. Enumerable.Range(0, lights.Length)];
 
         var places = SensorDroplets.OnTheSensor(lights, Size, Size, integrations: [all, [.. all.Where(static i => i % 2 == 0)], [.. all.Where(static i => i % 2 == 1)]]);
 
-        places.Length.ShouldBe(goes ? Dew.Length : 0);
+        lights.Min(static light => Listed(light.Dark)).ShouldBeGreaterThanOrEqualTo(2, "or this scene shows nothing");
+        places.Length.ShouldBe(goes ? 2 : 0);
     }
 
     /// <summary>
-    /// The last light looks 31 photosites to the right of the others. At the left edge it does not show what they hide, and a droplet stays; where it shows a part of that, the rest would be a hole. At the right edge it
-    /// shows all of it. That nobody shows what the droplet hides on the last light itself, out where that one alone reaches, keeps no ring in the stack.
+    /// The last light looks 31 photosites to the right of the others. At the left edge it does not show what they hide, and a pale shadow stays; where it shows a part of that, the rest would be a hole. At the right edge it
+    /// shows all of it. That nobody shows what the shadow hides on the last light itself, out where that one alone reaches, keeps none in the stack. A droplet goes wherever it lies.
     /// </summary>
     [Theory]
-    [InlineData(22, false)]
-    [InlineData(36, false)]
-    [InlineData(52, true)]
-    [InlineData(Size - 22, true)]
-    public void ADropletNearAnEdgeGoesWhereTheLastLightShowsWhatMostOfThemHide(int x, bool goes)
+    [InlineData(22, Pale, false)]
+    [InlineData(36, Pale, false)]
+    [InlineData(52, Pale, true)]
+    [InlineData(Size - 22, Pale, true)]
+    [InlineData(22, 1f, true)]
+    [InlineData(36, 1f, true)]
+    public void AShadowNearAnEdgeGoesWhereTheLastLightShowsWhatMostOfThemHide(int x, float strength, bool goes)
     {
-        var lights = NightThatMovedOnce(31f, -44f, [new(x, 200, 7)]);
+        var lights = NightThatMovedOnce(31f, -44f, [new(x, 200, 7, strength)]);
 
-        lights.ShouldAllBe(static light => light.Dark.Patches.Length == 1);
+        lights.Min(static light => Listed(light.Dark)).ShouldBeGreaterThanOrEqualTo(1, "or this scene shows nothing");
         SensorDroplets.OnTheSensor(lights, Size, Size).Length.ShouldBe(goes ? 1 : 0);
     }
 
@@ -232,15 +250,22 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         SensorDroplets.OnTheSensor(lights, Size, Size).Length.ShouldBe(1);
     }
 
-    /// <summary>The sky under one droplet lies under another on the only light that looks elsewhere. Without the two it would be a hole, so the first stays; what the second hides is shown.</summary>
-    [Fact]
-    public void ADropletStaysWhereAnotherLiesOnTheSkyUnderIt()
+    /// <summary>
+    /// The sky under one shadow lies half under another on the only light that looks elsewhere. Without the two it would be a hole, so the first stays where it is pale; what the second hides is shown. Two droplets go both: the last
+    /// black ring in the stack that is made of the M42 by itself lay so (2027-01-02).
+    /// </summary>
+    [Theory]
+    [InlineData(Pale, 1)]
+    [InlineData(1f, 2)]
+    public void AShadowStaysWhereAnotherLiesOnTheSkyUnderIt(float strength, int go)
     {
-        Spot[] two = [new(240.1, 260.4, 7), new(240.1 - 31 + 8, 260.4 + 44, 7)];
+        Spot[] two = [new(400.1, 150.4, 7, strength), new(400.1 - 30.5 + 8, 150.4 + 43.5, 7, strength)];
 
-        var place = SensorDroplets.OnTheSensor(NightThatMovedOnce(31f, -44f, two), Size, Size).ShouldHaveSingleItem();
+        var places = SensorDroplets.OnTheSensor(NightThatMovedOnce(30.5f, -43.5f, two), Size, Size);
 
-        Far(place.X, place.Y, two[1].X, two[1].Y).ShouldBeLessThan(2);
+        places.Length.ShouldBe(go);
+        places.Count(place => place.IsReachedByADrizzle && Far(place.X, place.Y, two[1].X, two[1].Y) < 2).ShouldBe(1);
+        places.Count(place => !place.IsReachedByADrizzle && Far(place.X, place.Y, two[0].X, two[0].Y) < 2).ShouldBe(go - 1);
     }
 
     /// <summary>Eight lights that look at one sky, to two pixels, and a ninth that looks elsewhere. All of them show the droplets.</summary>
@@ -267,6 +292,55 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         {
             places.Count(p => Far(p.X, p.Y, droplet.X, droplet.Y) < 2 && p.Radius >= droplet.Radius).ShouldBe(1, $"the droplet at ({droplet.X}, {droplet.Y})");
         }
+    }
+
+    /// <summary>
+    /// The smallest of that night, eight photosites across, dried within four lights. On the second and the third there are four dark quads with paler ones between them, and while only the dark ones counted it was listed on the first
+    /// light alone: a tiny ring stayed in the stack (2027-01-02).
+    /// </summary>
+    [Fact]
+    public void TheSmallestIsListedOnEveryLightUntilItIsDry()
+    {
+        // On plain sky, its middle in that of quad (200, 48).
+        var (x, y) = (400.5, 96.5);
+        Spot[] drying = [new(x, y, 4.1, Middle: 0.55f), new(x, y, 3.55, Middle: 0.6f), new(x, y, 3.2, 0.8f, Middle: 0.5f), new(x, y, 3.2, 0.3f, Middle: 0.4f)];
+        Image[] lights = [.. Enumerable.Range(0, 9).Select(i => Light(i, Matrix3x2.Identity, [], i < drying.Length ? [drying[i]] : []))];
+        // As on the real lights: dark at the corners of three by three quads, and those do not touch. Each photosite over what the drawn sky gives its colour there.
+        float[] levels = [.. new[] { 0.6f, 1f, 1f, 0.75f }.Select(colour => colour * Sky * (1f + (0.12f * (float)x / Size)))];
+        var second = Enumerable.Range(0, 9).Select(k => SensorDroplets.QuadAt(lights[1], levels, 200 + (k % 3) - 1, 48 + (k / 3) - 1)).ToArray();
+        output.WriteLine("the second light's quads: " + string.Join(" ", second.Select(static v => $"{v:0.00}")));
+        new[] { second[0], second[2], second[6], second[8] }.ShouldAllBe(static v => v < 0.7f, "premise: the corners are dark");
+        new[] { second[1], second[3], second[5], second[7] }.ShouldAllBe(static v => v > 0.9f, "premise: what lies between them is not");
+
+        DarkPatches[] patches = [.. lights.Select(SensorDroplets.PatchesOn)];
+
+        output.WriteLine(string.Join("; ", patches.Select(static (p, i) => $"light {i}: " + string.Join(" ", p.Small.Select(static s => $"({s.X:0.0},{s.Y:0.0}) {s.Across:0} across, {s.Level:0.00}")))));
+        for (var i = 0; i < patches.Length; i++)
+        {
+            patches[i].Small.Length.ShouldBe(i < drying.Length ? 1 : 0, $"light {i}");
+        }
+        var place = SensorDroplets.OnTheSensor([.. patches.Select(static p => (p, Matrix3x2.Identity))], Size, Size).ShouldHaveSingleItem();
+        Far(place.X, place.Y, x, y).ShouldBeLessThan(1);
+    }
+
+    /// <summary>A small droplet on a long dark lane that is no patch: its paler quads hang together with the lane, and its dark ones tell it.</summary>
+    [Fact]
+    public void ASmallOneIsFoundWhereItsPalerQuadsRunOn()
+    {
+        var light = Light(0, Matrix3x2.Identity, [], [new(340.5, 200.5, 4.1, Middle: 0.55f)]);
+        var plane = light.GetChannelArray(0);
+        for (var y = 80; y < 330; y++)
+        {
+            for (var x = 338; x < 342; x++)
+            {
+                plane[y, x] *= 0.76f;
+            }
+        }
+
+        var small = SensorDroplets.PatchesOn(light).Small.ShouldHaveSingleItem();
+
+        Far(small.X, small.Y, 340.5, 200.5).ShouldBeLessThan(3);
+        small.Across.ShouldBeLessThan(14);
     }
 
     /// <summary>
@@ -313,13 +387,14 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         SensorDroplets.OnTheSensor(lights, Size, Size).ShouldBeEmpty();
     }
 
-    /// <summary>A speck that every light shows, as where no flat was taken. Where the sky moved on it has the sky from other lights; where it did not, a hole would be no better than a shadow.</summary>
+    /// <summary>A speck that every light shows, as where no flat was taken. Where the sky moved on it has the sky from other lights; where it did not, a hole would be no better than a shadow, unless that is nearly black.</summary>
     [Theory]
-    [InlineData(9f, true)]
-    [InlineData(1.2f, false)]
-    public void AShadowOnEveryLightGoesWhereTheSkyMovedOn(float step, bool goes)
+    [InlineData(9f, Pale, true)]
+    [InlineData(1.2f, Pale, false)]
+    [InlineData(1.2f, 0.6f, true)]
+    public void AShadowOnEveryLightGoesWhereTheSkyMovedOn(float step, float strength, bool goes)
     {
-        (DarkPatches Dark, Matrix3x2)[] lights = [.. Enumerable.Range(0, 10).Select(i => Matrix3x2.CreateTranslation(step * i, 0f)).Select(static (t, i) => (SensorDroplets.PatchesOn(Light(i, t, [], [Dew[2] with { Strength = 0.6f }])), t))];
+        (DarkPatches Dark, Matrix3x2)[] lights = [.. Enumerable.Range(0, 10).Select(i => Matrix3x2.CreateTranslation(step * i, 0f)).Select((t, i) => (SensorDroplets.PatchesOn(Light(i, t, [], [Dew[2] with { Strength = strength }])), t))];
 
         lights.ShouldAllBe(static l => l.Dark.Patches.Length == 1);
         SensorDroplets.OnTheSensor(lights, Size, Size).Length.ShouldBe(goes ? 1 : 0);
@@ -443,12 +518,16 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         return least;
     }
 
+    private static int Listed(DarkPatches dark) => dark.Patches.Length + dark.Small.Length;
+
     private static bool IsOnTheNebula(Spot droplet, Matrix3x2 toReference) => Vector2.Distance(Vector2.Transform(new Vector2((float)droplet.X, (float)droplet.Y), toReference), Nebula) < 150f;
 
     private static double Far(double x, double y, double toX, double toY) => Math.Sqrt(((x - toX) * (x - toX)) + ((y - toY) * (y - toY)));
 
-    /// <summary>A round thing of a light: on the sky a cloud that lets <paramref name="Strength"/> of the light behind it through, on the sensor a droplet of that strength.</summary>
-    private readonly record struct Spot(double X, double Y, double Radius, float Strength = 1f);
+    /// <summary>
+    /// A round thing of a light: on the sky a cloud that lets <paramref name="Strength"/> of the light behind it through, on the sensor a droplet of that strength, whose bright middle takes <paramref name="Middle"/> of its radius.
+    /// </summary>
+    private readonly record struct Spot(double X, double Y, double Radius, float Strength = 1f, float Middle = 0.45f);
 
     /// <summary>A light whose sky lies as <paramref name="toReference"/> says: a slope, a nebula, stars, <paramref name="clouds"/>, and <paramref name="glow"/> of the air over it all; then the droplets, the mosaic's colours and the grain.</summary>
     private static Image Light(int seed, Matrix3x2 toReference, Spot[] clouds, Spot[] droplets, float noise = Noise, bool mosaic = true, float glow = 0f)
@@ -489,9 +568,19 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
             {
                 foreach (var droplet in droplets)
                 {
-                    // A ring that takes nearly all light, about a middle that gathers it.
-                    var part = Far(droplet.X, droplet.Y, x, y) / droplet.Radius;
-                    light[y, x] *= part > 1.0 ? 1f : part > 0.45 ? 1f - (0.93f * droplet.Strength) : 1f + (1.4f * droplet.Strength);
+                    if (Far(droplet.X, droplet.Y, x, y) > droplet.Radius + 1.0)
+                    {
+                        continue;
+                    }
+                    // A ring that takes nearly all light, about a middle that gathers it, and a photosite has the light of its whole face.
+                    const int face = 4;
+                    var sum = 0f;
+                    for (var k = 0; k < face * face; k++)
+                    {
+                        var part = Far(droplet.X, droplet.Y, x - 0.5 + (((k % face) + 0.5) / face), y - 0.5 + (((k / face) + 0.5) / face)) / droplet.Radius;
+                        sum += part > 1.0 ? 1f : part > droplet.Middle ? 1f - (0.93f * droplet.Strength) : 1f + (1.4f * droplet.Strength);
+                    }
+                    light[y, x] *= sum / (face * face);
                 }
                 var colour = !mosaic ? 1f : ((y & 1) + (x & 1)) switch { 0 => 0.6f, 1 => 1f, _ => 0.75f };
                 light[y, x] = (colour * light[y, x]) + (noise * MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(2f * MathF.PI * random.NextSingle()));

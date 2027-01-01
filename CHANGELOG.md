@@ -176,10 +176,18 @@ was taken for one.
 at the edge of a star single pixels came out purple, green or red, most in a stack of few photos. The stack keeps where each pixel's light comes from now and puts it back to the pixel's middle: on drawn stars red is off by 1.2 % of
 a star's peak in place of 2.8. And it drizzles nights whose photos were moved less than it needed until now, nearly all of those in the archive this was measured on.
 
+**A steady night's photos all go into the stack.** The stacker leaves out photos that are worse than the others of their night, and the more alike they were the less it took: of nine photos of Eta Carinae it threw away the
+one with the sharpest stars, because they were 0.4 % longer than the others'. Now a photo goes where its stars are a tenth wider or a tenth longer than usual, or more than that after a restless night. In an archive of 8,600
+photos that brings 169 back. A photo with missing stars goes as before, for something was in front of them. And each panel of a mosaic is judged by its own night: of 64 photos of the Orion Nebula 22 had gone because the
+night of the panel beside them was calmer, and now none does. The log tells each panel's limits.
+
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
-the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain; where there is none the ring stays, and
-the log says at how many places. In a mosaic, every panel that has the drop needs such a photo of its own.
+the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain. What no photo shows is a gap of a few pixels in
+the stack, which the viewer and every picture fill from what lies round it, and the log says how many pixels of the stack have no data, whether a drop or anything else left them so.
 Before a bright nebula a drop that is drying can hide, and looked like a small star in the stack. A photo on which nobody can tell gives those few pixels up, if a quarter of the photos show that sky.
+
+**A gap in a stack is filled smoothly** (#2573). A stack can have no data inside the picture, where a drop of dew lay or where a nebula's core is burnt out in every photo. Pictures of it, the viewer and the enhance fill that from what lies
+round it. The grain of the gap's edge ran into it as coloured streaks; now the brightness of the surroundings goes on through it.
 
 **A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.

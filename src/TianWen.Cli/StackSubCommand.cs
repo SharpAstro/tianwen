@@ -187,7 +187,7 @@ internal sealed class StackSubCommand(
         };
         var qualityRejectSigmaOpt = new Option<float?>("--quality-reject-sigma")
         {
-            Description = "Per-frame quality filtering sigma: a frame is dropped from integration when its median HFD or ellipticity exceeds median + sigma * 1.4826 * MAD of the session, or its star count falls the same distance below. A keep floor caps how much one pass may reject. Defaults to 3, the same value the dataset bake uses, so one session stacked either way is admitted by the same rule; it used to be off here and 3 there. Pass 0 to run no relative gate; a frame with NO stars is rejected either way, being invalid rather than an outlier.",
+            Description = "Per-frame quality filtering sigma: a frame is dropped from integration when its median HFD or ellipticity exceeds median + sigma * 1.4826 * MAD of the session, or its star count falls the same distance below. On a steady night that distance is at least sigma thirtieths of the usual width, or of how long the stars are for their width, so at 3 a frame goes from a tenth worse on. A keep floor caps how much one pass may reject. Defaults to 3, the same value the dataset bake uses, so one session stacked either way is admitted by the same rule; it used to be off here and 3 there. Pass 0 to run no relative gate; a frame with NO stars is rejected either way, being invalid rather than an outlier.",
             // An absent option must hand the pipeline the record's own default. GetValue answers null for an
             // absent nullable option, and a null passed by name REPLACES the record's default instead of
             // deferring to it, which switched the gate off for every run that did not type the flag (#1370).

@@ -330,8 +330,10 @@ the planetary stacker.
   they would feed the cells (`DrizzleCoverage`, #2787): hardly one from one photosite alone, and red and blue from at most 0.35 px beside the middle, to which each cell's light is put back (`DrizzlePlaces`); else held MHC (`StackingOptions.DefaultDebayer`). Of 5 to 29 a sample is judged by what the other frames gave nine cells (`DrizzleClip.WithNeighbours`).
 - **A light goes into a drizzle at the contrast that its stars show, never its sky, and counts by its noise there** (`SharedContrast`, #2787): neighbouring cells are fed by different lights.
 - **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates
-  through that calibrator.
+  through that calibrator. Where no other light shows that sky the stack has a hole, NaN and never 0 (`CoveragePlane.MarkWhereNoLightReached`).
 - **A light loses as much of its dark's unevenness as it says it has** (`DarkWarmth`, carried by `Calibrator.Warmth`, #455), never what a header's temperature would make of it.
+- **A light is left out for being worse, never for being the least good of many alike** (`FrameQualityFilter.LeastSpread`): at the default cut its stars' width and length are forgiven a tenth, but not their number, for missing
+  stars have something before them. A mosaic's panel goes by its own night (`AllPanelsCountFor`).
 - **A cached master is taken only where it states its frames, what is in them and a flat's pedestal** (`MasterFrameBuilder.IsBuiltFrom`), never by
   its file name; two cameras never share one (`MasterGroupKey.Camera`).
 - **A frame's kind is its own word, else its folder's name's, and the scan says which** (`FolderFrameKind`, `ScanFramesAsync`); no reader of the

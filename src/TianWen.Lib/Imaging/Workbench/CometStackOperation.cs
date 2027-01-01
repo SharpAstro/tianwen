@@ -142,9 +142,11 @@ public sealed class CometStackOperation(ILogger<StackingPipeline>? logger = null
     /// Version 26 (2026-12-31): every frame of a layer staged in half precision is rounded, as in its version 21.
     /// Version 27 (2027-01-01, #2787): a layer of few lights is drizzled where it can be, every light of a drizzled layer goes in at the contrast of its stars, and one that is not drizzled is
     /// demosaiced by held MHC, as in its version 22. Version 28 (2027-01-01, #2573): the sky under a droplet from one light, as in its version 23.
-    /// Version 29 (2027-01-02, #2787): a drizzled layer's cells at their middles, as in its version 24.</remarks>
+    /// Version 29 (2027-01-02, #2787): a drizzled layer's cells at their middles, as in its version 24.
+    /// Version 30 (2027-01-02, #2573): no ring of a droplet, as in its version 25.
+    /// Version 31 (2027-01-02): lights that are hardly worse than the others stay, as in its version 26.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 29, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
+        Id, Version: 31, Title: "Comet stack", Verb: "stack", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("track", "The comet's track for these frames: the file tianwen comet track wrote. Left out, rateX and rateY place the comet.", Optional: true),

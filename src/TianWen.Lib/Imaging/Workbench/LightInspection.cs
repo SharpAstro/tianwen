@@ -360,9 +360,7 @@ public sealed record LightInspection(string Heading, string Slug, InspectionBasi
         yield return $"{Heading}: {Rows.Length} light(s), {basis}";
         if (Limits.Drawn)
         {
-            var guide = Limits.GuidingDrawn ? string.Create(CultureInfo.InvariantCulture, $", {(Limits.GuidingIsPeak ? "guide peak" : "guide RMS")} over {Limits.GuidingAbove:0.00} arcsec") : string.Empty;
-            yield return string.Create(CultureInfo.InvariantCulture,
-                $"  gate: HFD over {Limits.HfdAbove:0.00} px, ellipticity over {Limits.EllipticityAbove:0.000}, under {Limits.StarsBelow:0} stars{guide}{(FloorTriggered ? "; keep floor engaged" : string.Empty)}");
+            yield return $"  gate: {Limits.InWords()}{(FloorTriggered ? "; keep floor engaged" : string.Empty)}";
         }
         else
         {

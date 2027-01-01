@@ -99,8 +99,9 @@ one stack, and 1.005 times as a part (`MosaicStackTests`). Smaller sets stay tog
 
 **A light is judged beside those of its own panel that were exposed alike.** A count of stars or how patchy a sky is say little about a light when the others show another part of the sky, and a panel had a night of its own.
 Half the exposure shows fewer stars, and is no worse for it. How far off is
-usual, though, all panels say together (`FrameQualityFilter.Filter`): five lights by themselves cannot, and each number is held against the middle one of the *other* lights of its panel, for one that helps to say what is
-usual looks more usual than it is. On made-up mosaics of seven panels with five lights each the gate leaves out 1.3 % of the good lights this way, 9 % with each panel judged by itself, and 16 % as if all showed one sky,
+usual the panel's own lights say, and beside them all panels together, which count for as much as twenty of its own (`FrameQualityFilter.Filter`): five lights by themselves cannot say it, and many can, for whom another night
+may have been too calm a measure ([stacking.md](stacking.md), section R). Each number is held against the middle one of the *other* lights of its panel, for one that helps to say what is
+usual looks more usual than it is. On made-up mosaics of seven panels with five lights each the gate leaves out 0.4 % of the good lights this way, 5 % with each panel judged by itself, and 6 % as if all showed one sky,
 a panel with bad air among them. How bright the sky was is the night's, whatever it showed.
 
 ### Brightness and seams

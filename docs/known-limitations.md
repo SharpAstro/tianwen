@@ -1271,7 +1271,11 @@ warp wrote a zero. That was so round every pixel without data, dew or not, and i
 It asked for two lights that show the sky behind a droplet, and of the seventeen lights that a stack of this night takes by itself (fourteen have a dark bar at their left edge and are left out, #2014) one
 alone looks elsewhere: thirteen of the thirty-seven stayed, as black rings. One is enough since 2027-01-01. The sky there has the grain of one light.
 
-What it does not find: something that lies on the sensor in every light while the sky hardly moves. No light says what is behind it.
+Three places were left in that stack until 2027-01-02. Over one piece of the sky that one light has another droplet, and a black ring stayed, for all of the sky had to be shown. Over another it has a droplet of which a fifth is left. That was
+not listed, so the sky counted as shown, and then it was blanked there too: a hole of 176 pixels, which pictures filled with coloured streaks. The third was the smallest droplet, 8 photosites across, listed on the first of the four lights that
+show it as it dries. A droplet goes in any case now, a hole is filled so that each pixel is the mean of those round it, and small droplets are listed as long as they can be seen.
+
+What it does not find: a pale shadow that lies on the sensor in every light while the sky hardly moves. No light says what is behind it.
 
 ### A `--manifest` stack's output manifest re-listed the whole group, not the frames it stacked (FIXED 2026-09-13)
 

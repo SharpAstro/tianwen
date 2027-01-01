@@ -570,9 +570,7 @@ public static class SessionRegistrar
             "  [{Session}] gate: kept {Kept}/{Total} ({Rejected} rejected{Floor}){Limits}",
             session.Id, gate.Kept.Length, analyzed.Count, gate.Rejected.Length,
             gate.KeepFloorTriggered ? ", floor" : "",
-            gate.Limits.Drawn
-                ? FormattableString.Invariant($"; drops HFD over {gate.Limits.HfdAbove:F2} px, ellipticity over {gate.Limits.EllipticityAbove:F3}, under {gate.Limits.StarsBelow:F0} stars")
-                : "");
+            gate.Limits.Drawn ? $"; drops {gate.Limits.InWords()}" : "");
         foreach (var (rejected, reason) in gate.Rejected)
         {
             logger?.LogInformation(
@@ -884,8 +882,8 @@ public static class SessionRegistrar
         var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
         // Per strategy unless the caller insists.
         var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle, drizzleMinFrames);
-        // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it. A place stays where one of the masters that the session is due
-        // has no sub that shows the sky under it: a half without the one dry sub would be black there, and is tiled like any master.
+        // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it. A pale shadow stays where one of the masters that the session is
+        // due has no sub that shows the sky under it. A droplet goes in any case: a half without the one dry sub has a hole there, which is filled before the half is tiled.
         var covered = SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id,
             integrations: [.. MastersDue(halfMasterFloor).Select(static master => master.Pick)]);
         if (!covered.IsEmpty)
@@ -1202,13 +1200,14 @@ public static class SessionRegistrar
             return due;
         }
 
-        // Every master of the session is made here. Without a droplet's places, a drizzle on one dry sub has no data in single cells (a photosite known to be bad), and the tiler writes 0 for such a cell
-        // where every other reader of a stack fills it.
+        // Every master of the session is made here. Without a droplet's places a master can have no data in single cells (a photosite of the one dry sub that is known to be bad) or in the whole of one, and the
+        // tiler writes 0 for such a cell where every other reader of a stack fills it.
         async Task<IntegrationResult> IntegrateSubsetAsync(ImmutableArray<int> pick, string scratchName, PixelRect? subsetStatsRect = null)
         {
             var result = await IntegrateAsync(pick, scratchName, subsetStatsRect);
             if (!covered.IsEmpty)
             {
+                CoveragePlane.MarkWhereNoLightReached(result, result.Master.AbsentPixels());
                 result.Master.FillInteriorHolesInPlace();
             }
             return result;
