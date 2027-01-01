@@ -80,10 +80,12 @@ public static class DatasetSessionLedger
     /// 19 (2026-12-31): every sub of a master that is staged in half precision is rounded to it, where those that the memory took were not (<see cref="Stacking.StagedStrategy"/>), which moves last digits; sessions of recipes 5 to 18 are kept.
     /// 20 (2027-01-01, #2787): a colour session is drizzled from 5 subs on where they were moved enough to feed every cell (<see cref="Stacking.DrizzleCoverage"/>), where it took 60 and at most 0.4 of them in one place, and
     /// of fewer than 30 subs a cell is judged together with its neighbours (<see cref="Stacking.DrizzleClip.WithNeighbours"/>); sessions of recipes 5 to 19 are kept.
+    /// 21 (2027-01-01, #2573): one sub that shows the sky a droplet of dew lay over is enough to take it from, where the shadow stayed unless two did (<see cref="Calibration.SensorDroplets"/>); sessions of
+    /// recipes 5 to 20 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 20; // #2787: small colour sessions are drizzled too
+    public const int RecipeVersion = 21; // #2573: one sub is enough for the sky under a droplet
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
