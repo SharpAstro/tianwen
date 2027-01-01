@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
 using static Microsoft.Playwright.Assertions;
@@ -18,14 +19,18 @@ namespace TianWen.UI.Web.E2E;
 /// which a dev server does not have, so it does not run in a plain local run of this suite.</para>
 /// <para>Both links open the atlas. The first has an object selected, which draws the object panel on the first
 /// frame: that panel's key is what trapped in #2598.</para>
-/// <para>Each also checks two things only the published build can show: the slow-browser notice stays down in a browser
-/// that compiles WebAssembly (only the AOT build judges its catalog load), and the sky is drawn before tonight's best is
-/// worked out.</para>
+/// <para>Each also checks things only the published build can show: the slow-browser notice stays down in a browser
+/// that compiles WebAssembly (only the AOT build judges its catalog load), the sky is drawn before tonight's best is
+/// worked out, the star cross-references need no unpacking, and a file named by its content is taken from the browser's
+/// cache whatever its age (only the published files have such names).</para>
 /// </remarks>
 [Collection(TianWenWebCollection.Name)]
-public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutputHelper output)
+public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutputHelper output)
 {
     private const int LoadTimeoutMs = 180_000;
+
+    [GeneratedRegex(@"\.[a-z0-9]{10}\.[a-z]+$")]
+    private static partial Regex NamedByItsContent { get; }
 
     [Theory]
     [InlineData("?view=sky&object=HD%201273")]
@@ -83,6 +88,17 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
                 window.addEventListener('error', e => console.log('[stack] ' + (e.error && e.error.stack ? e.error.stack : e.message)));
                 """);
 
+            // Every fetch, as "<cache mode> <path>": what the page lets the browser answer from its cache.
+            await page.AddInitScriptAsync("""
+                window.__asked = [];
+                const fetched = window.fetch;
+                window.fetch = (what, how) => {
+                    const url = new URL(what && what.url ? what.url : what, document.baseURI);
+                    window.__asked.push((how && how.cache || 'default') + ' ' + url.pathname);
+                    return fetched(what, how);
+                };
+                """);
+
             await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = LoadTimeoutMs });
 
@@ -133,6 +149,15 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
             Assert.True(phases is not null && phases.Contains("tycho2-cross-ref-join", StringComparison.Ordinal)
                     && !phases.Contains(":packed", StringComparison.Ordinal),
                 $"{query}: the catalog load unpacked the star cross-references: {phases ?? "(no phases logged)"}");
+
+            // The host says ten minutes of everything and gives an unchanged file another ETag from one answer to the next, so
+            // what the browser may keep is for the page to say: a name with the content's hash in it, for good.
+            var asked = await page.EvaluateAsync<string[]>("() => window.__asked");
+            var kept = asked.Where(static a => NamedByItsContent.IsMatch(a)).ToArray();
+            Assert.Contains(kept, static a => a.Contains("/_framework/TianWen.Lib.", StringComparison.Ordinal));
+            Assert.Contains(kept, static a => a.Contains("/data/NGC.gs.", StringComparison.Ordinal));
+            Assert.All(kept, static a => Assert.StartsWith("force-cache ", a, StringComparison.Ordinal));
+            Assert.Contains(asked, static a => a.StartsWith("no-cache ", StringComparison.Ordinal) && a.EndsWith("/data/index.txt", StringComparison.Ordinal));
 
             // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
             // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
