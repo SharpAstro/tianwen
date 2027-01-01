@@ -323,7 +323,7 @@ public sealed class StandaloneViewerHost<TSurface>
             _viewer.RequestFullFrameDamage();
         }
         var wanted = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
-            || _controller.StarMarksWantFrame
+            || _controller.StarMarksWantFrame || _controller.EnhanceWantsFrame || _viewer.ReadWantsFrame
             || _state.NeedsRedraw || _controller.TextureUploadWantsFrame || _state.RequestedFilePath is not null
             || _controller.IsLoadPending || _state.PendingMark is { Rename.IsCompleted: true };
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.

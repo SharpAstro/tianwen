@@ -146,6 +146,12 @@ public sealed class ViewerController(
     /// <summary>True while an AI enhance pass is in flight; used by the render loop's redraw gate.</summary>
     public bool IsEnhancePending => _enhanceTask is { IsCompleted: false };
 
+    /// <summary>
+    /// Whether an enhance, or the read that turns one off, has ended and no frame has put its picture on show yet. Each asks for its redraw itself, but one that
+    /// ends while a frame is being drawn has that cleared with the frame's own (<see cref="ViewerState.NeedsRedraw"/>).
+    /// </summary>
+    public bool EnhanceWantsFrame => _enhanceTask is { IsCompleted: true } || _preEnhanceRead is { IsCompleted: true };
+
     // The stacked view's Derive: the derived sharpening's gains for the master on show, seeded into the wavelet sliders (#1159).
     private readonly WaveletDerivation _derivation = new WaveletDerivation();
 
@@ -2870,8 +2876,7 @@ public sealed class ViewerController(
         _starDetectionCts?.Dispose();
 
         // Cancel an in-flight load so it bails (and disposes its own half-opened reader) before we tear
-        // down. Await it first, THEN dispose Source -- otherwise a load completing mid-shutdown could
-        // assign a fresh Source after we already disposed the previous one, leaking the new reader.
+        // down. What it read all the same comes on show with the next frame, and there is none any more: its readers are closed here.
         _loadCts?.Cancel();
 
         if (_loadTask is { } loading)
@@ -2879,13 +2884,13 @@ public sealed class ViewerController(
             _loadTask = null;
             try
             {
-                // Nobody will look at what it read any more, so the readers it opened are closed here.
                 foreach (var opened in (await loading)?.Opened ?? [])
                 {
                     opened?.Dispose();
                 }
             }
             catch (OperationCanceledException) { logger.LogDebug("Load task cancelled during shutdown"); }
+            catch (Exception ex) { logger.LogWarning(ex, "Failed to open {FilePath}, as the viewer was closed", _loadingPath); }
         }
         // Everything the tracker holds, in one await. It already swallows and logs, so a failed
         // background operation cannot take the shutdown down with it.

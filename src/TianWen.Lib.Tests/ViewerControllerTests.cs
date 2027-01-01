@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpAstro.Ser;
 using Shouldly;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -222,6 +223,31 @@ public class ViewerControllerTests
 
         controller.Document.ShouldBeNull();
         controller.IsLoadPending.ShouldBeFalse();
+    }
+
+    /// <summary>A capture that was read and never came on show is closed with the program: nothing else would let go of its file.</summary>
+    [Fact]
+    public async Task ACaptureThatNeverCameOnShowIsClosedAtTheEnd()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var folders = new TempFolders();
+        var path = Path.Combine(folders.Create("never-shown").FullName, "never-shown.ser");
+        using (var writer = new SerWriter(path, 16, 16, SerColorId.Mono, 8, "", "", ""))
+        {
+            writer.AppendFrame(new byte[16 * 16], new DateTimeOffset(2026, 10, 7, 21, 14, 3, TimeSpan.Zero));
+        }
+        var (controller, state, _, _, _) = CreateSut();
+        state.RequestedFilePath = path;
+        controller.HandleFileRequest(ct);
+        await controller.LoadEnded;
+        Should.Throw<IOException>(() => OpenAlone(path), "premise: what was read holds the file");
+
+        await controller.ShutdownAsync();
+
+        Should.NotThrow(() => OpenAlone(path));
+        controller.Source.ShouldBeNull();
+
+        static void OpenAlone(string path) => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
     }
 
     // --- ShutdownAsync ---

@@ -39,6 +39,12 @@ namespace TianWen.UI.Abstractions
         internal string? BeforeRefusal { get; private set; }
 
         /// <summary>
+        /// Whether pixels that were read beside the frames are here and no frame has looked at them yet. A read asks for its redraw itself, but one that ends while
+        /// a frame is being drawn has that cleared with the frame's own (<see cref="ViewerState.NeedsRedraw"/>), and a window that is idle then draws no other.
+        /// </summary>
+        public bool ReadWantsFrame => _beforeReader.HasEnded;
+
+        /// <summary>
         /// How the textures a draw samples are laid out: the picture's on show, or, for the split's left half, those in the before slots. The two
         /// differ where an enhance made three colours of a raw mosaic.
         /// </summary>
@@ -124,6 +130,7 @@ namespace TianWen.UI.Abstractions
 
             if (BeforeIsOnTheCard(state))
             {
+                _beforeReader.LetGo();
                 return;
             }
 
@@ -266,6 +273,9 @@ namespace TianWen.UI.Abstractions
         private sealed class PlaneReader
         {
             private (AstroImageDocument Document, Task<PlanesPin> Read)? _current;
+
+            /// <summary>Whether a read has ended, well or not, that no frame has looked at yet.</summary>
+            public bool HasEnded => _current is { Read.IsCompleted: true };
 
             /// <summary>Whether this document's planes are here, and stay until <see cref="LetGo"/>.</summary>
             public bool Holds(AstroImageDocument document) => Of(document) is { IsCompletedSuccessfully: true };

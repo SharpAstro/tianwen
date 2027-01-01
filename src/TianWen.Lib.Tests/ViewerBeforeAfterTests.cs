@@ -373,6 +373,43 @@ public sealed class ViewerBeforeAfterTests
         return e2e;
     }
 
+    /// <summary>
+    /// A read asks for its own redraw, but one that ends while a frame is being drawn has that cleared with the frame's. An idle window draws no other frame by
+    /// itself, so it is asked for until somebody has looked at what was read.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AReadThatEndsWhileAFrameIsDrawnStillGetsAFrameOfItsOwn(bool enhanceOff)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f, starsApart: false);
+        await OpenAsync(e2e, Write(e2e, "plain"), ct);
+        await EnhanceAsync(e2e, ct);
+        e2e.Host.WantsFrame().ShouldBeFalse("premise: nothing else asks for a frame");
+        Func<bool> ended = enhanceOff ? () => e2e.Controller.EnhanceWantsFrame : () => e2e.Viewer.ReadWantsFrame;
+
+        e2e.Key(enhanceOff ? InputKey.E : InputKey.A);
+        e2e.Frame();
+        while (!ended())
+        {
+            await Task.Delay(10, ct);
+        }
+        e2e.State.NeedsRedraw = false; // what the end of a frame does
+
+        e2e.Host.WantsFrame().ShouldBeTrue("what was read is on no frame yet");
+        e2e.Frame();
+        ended().ShouldBeFalse("and then there is nothing left to look at");
+        if (enhanceOff)
+        {
+            e2e.State.IsEnhanced.ShouldBeFalse();
+        }
+        else
+        {
+            Divider(e2e).ShouldNotBeNull();
+        }
+    }
+
     private static async Task OpenAsync(ViewerE2E e2e, string path, CancellationToken ct)
     {
         await e2e.OpenAsync(path, ct);

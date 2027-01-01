@@ -195,7 +195,7 @@ public sealed class WorkbenchHost<TSurface>
         }
 
         return skyMoved || tooltipDue || State.NeedsRedraw || _viewerState.NeedsRedraw || _controller.TextureUploadWantsFrame
-            || _viewerState.RequestedFilePath is not null || _controller.IsLoadPending;
+            || _viewerState.RequestedFilePath is not null || _controller.IsLoadPending || _viewer.ReadWantsFrame;
     }
 
     /// <summary>Paints the screen and the viewer in its canvas.</summary>
