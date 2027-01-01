@@ -48,10 +48,12 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(darks, "dark_*.fits"), ct));
         var session = new ImagingSession(lights, "synth/dew", "SynthBayer", "SynthRgb", "", [.. DatasetSyntheticFixtures.ReadFrames(lights, "light_*.fits")]);
 
-        var night = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4,
-            drizzleMinFrames: strategy is IntegrationStrategyKind.BayerDrizzle ? count : count + 1, logger: new XunitLogger(output), cancellationToken: ct);
+        var night = (await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4,
+            drizzleMinFrames: strategy is IntegrationStrategyKind.BayerDrizzle ? count : count + 1, logger: new XunitLogger(output), cancellationToken: ct)).ShouldNotBeNull();
 
-        night.ShouldNotBeNull().MasterStrategy.ShouldBe(strategy);
+        night.MasterStrategy.ShouldBe(strategy);
+        // The tiler writes 0 for a cell without data and fills nothing.
+        HasNoCellWithoutLight(night.Master, count);
         HasTheSkyWhereDropletsLay(night.Master, count);
         // The tiler's own light is the stack's: without data where the first light shows a droplet, and nowhere else inside.
         var first = await night.WarpedSubs.LoadAsync(night.Subs[0], ct);
@@ -60,6 +62,32 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         float.IsNaN(plane[at.Y, at.X]).ShouldBeTrue();
         float.IsFinite(plane[at.Y + 40, at.X]).ShouldBeTrue();
         first.Release();
+    }
+
+    /// <summary>
+    /// A session with half masters. The one sub without dew goes into one half alone, so the droplets keep their shadow in every master rather than leave the other half black; with five, both halves have the sky.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(Lights)]
+    [InlineData(OneWithout)]
+    public async Task NoHalfMasterOfTheDatasetIsBlackWhereDropletsLay(int count)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var root = _folders.Create("dew").FullName;
+        var (lights, darks) = (Directory.CreateDirectory(Path.Combine(root, "LIGHT")).FullName, Directory.CreateDirectory(Path.Combine(root, "DARK")).FullName);
+        WriteNight(lights, count);
+        RgbBayerSyntheticFixture.WriteSyntheticDarks(darks);
+        var calibrator = new Calibrator(Dark: await MasterFrameBuilder.BuildDarkMasterAsync(DatasetSyntheticFixtures.ReadFrames(darks, "dark_*.fits"), ct));
+        var session = new ImagingSession(lights, "synth/dew", "SynthBayer", "SynthRgb", "", [.. DatasetSyntheticFixtures.ReadFrames(lights, "light_*.fits")]);
+
+        var night = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(root, "scratch"), minSubs: 4,
+            drizzleMinFrames: count + 1, minSubsForHalfMasters: 4, logger: new XunitLogger(output), cancellationToken: ct);
+
+        night.ShouldNotBeNull();
+        foreach (var master in new[] { night.Master, night.HalfMasterA.ShouldNotBeNull(), night.HalfMasterB.ShouldNotBeNull() })
+        {
+            HasNoCellWithoutLight(master, count);
+        }
     }
 
     /// <summary>The stacker a person runs. One light is enough to show the sky, as of the seventeen that it takes of the M42 of 2022-12-03 by itself.</summary>
@@ -73,7 +101,16 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
     [InlineData(IntegrationStrategyKind.BayerDrizzle, OneWithout)]
     [InlineData(IntegrationStrategyKind.TilePipelinedDrizzle, OneWithout)]
     public async Task AStackByAnyStrategyHasTheSkyWhereDropletsLay(IntegrationStrategyKind strategy, int lights)
-        => HasTheSkyWhereDropletsLay(await StackAsync(strategy, lights), lights);
+    {
+        var master = await StackAsync(strategy, lights);
+        var (holes, cells) = HolesUnderTheDroplets(master, lights);
+
+        // A photosite that is known to be bad gives a drizzle nothing, and where one light alone shows the sky that leaves a hole of four cells. Whoever reads a stack fills those.
+        output.WriteLine($"{holes} of {cells} cells under the droplets hold no light");
+        holes.ShouldBeLessThan(lights == OneWithout ? cells / 100 : 1);
+        master.FillInteriorHolesInPlace();
+        HasTheSkyWhereDropletsLay(master, lights);
+    }
 
     /// <summary>
     /// The light that alone shows the sky is the one that all others are placed on. Its photosites lie on the drizzle's cells, so it has red for one in four, and the places would have holes: they keep the shadow.
@@ -157,9 +194,29 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         return ((int)Math.Round(x - its.DX + most.DX), (int)Math.Round(y - its.DY + most.DY));
     }
 
-    private void HasTheSkyWhereDropletsLay(Image master, int lights)
+    private static void HasNoCellWithoutLight(Image master, int lights)
     {
-        var aRing = lights == OneWithout ? ARingInTheGrainOfOne : ARing;
+        for (var c = 0; c < master.ChannelCount; c++)
+        {
+            var plane = master.GetChannelArray(c);
+            foreach (var droplet in Droplets)
+            {
+                var (left, right, top, bottom) = Under(droplet, lights);
+                var dark = 0;
+                for (var row = top; row <= bottom; row++)
+                {
+                    for (var column = left; column <= right; column++)
+                    {
+                        dark += float.IsFinite(plane[row, column]) && plane[row, column] != 0f ? 0 : 1;
+                    }
+                }
+                dark.ShouldBe(0, $"colour {c}, where the droplet lay at ({droplet.X}, {droplet.Y})");
+            }
+        }
+    }
+
+    private static (int Holes, int Cells) HolesUnderTheDroplets(Image master, int lights)
+    {
         var (holes, cells) = (0, 0);
         for (var c = 0; c < master.ChannelCount; c++)
         {
@@ -176,12 +233,12 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
                 }
             }
         }
+        return (holes, cells);
+    }
 
-        // A photosite that is known to be bad gives a drizzle nothing, and where one light alone shows the sky that leaves a hole of four cells. Whoever reads a stack fills those.
-        output.WriteLine($"{holes} of {cells} cells under the droplets hold no light");
-        holes.ShouldBeLessThan(lights == OneWithout ? cells / 100 : 1);
-        master.FillInteriorHolesInPlace();
-
+    private void HasTheSkyWhereDropletsLay(Image master, int lights)
+    {
+        var aRing = lights == OneWithout ? ARingInTheGrainOfOne : ARing;
         for (var c = 0; c < master.ChannelCount; c++)
         {
             var plane = master.GetChannelArray(c);
