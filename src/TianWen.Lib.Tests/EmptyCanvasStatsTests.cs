@@ -141,7 +141,12 @@ public class EmptyCanvasStatsTests
         mosaic.Statistics(0).Total.ShouldBe(mosaic.Width * mosaic.Height);
 
         // Nor is one looked for where a live frame is read at every fourth pixel only.
-        Picture(4e-4f, margin: 31).CanvasToLeaveOut(pixelStride: 4).ShouldBeNull();
+        var frame = Picture(4e-4f, margin: 31);
+        frame.CanvasToLeaveOut(pixelStride: 4).ShouldBeNull();
+
+        // And a frame in colour, as a live view and the node's preview read it, counts what its sensor read as zero. As a picture on a canvas the same pixels are spread two thirds as far.
+        StretchSolver.CollectFrameHistograms(frame).Select(static colour => (int)colour.Total).ShouldBe([462 * 462, 462 * 462, 462 * 462]);
+        StretchSolver.CollectFrameStats(frame, 3)[0].Mad.ShouldBeGreaterThan(1.4f * StretchSolver.CollectPerChannelStats(frame, 3)[0].Mad);
     }
 
     [Fact]

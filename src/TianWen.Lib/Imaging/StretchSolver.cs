@@ -537,7 +537,7 @@ public static class StretchSolver
         var count = mosaic ? CfaColours.Length : image.ChannelCount;
         var stretch = new ChannelStretchStats[count];
         var histograms = new ImageHistogram[count];
-        var canvas = mosaic ? null : image.CanvasToLeaveOut(pixelStride);
+        var canvas = image.CanvasToLeaveOut(pixelStride);
         ParallelFor.Run(count, i =>
         {
             var (histogram, stats) = mosaic

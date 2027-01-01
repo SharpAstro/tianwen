@@ -682,11 +682,11 @@ public partial class Image
     /// enhancer), and so did the numbers that the viewer takes once it has found the stars, so a picture changed its look a moment after it was opened.</para>
     /// <para><b>Its sides are asked first</b>: a canvas reaches them, and to find all of it takes some 30 ms for nine megapixels in three colours. Only zeros are looked for. Where a drizzle has no data it holds NaN, which nothing
     /// here counts.</para>
-    /// <para>A camera's own mosaic has none. Nor has a walk that takes every so many pixels only, or one colour of a mosaic: a live frame's. And a live frame is never asked
+    /// <para>A camera's own mosaic has none. Nor has a walk that takes every so many pixels only: a live frame's. And a live frame is never asked
     /// (<see cref="StretchSolver.CollectFrameStats"/>): its zeros are what the sensor read, and how many of them join would change from one frame to the next.</para>
     /// </remarks>
-    internal BitMatrix? CanvasToLeaveOut(int pixelStride = 1, CfaChannel? cfa = null)
-        => pixelStride <= 1 && cfa is null && !IsCfaMosaic && HasAnEmptySide() && AbsentPixels() is { } canvas
+    internal BitMatrix? CanvasToLeaveOut(int pixelStride = 1)
+        => pixelStride <= 1 && !IsCfaMosaic && HasAnEmptySide() && AbsentPixels() is { } canvas
             && canvas.PopCount() <= (1.0 - LeastPictureOnACanvas) * Width * Height ? canvas : null;
 
     private bool HasAnEmptySide()
@@ -855,7 +855,7 @@ public partial class Image
 
     /// <summary>The histogram of a whole channel with its mean, median and MAD, without the empty canvas round the picture (<see cref="CanvasToLeaveOut"/>).</summary>
     public ImageHistogram Statistics(int channel, bool removePedestral = false, int pixelStride = 1, CfaChannel? cfa = null)
-        => HistogramWithout(CanvasToLeaveOut(pixelStride, cfa), channel, thresholdPct: 100, ignoreBlack: false, calcStats: true, removePedestral, pixelStride, cfa);
+        => HistogramWithout(CanvasToLeaveOut(pixelStride), channel, thresholdPct: 100, ignoreBlack: false, calcStats: true, removePedestral, pixelStride, cfa);
 
     /// <summary><see cref="Statistics"/> for a caller that asks for several channels, and so for their one canvas once, or that knows there is none.</summary>
     internal ImageHistogram StatisticsWithout(BitMatrix? canvas, int channel, bool removePedestral = false, int pixelStride = 1, CfaChannel? cfa = null)
@@ -863,7 +863,7 @@ public partial class Image
 
     /// <summary>The pedestal, and the median and MAD over it, that the stretch of a channel is solved from, without the empty canvas round the picture (<see cref="CanvasToLeaveOut"/>).</summary>
     public (float Pedestral, float Median, float MAD) GetPedestralMedianAndMADScaledToUnit(int channel, int pixelStride = 1, CfaChannel? cfa = null)
-        => PedestralMedianAndMadWithout(CanvasToLeaveOut(pixelStride, cfa), channel, pixelStride, cfa);
+        => PedestralMedianAndMadWithout(CanvasToLeaveOut(pixelStride), channel, pixelStride, cfa);
 
     /// <summary><see cref="GetPedestralMedianAndMADScaledToUnit"/> for a caller that asks for several channels, and so for their one canvas once, or that knows there is none.</summary>
     internal (float Pedestral, float Median, float MAD) PedestralMedianAndMadWithout(BitMatrix? canvas, int channel, int pixelStride = 1, CfaChannel? cfa = null)
@@ -990,7 +990,7 @@ public partial class Image
     /// frames in parallel.</para>
     /// </remarks>
     public (ImageHistogram Histogram, ChannelStretchStats Stretch) GetStats(int channel, int pixelStride = 1, CfaChannel? cfa = null)
-        => GetStatsWithout(CanvasToLeaveOut(pixelStride, cfa), channel, pixelStride, cfa);
+        => GetStatsWithout(CanvasToLeaveOut(pixelStride), channel, pixelStride, cfa);
 
     /// <summary><see cref="GetStats"/> for a caller that asks for several channels, and so for their one canvas once.</summary>
     internal (ImageHistogram Histogram, ChannelStretchStats Stretch) GetStatsWithout(BitMatrix? canvas, int channel, int pixelStride = 1, CfaChannel? cfa = null)
@@ -1170,7 +1170,7 @@ public partial class Image
         var count = 0;
         var channelData = Planes[channel].Data;
         // The empty canvas round a picture holds its least value, which the walk below leaves out, unless a levelled sky goes below nought.
-        var canvas = MinValue < 0f ? CanvasToLeaveOut(cfa: cfa) : null;
+        var canvas = MinValue < 0f ? CanvasToLeaveOut() : null;
 
         for (var phase = 0; phase < phaseCount; phase++)
         {
