@@ -5073,7 +5073,11 @@ stars, the grain that went with the disc to the sky. The two put together do not
 stars and four discs takes half a second (laptop, 12 threads).
 
 **What it leaves.** A soft glow without an edge, as E6 left one round the stars of Andromeda: nothing tells it from a nebula round the star, and "a halo option must
-not buy halo removal with nebula" (#1659). A disc whose edge lies further out than some 40 px. One that is lower than the noise. And a faint one over a sky about as uneven as it is high:
+not buy halo removal with nebula" (#1659). A disc brighter at its rim that lies with the stars loses
+a little too much, 0.7 noises of 22 where it was drawn 30 high: it is lower where the star's glow is read than inside its edge. A disc whose edge lies further out than some 40 px. A disc that lies with the stars and has a radius under some 19 px, however
+high it is: all of the middle it is held against then lies in the star's core, within 10 px, where nothing is read, and an edge whose middle cannot be read is not taken, for
+among the stars that middle is what tells a disc from the edge of the star's own glow. In the starless picture such a disc is found. The smallest disc of the 16 stacks with a
+3 nm filter was 24 px. One that is lower than the noise. And a faint one over a sky about as uneven as it is high:
 whether a tenth of it is still there further out is then not to be read. A floor of up to 0.7 noises for that question was tried on the eight stacks, and it brought next to nothing.
 And two bright stars close together that each have a disc. With the discs in the starless picture neither comes off up to 16 px between the stars, one from 20 px and both from 30 px on, the brighter
 one's first, for the other star is asked again without it. With the discs among the stars, whose glows run into each other there, both come off from 55 px on, and under that hardly one.

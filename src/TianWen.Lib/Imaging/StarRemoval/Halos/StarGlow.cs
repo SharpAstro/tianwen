@@ -26,7 +26,7 @@ internal sealed class StarGlow
 
     /// <summary>The glow of the star that a board lies about; null where not every colour has enough data next to the star.</summary>
     /// <param name="fields">The board's fields (<see cref="HaloBoard.Read"/>), colour after colour.</param>
-    /// <param name="notItsOwn">For each colour what a halo adds there, or nothing at all.</param>
+    /// <param name="notItsOwn">For each colour what of it is not the star's, the sky and what a halo adds there, or nothing at all.</param>
     public static StarGlow? About(ReadOnlySpan<double> fields, ReadOnlySpan<double> notItsOwn)
     {
         var heights = new double[fields.Length / HaloBoard.FieldsEach];

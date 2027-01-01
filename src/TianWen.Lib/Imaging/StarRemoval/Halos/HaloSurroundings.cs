@@ -74,14 +74,27 @@ internal sealed class HaloSurroundings
 
         TensorPrimitives.Add(_starless, _stars, _both);
 
+        // The glow is what stands over the sky: with the sky left in it, whatever is read over it keeps a part of the sky, and what comes off would depend on how bright the sky is.
+        Span<double> under = stackalloc double[_colours], atTheStar = stackalloc double[_colours];
+        ReadBoard(_both, disc.X, disc.Y);
+        for (var c = 0; c < _colours; c++)
+        {
+            if (SkyPlane.Through(_fields.AsSpan(c * HaloBoard.FieldsEach, HaloBoard.FieldsEach), HaloBoard.Rings - SkyPlane.Rings) is not { } plane)
+            {
+                return null;
+            }
+
+            (under[c], atTheStar[c]) = (plane.Middle, plane.At(-disc.X, -disc.Y));
+        }
+
         ReadBoard(_both, 0, 0);
-        if (StarGlow.About(_fields, default) is not { } glow)
+        if (StarGlow.About(_fields, atTheStar) is not { } glow)
         {
             return null;
         }
 
         // The disc lies under the ring that the glow is read on, too, as high as inside its edge; so the glow is read again without it.
-        Span<double> inside = stackalloc double[_colours];
+        Span<double> inside = stackalloc double[_colours], notTheStars = stackalloc double[_colours];
         for (var round = 0; round < 2; round++)
         {
             LessTheGlow(_both, glow);
@@ -89,11 +102,12 @@ internal sealed class HaloSurroundings
             for (var c = 0; c < _colours; c++)
             {
                 var height = disc.Edge.InsideOf(_fields.AsSpan(c * HaloBoard.FieldsEach, HaloBoard.FieldsEach));
-                inside[c] = height > 0 ? height : 0;
+                inside[c] = height - under[c] > 0 ? height - under[c] : 0;
+                notTheStars[c] = atTheStar[c] + inside[c];
             }
 
             ReadBoard(_both, 0, 0);
-            glow = StarGlow.About(_fields, inside) ?? glow;
+            glow = StarGlow.About(_fields, notTheStars) ?? glow;
         }
 
         LessTheGlow(_both, glow);
@@ -157,7 +171,7 @@ internal sealed class HaloSurroundings
             var (dx, dy) = found.From(pixel);
             var (stands, disc) = (MiddleAround(over, pixel), (float)halo.At(colour, dx, dy));
             var first = Math.Min(disc, Math.Max(stands, 0));
-            var itsOwn = (stands - first) * (float)(1 - SkysShare(glow, pixel));
+            var itsOwn = MathF.Max((stands - first) * (float)(1 - SkysShare(glow, pixel)), -Held(stars[pixel]));
             Change(colour, pixel, -first - itsOwn, itsOwn);
             _rest[pixel] = disc - first;
         }
@@ -176,9 +190,12 @@ internal sealed class HaloSurroundings
 
             // In the star's core it cannot be told how much is the halo's: there its shape says.
             var most = StarGlow.IsCore(pixel) ? _rest[pixel] : Math.Max(MiddleAround(over, pixel) + 0.5f, 0);
-            Change(colour, pixel, 0, -Math.Min(_rest[pixel], most));
+            Change(colour, pixel, 0, -Math.Min(Math.Min(_rest[pixel], most), Held(stars[pixel])));
         }
     }
+
+    // What a pixel of the stars' picture holds over zero, which is the most that can be taken from it: stars are never less than nothing (#2433).
+    private static float Held(float value) => value > 0 ? value : 0;
 
     // Grain is what a pixel has over the mean of those round it, where no star's light is.
     private void GiveTheGrainBack(Found found)
@@ -219,7 +236,7 @@ internal sealed class HaloSurroundings
             {
                 if (float.IsFinite(_rest[pixel]))
                 {
-                    var grain = (_rest[pixel] - MeanAround(_rest, pixel, 2)) * (float)SkysShare(found.Glow, pixel);
+                    var grain = MathF.Min((_rest[pixel] - MeanAround(_rest, pixel, 2)) * (float)SkysShare(found.Glow, pixel), Held(Stars(c)[pixel]));
                     Change(c, pixel, grain, -grain);
                 }
             }

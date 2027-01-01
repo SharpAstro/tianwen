@@ -264,7 +264,7 @@ public static class HaloRemoval
             for (var c = 0; c < noise.Length; c++)
             {
                 Add(_starless[c], by.StarlessChange(c), x, y, noise[c]);
-                Add(_stars[c], by.StarsChange(c), x, y, noise[c]);
+                Add(_stars[c], by.StarsChange(c), x, y, noise[c], neverUnderZero: true);
             }
         }
 
@@ -297,13 +297,16 @@ public static class HaloRemoval
             => own is { } planes ? MemoryMarshal.CreateReadOnlySpan(ref planes[channel][0, 0], planes[channel].Length) : image.GetChannelSpan(channel);
 
         // Only a pixel with data has a change, and it lies in the picture.
-        private static void Add(float[,] plane, ReadOnlySpan<float> change, int x, int y, double noise)
+        private static void Add(float[,] plane, ReadOnlySpan<float> change, int x, int y, double noise, bool neverUnderZero = false)
         {
             for (var at = 0; at < change.Length; at++)
             {
                 if (change[at] != 0)
                 {
-                    plane[y + (at / HaloBoard.Side) - HaloBoard.Half, x + (at % HaloBoard.Side) - HaloBoard.Half] += (float)(noise * change[at]);
+                    ref var value = ref plane[y + (at / HaloBoard.Side) - HaloBoard.Half, x + (at % HaloBoard.Side) - HaloBoard.Half];
+                    var now = value + (float)(noise * change[at]);
+                    // The change is held to what the pixel has, in noises; in the picture's own units the rounding may still end a hair under zero.
+                    value = neverUnderZero && value >= 0 ? Math.Max(now, 0) : now;
                 }
             }
         }

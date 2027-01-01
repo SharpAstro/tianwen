@@ -256,7 +256,9 @@ public sealed record RemoveStarsSettings
     /// <summary>
     /// Take the discs round the bright stars off the finished plate and off the stars, whichever of the two the remover left them in (<see cref="StarRemoval.HaloRemoval"/>, #1659;
     /// on: <c>--remove-halos</c>): flat, round light with an edge, as a filter throws it. Plate plus stars is then the input without its halos.
+    /// Left out of the settings' text while off, so a step that does not ask for it keeps the key it had before there was this setting.
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RemoveHalos { get; set; }
 
     /// <summary>
@@ -355,8 +357,8 @@ public sealed record ContinuumSettings
     public double Significance { get; set; } = ContinuumSubtractor.DefaultSignificance;
 }
 
-// The canonical form of an operation's settings, which a step's key is made from: one line, every setting written,
-// camelCase, enums as words. A member the settings do not have is refused: a misspelt setting would otherwise run at
+// The canonical form of an operation's settings, which a step's key is made from: one line, every setting written (but one
+// that came after results were stored and says so, left out at its default so their keys stay), camelCase, enums as words. A member the settings do not have is refused: a misspelt setting would otherwise run at
 // its default and say nothing.
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

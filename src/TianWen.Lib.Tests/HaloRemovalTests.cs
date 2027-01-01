@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -142,14 +143,14 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         return new Field(truth, light, starless, itsStars);
     }
 
-    private static double HaloAt(Kind kind, double dx, double dy, double lopsided)
+    private static double HaloAt(Kind kind, double dx, double dy, double lopsided, double radius)
     {
         var r = Math.Sqrt((dx * dx) + (dy * dy));
-        var round = (kind is Kind.Flat ? 1 : 0.6 + (0.4 * Math.Pow(r / 24, 2))) / (1 + Math.Exp((r - 24) / 1.2));
-        return round * (1 + (lopsided * Math.Min(r / 24, 1) * (r > 0 ? dx / r : 0)));
+        var round = (kind is Kind.Flat ? 1 : 0.6 + (0.4 * Math.Pow(r / radius, 2))) / (1 + Math.Exp((r - radius) / 1.2));
+        return round * (1 + (lopsided * Math.Min(r / radius, 1) * (r > 0 ? dx / r : 0)));
     }
 
-    private static void AddHalo(float[][,] planes, (int X, int Y) star, Kind kind, double height, double lopsided = 0.2)
+    private static void AddHalo(float[][,] planes, (int X, int Y) star, Kind kind, double height, double lopsided = 0.2, double radius = 24)
     {
         for (var c = 0; c < planes.Length; c++)
         {
@@ -157,7 +158,7 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
             {
                 for (var x = Math.Max(star.X - 90, 0); x < Math.Min(star.X + 90, Side); x++)
                 {
-                    planes[c][y, x] += (float)(height * Noise * (1.2 - (0.2 * c)) * HaloAt(kind, x - star.X, y - star.Y, lopsided));
+                    planes[c][y, x] += (float)(height * Noise * (1.2 - (0.2 * c)) * HaloAt(kind, x - star.X, y - star.Y, lopsided, radius));
                 }
             }
         }
@@ -294,9 +295,19 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
             var (before, after) = (LeftOver(starless, stars, field, star), LeftOver(plate, light, field, star));
             var sky = Over(At(plate), At(field.Truth), channels, star, 0, 24);
             output.WriteLine($"{star}: {before:0.00} noises over the truth, then {after:0.00}; the starless picture {sky:0.00}");
-            after.ShouldBeInRange(-0.6, 1.6);
+            // Under zero for a hollow disc among the stars: it is lower where the star's glow is read than inside its edge, which is what is taken off that reading.
+            after.ShouldBeInRange(-0.8, 1.2);
             sky.ShouldBeInRange(-0.5, 1);
         }
+
+        // Stars are never less than nothing (#2433): no pixel of their picture that held something or nothing holds less than nothing now.
+        EachPixel(channels, (c, x, y) =>
+        {
+            if (field.Stars[c][y, x] >= 0 && light.GetChannelSpan(c)[(y * Side) + x] < 0)
+            {
+                Assert.Fail($"the stars' picture is under zero in channel {c} at {x}, {y}");
+            }
+        });
 
         // Far from them nothing moved, to the bit.
         foreach (var (now, was) in new[] { (plate, field.Starless), (light, field.Stars) })
@@ -325,6 +336,35 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         light.ShouldBeSameAs(stars);
         var none = Picture(Image.CreateChannelData(3, Side, Side));
         HaloRemoval.Apply(starless, none, TestContext.Current.CancellationToken).Stars.ShouldBeSameAs(none, "and those without a star");
+    }
+
+    /// <summary>The same disc over a dark sky and over a bright one: how much of it is left does not depend on how bright the sky is.</summary>
+    [Theory]
+    [InlineData(Holder.Starless, 17.0)]
+    [InlineData(Holder.Starless, 24.0)]
+    [InlineData(Holder.Stars, 24.0)]
+    public void WhatComesOffDoesNotDependOnTheLevelOfTheSky(Holder holder, double radius)
+    {
+        var left = Array.ConvertAll([0f, 400f, 5000f], skyInNoises =>
+        {
+            var field = Drawn(holder, 3, cloudsInNoises: 0.5, glow: 8, Bright([Middle, .. Without]));
+            var more = (skyInNoises * Noise) - Sky;
+            EachPixel(3, (c, x, y) => (field.Truth[c][y, x], field.Starless[c][y, x]) = (field.Truth[c][y, x] + more, field.Starless[c][y, x] + more));
+            AddHalo(field.Of(holder), Middle, Kind.Flat, 19, radius: radius);
+
+            var (starless, stars) = field.Pictures();
+            var (plate, light, halos) = HaloRemoval.Apply(starless, stars, TestContext.Current.CancellationToken);
+
+            halos.ShouldHaveSingleItem($"the disc over a sky of {skyInNoises} noises");
+            return Over(At(plate), At(field.Truth), 3, Middle, 0, radius);
+        });
+
+        output.WriteLine($"left over the truth in the starless picture over a sky of 0, 400 and 5000 noises: {left[0]:0.00}, {left[1]:0.00}, {left[2]:0.00}");
+        foreach (var at in left)
+        {
+            at.ShouldBe(left[0], 0.05);
+            at.ShouldBeInRange(-0.5, 1.5);
+        }
     }
 
     /// <summary>What a nebula can look like at a star, which it knows nothing of, or which it lies round.</summary>
@@ -667,6 +707,21 @@ public sealed class HaloRemovalTests(ITestOutputHelper output) : IDisposable
         {
             At(final)(1, x, y).ShouldBe(At(plate)(1, x, y) + At(stars)(1, x, y), 1e-6f);
         }
+    }
+
+    /// <summary>A step that does not ask for it keeps the settings' text it had before there was the setting, and with it its key and its stored result.</summary>
+    [Fact]
+    public void OffTheSettingIsNoPartOfAStepsSettingsText()
+    {
+        IOperation[] operations = [new RemoveStarsOperation(new CutAtACeiling()), new EnhanceOperation(new SharpenPipeline())];
+        foreach (var operation in operations)
+        {
+            operation.DefaultSettings.ShouldNotContain("removeHalos", Case.Sensitive, operation.Description.Id);
+            OperationSettingsForm.Describe(operation).Single(static field => field.Name == "removeHalos").Default.ShouldBe("false", operation.Description.Id);
+        }
+
+        JsonSerializer.Serialize(new RemoveStarsSettings { RemoveHalos = true }, OperationSettingsJsonContext.Default.RemoveStarsSettings).ShouldContain("\"removeHalos\":true");
+        JsonSerializer.Serialize(new EnhanceSettings { RemoveHalos = true }, OperationSettingsJsonContext.Default.EnhanceSettings).ShouldContain("\"removeHalos\":true");
     }
 
     [Fact]

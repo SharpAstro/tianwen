@@ -114,6 +114,11 @@ public static class OperationSettingsForm
             {
                 fallback = node.ToJsonString();
             }
+            else if (kind is OperationSettingKind.Bool && !isNullable)
+            {
+                // A switch that the settings' text leaves out while it is off.
+                fallback = "false";
+            }
 
             fields.Add(new OperationSettingField(property.Name, kind, isNullable, choices, fallback, summary)
             {

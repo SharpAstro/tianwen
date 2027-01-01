@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +27,8 @@ public sealed record EnhanceSettings
     /// <summary>The gradient correction that heads the program (off: <c>--no-gradient</c>).</summary>
     public bool Gradient { get; set; } = true;
 
-    /// <summary>Take the discs round the bright stars off the plate and off the stars (<c>--remove-halos</c>, <see cref="RemoveStarsSettings.RemoveHalos"/>).</summary>
+    /// <summary>Take the discs round the bright stars off the plate and off the stars (<c>--remove-halos</c>, <see cref="RemoveStarsSettings.RemoveHalos"/>). Left out of the settings' text while off, as there.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RemoveHalos { get; set; }
 
     /// <summary>The extractor the gradient step runs (<c>--gradient</c>).</summary>
