@@ -630,11 +630,8 @@
         await Db.InitDBAsync();
         load.Stop();
         Console.WriteLine($"[tianwen-web] catalog init: {sw.ElapsedMilliseconds} ms");
-        if (Db is CelestialObjectDB { LastInitPhaseTimings: { Count: > 0 } phases })
-        {
-            Console.WriteLine("[tianwen-web] catalog phases (ms): "
-                + string.Join(", ", phases.Select(p => $"{p.Phase} {p.Elapsed.TotalMilliseconds:F0}")));
-        }
+        Console.WriteLine("[tianwen-web] catalog phases (ms): "
+            + string.Join(", ", Db.LastInitPhaseTimings.Select(p => $"{p.Phase} {p.Elapsed.TotalMilliseconds:F0}")));
         if (ServesTheDeployedBuild && !_loadJudged)
         {
             _loadJudged = true;

@@ -124,6 +124,12 @@ public interface ICelestialObjectDB
     /// </summary>
     int LastInitFailed { get; }
 
+    /// <summary>
+    /// What each phase of the last <see cref="InitDBAsync"/> took, in the order they ended; a phase and the parts it
+    /// is made of are both listed. Empty before the first load, and for a catalogue that loads nothing.
+    /// </summary>
+    IReadOnlyList<(string Phase, TimeSpan Elapsed)> LastInitPhaseTimings => [];
+
     IReadOnlyCollection<string> CommonNames { get; }
 
     IRaDecIndex CoordinateGrid { get; }
