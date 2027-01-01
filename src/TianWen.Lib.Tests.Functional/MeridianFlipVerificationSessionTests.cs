@@ -62,7 +62,7 @@ public class MeridianFlipVerificationSessionTests(ITestOutputHelper output)
     /// the camera rendered, sitting an hour east of the meridian with one centring solve behind it --
     /// the "before" any flip check compares against.
     /// </summary>
-    private async Task<SessionTestContext> ArrangeEastOfMeridianAsync(CancellationToken ct)
+    private async Task<SessionTestContext> ArrangeEastOfMeridianAsync(CancellationToken ct, MountLimitConfiguration? mountLimits = null)
     {
         // The REAL solver, against the field the fake actually renders. withCatalogStarField is what
         // makes that possible: it hands FakeExternal a loaded catalog (so the camera projects Tycho-2
@@ -74,7 +74,7 @@ public class MeridianFlipVerificationSessionTests(ITestOutputHelper output)
             .CreateLogger<CatalogPlateSolver>();
         var ctx = await SessionTestHelper.CreateSessionAsync(
             output, SessionTestHelper.DefaultConfiguration, AcrossMeridianObservation(),
-            now: WinterNightStart, focalLength: 480, mountPort: null,
+            now: WinterNightStart, focalLength: 480, mountPort: null, mountLimits: mountLimits,
             plateSolverOverride: new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), solverLogger),
             coupleCameraToMount: true, withCatalogStarField: true, cancellationToken: ct);
 
@@ -301,4 +301,63 @@ public class MeridianFlipVerificationSessionTests(ITestOutputHelper output)
             .ShouldBe(PointingState.ThroughThePole, "and the canonical answer is the one that matches the tube");
     }
 
+    /// <summary>
+    /// After a flip that the image confirmed, the canonical pier side is the one the tube went to: the guider is told so as it starts, and the meridian limit leaves
+    /// the rig alone however far west it tracks. That holds whether the session sent the mount over or it went by itself, and whether or not a poll saw it slew.
+    /// Where one did, the new side is held before the image is asked (#3021). Turned over once more for the image's word it was the old one again, for the guider
+    /// as for the limit, which ended the run after a good flip.
+    /// </summary>
+    [Theory(Timeout = 300_000)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task AfterAConfirmedFlipTheCanonicalPierSideIsTheNewOneAndTheLimitStaysSilent(bool byItself, bool isSeen)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await ArrangeEastOfMeridianAsync(ct, new MountLimitConfiguration(Enabled: true));
+        var mount = ctx.Mount;
+        (await ctx.Session.CenterOnTargetAsync(FlipTarget, 0, thresholdArcmin: 1.0, maxAttempts: 5, ct)).ShouldBeTrue("premise: as close as a run centres");
+        ctx.TimeProvider.Advance(TimeSpan.FromMinutes(70));
+        (await mount.GetHourAngleAsync(ct)).ShouldBeInRange(0.0, 1.0 / 3.0, "premise: past the meridian, and not yet where the limit warns");
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.ThroughThePole, "premise: the side it came to the target on");
+        if (byItself && isSeen)
+        {
+            // A goto to where it points: the fake puts the tube on the side that the place calls for.
+            await mount.BeginSlewRaDecAsync(await mount.GetRightAscensionAsync(ct), await mount.GetDeclinationAsync(ct), ct);
+            await ctx.Session.PollDeviceStatesAsync(ct);
+            (await mount.WaitForSlewCompleteAsync(ct)).ShouldBeTrue();
+            await ctx.Session.PollDeviceStatesAsync(ct);
+            (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.Normal, "premise: the new side is held before the flip is looked at");
+        }
+        else if (byItself)
+        {
+            await mount.SetSideOfPierAsync(PointingState.Normal, ct);
+        }
+
+        // The fake guider says its fault where it is told to guide. That is where the one built in asks for the side, to turn its calibration over or not.
+        var guider = ctx.Session.Setup.Guider.Driver.ShouldBeOfType<FakeGuider>();
+        Task<PointingState>? toldTheGuider = null;
+        guider.StartFault = "Does not start at once";
+        guider.GuidingErrorEvent += (_, _) =>
+        {
+            guider.StartFault = null;
+            toldTheGuider ??= ctx.Session.GetSideOfPierAsync(ct).AsTask();
+        };
+
+        var result = await ctx.Session.PerformMeridianFlipAsync(ctx.Session.ActiveObservation!, alreadyFlipped: byItself, ct);
+
+        result.Success.ShouldBeTrue("premise: the flip is done, and the guider guides");
+        result.Verdict.Evidence.ShouldBe(FlipEvidence.Flipped, "premise: the field turned over");
+        (await ((IFakeMechanicalPointingStateSource)mount).GetMechanicalPointingStateAsync(ct)).ShouldBe(PointingState.Normal, "premise: so did the tube");
+        mount.PointingStateSource.ShouldBe(PointingStateSource.Computed, "premise: and the mount works its side out from the hour angle");
+        (await toldTheGuider.ShouldNotBeNull()).ShouldBe(PointingState.Normal, "the side as the guiding starts");
+
+        // The guider's loop would move the clock as well.
+        (await ctx.Session.EnsureGuidingStoppedAsync(ct)).ShouldBeNull();
+        ctx.TimeProvider.Advance(TimeSpan.FromHours(1));
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.Normal);
+    }
 }

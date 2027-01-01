@@ -1947,12 +1947,13 @@ internal partial record Session
                 break;
         }
 
-        // Move the latch on evidence only. A confirmed flip puts the tube on the other side; a
-        // confirmed non-flip leaves it exactly where it was, which is the whole point -- the mount is
-        // meanwhile reporting the opposite. No evidence, no move.
+        // Move the latch on evidence only. After a flip that the image confirmed, what the mount reports is right, as where a goto lands, so it is taken here,
+        // before the guider asks for it. The side held is not turned over: where the flip's own goto landed, or a poll saw the mount slew, it is the new one
+        // already (#3021).
         if (verdict.Evidence is FlipEvidence.Flipped && _verifiedPointingState is not PointingState.Unknown)
         {
-            _verifiedPointingState = _verifiedPointingState.Flipped;
+            _pierSideMayHaveMoved = true;
+            await PollDeviceStatesAsync(cancellationToken);
         }
 
         _logger.LogInformation("Meridian flip: restarting guiding for {Target}.", observation.Target);
@@ -1977,7 +1978,7 @@ internal partial record Session
     private PointingState _verifiedPointingState = PointingState.Unknown;
 
     /// <summary>
-    /// True once a slew has been observed, until the next idle poll accepts the pier side it landed on.
+    /// True once a goto was sent, a slew has been observed or the image confirmed a flip, until the next idle poll accepts the pier side that the mount reports.
     /// </summary>
     private bool _pierSideMayHaveMoved;
 
