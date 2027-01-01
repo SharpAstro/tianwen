@@ -209,6 +209,38 @@ public class ViewerControllerTests
         controller.FileWantsFrame.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// A window is quiet while a file is read, and wants one frame when another is asked for meanwhile: that frame tells the load to stop, and the next one that is wanted
+    /// is the one that starts the file asked for last.
+    /// </summary>
+    [Fact]
+    public async Task AFileAskedForWhileAnotherIsReadWantsTheFrameThatStopsTheOther()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (controller, state, cache, _, _) = CreateSut();
+        cache.GetOrLoadAsync("slow.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+            return null;
+        });
+        cache.GetOrLoadAsync("next.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(_ => FlatDocumentAsync("next.fits", ct));
+        state.RequestedFilePath = "slow.fits";
+        controller.HandleFileRequest(ct);
+        controller.FileWantsFrame.ShouldBeFalse("nothing to draw while it is read");
+
+        state.RequestedFilePath = "next.fits";
+        controller.FileWantsFrame.ShouldBeTrue("the one that is read is no longer wanted");
+        controller.HandleFileRequest(ct);
+        controller.FileWantsFrame.ShouldBe(controller.LoadEnded.IsCompleted, "it was told so once");
+        await controller.LoadEnded;
+        controller.FileWantsFrame.ShouldBeTrue("the slot is free");
+
+        controller.ReleaseCompletedTasks();
+        controller.HandleFileRequest(ct);
+        await WaitForLoadAsync(controller);
+        controller.Document.ShouldNotBeNull().FilePath.ShouldBe("next.fits");
+    }
+
     /// <summary>A program that ends before the next frame shows nothing more, and waits for the load.</summary>
     [Fact]
     public async Task WhatWasLoadedDoesNotComeOnShowAfterTheEnd()
