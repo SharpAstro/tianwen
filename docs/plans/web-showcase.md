@@ -662,7 +662,20 @@ each, and its time is decoding them and building the catalogue in memory, at eve
 waiting for the thread. What holds the thread shows only in a CPU profile, and a profile has names only from a build
 published with `-p:WasmNativeStrip=false`. That is where the largest item came from, which no line mentioned:
 
-@@TABLE@@
+| Work in one warm load of the atlas, ms in the profile | before | after |
+|---|---|---|
+| the night calendar's month | 3106 | 426 |
+| the list the search completes from | 1166 | 525, in parts |
+| the catalogue, from its files to ready | 978 | 496 |
+| of that, the star cross-references | 281 | 1 |
+| the sky's first picture | 708 | 382 |
+| the comets | 453 | 126 |
+| the star tiles of the view, read and keyed | 397 | 170 |
+| everything the page's thread did | 9968 | 4271 |
+
+Without the profiler, both builds loaded side by side on the desktop, medians of four: the stars are in after 4.0 s
+instead of 7.4 s, and the longest standstill is 0.9 s (the catalogue and the first picture) instead of 2.4 s (the calendar).
+The first picture comes after 2.8 s instead of 3.0 s: about a second of it is .NET starting, and nothing in it is waiting.
 
 - **The night calendar summarised its whole month on the way in**: for each of 42 nights it asked every ten minutes
   whether the Moon is up, and each answer summed the Earth's whole orbit series three times. The Moon's altitude cannot
@@ -694,6 +707,9 @@ Measured on the site, eleven minutes after the first load: 55 of 116 files sent 
 - **A file named by its content is taken from the cache whatever its age** (`force-cache`): the boot files in
   `index.html`'s `loadBootResource`, the sky's data files through `ContentNamedFilesHandler`. An answer that is not OK is
   asked for again past the cache, or a 404 from the minute of a deploy would be kept for good. The smoke test checks it.
+- **What that is worth**, against a server that behaves as GitHub's (HTTP/2, 250 ms an answer, 50 Mbit/s, half the ETags
+  changed), medians: the sky's first picture after 3.1 s instead of 8.0 s, its stars after 4.6 s instead of 12.4 s, with
+  3 to 4 MB sent instead of 23 to 25 MB (the build measured had the function names in it, which the site's has not).
 - **What the boot asks for one after the other is asked for at once**: scripts, fonts and the data index by the links
   after the import map in `index.html`, the drawing library's three scripts by the program as it starts (`WebGlScripts`),
   because their address carries the library's version. Each was a round trip of its own behind the one before. A link
@@ -714,6 +730,11 @@ and 16.3 MB as the Brotli files the publish makes). Two files are over its 25 Mi
 Not done: the move is the owner's to decide. Serving `/tianwen/` alone from there needs the domain's records to go through
 the proxy (a Worker's route does), which `cloud-ops` avoids for the sake of GitHub's certificate. An address of its own
 needs neither, Cloudflare makes its certificate itself, but there a visitor's pins and star tiles start afresh.
+
+**To measure it again**: publish with `-p:RunAOTCompilation=true -p:WasmNativeStrip=false`, and load it in a Chromium over the
+DevTools protocol, once cold and then warm in the same profile. Ten minutes later is another case than at once: a server with
+a short `max-age` and changing ETags shows it, over HTTP/2, and with a certificate the browser trusts, since Chromium keeps
+nothing from one it does not. The browser's own list of long tasks says when the page stands still; the console's lines do not.
 
 **Still the longest after this**, for whoever goes on: the catalogue's other phases (the console names them: the NGC list,
 the HD to HIP snapshot, the check of the SIMBAD snapshot against its 15 inputs), and the first picture's letters, whose
