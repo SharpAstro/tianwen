@@ -215,6 +215,23 @@ public sealed class AstroImageDocument : IPreviewSource
         }
     }
 
+    /// <summary>
+    /// Runs <paramref name="read"/> over the pixels beside the frames and leaves them as it found them: those that were read back from the file for it go there again, unless somebody else is at them by then.
+    /// </summary>
+    private async Task ReadPixelsAsync(Func<Image, Task> read, CancellationToken cancellationToken)
+    {
+        var wereAway = ResidentPlaneBytes == 0;
+        using (await EnsurePlanesAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await read(UnstretchedImage).ConfigureAwait(false);
+        }
+
+        if (wereAway && !UnstretchedImage.TryEvictFloatPlanes())
+        {
+            TryReleaseForBudget();
+        }
+    }
+
     private int _pins;
     private long _lastUsedTick;
     private static long s_tick;
@@ -587,9 +604,8 @@ public sealed class AstroImageDocument : IPreviewSource
         var balance = of.BalanceOfItsStars;
         try
         {
-            using var pin = await of.EnsurePlanesAsync(cancellationToken).ConfigureAwait(false);
-            var picture = of.UnstretchedImage;
-            of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance);
+            await of.ReadPixelsAsync(async picture =>
+                of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

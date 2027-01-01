@@ -98,6 +98,25 @@ public sealed class ViewerForaxxTests : IDisposable
         (e2e.Viewer.Stretches.Picture.IsForaxx, e2e.Viewer.Stretches.Picture.Lines.IsNone).ShouldBe((true, true));
     }
 
+    /// <summary>A big picture's pixels are on the card and in its file alone. They are read back for the palette, and nobody holds them afterwards.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WhatIsReadForThePaletteLeavesNoPixelsBehind()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder), ct);
+        var document = e2e.Controller.Document.ShouldNotBeNull();
+        document.PlaneBudgetBytes = 0;
+        document.ReleasePlanesAfterLoad();
+        document.ResidentPlaneBytes.ShouldBe(0, "premise");
+
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Foraxx);
+        await e2e.PumpWhenAskedAsync(() => !e2e.Viewer.Stretches.Picture.Lines.IsNone, "the look", ct);
+
+        e2e.Settle();
+        (document.PinCount, document.ResidentPlaneBytes, document.PlaneReloads).ShouldBe((0, 0L, 1));
+    }
+
     /// <summary>Without a balance measured from the stars it is not known how to take the lines apart; once there is one, they are.</summary>
     [Fact(Timeout = 120_000)]
     public async Task ABalanceThatIsMeasuredLaterTakesTheLinesApart()
