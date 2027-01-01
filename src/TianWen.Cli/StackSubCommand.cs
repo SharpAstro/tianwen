@@ -103,8 +103,9 @@ internal sealed class StackSubCommand(
         };
         var stackDebayerOpt = new Option<DebayerAlgorithm>("--stack-debayer")
         {
-            Description = "Debayer algorithm for the integration pass (colour fidelity).",
-            DefaultValueFactory = _ => DebayerAlgorithm.AHD,
+            Description = "How the two missing colours of each pixel are found where the photos of a colour camera are not drizzled: MHCHeld (the default: "
+                        + "it leaves the stars their colours), MHC, AHD (smoother; it washes the stars' colours out) or VNG.",
+            DefaultValueFactory = _ => StackingOptions.DefaultDebayer,
         };
         var warpInterpolationOpt = new Option<WarpInterpolation>("--warp-interpolation")
         {
@@ -156,7 +157,7 @@ internal sealed class StackSubCommand(
         };
         var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
         {
-            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}; lowering it risks NaN holes in R and B channels. Counts for every drizzle, whether the stack picks it or --strategy asks for it.",
+            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}: of fewer nothing finds a satellite trail. Raise it to have small stacks demosaiced. Counts for every drizzle, whether the stack picks it or --strategy asks for it; one that the stack picks also needs photos that were moved from one to the next.",
             DefaultValueFactory = _ => DefaultDrizzle.MinFrameCount,
         };
         var splitByPierSideOpt = new Option<bool>("--split-by-pierside")
@@ -295,7 +296,7 @@ internal sealed class StackSubCommand(
 
         var noBayerDrizzleOpt = new Option<bool>("--no-bayer-drizzle")
         {
-            Description = "Opt out of drizzle auto-selection. On RGGB sensors with >= 60 matched frames the selector picks BayerDrizzle / TilePipelinedDrizzle by default (3-5x faster than the standard AHD-debayer path on big-N sessions); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
+            Description = "Opt out of drizzle auto-selection. The photos of a colour camera are drizzled by default, from 5 on, wherever they were moved from one to the next (BayerDrizzle / TilePipelinedDrizzle; truer in red and blue than the demosaiced path); this flag forces the demosaiced path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the demosaiced path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
         };
         var noColourAlignOpt = new Option<bool>("--no-colour-align")
         {
@@ -358,7 +359,7 @@ internal sealed class StackSubCommand(
         });
         var deviceOpt = new Option<string?>("--device")
         {
-            Description = "What a drizzled stack is added up on: auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
+            Description = "What a drizzled stack of 30 photos or more is added up on (a smaller one is always added up by the processor): auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
             HelpName = "auto|cpu|gpu|gpu0|name",
             Arity = ArgumentArity.ZeroOrOne,
         };

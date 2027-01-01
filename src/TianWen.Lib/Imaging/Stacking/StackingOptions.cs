@@ -31,8 +31,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="CentroidDebayerAlg">Changes nothing: a frame's stars are found on its mosaic
 /// (<see cref="FrameRegistration.FindStarsAsync"/>). Kept for the command lines and the
 /// stored workbench steps that state it.</param>
-/// <param name="StackDebayerAlg">Debayer algorithm for the integration pass
-/// (color fidelity matters; per-frame cost stacks up).</param>
+/// <param name="StackDebayerAlg">Debayer algorithm for the integration pass of colour lights that
+/// are not drizzled (<see cref="DefaultDebayer"/>).</param>
 /// <param name="SnrMin">FindStarsAsync SNR floor.</param>
 /// <param name="MinStars">FindStarsAsync retry floor -- forces a second
 /// pass at a lower detection level when the first returns fewer than this.</param>
@@ -43,7 +43,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="DrizzleOptions">Knobs for <see cref="DrizzleStrategy"/> when
 /// <paramref name="ForcedStrategy"/> is <see cref="IntegrationStrategyKind.BayerDrizzle"/>.
 /// Null falls back to <see cref="Stacking.DrizzleOptions"/> defaults
-/// (Pixfrac=1.0, OutputScale=10, MinFrameCount=60). Ignored unless drizzle
+/// (Pixfrac=1.0, OutputScale=10, MinFrameCount=5). Ignored unless drizzle
 /// is the chosen strategy.</param>
 /// <param name="SplitByPierSide">When true, sub-partition each light group
 /// by the per-frame FITS <c>PIERSIDE</c> header so pre-meridian-flip and
@@ -145,10 +145,10 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// Drizzle (both <see cref="IntegrationStrategyKind.BayerDrizzle"/> and
 /// <see cref="IntegrationStrategyKind.TilePipelinedDrizzle"/>) is
 /// auto-pickable when the sensor is RGGB and the matched-frame count
-/// meets the minimum coverage threshold (default 60). The 3-5x wall-
-/// time advantage usually beats the standard path under the Balanced
-/// ranking policy on RGGB input. Set this when you want the AHD-
-/// debayered + warp-rejected master instead -- e.g. for SPCC
+/// reaches the minimum (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> by default) and the frames feed its cells. Where a
+/// drizzle can run, the demosaicing strategies are left out before ranking
+/// (<see cref="IntegrationStrategySelector"/>). Set this when you want the demosaiced
+/// (<see cref="DefaultDebayer"/>) + warp-rejected master instead -- e.g. for SPCC
 /// validation against a reference master, or when you specifically
 /// want the standard rejection kernel's outlier handling rather than
 /// drizzle's per-cell coverage map. It wins over a drizzle stated in
@@ -184,7 +184,7 @@ public sealed record StackingOptions(
     string GroupExclude = "",
     IntegrationStrategyKind? ForcedStrategy = null,
     DebayerAlgorithm CentroidDebayerAlg = DebayerAlgorithm.VNG,
-    DebayerAlgorithm StackDebayerAlg = DebayerAlgorithm.AHD,
+    DebayerAlgorithm StackDebayerAlg = StackingOptions.DefaultDebayer,
     float SnrMin = 5f,
     int MinStars = 2000,
     int QuadStars = FrameRegistration.DefaultQuadStars,
@@ -322,6 +322,13 @@ public sealed record StackingOptions(
     // change with altitude do not fringe the stars. ON by default; off integrates every colour by the frame's transform alone.
     bool AlignColours = true)
 {
+    /// <summary>
+    /// The demosaic of colour lights that are not drizzled, for they are too few or lie on each other: MHC, each value held between its neighbours (#2787). A stack's colours are measured on its
+    /// stars, so the demosaic has to leave each star its colour. AHD, which was the default until 2027, levels red and blue against green by the sky and smooths the differences between the colours
+    /// away: over three nights it kept 20 to 76 % of those between the bright stars, held MHC 91 to 122 %, a drizzle being 100.
+    /// </summary>
+    public const DebayerAlgorithm DefaultDebayer = DebayerAlgorithm.MHCHeld;
+
     /// <summary>
     /// Files the person says are another kind of frame than the scan took them for (#2553, <see cref="FrameReassignment"/>):
     /// the scan sets each one's kind before any group or calibration is made. Empty (the default) leaves every file as the

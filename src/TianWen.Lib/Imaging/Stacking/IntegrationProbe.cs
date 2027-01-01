@@ -80,9 +80,9 @@ public enum DiskKind
 /// Filters the strategy set down to live-capable implementations.</param>
 /// <param name="Debayer">The demosaic a colour mosaic is stacked with. Not every strategy can do every one
 /// (<see cref="TilePipelinedStrategy.RefusalFor"/>).</param>
-/// <param name="InOnePlace">The greatest share of the frames that show the sky in one place
-/// (<see cref="Calibration.BadPixelAccumulator.InOnePlace"/>), null where nobody asked. A mosaic is drizzled only from frames
-/// that lie apart (<see cref="DrizzleStrategy.UnmovedReason"/>).</param>
+/// <param name="Feed">How the frames would feed the cells of a drizzle (<see cref="DrizzleCoverage.Of"/>), null
+/// where nobody asked. A mosaic is drizzled only from frames that feed them well
+/// (<see cref="DrizzleStrategy.FeedReason"/>).</param>
 public sealed record IntegrationProbe(
     int FrameCount,
     int FrameWidth,
@@ -110,8 +110,8 @@ public sealed record IntegrationProbe(
     bool LiveStacking = false,
     long FreeRamBytes = 0,
     WarpInterpolation Interpolation = WarpInterpolation.Lanczos3Clamped,
-    DebayerAlgorithm Debayer = DebayerAlgorithm.AHD,
-    float? InOnePlace = null)
+    DebayerAlgorithm Debayer = StackingOptions.DefaultDebayer,
+    DrizzleFeed? Feed = null)
 {
     /// <summary>Bytes one frame occupies as float32 in RAM.</summary>
     public long FrameBytes => (long)FrameWidth * FrameHeight * ChannelCount * sizeof(float);
@@ -168,8 +168,8 @@ public sealed record IntegrationProbe(
         bool emitRejectionMap = true,
         bool liveStacking = false,
         WarpInterpolation interpolation = WarpInterpolation.Lanczos3Clamped,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD,
-        float? inOnePlace = null)
+        DebayerAlgorithm debayer = StackingOptions.DefaultDebayer,
+        DrizzleFeed? feed = null)
     {
         var budget = MemoryBudget.Current;
         var physicalRam = budget.TotalBytes;
@@ -195,7 +195,7 @@ public sealed record IntegrationProbe(
             SensorType: sensorType,
             Interpolation: interpolation,
             Debayer: debayer,
-            InOnePlace: inOnePlace);
+            Feed: feed);
     }
 }
 
@@ -264,10 +264,10 @@ public sealed record IntegrationCostModel
     /// loop is 4 multiplies + 4 adds + 4 stores per cell, ~30 ns per source
     /// pixel measured empirically from earlier SoL drizzle runs. This is
     /// what the drizzle family pays instead of <see cref="CpuNsPerDebayerPixel"/>
-    /// + <see cref="CpuNsPerWarpPixel"/> + <see cref="CpuNsPerStackPixelPerFrame"/>;
-    /// the net is ~3-5x speedup vs the standard path on RGGB inputs, which
-    /// is what makes drizzle competitive enough to auto-select on big-N
-    /// sessions despite its 0.92 vs 0.98 fidelity discount.</summary>
+    /// + <see cref="CpuNsPerWarpPixel"/> + <see cref="CpuNsPerStackPixelPerFrame"/>.
+    /// The estimate ranks the drizzle strategies between themselves only:
+    /// <see cref="IntegrationStrategySelector"/> takes a drizzle wherever one can
+    /// run, whatever the other strategies are estimated to take.</summary>
     public double CpuNsPerDrizzleProjectPixel { get; init; } = 30.0;
 
     /// <summary>Float16 unpack overhead per pixel on read (ns). Cheap thanks to

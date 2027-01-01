@@ -167,9 +167,8 @@ public sealed record DatasetBuildOptions
         => debayer is DebayerAlgorithm.VNG or DebayerAlgorithm.AHD or DebayerAlgorithm.MHC or DebayerAlgorithm.MHCHeld;
 
     /// <summary>The fewest registered subs a colour session is Bayer-drizzled from, beside a matched dark; under it the session is
-    /// demosaiced and warped. The default is the stacker's own (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>), which answers
-    /// red and blue coverage for a user's stack of unknown dither. Training wants photosites, not interpolated values, so a bake may
-    /// go lower (#1996): October 2026's drizzled pier sides have no hole in red or blue from 13 subs up wherever the side covers.</summary>
+    /// demosaiced and warped, and so is one whose subs were hardly moved (<see cref="DrizzleStrategy.FeedReason"/>). The default is the stacker's own
+    /// (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>). It was 60 until January 2027, and a bake could say fewer (#1996): training wants photosites, not interpolated values.</summary>
     public int DrizzleMinFrames { get; init; } = DrizzleStrategy.AutoSelectMinFrameCount;
 
     /// <summary>Keep-floor for the quality gate: the maximum fraction of a session's frames the

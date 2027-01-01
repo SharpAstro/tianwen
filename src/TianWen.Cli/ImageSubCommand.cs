@@ -194,6 +194,7 @@ internal sealed partial class ImageSubCommand(
                 BuildForaxxCommand(),
                 BuildCompressHighlightsCommand(),
                 BuildReduceBackgroundCommand(),
+                BuildDarkenDustCommand(),
                 BuildMixCommand(),
                 BuildConvertCommand(),
                 // A mono colour composition's steps, one verb each (ImageSubCommand.Steps.cs), and the recipe that runs them.

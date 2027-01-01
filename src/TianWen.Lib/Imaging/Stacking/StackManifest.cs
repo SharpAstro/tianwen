@@ -96,6 +96,12 @@ namespace TianWen.Lib.Imaging.Stacking
         float Background = float.NaN,
         float[]? ColourMagnification = null)
     {
+        /// <summary>
+        /// How much of the light of its stars the frame shows beside the others, in red, green and blue (<see cref="SharedContrast.Starlight"/>), by which a drizzle brings its frames to one
+        /// contrast. Null where its stars were not compared, or were too few, and in a manifest written before 2027.
+        /// </summary>
+        public float[]? Starlight { get; init; }
+
         public Matrix3x2? AsMatrix() => StarTransform is { Length: 6 } t
             ? new Matrix3x2(t[0], t[1], t[2], t[3], t[4], t[5])
             : null;

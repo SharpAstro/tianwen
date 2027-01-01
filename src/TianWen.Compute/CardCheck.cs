@@ -58,12 +58,14 @@ internal static class CardCheck
     }
 
     /// <summary>Frames with all that a real one has: a sky that slopes, noise, stars and photosites that are far off, some without a value and some masked; each turned and moved, one right round
-    /// and one bent, and in every other one red and blue beside green.</summary>
+    /// and one bent, in every other one red and blue beside green, and every third at the contrast its stars say, each colour counting by itself.</summary>
     internal static (DrizzleFrame Frame, BitMatrix Bad)[] Make()
     {
         int[,] pattern = { { 0, 1 }, { 1, 2 } };
         float[] level = [510f, 690f, 690f, 605f];
-        var whole = CfaLevel.Normalised(new Normalizer.CfaNormalizationStats(new([64f], [510f]), new([64f], [690f]), new([64f], [605f])), 0.5f, pattern);
+        var stats = new Normalizer.CfaNormalizationStats(new([64f], [510f]), new([64f], [690f]), new([64f], [605f]));
+        var (bySky, byStars) = (CfaLevel.Normalised(stats, 0.5f, pattern),
+            CfaLevel.AtContrast(stats, new FrameContrast(new Vector3(0.0021f, 0.0017f, 0.0019f), new Vector3(1.31f, 0.83f, 0.67f)), 0.5f, pattern));
         var steep = new LocalSky.SteepBlocks();
         var frames = new (DrizzleFrame, BitMatrix)[Frames];
         for (var f = 0; f < Frames; f++)
@@ -81,6 +83,7 @@ internal static class CardCheck
                 }
             }
             var raw = new Image([plane], BitDepth.Float32, 65535f, 0f, 0f, new ImageMeta());
+            var whole = f % 3 == 1 ? byStars : bySky;
             var middle = new Vector2(Width / 2f, Height / 2f);
             var map = Matrix3x2.CreateRotation((f == 2 ? MathF.PI : 0f) + (0.013f * (f - 2)), middle) * Matrix3x2.CreateTranslation(8.3f + (0.37f * f), 7.1f - (0.21f * f));
             var shifts = (f & 1) == 0 ? default : new ChannelShifts(new Vector2(0.7f, -0.4f), default, new Vector2(-1.3f, 0.6f), new Vector3(0.0004f, 0f, -0.0003f), middle);

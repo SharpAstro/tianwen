@@ -1340,8 +1340,8 @@ stars at 1 / 2 / 3 / 4 px of injected blur), which no fit cures.
 `FilterCurveDatabase.IsLineSelective` protects the RENDER and nothing upstream of it. It is read by
 `MasterPreviewRenderer` (which picks `StretchMode.Unlinked`, so a fit of nothing is never asserted as
 colour) and by `AstroImageDocument`, and by NOTHING in the debayer or the integration-strategy
-choice: `StackingPipeline` picks Bayer drizzle purely on the CFA pattern plus
-`DrizzleStrategy.AutoSelectMinFrameCount`, and otherwise demosaics with AHD. So a narrowband session
+choice: `StackingPipeline` picks Bayer drizzle purely on the CFA pattern, `DrizzleStrategy.AutoSelectMinFrameCount`
+and how the lights feed its cells (`DrizzleCoverage`), and otherwise demosaics with held MHC. So a narrowband session
 shot on a colour sensor is integrated into a three-plane master in which one plane holds the signal
 and the other two hold out-of-band leak and noise.
 

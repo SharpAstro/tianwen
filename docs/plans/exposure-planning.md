@@ -47,8 +47,8 @@ to its peak: 0.84, 0.86, 0.99, 0.99). The two curves are not on one absolute sca
 which the faintest channel collects in 2 to 8 s. At 60 s read noise costs a stack under 1 % against one long exposure,
 at 30 s about 1 %. **What sets the sub length on the 585 is the HEADROOM**: at 120 s the sky takes 150 to 250 e- of
 the 1,950, and bright star cores clip at stars 3 to 4 times fainter than on the SV605CC. The owner's 585 sessions used
-60 s, which halves that and doubles the frames (Bayer drizzle wants 60 or more; rejection and the cost of one bad sub
-improve with more).
+60 s, which halves that and doubles the frames (rejection and the cost of one bad sub improve with more; Bayer drizzle
+takes 5 or more that were moved enough from one to the next).
 
 ## How long a target needs, measured
 

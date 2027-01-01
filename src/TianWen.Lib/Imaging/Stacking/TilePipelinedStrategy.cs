@@ -81,8 +81,8 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         // A strip is warped alone and would set its own sky and scale for the root, so the warp refuses it.
         WarpInterpolation.Lanczos3Rooted => "Lanczos3Rooted shifts whole frames, which a strip does not (#2444)",
         // Image.DebayerRegionIntoAsync: the other demosaics have no form for a part of a frame.
-        _ when sensor is not (SensorType.Monochrome or SensorType.Color) && debayer != DebayerAlgorithm.AHD
-            => $"it demosaics a strip at a time, which AHD can and {debayer} cannot (#2929)",
+        _ when sensor is not (SensorType.Monochrome or SensorType.Color) && !Image.HasRegionForm(debayer)
+            => $"it demosaics a strip at a time, which MHC and AHD can and {debayer} cannot (#2929)",
         _ => null,
     };
 

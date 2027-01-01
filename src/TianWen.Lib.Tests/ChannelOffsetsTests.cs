@@ -340,7 +340,7 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The stacker's default demosaic, AHD, rebuilds red and blue as green plus a median of the colour difference, so red takes
+    /// AHD, the stacker's default demosaic until 2027, rebuilds red and blue as green plus a median of the colour difference, so red takes
     /// green's structure and the debayered frame HOLDS a smaller shift than the sky put there. Two demosaics of ONE mosaic, read by
     /// the same primitive on the same stars, show it is the demosaic and not the read: the per-colour bilinear frame reads the
     /// truth, the AHD frame reads short of it, in the same direction. How far short is AHD's own business (its CFA gain
@@ -350,7 +350,7 @@ public class ChannelOffsetsTests(ITestOutputHelper output)
     [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 1)]
-    public async Task TheStackersDefaultDemosaicPullsRedAndBlueTowardGreenAndTheReadSaysSo(int offsetX, int offsetY)
+    public async Task AhdPullsRedAndBlueTowardGreenAndTheReadSaysSo(int offsetX, int offsetY)
     {
         var mosaic = Mosaic(offsetX, offsetY, StarPositions(36));
         var stars = await mosaic.FindStarsAsync(0, snrMin: 20f, minStars: 20, cancellationToken: TestContext.Current.CancellationToken);
