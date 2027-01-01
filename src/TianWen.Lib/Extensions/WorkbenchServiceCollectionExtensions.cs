@@ -46,6 +46,8 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, SaturateOperation>();
         services.AddSingleton<IOperation, CompressHighlightsOperation>();
         services.AddSingleton<IOperation, ReduceBackgroundOperation>();
+        services.AddSingleton<IOperation, SeparateLinesOperation>();
+        services.AddSingleton<IOperation, NormalizeLinesOperation>();
         services.AddSingleton<IOperation, ForaxxOperation>();
         services.AddSingleton<IOperation, MixOperation>();
         // Built by hand, for both reasons the crop and the solve are: the solver the factory picks, and a non-generic logger. A host
