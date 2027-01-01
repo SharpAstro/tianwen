@@ -27,8 +27,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 ///
 /// <para>This is meaningful even at <see cref="DrizzleOptions.OutputScale"/>
 /// = 10 (1.0x, same grid as the reference frame): the standard
-/// calibrate-debayer-warp-stack path runs each frame through AHD's
-/// gradient-based colour interpolation, which guesses 2/3 of every pixel's
+/// calibrate-debayer-warp-stack path runs each frame through a demosaic
+/// (<see cref="StackingOptions.DefaultDebayer"/> by default), which guesses 2/3 of every pixel's
 /// channel values and introduces chromatic fringes near star edges + false-
 /// colour speckle in noise. Drizzle skips that step entirely, so colour
 /// fidelity is bounded by Bayer sample SNR, not by interpolation kernel
@@ -73,9 +73,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// </summary>
     /// <remarks>
     /// The gate counts the <paramref name="matched"/> frames that are integrated, and goes on doing so: a drizzle's coverage
-    /// is made of those, and a gate that counted the group before the filters would run a forced drizzle on 20 frames of 60.
-    /// But both filters are on by default, so a group of 60 to 63 lights is skipped when a few are left out, and
-    /// "requires >= 60 matched frames (got 57)" sent the reader to the registration, which had matched all 61.
+    /// is made of those, and a gate that counted the group before the filters would run a forced drizzle on 3 frames of 8.
+    /// But both filters are on by default, so a group of just over the minimum is skipped when a few are left out, and
+    /// a count alone ("got 4") sends the reader to the registration, which may have matched them all.
     /// </remarks>
     /// <param name="matched">The frames left to integrate, after both filters.</param>
     /// <param name="leftOutForQuality">What the star-quality filter left out, which runs first, on everything that registered.</param>

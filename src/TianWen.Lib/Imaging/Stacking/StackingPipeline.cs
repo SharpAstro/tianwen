@@ -2864,10 +2864,10 @@ public sealed partial class StackingPipeline(
     /// The strategies a group's pick is made from, or null for the default ones. Two reasons to deviate from the default:
     /// <list type="number">
     ///   <item><c>--no-bayer-drizzle</c>: filter both drizzle variants out so auto-pick falls back to the standard path.</item>
-    ///   <item><c>--drizzle-min-frames N</c> (N != 60): replace the default drizzle instances with ones constructed against the
+    ///   <item><c>--drizzle-min-frames N</c> (N other than <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>): replace the default drizzle instances with ones constructed against the
     ///   user-overridden minimum, so the auto-pick gate matches what the user asked for. Without this, it would only affect the
     ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c> without <c>--no-bayer-drizzle</c>), leaving the auto-pick path
-    ///   still using the hardcoded 60.</item>
+    ///   still using the default minimum.</item>
     /// </list>
     /// <see cref="StackingOptions.ForcedStrategy"/> wins only where this pool holds it: it then bypasses CanRun, and one the pool does not hold is
     /// ranked past. So <c>--no-bayer-drizzle</c> with <c>--strategy=BayerDrizzle</c> gets a demosaicing strategy, not a drizzle.
