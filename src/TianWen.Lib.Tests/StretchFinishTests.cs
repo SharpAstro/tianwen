@@ -103,6 +103,12 @@ public class StretchFinishTests
         MathF.Max(r, b).ShouldBe(1f, 1e-3f, "the strongest channel stands at the top");
         Luma(r, g, b).ShouldBe(Luma(red, green, blue), 1e-3f);
 
+        // With the stars apart it is clipped before they are screened over it, so under a plate that holds no star it looks the same.
+        var beneathNoStar = new ushort[drawn.Length];
+        var noStar = new ScreenedStars(new Image([Plane(0f), Plane(0f), Plane(0f)], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()), Beta: 20f, Saturation: 1f);
+        image.RenderStretchedRgba16(twiceAsColourful, beneathNoStar, curvesMidpoint: Background, starScreen: noStar);
+        beneathNoStar.AsSpan().SequenceEqual(drawn).ShouldBeTrue();
+
         static float Luma(float r, float g, float b) => (Rec709.R * r) + (Rec709.G * g) + (Rec709.B * b);
     }
 

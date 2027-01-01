@@ -106,11 +106,13 @@ public sealed class ToneAndMixOperationTests : IDisposable
     [InlineData(true)]
     public async Task AStarAboveOneKeepsItsLight(bool everywhere)
     {
-        var lifted = Write("m", static (x, y) => (x, y) == (50, 50) ? (2.5f, 2.5f, 2.5f) : Picture(x, y), meta: new ImageMeta { UnitReferred = true });
+        var lifted = Write("m", static (x, y) => (x, y) switch { (50, 50) => (2.5f, 2.5f, 2.5f), (52, 50) => (1.5f, 2f, 2.5f), _ => Picture(x, y) }, meta: new ImageMeta { UnitReferred = true });
 
         var (_, image, _, _) = await RunAsync(new SaturateOperation(), new SaturateSettings { Amount = 1.5f, Everywhere = everywhere }, lifted);
 
         At(image, 50, 50).G.ShouldBe(2.5f, 1e-4f);
+        var (r, g, b) = At(image, 52, 50);
+        LumaWeighting.Rec709.ToLuma(r, g, b).ShouldBe(LumaWeighting.Rec709.ToLuma(1.5f, 2f, 2.5f), 1e-3f, "a blue one too, whose blue is at the image's peak");
     }
 
     /// <summary>

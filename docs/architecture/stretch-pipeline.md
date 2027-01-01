@@ -30,7 +30,7 @@ Y over its largest channel, a figure of its colour alone, so a star core bluer t
 split's screened stars clip the same way, and so does what the tone takes past 1, a bright colour under more saturation or under the
 normalise. There the two had each a way of its own until 2027-01-01: the kernel scaled the pixel down by its largest channel, the
 shader cut that channel off, up to 31 of 255 apart, so a bright coloured spot was another colour on the screen than in the saved file.
-The parity tests had seen it and had been given wider bounds for it, as a difference that the finish magnifies. The step `saturate`, the
+Two parity tests had seen it and had been given wider bounds for it, as a difference that the finish magnifies. The step `saturate`, the
 terminal's viewer and the PNG that `image sharpen` writes of a stretched image clip this way too, or a saved image would not have the
 colours the Tone popover shows.
 

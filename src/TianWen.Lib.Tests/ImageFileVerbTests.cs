@@ -77,7 +77,10 @@ public sealed class ImageFileVerbTests : IDisposable
     [InlineData("NaN")]
     public async Task RenderRefusesAnAmountOfDustThatCannotBe(string amount)
     {
-        var (exit, _, errors) = await RunAsync(["render", "nebula.fits", "--dust-lanes", amount]);
+        var from = Path.Combine(_folders.Create("render-dust").FullName, "nebula.fits");
+        DustInARenderTests.Linear().WriteToFitsFile(from);
+
+        var (exit, _, errors) = await RunAsync(["render", from, "--dust-lanes", amount]);
 
         exit.ShouldBe(1);
         errors.ShouldContain(static e => e.Contains("--dust-lanes must be in [0, 5]", StringComparison.Ordinal));

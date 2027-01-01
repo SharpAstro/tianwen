@@ -477,7 +477,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         ImmutableArray<float> curveLut,
         float hdrAmount,
         float curvesMidpoint = 0.25f,
-        ScreenedStars? stars = null)
+        ScreenedStars? stars = null,
+        float hdrKnee = 0.8f)
     {
         var ctx = _gpu.Ctx!;
         var renderer = _gpu.Renderer!;
@@ -542,7 +543,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             curvesBoost: 0f,
             curvesMidpoint: curvesMidpoint,
             hdrAmount: hdrAmount,
-            hdrKnee: 0.8f,
+            hdrKnee: hdrKnee,
             pedestal: u.Pedestal,
             shadows: u.Shadows,
             midtones: u.Midtones,
@@ -798,11 +799,11 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         var cpuRgba = new byte[w * h * 4];
         img.RenderStretchedRgba(uniforms, cpuRgba, hdrAmount: hdrAmount, hdrKnee: hdrKnee);
 
-        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, hdrAmount), ct);
+        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, hdrAmount, hdrKnee: hdrKnee), ct);
         foreach (var line in _formatDiagBag) output.WriteLine(line);
         _formatDiagBag.Clear();
 
-        // A colour that the normalise takes past white is clipped alike: until 2027-01-01 each side had a way of its own, and this bound was 28.
+        // Until 2027-01-01 the card was given a knee of 0.8 here for the processor's 0.6, and this bound was 28, with 3 % outliers, for it.
         AssertCpuGpuParity(cpuRgba, gpuRgba, "26_gpu_hdr_normalize");
     }
 
