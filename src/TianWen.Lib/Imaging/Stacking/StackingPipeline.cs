@@ -1550,8 +1550,9 @@ public sealed partial class StackingPipeline(
         // What lay on the sensor for a part of the run (dew, #2573) has no data in the lights that show it, whichever way they are stacked: every strategy calibrates through this calibrator. A
         // star remover reads whole frames, so its plates are made without, and lose the same places when they are stacked.
         var forStarRemoval = calibration;
+        // A mosaic's panel is combined by itself, and no other reaches its sky outside the overlap, so each has to show the sky under a place by itself. Without a mosaic all lights are of panel 0.
         var covered = SensorDroplets.OnTheSensor([.. matched.Select(m => (darkPatches.GetValueOrDefault(m.Light.Path, DarkPatches.None), m.StarTransform))], referenceRaw.Width, referenceRaw.Height,
-            logger, drizzle: options.DrizzleOptions);
+            logger, drizzle: options.DrizzleOptions, integrations: [.. matched.Index().GroupBy(static light => light.Item.Panel, static light => light.Index).Select(static panel => panel.ToImmutableArray())]);
         if (!covered.IsEmpty)
         {
             calibration = calibration.WithoutDataAt(covered);

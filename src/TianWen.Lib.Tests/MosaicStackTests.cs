@@ -233,6 +233,49 @@ public class MosaicStackTests(ITestOutputHelper output)
         log.Messages.ShouldNotContain(static line => line.Contains("[strategy] picked BayerDrizzle"));
     }
 
+    /// <summary>
+    /// Dew on the sensor, and a panel with no photo that shows the sky under it: its two are pointed alike, and both have the drops. The other panel has photos without them, which tell nothing about
+    /// the first one's sky. So the drops stay, in every panel, and none has a hole.
+    /// </summary>
+    [Fact]
+    public async Task APanelThatNothingShowsUnderTheDewKeepsItsSky()
+    {
+        using var workspace = new TempStackingWorkspace();
+        var sky = await DrawnSky.OfAsync(SensorType.RGGB, TestContext.Current.CancellationToken);
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 2, dithered: false, onSensor: Dew);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 8, onSensor: Dew);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 4);
+
+        var log = new RecordingLogger(new XunitLogger(output));
+        var result = await StackAsync(workspace, sky.Catalogue, static options => options with { ForcedStrategy = IntegrationStrategyKind.InRamAllFrames, QualityRejectSigma = 0f, RejectCloud = false }, log);
+
+        result.FramesMatched.ShouldBe(14);
+        log.Messages.ShouldContain(static line => line.Contains("at 0 places (dew)") && line.Contains("3 more stay"));
+        Image.TryReadFitsFile(result.MasterFitsPath.ShouldNotBeNull(), out var master).ShouldBeTrue();
+        var without = WithoutData(master.ShouldNotBeNull());
+        master.FillInteriorHolesInPlace();
+        (without - WithoutData(master)).ShouldBe(0, "pixels without data that have data all round");
+
+        static int WithoutData(Image image)
+            => Enumerable.Range(0, image.ChannelCount).Sum(c => image.GetChannelArray(c).Cast<float>().Count(float.IsNaN));
+
+        // Three small lenses near the middle of the sensor, where only their own panel reaches: a ring that takes nearly all light.
+        static void Dew(float[,] plane)
+        {
+            foreach (var (x, y) in new[] { (400, 300), (330, 480), (480, 430) })
+            {
+                for (var row = y - 8; row <= y + 8; row++)
+                {
+                    for (var column = x - 8; column <= x + 8; column++)
+                    {
+                        var part = Math.Sqrt(((column - x) * (column - x)) + ((row - y) * (row - y))) / 8;
+                        plane[row, column] *= part > 1.0 ? 1f : part > 0.45 ? 0.07f : 2.4f;
+                    }
+                }
+            }
+        }
+    }
+
     /// <summary>Without a star catalogue the panels are laid side by side by their stars alone, and the log says what that costs.</summary>
     [Fact]
     public async Task WithoutACatalogueThePanelsAreLaidFlat()
@@ -402,9 +445,11 @@ public class MosaicStackTests(ITestOutputHelper output)
             PixelSizeX = 3.76f, PixelSizeY = 3.76f, FocalLength = 60, BinX = 1, BinY = 1, CCDTemperature = -5f, Gain = night?.Gain ?? 100, Offset = 25,
         };
 
-        /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian; not <paramref name="dithered"/>, all alike.</summary>
-        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null, bool dithered = true)
-            => Take(folder, name, at, count, transparency, background, saysWhere, night, dithered, comet: null);
+        /// <summary>Photos of the panel that lies at <paramref name="at"/>, in sides of a photo, each pointed and turned a little differently, every third on the other side of the meridian; not <paramref name="dithered"/>, all alike.
+        /// <paramref name="onSensor"/> is what lies on the sensor of each.</summary>
+        public void Take(string folder, string name, (double X, double Y) at, int count, double transparency = 1.0, double background = 450, bool saysWhere = true, Night? night = null, bool dithered = true,
+            Action<float[,]>? onSensor = null)
+            => Take(folder, name, at, count, transparency, background, saysWhere, night, dithered, comet: null, onSensor);
 
         /// <summary>Photos of one field, taken from a place that they state, in which a comet passes: a round coma that no star comes near in size, 60 px an hour. Its track goes from ten minutes before the first to ten after the last.</summary>
         public CometTrack TakeWithAComet(string folder, int count)
@@ -416,12 +461,12 @@ public class MosaicStackTests(ITestOutputHelper output)
                 return _plane.PixelToSky((40 + (0.8 * moved)) * _camera.DegreesPerPixel, (25 + (0.6 * moved)) * _camera.DegreesPerPixel).ShouldNotBeNull();
             }
 
-            Take(folder, "Comet", (0, 0), count, transparency: 1.0, background: 450, saysWhere: true, night: null, dithered: true, Comet);
+            Take(folder, "Comet", (0, 0), count, transparency: 1.0, background: 450, saysWhere: true, night: null, dithered: true, Comet, onSensor: null);
             var samples = Enumerable.Range(-2, (2 * count / 5) + 5).Select(i => from.AddMinutes(5 * i)).Select(at => (At: at, Where: Comet(at)));
             return new CometTrack(CometTrack.CurrentSchemaVersion, CometTrack.Horizons, "Drawn", Latitude, Longitude, 0, [.. samples.Select(static s => new EphemerisSample(s.At, s.Where.Ra * 15, s.Where.Dec))]);
         }
 
-        private void Take(string folder, string name, (double X, double Y) at, int count, double transparency, double background, bool saysWhere, Night? night, bool dithered, Func<DateTimeOffset, (double Ra, double Dec)>? comet)
+        private void Take(string folder, string name, (double X, double Y) at, int count, double transparency, double background, bool saysWhere, Night? night, bool dithered, Func<DateTimeOffset, (double Ra, double Dec)>? comet, Action<float[,]>? onSensor)
         {
             var side = Side * _camera.DegreesPerPixel;
             for (var i = 0; i < count; i++)
@@ -437,7 +482,9 @@ public class MosaicStackTests(ITestOutputHelper output)
                 {
                     meta = meta with { Latitude = Latitude, Longitude = Longitude };
                 }
-                Write(Draw(light, transparency * (night?.Starlight ?? 1), night?.Sky ?? background, night, comet?.Invoke(meta.ExposureStartTime + (meta.ExposureDuration / 2))), meta, folder, $"light_{_taken++:D3}.fits");
+                var plane = Draw(light, transparency * (night?.Starlight ?? 1), night?.Sky ?? background, night, comet?.Invoke(meta.ExposureStartTime + (meta.ExposureDuration / 2)));
+                onSensor?.Invoke(plane);
+                Write(plane, meta, folder, $"light_{_taken++:D3}.fits");
             }
         }
 
