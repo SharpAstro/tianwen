@@ -158,33 +158,22 @@ public sealed partial class WorkbenchScreen<TSurface>
     // A step's title can be a sentence: the buttons carry the start of it (short enough that the toolbar, with its five-way view switch, fits a 1280 window), the tooltip and the panel the whole.
     private static string ShortTitle(string title) => ColumnText.Of(title, 18);
 
-    private static string StretchLabel(StretchMode mode) => mode switch
-    {
-        StretchMode.Auto => "Auto",
-        StretchMode.Linked => "Linked",
-        StretchMode.Unlinked => "Unlinked",
-        StretchMode.Luma => "Luma",
-        StretchMode.Foraxx => "Foraxx",
-        StretchMode.Planetary => "Planetary",
-        _ => "Linear",
-    };
-
     /// <summary>The word the stretch button names its choice with, where the toolbar has room for it.</summary>
     internal const string StretchWord = "Stretch";
 
     private Layout.Node StretchChoice(bool named)
     {
         var viewerState = _viewerState;
-        _stretchMenu.Items = [.. ViewerActions.StretchLinkModes.Select(static mode => DropdownItem.Text(StretchLabel(mode)))];
+        _stretchMenu.Items = [.. ViewerActions.StretchLinkModes.Select(static mode => DropdownItem.Text(mode.DisplayName))];
         _stretchMenu.OnSelect = item =>
         {
-            var chosen = ViewerActions.StretchLinkModes.FirstOrDefault(mode => StretchLabel(mode) == item.Value);
+            var chosen = ViewerActions.StretchLinkModes.FirstOrDefault(mode => mode.DisplayName == item.Value);
             if (viewerState is not null)
             {
                 ViewerActions.ChooseStretchLink(viewerState, chosen);
             }
         };
-        var current = StretchLabel(viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode);
+        var current = (viewerState?.StretchModeOn ?? ViewerActions.DefaultStretchMode).DisplayName;
         return Layout.Builder.Button(named ? $"{StretchWord}: {current} ⌄" : $"{current} ⌄", Layout.ButtonKind.Subtle, () => _stretchMenu.Popover.Toggle(), GuiTheme.Theme,
             tooltip: $"Stretch: how the picture is stretched for the screen (now {current})", hit: new HitResult.ButtonHit(StretchChoiceHit)).WAuto();
     }

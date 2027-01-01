@@ -217,7 +217,7 @@ public sealed class ViewerDustTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new ViewerForaxxTests.Halved());
+        e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new ViewerPaletteTests.Halved());
         var original = await OpenAsync(e2e, Write(e2e.Folder), ct);
         await DarkenAsync(e2e, 1f, ct);
         var before = e2e.Pixels();
@@ -355,7 +355,7 @@ public sealed class ViewerDustTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        var document = await OpenAsync(e2e, await ViewerForaxxTests.WriteAsync(e2e.Folder), ct);
+        var document = await OpenAsync(e2e, await ViewerPaletteTests.WriteAsync(e2e.Folder), ct);
         document.PlaneBudgetBytes = 0;
         document.ReleasePlanesAfterLoad();
         document.ResidentPlaneBytes.ShouldBe(0, "premise: the palette has to read its pixels");

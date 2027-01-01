@@ -35,8 +35,8 @@ public sealed class WorkbenchRegistrationTests
         catalog.All.Select(static operation => operation.Description.Id).ShouldBe(
         [
             AddLineOperation.Id, AddStarsOperation.Id, AlignOperation.Id, BlendOperation.Id, CalibrateOperation.Id, CombineOperation.Id, CometStackOperation.Id, CompressHighlightsOperation.Id, ContinuumOperation.Id, CropOperation.Id,
-            DarkenDustOperation.Id, DeblurOperation.Id, DenoiseOperation.Id, DenoiseColourOperation.Id, EnhanceOperation.Id, FillDigsOperation.Id, ForaxxOperation.Id, GradeOperation.Id, GradientOperation.Id,
-            LinearFitOperation.Id, LrgbOperation.Id, LuminanceOperation.Id, MatchPsfOperation.Id, MixOperation.Id, NormalizeLinesOperation.Id, PlanetaryComposeOperation.Id,
+            DarkenDustOperation.Id, DeblurOperation.Id, DenoiseOperation.Id, DenoiseColourOperation.Id, EnhanceOperation.Id, FillDigsOperation.Id, GradeOperation.Id, GradientOperation.Id,
+            LinearFitOperation.Id, LrgbOperation.Id, LuminanceOperation.Id, MatchPsfOperation.Id, MixOperation.Id, NormalizeLinesOperation.Id, PaletteOperation.Id, PlanetaryComposeOperation.Id,
             PlanetarySharpenOperation.Id, PlanetaryStackOperation.Id, ProtectCoresOperation.Id, ReduceBackgroundOperation.Id, RemoveGiantsOperation.Id, RemoveStarsOperation.Id, ResizeOperation.Id, RotateOperation.Id, SaturateOperation.Id, ScnrOperation.Id,
             SeparateLinesOperation.Id, SolveOperation.Id, StackOperation.Id, StretchOperation.Id, WhiteBalanceOperation.Id,
         ]);

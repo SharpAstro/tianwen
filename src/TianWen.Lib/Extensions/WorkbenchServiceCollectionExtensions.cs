@@ -49,7 +49,7 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, DarkenDustOperation>();
         services.AddSingleton<IOperation, SeparateLinesOperation>();
         services.AddSingleton<IOperation, NormalizeLinesOperation>();
-        services.AddSingleton<IOperation, ForaxxOperation>();
+        services.AddSingleton<IOperation, PaletteOperation>();
         services.AddSingleton<IOperation, MixOperation>();
         // Built by hand, for both reasons the crop and the solve are: the solver the factory picks, and a non-generic logger. A host
         // without a solver or a star catalogue still has the step, which applies a stated balance and says what it lacks for another.

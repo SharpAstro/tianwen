@@ -137,7 +137,7 @@ public sealed class DustInARenderTests : IDisposable
             "linked" => linked,
             "luma" => linked with { Mode = StretchMode.Luma, LumaStretch = (Shadows, Midtones, 1f / (1f - Shadows)) },
             "reduced" => linked with { BackgroundSky = 0.06f },
-            "foraxx" => linked with { IsForaxx = true, Lines = new LinesTakenApart((1.06f, 1.15f, 1.095f), (-0.06f, -0.15f, -0.095f), (0f, 0f, 0f)), Oxygen = new OxygenCurve((Sky, Sky), (0.02f, 0.02f), 0.3f) },
+            "foraxx" => linked with { Palette = LinePalette.Foraxx, Lines = new LinesTakenApart((1.06f, 1.15f, 1.095f), (-0.06f, -0.15f, -0.095f), (0f, 0f, 0f)), Oxygen = new OxygenCurve((Sky, Sky), (0.02f, 0.02f), 0.3f) },
             _ => throw new ArgumentOutOfRangeException(nameof(how), how, "no such stretch"),
         };
     }

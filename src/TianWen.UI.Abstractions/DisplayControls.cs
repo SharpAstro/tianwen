@@ -337,7 +337,7 @@ internal static class DisplayControlNames
         /// the linear rendition -- "Live: +None" reads as "nothing differs", the opposite of what the
         /// label exists to say.
         /// </summary>
-        public string DisplayName => mode == StretchMode.None ? "Linear" : mode.ToString();
+        public string DisplayName => mode is StretchMode.None ? "Linear" : mode.Palette?.Name ?? mode.ToString();
     }
 
     extension(BackgroundNeutralizationMethod method)

@@ -46,11 +46,11 @@ public static class ViewerActions
     // Cycle order for stretch link: excludes None. Internal so the dropdown
     // selector in <see cref="ImageRendererBase{TSurface}"/> can reuse the same
     // mode list (single source of truth: cycle order matches dropdown order).
-    // Auto leads, and is the default (see DefaultStretchMode). Foraxx, the palette for a hydrogen and oxygen filter, follows the
-    // modes it is made of. Planetary last: a planet's frame opens in it (StretchMode.ForFrame), and any other frame may be shown
+    // Auto leads, and is the default (see DefaultStretchMode). The palettes for a hydrogen and oxygen filter follow the
+    // modes they are made of. Planetary last: a planet's frame opens in it (StretchMode.ForFrame), and any other frame may be shown
     // in it by choice.
     internal static readonly StretchMode[] StretchLinkModes =
-        [StretchMode.Auto, StretchMode.Linked, StretchMode.Unlinked, StretchMode.Luma, StretchMode.Foraxx, StretchMode.Planetary];
+        [StretchMode.Auto, StretchMode.Linked, StretchMode.Unlinked, StretchMode.Luma, .. LinePalette.All.Select(static palette => palette.Mode), StretchMode.Planetary];
 
     /// <summary>
     /// What a viewer shows when it has to pick a stretch for itself: first entry of
@@ -80,8 +80,8 @@ public static class ViewerActions
     internal static StretchMode StretchModeOnOpen(AstroImageDocument document, StretchMode current)
         => document.IsPreStretched ? StretchMode.None
             : IsPlanetsFrame(document) ? StretchMode.Planetary
-            // Switch from color to mono: Linked/Luma/Foraxx need 3+ channels
-            : current is StretchMode.Linked or StretchMode.Luma or StretchMode.Foraxx && document.UnstretchedImage.ChannelCount < 3 ? StretchMode.Unlinked
+            // Switch from color to mono: Linked, Luma and the palettes need 3+ channels
+            : (current is StretchMode.Linked or StretchMode.Luma || current.Palette is not null) && document.UnstretchedImage.ChannelCount < 3 ? StretchMode.Unlinked
             : current is StretchMode.None or StretchMode.Planetary ? DefaultStretchMode
             : current;
 

@@ -62,7 +62,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         new AddStarsOperation(),
         new SeparateLinesOperation(),
         new NormalizeLinesOperation(),
-        new ForaxxOperation(),
+        new PaletteOperation(),
     ]);
 
     private static WorkflowAnswer Of(WorkflowFacts facts, string id) => BuiltInWorkflows.Answer(facts).Single(each => each.Template.Id == id);
@@ -294,7 +294,7 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         var (deep, narrow) = (Steps(BuiltInWorkflows.DeepSkyColour).ToList(), Steps(BuiltInWorkflows.NarrowbandColour));
 
         deep.Insert(deep.IndexOf("night-starless " + WhiteBalanceOperation.Id) + 1, "night-starless " + SeparateLinesOperation.Id);
-        deep.AddRange(["night " + StretchOperation.Id, "night " + NormalizeLinesOperation.Id, "night " + ForaxxOperation.Id]);
+        deep.AddRange(["night " + StretchOperation.Id, "night " + NormalizeLinesOperation.Id, "night " + PaletteOperation.Id]);
 
         narrow.ShouldBe(deep);
     }

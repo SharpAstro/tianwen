@@ -569,11 +569,13 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        /// <summary>Cycle order + dropdown order for the stretch-mode selector.
-        /// Mirrors <see cref="ViewerActions.StretchLinkModes"/> 1:1 so the click
-        /// handler can index back into the enum array.</summary>
-        private static readonly ImmutableArray<string> StretchLinkModeLabels = BuildLabels(
-            ViewerActions.StretchLinkModes, m => m.ToString());
+        /// <summary>The stretches the stretch-mode selector names, in the order the wheel steps through them (<see cref="ViewerActions.StretchLinkModes"/>). The palettes
+        /// for two lines are not among them: a name does not say what one makes of a picture, so they are chosen from small pictures of it, behind
+        /// <see cref="PalettesMenuLabel"/>.</summary>
+        private static readonly ImmutableArray<StretchMode> NamedStretches = [.. ViewerActions.StretchLinkModes.Where(static mode => mode.Palette is null)];
+
+        /// <summary>The last row of the stretch-mode selector, for a picture in colour: it opens the popover of the palettes (<see cref="ViewerState.PalettePopover"/>).</summary>
+        internal const string PalettesMenuLabel = "Two-line palettes...";
 
         /// <summary>
         /// The Save selector. The 16-bit clean raster stays FIRST because it is the one most saves
@@ -785,14 +787,19 @@ namespace TianWen.UI.Abstractions
                     return true;
 
                 case ToolbarAction.StretchLink:
-                    OpenDropdown(state, bounds, StretchLinkModeLabels, (idx, _) =>
+                    var stretches = NamedStretches.Select(static mode => mode.DisplayName);
+                    OpenDropdown(state, bounds, [.. _source is { } shown && IsColour(shown) ? stretches.Append(PalettesMenuLabel) : stretches], (idx, _) =>
                     {
-                        var modes = ViewerActions.StretchLinkModes;
-                        if ((uint)idx < (uint)modes.Length)
+                        if (idx == NamedStretches.Length)
                         {
-                            ViewerActions.ChooseStretchLink(state, modes[idx]);
+                            state.PalettePopover.Open();
+                            state.NeedsRedraw = true;
                         }
-                    }, Array.IndexOf(ViewerActions.StretchLinkModes, state.StretchModeOn));
+                        else if ((uint)idx < (uint)NamedStretches.Length)
+                        {
+                            ViewerActions.ChooseStretchLink(state, NamedStretches[idx]);
+                        }
+                    }, state.StretchModeOn.Palette is null ? NamedStretches.IndexOf(state.StretchModeOn) : NamedStretches.Length);
                     return true;
 
                 case ToolbarAction.Channel:
@@ -1804,7 +1811,7 @@ namespace TianWen.UI.Abstractions
             ToolbarAction.Save => "Save the image as displayed (PNG / JPEG / TIFF), at full resolution",
             ToolbarAction.StretchToggle => "Screen transfer function on / off (T)",
             ToolbarAction.WhiteBalance => "White balance: R / G / B sliders, Auto and Reset",
-            ToolbarAction.StretchLink => "Stretch mode: auto picks linked when calibrated and unlinked otherwise; linked keeps colour, unlinked neutralises the background, luma stretches luminance",
+            ToolbarAction.StretchLink => "Stretch mode: auto picks linked when calibrated and unlinked otherwise; linked keeps colour, unlinked neutralises the background, luma stretches luminance, a palette is for a two-line filter",
             ToolbarAction.StretchParams => "Stretch strength preset (+ / -)",
             ToolbarAction.Channel => "Channel view: RGB or one channel (C cycles)",
             ToolbarAction.Debayer => "Demosaic algorithm; the swatch is the sensor's CFA phase (D cycles)",
@@ -2230,7 +2237,7 @@ namespace TianWen.UI.Abstractions
                 document?.UnstretchedImage.ImageMeta.Colours ?? PictureColours.Auto) switch
             {
                 StretchMode.Unlinked => "Unlinked",
-                StretchMode.Foraxx => "Foraxx",
+                var resolved when resolved.Palette is { } palette => palette.Name,
                 _ => "Linked",
             };
         }
@@ -2259,11 +2266,8 @@ namespace TianWen.UI.Abstractions
                 {
                     // Auto names what it resolved to, so the mode it picked is never a mystery.
                     StretchMode.Auto => $"Auto ({ResolvedAutoLabel(_source, document, state)})",
-                    StretchMode.Linked => "Linked",
-                    StretchMode.Luma => "Luma",
-                    StretchMode.Foraxx => "Foraxx",
-                    StretchMode.Planetary => "Planetary",
-                    _ => "Unlinked"
+                    StretchMode.None => StretchMode.Unlinked.DisplayName,
+                    var mode => mode.DisplayName,
                 },
                 ToolbarAction.StretchParams => $"{state.StretchParameters}",
                 // Empty when the bars are drawn: the mark IS the label. Channel0..2 get no mark (they

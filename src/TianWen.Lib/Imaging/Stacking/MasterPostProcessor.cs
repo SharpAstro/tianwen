@@ -43,7 +43,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
 {
     /// <summary>
     /// How the master's pictures are coloured, which its files then state too (<see cref="ImageMeta.Colours"/>); <see cref="PictureColours.Auto"/>
-    /// states nothing and shows the balance measured from the stars. The Foraxx palette is a look for a filter that passes hydrogen and oxygen,
+    /// states nothing and shows the balance measured from the stars. A palette for two lines is a look for a filter that passes hydrogen and oxygen,
     /// so a master taken through a broadband one keeps its measured colours and the log says so.
     /// </summary>
     public PictureColours Colours { get; init; }
@@ -440,7 +440,7 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
 
     private MasterPreviewRenderer NewRenderer(PictureColours colours) => new(catalogDb, logger) { Colours = colours, White = White };
 
-    // How this master's pictures are coloured: as asked, save for a mono master, which has no colours, and for the Foraxx palette on one
+    // How this master's pictures are coloured: as asked, save for a mono master, which has no colours, and for a palette on one
     // that names a filter passing more than lines, whose colours are its own. A run may hold both kinds.
     private async Task<PictureColours> ColoursForAsync(Image master, ImageMeta refMeta, CancellationToken ct)
     {
@@ -449,9 +449,9 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             return PictureColours.Auto;
         }
 
-        if (Colours is PictureColours.Foraxx && await MasterPreviewRenderer.NamesABroadbandFilterAsync(refMeta, master.ChannelCount, ct))
+        if (Colours.Palette is { } palette && await MasterPreviewRenderer.NamesABroadbandFilterAsync(refMeta, master.ChannelCount, ct))
         {
-            logger.LogInformation("  [colours] the Foraxx palette mixes hydrogen and oxygen, and this master's filter passes more than their lines: its measured colours are shown");
+            logger.LogInformation("  [colours] the palette {Palette} mixes hydrogen and oxygen, and this master's filter passes more than their lines: its measured colours are shown", palette.Name);
             return PictureColours.Measured;
         }
 

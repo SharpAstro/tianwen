@@ -170,7 +170,7 @@ namespace TianWen.UI.Abstractions
             };
 
             var exportState = state.ForAnnotatedExport();
-            await document.ReadForaxxLookAsync(exportState.StretchMode, exportState.ColorCalibrationEnabled, cancellationToken).ConfigureAwait(false);
+            await document.ReadPaletteLookAsync(exportState.StretchMode, exportState.ColorCalibrationEnabled, cancellationToken).ConfigureAwait(false);
 
             // The curve boost pivots on the POST-stretch background, exactly as the shader's
             // curvesMidpoint does; the default 0.25 would move the curve. Resolved here because the

@@ -23,7 +23,7 @@ internal sealed partial class ImageSubCommand
                 + "and say why, rather than stop.",
         };
         var cmd = new Command("separate-lines", "Take the two lines of such a picture apart: a colour camera's green and blue see some of the hydrogen, its red a little of the "
-            + "oxygen. White stars and the sky stay as they are. Run it before the stretch, and a palette (image foraxx) after it.")
+            + "oxygen. White stars and the sky stay as they are. Run it before the stretch, and a palette (image palette) after it.")
         {
             Arguments = { inputArg },
             Options = { outputOpt, optionalOpt },

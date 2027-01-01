@@ -59,7 +59,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         new BlendOperation(),
         new SeparateLinesOperation(),
         new NormalizeLinesOperation(),
-        new ForaxxOperation(),
+        new PaletteOperation(),
     ]);
 
     private static WorkbenchRunner Runner() => new(Catalog());

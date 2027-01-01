@@ -416,7 +416,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             starMethod: rendition.StarMethod,
             starSaturation: rendition.StarSaturation,
             backgroundSky: stretch.BackgroundSky,
-            foraxx: stretch.IsForaxx,
+            palette: stretch.Palette,
             lines: stretch.Lines,
             oxygen: stretch.Oxygen,
             dustStrength: _fitsPipeline.HoldsDust(stretch.Dust) ? stretch.DustStrength : 0f,

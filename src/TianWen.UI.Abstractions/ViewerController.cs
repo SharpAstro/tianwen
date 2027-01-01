@@ -559,8 +559,8 @@ public sealed class ViewerController(
         {
             await newDoc.ChangeWhiteAsync(remembered is null ? state.CalibrationWhite : remembered.CalibrationWhite, loadToken);
 
-            // And what the Foraxx palette has to know of it, where it comes on show in that, or its first frames would show the palette without.
-            await newDoc.ReadForaxxLookAsync(remembered?.StretchMode ?? ViewerActions.StretchModeOnOpen(newDoc, state.StretchMode),
+            // And what a palette has to know of it, where it comes on show in one, or its first frames would show the palette without.
+            await newDoc.ReadPaletteLookAsync(remembered?.StretchMode ?? ViewerActions.StretchModeOnOpen(newDoc, state.StretchMode),
                 remembered?.ColorCalibrationEnabled ?? state.ColorCalibrationEnabled, loadToken);
         }
 
@@ -865,7 +865,7 @@ public sealed class ViewerController(
     {
         using var pin = await saveDoc.EnsurePlanesAsync(cancellationToken).ConfigureAwait(false);
         var image = saveDoc.UnstretchedImage;
-        await saveDoc.ReadForaxxLookAsync(state.StretchMode, state.ColorCalibrationEnabled, cancellationToken).ConfigureAwait(false);
+        await saveDoc.ReadPaletteLookAsync(state.StretchMode, state.ColorCalibrationEnabled, cancellationToken).ConfigureAwait(false);
         var rendition = DisplayedRendition(saveDoc, state);
 
         // The boost pivots on the POST-stretch background, exactly as the shader's curvesMidpoint

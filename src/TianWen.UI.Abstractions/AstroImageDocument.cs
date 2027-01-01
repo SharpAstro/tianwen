@@ -574,28 +574,49 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </summary>
     private ColourCalibration? BalanceOfItsStars => IsColourInPixels ? UnstretchedImage.ImageMeta.ColourCalibration : PhotometricColorCalibration;
 
-    // What the Foraxx palette has to know of this picture, and the balance it was read with. Without a look where reading it failed, which is not tried again.
-    private ForaxxRead? _foraxx;
+    // What a palette for two lines has to know of this picture, the same for each, and the balance it was read with. Without a look where reading it failed, which is not tried again.
+    private LookRead? _paletteLook;
 
-    private sealed record ForaxxRead(ForaxxLook? Look, ColourCalibration? Balance);
+    private sealed record LookRead(PaletteLook? Look, ColourCalibration? Balance);
 
     /// <summary>
-    /// Whether this picture is shown in the Foraxx palette under <paramref name="mode"/> and what the palette has to know of it is still to be read off its pixels
-    /// (<see cref="ReadForaxxLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
+    /// Whether this picture is shown in a palette for two lines under <paramref name="mode"/> and what the palette has to know of it is still to be read off its pixels
+    /// (<see cref="ReadPaletteLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
     /// </summary>
-    internal bool LacksForaxxLook(StretchMode mode, bool applyColorCalibration = true)
-        => Resolved(mode, applyColorCalibration) is StretchMode.Foraxx && Basis.LacksForaxxLook();
+    internal bool LacksPaletteLook(StretchMode mode, bool applyColorCalibration = true)
+        => Resolved(mode, applyColorCalibration).Palette is not null && Basis.LacksPaletteLook();
 
-    private bool LacksForaxxLook() => UnstretchedImage.ChannelCount >= 3 && (_foraxx is not { } read || read.Balance != BalanceOfItsStars);
+    private bool LacksPaletteLook() => UnstretchedImage.ChannelCount >= 3 && (_paletteLook is not { } read || read.Balance != BalanceOfItsStars);
+
+    /// <summary>Why a palette shows this picture with its lines as the camera mixed them, in a sentence; null where they were taken apart, or nobody has looked yet.</summary>
+    internal string? LinesLeftMixed => Basis._paletteLook?.Look?.LeftMixed is { } why ? $"The lines of this picture stay as the camera mixed them: {why}." : null;
 
     /// <summary>
-    /// Reads what the Foraxx palette has to know of this picture (<see cref="ForaxxLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
+    /// This picture, or <paramref name="part"/> of it, made small by the means of blocks, on its own scale, so that what stretches the one stretches the other. Off the
+    /// thread that draws: it reads every pixel once.
+    /// </summary>
+    /// <param name="longSide">What the longer side has at most, in pixels.</param>
+    internal async Task<Image> MadeSmallAsync(int longSide, PixelRect? part, CancellationToken cancellationToken)
+    {
+        Image? small = null;
+        await ReadPixelsAsync(picture =>
+        {
+            var factor = Math.Max(1, (Math.Max(part?.Width ?? picture.Width, part?.Height ?? picture.Height) + longSide - 1) / longSide);
+            var whole = picture.Downsample(factor);
+            small = part is { } on ? whole.Crop(new PixelRect(on.X / factor, on.Y / factor, Math.Max(1, on.Width / factor), Math.Max(1, on.Height / factor))) : whole;
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+        return small ?? throw new InvalidOperationException("the picture was not read");
+    }
+
+    /// <summary>
+    /// Reads what a palette for two lines has to know of this picture (<see cref="PaletteLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
     /// known for the balance the picture has. Whoever draws a picture once, into a file or a terminal, awaits this first. Some hundred milliseconds, so never on
     /// the thread that draws.
     /// </summary>
-    public async Task ReadForaxxLookAsync(StretchMode mode, bool applyColorCalibration = true, CancellationToken cancellationToken = default)
+    public async Task ReadPaletteLookAsync(StretchMode mode, bool applyColorCalibration = true, CancellationToken cancellationToken = default)
     {
-        if (!LacksForaxxLook(mode, applyColorCalibration))
+        if (!LacksPaletteLook(mode, applyColorCalibration))
         {
             return;
         }
@@ -605,11 +626,11 @@ public sealed class AstroImageDocument : IPreviewSource
         try
         {
             await of.ReadPixelsAsync(async picture =>
-                of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance), cancellationToken).ConfigureAwait(false);
+                of._paletteLook = new LookRead(await PaletteLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            of._foraxx = new ForaxxRead(null, balance);
+            of._paletteLook = new LookRead(null, balance);
             throw;
         }
     }
@@ -1490,11 +1511,11 @@ public sealed class AstroImageDocument : IPreviewSource
 
         mode = Resolved(mode, applyColorCalibration);
 
-        // The Foraxx palette is laid on lines that are apart, so its stretch goes by the statistics they have then (ForaxxLook).
-        var foraxx = mode is StretchMode.Foraxx ? Basis._foraxx?.Look : null;
-        if (foraxx is not null)
+        // A palette is laid on lines that are apart, so its stretch goes by the statistics they have then (PaletteLook).
+        var look = mode.Palette is not null ? Basis._paletteLook?.Look : null;
+        if (look is not null)
         {
-            stats = foraxx.Stats;
+            stats = look.Stats;
         }
         else if (UseIterativeConvergence && Basis.StarMaskedStats is { } masked)
         {
@@ -1554,7 +1575,7 @@ public sealed class AstroImageDocument : IPreviewSource
         var uniforms = ComputeStretchUniforms(mode, new StretchParameters(factor, clipping), stats, luma,
             Basis.UnstretchedImage.MaxValue, autoWb, weights, shaderWb, bgNeut, Basis.UnstretchedImage.ImageMeta.NoiseReduction,
             Basis.UnstretchedImage.IsUnitReferred);
-        return WithDisplayOptions(foraxx?.On(uniforms) ?? uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
+        return WithDisplayOptions(look?.On(uniforms) ?? uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
     }
 
     // Resolve the Auto intent here, where both inputs are known: whether this frame is colour, and

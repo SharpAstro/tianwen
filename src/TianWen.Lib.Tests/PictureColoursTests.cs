@@ -24,7 +24,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// How a picture gets its colours, as a choice (#3062, <c>docs/plans/narrowband-colour.md</c> ADR-14 and ADR-15): the balance measured from the
-/// stars, each colour by itself, or the Foraxx palette; and what the balance holds to be white. What is chosen, where it is written, and that
+/// stars, each colour by itself, or a palette for two lines; and what the balance holds to be white. What is chosen, where it is written, and that
 /// every host draws it.
 /// </summary>
 public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
@@ -123,6 +123,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Auto, false, StretchMode.Unlinked)]
     [InlineData(PictureColours.Measured, false, StretchMode.Unlinked)] // with no balance there is nothing measured to show
     [InlineData(PictureColours.Foraxx, false, StretchMode.Foraxx)]
+    [InlineData(PictureColours.OrangeAzure, true, StretchMode.OrangeAzure)]
     public void AChoiceIsAStretchAndAStretchPickedByHandWins(PictureColours colours, bool calibrated, StretchMode expected)
     {
         StretchMode.Auto.ResolveAuto(isColour: true, calibrated, colours: colours).ShouldBe(expected);
@@ -232,7 +233,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     public void ForaxxLeavesGreyGrey(float r, float g, float b)
     {
         var grey = r;
-        Image.Foraxx(ref r, ref g, ref b);
+        Image.LayPalette(ref r, ref g, ref b, LinePalette.Foraxx.Mix);
         r.ShouldBe(grey);
         g.ShouldBe(grey, 1e-6f);
         b.ShouldBe(grey, 1e-6f);
@@ -243,20 +244,20 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     {
         // By the published formula, with O = (2 G + B) / 3: f = (O H)^(1 - O H), G = f H + (1 - f) O.
         var (r, g, b) = (0.9f, 0.5f, 0.5f);
-        Image.Foraxx(ref r, ref g, ref b);
+        Image.LayPalette(ref r, ref g, ref b, LinePalette.Foraxx.Mix);
         var f = MathF.Pow(0.45f, 0.55f);
         (r, b).ShouldBe((0.9f, 0.5f));
         g.ShouldBe((f * 0.9f) + ((1f - f) * 0.5f), 1e-6f);
         g.ShouldBeInRange(0.7f, 0.85f, "green goes most of the way to the hydrogen: gold");
 
         (r, g, b) = (0.05f, 0.6f, 0.6f);
-        Image.Foraxx(ref r, ref g, ref b);
+        Image.LayPalette(ref r, ref g, ref b, LinePalette.Foraxx.Mix);
         g.ShouldBeInRange(0.55f, 0.6f, "with hardly any hydrogen green stays the oxygen's");
         b.ShouldBe(0.6f, 1e-6f);
 
         // The two greens of a camera weigh twice its blue.
         (r, g, b) = (0f, 0.6f, 0.3f);
-        Image.Foraxx(ref r, ref g, ref b);
+        Image.LayPalette(ref r, ref g, ref b, LinePalette.Foraxx.Mix);
         (g, b).ShouldBe((0.5f, 0.5f));
     }
 
@@ -267,9 +268,9 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         var separate = StretchSolver.ComputeStretchUniforms(StretchMode.Unlinked, StretchParameters.Default, stats, lumaStats: null, imageMaxValue: 1f, noiseScale: 2);
         var palette = StretchSolver.ComputeStretchUniforms(StretchMode.Foraxx, StretchParameters.Default, stats, lumaStats: null, imageMaxValue: 1f, noiseScale: 2);
 
-        palette.IsForaxx.ShouldBeTrue();
-        separate.IsForaxx.ShouldBeFalse();
-        (palette with { IsForaxx = false }).ShouldBe(separate, "the noise of the data counts once, not twice");
+        palette.Palette.ShouldBe(LinePalette.Foraxx);
+        separate.Palette.ShouldBeNull();
+        (palette with { Palette = null }).ShouldBe(separate, "the noise of the data counts once, not twice");
     }
 
     // A picture as it is drawn, its values where a file would hold them.
@@ -309,7 +310,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         }
 
         var stretched = Drawn(apart, await UniformsAsync(PictureColours.Separate, apart));
-        var steps = stretched.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts).WithForaxxPalette();
+        var steps = stretched.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts).WithPalette(LinePalette.Foraxx);
         var atOnce = Drawn(image, await UniformsAsync(PictureColours.Foraxx, image));
 
         var middle = (Size / 2) - 8;
@@ -341,7 +342,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         }
         red[0, 0] = float.NaN;
 
-        var mixed = new Image([red, green, blue], BitDepth.Float32, 1f, 0f, 0f, Osc(LineSelective)).WithForaxxPalette();
+        var mixed = new Image([red, green, blue], BitDepth.Float32, 1f, 0f, 0f, Osc(LineSelective)).WithPalette(LinePalette.Foraxx);
 
         mixed[0, 0, 0].ShouldBe(float.NaN);
         (mixed[1, 0, 0], mixed[2, 0, 0]).ShouldBe((0.5f, 0.2f));
@@ -487,6 +488,9 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Measured, "MEASURED")]
     [InlineData(PictureColours.Separate, "SEPARATE")]
     [InlineData(PictureColours.Foraxx, "FORAXX")]
+    [InlineData(PictureColours.RedTeal, "REDTEAL")]
+    [InlineData(PictureColours.OrangeAzure, "ORANGEAZURE")]
+    [InlineData(PictureColours.GoldBlue, "GOLDBLUE")]
     public void TheHeaderStatesTheChoiceAndTheWhiteAndBothReadPathsKnowThem(PictureColours colours, string? card)
     {
         var path = Path.Combine(_folders.Create("colours-").FullName, "master.fits");
@@ -529,6 +533,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
     [Theory]
     [InlineData(LineSelective, PictureColours.Foraxx, PictureColours.Foraxx)]
+    [InlineData(Broadband, PictureColours.GoldBlue, PictureColours.Measured)]
     [InlineData(Broadband, PictureColours.Foraxx, PictureColours.Measured)] // a run may hold both kinds, and the palette is for lines
     [InlineData("", PictureColours.Foraxx, PictureColours.Foraxx)] // a header that names no filter does not overrule the person
     [InlineData(Broadband, PictureColours.Separate, PictureColours.Separate)]
@@ -641,6 +646,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Measured, true, StretchMode.Linked)]
     [InlineData(PictureColours.Separate, true, StretchMode.Unlinked)]
     [InlineData(PictureColours.Foraxx, false, StretchMode.Foraxx)]
+    [InlineData(PictureColours.OrangeAzure, true, StretchMode.OrangeAzure)]
     [InlineData(PictureColours.Auto, false, StretchMode.Auto)] // nothing was chosen, so the file decides
     public void TheViewersRenderTakesTheColoursAskedForOverTheFiles(PictureColours colours, bool hasBalance, StretchMode expected)
         => PictureColoursOption.ViewerStretch(colours, hasBalance, StretchMode.Auto).ShouldBe(expected);

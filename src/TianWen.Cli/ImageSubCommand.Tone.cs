@@ -1,4 +1,5 @@
 using System.CommandLine;
+using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Workbench;
 
 namespace TianWen.Cli;
@@ -35,23 +36,29 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
-    // -------- tianwen image foraxx -------------------------------------
+    // -------- tianwen image palette ------------------------------------
 
-    private Command BuildForaxxCommand()
+    private Command BuildPaletteCommand()
     {
         var inputArg = new Argument<string>("input") { Description = "A FITS image stretched with each colour by itself (image stretch). A linear one is taken too, and the step says it is linear." };
-        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_foraxx.fits." };
-        var cmd = new Command("foraxx", "Colour a picture taken through a hydrogen and oxygen filter by the Foraxx palette: oxygen blue, hydrogen red, gold where both are strong. A look, not a "
-            + "measurement. The formula is from thecoldestnights.com. Before it come image separate-lines on the linear picture, image stretch and image normalize-lines; image render --colours foraxx draws all four at once.")
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_<palette>.fits." };
+        var paletteOpt = new Option<LinePalette>("--palette")
+        {
+            Description = "The colours of the two lines: " + PictureColoursOption.Palettes + ".",
+            DefaultValueFactory = static _ => new PaletteSettings().Palette,
+        };
+        var cmd = new Command("palette", "Colour a picture taken through a hydrogen and oxygen filter by a palette of those two lines. A look, not a measurement. Before it come image separate-lines on "
+            + "the linear picture, image stretch and image normalize-lines; image render --colours <palette> draws all four at once.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt },
+            Options = { outputOpt, paletteOpt },
         };
-        var foraxx = new ForaxxOperation();
+        var palette = new PaletteOperation();
         cmd.SetAction(async (parseResult, ct) =>
         {
             var input = parseResult.Required(inputArg);
-            return await RunStepAsync("foraxx", foraxx, new NoSettings(), [input], StepOutput(input, "_foraxx", parseResult.GetValue(outputOpt), 1), ct);
+            var settings = new PaletteSettings { Palette = parseResult.GetValue(paletteOpt) };
+            return await RunStepAsync("palette", palette, settings, [input], StepOutput(input, $"_{settings.Palette.ToString().ToLowerInvariant()}", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;
     }

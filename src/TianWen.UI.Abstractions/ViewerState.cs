@@ -32,6 +32,7 @@ public sealed class ViewerState
         TonePopover.Closed += () => NeedsRedraw = true;
         WhiteBalancePopover.Closed += () => NeedsRedraw = true;
         BackgroundPopover.Closed += () => NeedsRedraw = true;
+        PalettePopover.Closed += () => NeedsRedraw = true;
         EnhancePopover.Closed += () => NeedsRedraw = true;
     }
 
@@ -163,6 +164,12 @@ public sealed class ViewerState
     /// <see cref="ToolbarAction.BackgroundNeutralize"/> button), a menu on the same terms as <see cref="TonePopover"/>.
     /// </summary>
     public PopoverState BackgroundPopover { get; } = new();
+
+    /// <summary>
+    /// The popover with the picture in every palette for two lines (<see cref="LinePalette"/>), opened from the menu of the toolbar's
+    /// <see cref="ToolbarAction.StretchLink"/> button and hung under it, on the same terms as <see cref="TonePopover"/>.
+    /// </summary>
+    public PopoverState PalettePopover { get; } = new();
 
     /// <summary>The background reduce's default sky level, a share of the display range: 0.11 is where the owner's first
     /// choice (0.55 of a sky the default target puts at 0.2) took it, which on the enhanced Sculptor master was 27, 30, 25 of

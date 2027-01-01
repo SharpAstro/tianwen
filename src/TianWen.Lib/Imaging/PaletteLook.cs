@@ -4,10 +4,10 @@ using System.Threading.Tasks;
 namespace TianWen.Lib.Imaging;
 
 /// <summary>
-/// How the Foraxx palette shows a linear picture taken through a filter for hydrogen and oxygen, in one go: its lines taken apart (<see cref="LineLeak"/>), each
-/// colour stretched by itself, the oxygen lifted to the brightness of the hydrogen (<see cref="Image.WithLinesEquallyBright"/>) and the palette laid on
-/// (<see cref="Image.Foraxx"/>). What the steps <c>image separate-lines</c>, <c>stretch</c>, <c>normalize-lines</c> and <c>foraxx</c> write, as numbers in the
-/// stretch of a picture that is only drawn.
+/// How a palette for two lines (<see cref="LinePalette"/>) shows a linear picture taken through a filter for hydrogen and oxygen, in one go: its lines taken apart
+/// (<see cref="LineLeak"/>), each colour stretched by itself, the oxygen lifted to the brightness of the hydrogen (<see cref="Image.WithLinesEquallyBright"/>) and the
+/// palette laid on (<see cref="Image.LayPalette"/>). What the steps <c>image separate-lines</c>, <c>stretch</c>, <c>normalize-lines</c> and <c>palette</c> write, as
+/// numbers in the stretch of a picture that is only drawn. It is the same for every palette, so a picture is read once and shown in any of them.
 /// </summary>
 /// <remarks>
 /// <para><b>It holds no pixels</b>: what the stretch has to know of the picture with its lines apart (<see cref="Stats"/>) and the levels of its blocks, half a
@@ -16,13 +16,13 @@ namespace TianWen.Lib.Imaging;
 /// <para>Where it is not known what the camera's colours see of each other's line (<see cref="Words"/> says what is missing), they stay as they are and the rest is
 /// done.</para>
 /// </remarks>
-internal sealed class ForaxxLook
+internal sealed class PaletteLook
 {
     private readonly PictureBlocks _blocks;
     private Drawn? _last;
 
-    private ForaxxLook(LinesTakenApart lines, ChannelStretchStats[] stats, PictureBlocks blocks, string words)
-        => (Lines, Stats, _blocks, Words) = (lines, stats, blocks, words);
+    private PaletteLook(LinesTakenApart lines, ChannelStretchStats[] stats, PictureBlocks blocks, string words, string? leftMixed = null)
+        => (Lines, Stats, _blocks, Words, LeftMixed) = (lines, stats, blocks, words, leftMixed);
 
     /// <summary>What takes the lines apart; none where that is not known.</summary>
     public LinesTakenApart Lines { get; }
@@ -33,18 +33,21 @@ internal sealed class ForaxxLook
     /// <summary>What was done to the lines, or why not, for a log and a person.</summary>
     public string Words { get; }
 
+    /// <summary>Why the lines were left as the camera mixed them, as the end of a sentence that begins with that; null where they were taken apart.</summary>
+    public string? LeftMixed { get; }
+
     /// <summary>
     /// Reads the look off a picture's pixels: some hundred milliseconds for nine megapixels, so off the thread that draws.
     /// </summary>
     /// <param name="picture">A linear picture of three colours, in the units and with the pedestal the stretch will find it in.</param>
     /// <param name="meta">What is known of it: its camera, its filter and the balance measured on its stars, which says how strongly its colours stand beside each other.</param>
     /// <param name="cancellationToken">Cancels the wait for the curves of cameras and filters.</param>
-    public static async ValueTask<ForaxxLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default)
+    public static async ValueTask<PaletteLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default)
     {
         var (leak, why) = await LineLeak.OfAsync(meta, picture.ChannelCount, cancellationToken);
         if (leak is not { } curves)
         {
-            return new ForaxxLook(default, StretchSolver.CollectPerChannelStats(picture, PictureBlocks.Colours), new PictureBlocks(picture), $"lines left as they are: {why}");
+            return new PaletteLook(default, StretchSolver.CollectPerChannelStats(picture, PictureBlocks.Colours), new PictureBlocks(picture), $"lines left as they are: {why}", why);
         }
 
         var taken = curves.NoMoreThanIn(picture);
@@ -68,19 +71,19 @@ internal sealed class ForaxxLook
             Array2DPool<float>.Return(plane);
         }
 
-        return new ForaxxLook(lines, stats, blocks, taken.Words);
+        return new PaletteLook(lines, stats, blocks, taken.Words);
     }
 
     /// <summary>
-    /// <paramref name="stretch"/>, every colour by itself and solved from <see cref="Stats"/>, with this look: the lines taken apart before it, and after it the
-    /// oxygen's curve and the palette.
+    /// <paramref name="stretch"/>, every colour by itself, solved from <see cref="Stats"/> and with the palette it was asked for, with this look: the lines taken
+    /// apart before it, and the oxygen's curve between it and the palette.
     /// </summary>
     public StretchUniforms On(StretchUniforms stretch)
     {
-        // A viewer asks in every frame, and the stretch is mostly the last one's.
-        if (_last is { } last && last.Stretch == stretch)
+        // A viewer asks in every frame, and the stretch is mostly the last one's. The look is the same for every palette, and while they are chosen from it is asked for two.
+        if (_last is { } last && last.Stretch with { Palette = stretch.Palette } == stretch)
         {
-            return last.Look;
+            return last.Look with { Palette = stretch.Palette };
         }
 
         var look = Worked(stretch);
@@ -94,7 +97,7 @@ internal sealed class ForaxxLook
         var curve = Image.MidtonesToMatch(drawn, Image.Hydrogen, Image.OneOxygen, strength: 1) is { } lift
             ? new OxygenCurve(((float)drawn.Sky(1), (float)drawn.Sky(2)), ((float)(Image.GentleStart * drawn.Noise(1)), (float)(Image.GentleStart * drawn.Noise(2))), (float)lift.Midtones)
             : default;
-        return stretch with { IsForaxx = true, Lines = Lines, Oxygen = curve };
+        return stretch with { Lines = Lines, Oxygen = curve };
     }
 
     private sealed record Drawn(StretchUniforms Stretch, StretchUniforms Look);

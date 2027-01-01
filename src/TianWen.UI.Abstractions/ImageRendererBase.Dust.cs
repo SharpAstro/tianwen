@@ -60,7 +60,7 @@ namespace TianWen.UI.Abstractions
         private void LookForDust((AstroImageDocument Picture, StretchUniforms Stretch, bool Starless)? lacking, ViewerState state)
         {
             // What the palette is about to learn of the picture changes how it is shown, so what was found before that would be looked for again.
-            if (lacking is not var (picture, stretch, starless) || _dustSearch is { IsCompleted: false } || _foraxxRead is { IsCompleted: false })
+            if (lacking is not var (picture, stretch, starless) || _dustSearch is { IsCompleted: false } || _paletteRead is { IsCompleted: false })
             {
                 return;
             }

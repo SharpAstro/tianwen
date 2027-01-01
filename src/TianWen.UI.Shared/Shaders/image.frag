@@ -30,7 +30,7 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     vec4  cdCol0;           // offset 160
     vec4  cdCol1;           // offset 176
     vec4  whiteBalance;        // offset 192  (xyz = WB multipliers, w = background reduce's sky level, 1 = off)
-    vec4  bgNeutralization;    // offset 208  (xyz = neutralization gains, w = the Foraxx palette, 1 = on)
+    vec4  bgNeutralization;    // offset 208  (xyz = neutralization gains, w = a palette for two lines is laid on, 1 = on)
     vec4  curveData[9];        // offset 224  (33 knots packed into 9 vec4s; last 3 floats unused)
     vec4  lumaWeights;         // offset 368  (xyz = R/G/B luma weights, w = the star split's method: 0 arcsinh, 1 SETI's Star Stretch). Rec.709 default.
     vec4  lumaStretch;         // offset 384  (x = lumaShadow, y = lumaMidtones, z = lumaRescale, w = star split's star saturation)
@@ -45,11 +45,11 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     // The masked finish, after the soft clip: applyFinish below, mirrored by Image.ApplyFinish on the CPU; the star
     // screen by ScreenedStars.Display and Image.ScreenStars.
     vec4  finishParams;
-    // The Foraxx look on a linear picture (StretchUniforms.Lines and Oxygen): its two lines taken apart before the stretch,
-    // and its oxygen lifted to the brightness of its hydrogen between the stretch and the palette.
+    // A palette's look on a linear picture (StretchUniforms.Lines, Oxygen and Palette): its two lines taken apart before the stretch,
+    // its oxygen lifted to the brightness of its hydrogen after it, and then the colours mixed of the two.
     vec4  linesOwn;            // offset 448  (xyz = what each colour is multiplied by, x = 0: nothing is taken apart; w = the oxygen curve's midtones, 0: none)
-    vec4  linesOther;          // offset 464  (xyz = what is added of the colour that holds the other line: green to red, red to green and blue; w = pad)
-    vec4  linesRest;           // offset 480  (xyz = what is added whatever the pixel holds; w = pad)
+    vec4  linesOther;          // offset 464  (xyz = what is added of the colour that holds the other line: green to red, red to green and blue; w = the hydrogen in the palette's green, below 0: by the pixel)
+    vec4  linesRest;           // offset 480  (xyz = what is added whatever the pixel holds; w = the hydrogen in the palette's blue)
     vec4  oxygenSky;           // offset 496  (xy = the stretched sky of green and blue, zw = how far above it each comes in slowly)
     vec4  dust;                // offset 512  (x = what the depth of a dark structure is multiplied by, 0: none is made darker; yzw = pad)
 } ubo;
@@ -192,14 +192,16 @@ vec3 oxygenLifted(vec3 c) {
     return vec3(c.r, lineLifted(c.g, ubo.oxygenSky.x, ubo.oxygenSky.z, m), lineLifted(c.b, ubo.oxygenSky.y, ubo.oxygenSky.w, m));
 }
 
-// The Foraxx palette on a stretched pixel of a colour camera behind a hydrogen and oxygen filter (Image.Foraxx, which says
-// where the formula is from): red stays hydrogen, blue is the oxygen, two parts green and one part blue, and green is mixed
-// of the two by how much of both is there. Not a power of zero to the zero anywhere: where both is 0 the exponent is 1.
-vec3 foraxx(vec3 c) {
+// A palette for two lines on a stretched pixel of a colour camera behind a hydrogen and oxygen filter (Image.LayPalette, which says
+// where Foraxx's formula is from): red stays hydrogen, and green and blue are the oxygen, two parts green and one part blue, with
+// as much of the hydrogen in each as the palette says. Foraxx's green goes by how much of both lines is there. Not a power of zero
+// to the zero anywhere: where both is 0 the exponent is 1.
+vec3 linesMixed(vec3 c) {
     float oxygen = (2.0 * c.g + c.b) / 3.0;
     float both = clamp(c.r * oxygen, 0.0, 1.0);
-    float hydrogensShare = pow(both, 1.0 - both);
-    return vec3(c.r, hydrogensShare * c.r + (1.0 - hydrogensShare) * oxygen, oxygen);
+    float inGreen = ubo.linesOther.w < 0.0 ? pow(both, 1.0 - both) : ubo.linesOther.w;
+    float inBlue = ubo.linesRest.w;
+    return vec3(c.r, inGreen * c.r + (1.0 - inGreen) * oxygen, inBlue * c.r + (1.0 - inBlue) * oxygen);
 }
 
 // What the four cells round a place count for it in a cubic B-spline, the place u of the way from the second to the third.
@@ -839,7 +841,7 @@ void main() {
     }
 
     // RGB path
-    // The Foraxx look takes the lines apart in the linear pixel, before anything else is done to it.
+    // A palette's look takes the lines apart in the linear pixel, before anything else is done to it.
     vec3 apart = linesApart(vec3(r, g, b));
     r = apart.r; g = apart.g; b = apart.b;
 
@@ -913,7 +915,7 @@ void main() {
 
     // The palette mixes what the stretch gave, before anything else is done to it.
     if (ubo.bgNeutralization.w > 0.5) {
-        vec3 mixed = foraxx(oxygenLifted(vec3(r, g, b)));
+        vec3 mixed = linesMixed(oxygenLifted(vec3(r, g, b)));
         r = mixed.r; g = mixed.g; b = mixed.b;
     }
 
