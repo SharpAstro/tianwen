@@ -724,7 +724,7 @@ and 16.3 MB as the Brotli files the publish makes). Two files are over its 25 Mi
 
 - `tyc2.bin.lz` (28.8 MiB) is only the fallback for the 166 tiles, which are the same bytes, so it can go.
 - `dotnet.native.wasm` (29.4 MiB) is one module and cannot be linked in two, but it need not be fetched as it is: the
-  publish already makes a `.gz` of it, 10.3 MB, and `loadBootResource` can hand the runtime
+  publish already makes a `.gz` of it, 10.5 MB, and `loadBootResource` can hand the runtime
   `new Response(answer.body.pipeThrough(new DecompressionStream("gzip")), ...)` with the type `application/wasm`, which it
   compiles as it arrives. Two halves joined in a `ReadableStream` work as well. Both were tried on a published build, with
   the integrity check, five warm loads each: the program began after 1.0 s and 1.1 s, and after 1.1 s with the file whole.
