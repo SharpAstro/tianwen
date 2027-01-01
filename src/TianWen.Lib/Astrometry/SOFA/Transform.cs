@@ -30,6 +30,7 @@ namespace TianWen.Lib.Astrometry.SOFA
         private double _SiteTempValue, _SitePressureValue;
         private double _RAApparentValue, _DECApparentValue, _AzimuthTopoValue, _ElevationTopoValue;
         private double _jdTTValue1, _jdTTValue2, _jdUTCValue1, _jdUTCValue2;
+        private HourlyAltitudes? _altitudes, _altitudesBefore;
         private bool _RefracValue;
         private bool _RequiresRecalculate;
         private SetBy LastSetBy { get; set; }
@@ -92,7 +93,24 @@ namespace TianWen.Lib.Astrometry.SOFA
                 temp = double.NaN;
             }
 
-            return SOFAHelpers.RiseSetEventTimes(eventType, _jdUTCValue1, _jdUTCValue2, _jdTTValue1, _jdTTValue2, SiteLatitude, SiteLongitude, SiteElevation, pressure, temp);
+            return SOFAHelpers.RiseSetEventTimes(eventType, AltitudesFor(eventType), SiteLatitude, SiteElevation, pressure, temp);
+        }
+
+        // The altitudes of the event's body on the day this is set to. Those of the last two days are kept: a night is the evening
+        // of one and the morning of the next, and its window and its twilights ask for them in turn.
+        private HourlyAltitudes AltitudesFor(EventType eventType)
+        {
+            var (body, _) = eventType.CelestialBodyAndRadius();
+            if (_altitudes?.AreFor(body, _jdUTCValue1, _jdUTCValue2, _jdTTValue1, _jdTTValue2, SiteLatitude, SiteLongitude) is not true)
+            {
+                var before = _altitudesBefore;
+                _altitudesBefore = _altitudes;
+                _altitudes = before?.AreFor(body, _jdUTCValue1, _jdUTCValue2, _jdTTValue1, _jdTTValue2, SiteLatitude, SiteLongitude) is true
+                    ? before
+                    : new HourlyAltitudes(body, _jdUTCValue1, _jdUTCValue2, _jdTTValue1, _jdTTValue2, SiteLatitude, SiteLongitude);
+            }
+
+            return _altitudes;
         }
         #endregion
 

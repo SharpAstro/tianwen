@@ -228,6 +228,29 @@ public class DataFileSourceTests
         bare.AllObjectIndices.Count.ShouldBeLessThan(reference.AllObjectIndices.Count);
     }
 
+    /// <summary>
+    /// Every build embeds the HIP and HD cross-references expanded. The browser's was the one left out, and unpacked them at every
+    /// load on the one thread it has; so the phase's name says which form was read, and the deploy's smoke test asks for it.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheLoadSaysWhenItHadToUnpackTheStarCrossReferences()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reference = await SharedCatalogDB.InitAsync(ct);
+        reference.LastInitPhaseTimings.Select(p => p.Phase).ShouldContain("tycho2-cross-ref-join");
+
+        var db = new CelestialObjectDB(new Without(DataFiles.Embedded, "hip_to_tyc.bin", "hd_to_tyc.bin"));
+        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+
+        db.LastInitPhaseTimings.Select(p => p.Phase).ShouldContain("tycho2-cross-ref-join:packed");
+        db.HipStarCount.ShouldBe(reference.HipStarCount);
+        foreach (var name in (string[])["HIP 11767", "HD 48915", "HIP 120404"])
+        {
+            db.TryLookupByIndex(Index(name), out var star).ShouldBe(reference.TryLookupByIndex(Index(name), out var expected), name);
+            (star.RA, star.Dec).ShouldBe((expected.RA, expected.Dec), name);
+        }
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task ACatalogueTheSnapshotWasNotBakedFromIsMergedLive()
     {

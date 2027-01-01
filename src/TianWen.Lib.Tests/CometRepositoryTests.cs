@@ -138,6 +138,31 @@ public class CometRepositoryTests(ITestOutputHelper output) : IAsyncDisposable
         repo2.All.Length.ShouldBe(2);
     }
 
+    /// <summary>
+    /// A browser tab's file system is memory and gone at the next load, so a cache written there is written for nobody. It was,
+    /// on every load: all four thousand comets, turned back into JSON on the one thread the page has.
+    /// </summary>
+    [Fact]
+    public async Task WhereTheAppDataIsNotKeptTheCometsLoadAndNoCacheIsWritten()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var external = CreateExternal(new FakeTimeProviderWrapper(new DateTimeOffset(2026, 8, 6, 0, 0, 0, TimeSpan.Zero)));
+        external.AppDataIsKept = false;
+        var horizons = new FakeHorizons(RefreshedComet());
+
+        var repo = await LoadedWithStaleCometAsync(external, horizons, seed: null, ct);
+        repo.All.Length.ShouldBe(1);
+
+        // Nor the apparitions' file, which a comet's upgrade writes.
+        var index = StaleComet().CatalogIndex.ShouldNotBeNull();
+        repo.RequestCurrentApparition(index);
+        await repo.ApparitionWorkSettledAsync().WaitAsync(ct);
+        repo.TryGet(index, out var upgraded).ShouldBeTrue();
+        upgraded.EpochJdTt.ShouldBe(RefreshedComet().EpochJdTt);
+
+        external.AppDataFolder.EnumerateFileSystemInfos().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task GivenCacheOlderThanTtlWhenLoadingThenItRefetches()
     {

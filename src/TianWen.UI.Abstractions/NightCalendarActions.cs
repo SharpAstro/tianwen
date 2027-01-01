@@ -263,7 +263,16 @@ public static class NightCalendarActions
 
         foreach (var month in months)
         {
-            SummariseMonth(state.Calendar, transform, month, generation);
+            // A night at a time: the browser's page has one thread, and a month in one piece held up everything else a visit
+            // waits for.
+            var built = new List<NightOfMonth>(GridDays);
+            foreach (var night in SummariseNights(state.Calendar, transform, month))
+            {
+                built.Add(night);
+                await Task.Yield();
+            }
+
+            AddNights(state.Calendar, generation, built);
         }
         state.NeedsRedraw = true;
     }
@@ -287,7 +296,7 @@ public static class NightCalendarActions
         }
 
         var generation = state.Calendar.Data.Generation;
-        SummariseMonth(state.Calendar, transform, month, generation);
+        AddNights(state.Calendar, generation, [.. SummariseNights(state.Calendar, transform, month)]);
         SummarisePins(state, transform, month, PinsKey(state), generation);
         state.NeedsRedraw = true;
     }
@@ -365,27 +374,31 @@ public static class NightCalendarActions
         calendar.TryAddPins(generation, key, built);
     }
 
-    /// <summary>Summarises every night of <paramref name="month"/>'s grid not already published.</summary>
-    internal static void SummariseMonth(NightCalendarState calendar, Transform transform, DateOnly month, long generation)
+    /// <summary>One night of a month's grid: what it is like, and the meteor showers on it.</summary>
+    private readonly record struct NightOfMonth(DateOnly Evening, NightSummary Summary, ImmutableArray<MeteorShowerNight> Showers);
+
+    /// <summary>The nights of <paramref name="month"/>'s grid not already published, each summarised when it is asked for.</summary>
+    private static IEnumerable<NightOfMonth> SummariseNights(NightCalendarState calendar, Transform transform, DateOnly month)
     {
         var data = calendar.Data;
-        var hours = data.Forecast?.Hours;
-        var built = new List<KeyValuePair<DateOnly, NightSummary>>(GridDays);
-        var showers = new List<KeyValuePair<DateOnly, ImmutableArray<MeteorShowerNight>>>(GridDays);
         foreach (var night in MonthGrid(month, FirstDayOfWeek))
         {
             if (!data.Nights.ContainsKey(night))
             {
-                var summary = NightSummary.Compute(transform, night, hours);
-                built.Add(new KeyValuePair<DateOnly, NightSummary>(night, summary));
-                showers.Add(new KeyValuePair<DateOnly, ImmutableArray<MeteorShowerNight>>(night,
-                    MeteorShowerNights.For(transform.SiteLatitude, transform.SiteLongitude, summary)));
+                var summary = NightSummary.Compute(transform, night, data.Forecast?.Hours);
+                yield return new NightOfMonth(night, summary,
+                    MeteorShowerNights.For(transform.SiteLatitude, transform.SiteLongitude, summary));
             }
         }
+    }
 
+    private static void AddNights(NightCalendarState calendar, long generation, List<NightOfMonth> built)
+    {
         if (built.Count > 0)
         {
-            calendar.TryAddNights(generation, built, showers);
+            calendar.TryAddNights(generation,
+                built.ConvertAll(static night => new KeyValuePair<DateOnly, NightSummary>(night.Evening, night.Summary)),
+                built.ConvertAll(static night => new KeyValuePair<DateOnly, ImmutableArray<MeteorShowerNight>>(night.Evening, night.Showers)));
         }
     }
 

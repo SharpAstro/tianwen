@@ -57,6 +57,9 @@ public class FakeExternal : IExternal
 
     public DirectoryInfo ImageOutputFolder { get; private set; }
 
+    /// <summary>False makes this the storage of a browser tab, which is gone at the next load.</summary>
+    public bool AppDataIsKept { get; set; } = true;
+
     public ILogger AppLogger { get; }
 
     /// <summary>

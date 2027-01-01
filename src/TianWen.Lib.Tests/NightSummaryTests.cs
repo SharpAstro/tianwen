@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Shouldly;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
+using TianWen.Lib.Astrometry.VSOP87;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Devices.Weather;
 using TianWen.Lib.Sequencing;
@@ -150,6 +152,59 @@ public class NightSummaryTests(ITestOutputHelper output)
         var verdict = NightVerdict.For(night);
         verdict.IsForecast.ShouldBeFalse("a forecast for a quarter of the night says nothing about the rest");
         verdict.Outlook.ShouldBe(NightOutlook.Dark);
+    }
+
+    /// <summary>
+    /// The Moon's place is worked out only where it can have crossed the horizon since it was last
+    /// (<see cref="NightSummary.MoonFastestDegreesPerHour"/>), and a night comes out as it does when it is asked at every sample.
+    /// From the equator to Spitsbergen, over a month with every phase: where the Sun never rises the dark window is a whole day.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, 36.0)]
+    [InlineData(47.5, 11.0)]
+    [InlineData(Latitude, Longitude)]
+    [InlineData(-54.8, -68.3)]
+    [InlineData(69.65, 18.96)]
+    [InlineData(78.22, 15.65)]
+    public void TheMoonIsNotAskedForWhereItCannotHaveCrossedTheHorizon(double latitude, double longitude)
+    {
+        var transform = new Transform(SystemTimeProvider.Instance)
+        {
+            SiteLatitude = latitude,
+            SiteLongitude = longitude,
+            SiteElevation = 120,
+            SiteTemperature = 5,
+            DateTimeOffset = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.FromHours(1)),
+        };
+        var fastest = NightSummary.MoonFastestDegreesPerHour(latitude);
+        var (samples, steepest) = (0, 0.0);
+
+        for (var i = 0; i < 30; i += 3)
+        {
+            var night = NightSummary.Compute(transform, new DateOnly(2026, 12, 10).AddDays(i));
+
+            var moonFree = TimeSpan.Zero;
+            (DateTimeOffset Time, double Altitude)? before = null;
+            for (var t = night.DarkStart; t < night.DarkEnd; t += NightSummary.Step)
+            {
+                var slice = night.DarkEnd - t < NightSummary.Step ? night.DarkEnd - t : NightSummary.Step;
+                var sample = t + (slice / 2);
+                VSOP87a.Reduce(CatalogIndex.Moon, sample, latitude, longitude, out _, out _, out _, out var altitude, out _).ShouldBeTrue();
+                moonFree += altitude < 0 ? slice : TimeSpan.Zero;
+                samples++;
+
+                if (before is { } last && sample - last.Time > TimeSpan.FromMinutes(1))
+                {
+                    steepest = Math.Max(steepest, Math.Abs(altitude - last.Altitude) / (sample - last.Time).TotalHours);
+                }
+                before = (sample, altitude);
+            }
+
+            night.MoonFreeDark.ShouldBe(moonFree, $"the night of {night.EveningDate} at {latitude}");
+        }
+
+        output.WriteLine($"{samples} samples; the Moon's altitude changed by up to {steepest:F2} degrees an hour, {fastest:F2} allowed");
+        steepest.ShouldBeLessThan(fastest, "or a Moon that crossed the horizon could be missed");
     }
 
     private static NightSummary Night(double darkHours, double illumination, double moonFreeHours,

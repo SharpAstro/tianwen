@@ -791,17 +791,16 @@ public static class PlannerActions
     /// </summary>
     public static string[] BuildAutoCompleteList(ICelestialObjectDB objectDb, ICometRepository? comets)
     {
-        var list = new List<string>(objectDb.CreateAutoCompleteList());
+        var more = new List<string>();
         foreach (var (display, _) in CometSearchKeys.EnumerateSuggestions(comets))
         {
-            list.Add(display);
+            more.Add(display);
         }
         foreach (var shower in MeteorShowerTable.All)
         {
-            list.Add(shower.Name);
+            more.Add(shower.Name);
         }
-        list.Sort(StringComparer.OrdinalIgnoreCase);
-        return [.. list];
+        return SortedNames.With(objectDb.CreateAutoCompleteList(), more);
     }
 
     /// <summary>

@@ -184,7 +184,7 @@ P0 to P2 as designed above, with these decisions and departures:
 - **Found on the first live run:** Open-Meteo's surface arrays were `List<double>`, and the far end of a 16-day
   request is null (`cloud_cover[403]`), so the first request lost all 408 hours to one null. Every hourly array
   is now nullable per element, and the band no longer draws a no-cloud-value hour as clear.
-- **Cost:** about 20 ms a night in a Debug test run, so a month is under a second, off the render thread, and
+- **Cost** (until 2027-01-01, see [web-showcase.md](web-showcase.md), "What a returning visitor waits for"): about 20 ms a night in a Debug test run, so a month is under a second, off the render thread, and
   only nights not already summarised are computed.
 
 ## P4 as shipped: the TUI and the web

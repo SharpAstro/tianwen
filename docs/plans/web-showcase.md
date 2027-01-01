@@ -97,8 +97,9 @@ never a local nupkg feed).
    from ~45 MB to ~16 MB brotli. The bright-star atlas uses the HR catalog (naked-eye sky); the DSO
    planner never needs tyc2. Note (see the atlas section): HR resolves the bright HIP stars by
    cross-identity, but the deeper HIP/Tycho field is only available WITH tyc2 - there is no small
-   HIP-only middle tier in the repo. Further `Lightweight` candidates (dead without tyc2): the
-   `hip_to_tyc`/`hd_to_tyc` cross-ref maps (~1.2 MB); `hd_hip_cross` must STAY (bright HIP<->HR identity).
+   HIP-only middle tier in the repo. The `hip_to_tyc`/`hd_to_tyc` cross-ref maps are embedded expanded, as in
+   every build, and not as `.lz` (2027-01-01, "What a returning visitor waits for"): since the atlas loads its
+   stars tile by tile they name what is clicked. `hd_hip_cross` must STAY (bright HIP<->HR identity).
    **What the browser never reads is trimmed by group instead (#2155)**: the web project sets
    `TianWen.Lib.EmbeddedData.Imaging` and `.FakeDevices` false (filter curves, sensor QE, the Pickles
    spectra, the fake camera's Jupiter), and the trimmer drops them from `TianWen.Lib`. Measured on an
@@ -115,7 +116,8 @@ never a local nupkg feed).
    new code fall back to the live merge instead of applying a wrong snapshot.
    **The web app serves the sky's catalogues as plain files (#2161)**: its project switches
    `TianWen.Lib.EmbeddedData.Sky` off, and the `StageSkyDataFiles` target puts that group's 21 files
-   into the published `wwwroot/data` with an `index.txt` naming them, reading the list from
+   into the published `wwwroot/data`, each under a name with its content's hash in it, with an `index.txt`
+   that gives the published name of each, reading the list from
    TianWen.Lib's `ILLink.Substitutions.xml`, the same list the trimmer acts on. `Program.cs` stands
    `HttpDataFiles` (`TianWen.Lib/IO`) behind the embedded files: it reads the index, fetches
    everything on it at once, keeps it, answers null without a request for a name not on the index,
@@ -127,8 +129,9 @@ never a local nupkg feed).
    publish, win-arm64: `TianWen.Lib.wasm` 7.07 MB to 4.77 MB brotli, 2.32 MB in `data/`, 22 requests
    (each file once), planner ready in 9 s in headless Chromium as before. The first visit downloads
    the same bytes; what is gained is that a deploy of new code leaves the catalogues in the
-   visitor's cache. Not done yet, and tracked on the same issue: Tycho-2 moving onto this seam so
-   `Lightweight` can go, and whether the browser needs the HD and HIP cross-references.
+   visitor's cache, for good since each is named by its content (`ContentNamedFilesHandler`). Not done yet,
+   and tracked on the same issue: Tycho-2 moving onto this seam so `Lightweight` can go. The browser does need
+   the HD and HIP cross-references, and they no longer cost a start anything (2027-01-01).
 
 ## Minimal DI graph for the browser
 
@@ -207,7 +210,8 @@ lands; **P2 -> P3** then adds the atlas. P2 gates P3 across the NuGet release bo
     an `if (firstRender && ready)` render guard NEVER fires - paint explicitly after init.
   - Geolocation permission prompts outlive any fixed timeout: check the Permissions API state;
     granted -> fetch before first compute, prompt -> compute with default site and recompute in
-    the background when the grant lands. A 📍 re-locate toolbar button reuses the same path.
+    the background when the grant lands. A 📍 re-locate toolbar button reuses the same path. Since
+    2027-01-01 the granted position is waited for only where no last site is known.
   - The single browser thread means `Task.Run` work QUEUES on the UI thread: the tyc2 "background"
     bulk decode wedged the page (motivating `Lightweight`), and status lines need an explicit
     yield (`StateHasChanged` + `Task.Delay`) to paint before a synchronous compute block.
@@ -255,7 +259,8 @@ lands; **P2 -> P3** then adds the atlas. P2 gates P3 across the NuGet release bo
     a per-comet retry cooldown in `CometRepository` - the actual bug, and platform-independent.
 - **Caching layers**: browser HTTP cache already covers the payload (fingerprinted assets); the
   site + planner-session persistence SHIPPED via localStorage (see the interaction round below);
-  the comets cache stays MEMFS pending the CI bake; a decoded-DB snapshot (generalize the
+  the comets are fetched from the CI bake and no file is written for them (`IExternal.AppDataIsKept`,
+  2027-01-01); a decoded-DB snapshot (generalize the
   hd-hip-cross snapshot pattern to the whole DB, IndexedDB-stored) stays deferred unless AOT'd
   init is still too slow.
 
@@ -643,6 +648,100 @@ No page can switch the compiler back on, so two things changed.
   browser judges its load "as expected" and shows no notice: a false alarm there would greet every visitor.
   `SlowBrowserNoticeCaptureProbe` captures the notice at three widths.
 
+## What a returning visitor waits for (2027-01-01)
+
+The owner timed repeated visits and asked why a few requests still miss the cache, and why the catalogue is slow when it
+should be in IndexedDB already.
+
+**What is kept where.** Only the star tiles are in IndexedDB (decompressed, [web-tycho2.md](web-tycho2.md)). The site, the
+pins and last visit's candidates are in localStorage. Everything else is in the browser's HTTP cache, and .NET's own file
+system in a page is memory, gone with the page. So the deep-sky catalogue is files in the HTTP cache, a millisecond or two
+each, and its time is decoding them and building the catalogue in memory, at every load.
+
+**A page has one thread, so the console's lines are mostly waiting.** "Fetched in 350 ms" was 3 ms of fetching and the rest
+waiting for the thread. What holds the thread shows only in a CPU profile, and a profile has names only from a build
+published with `-p:WasmNativeStrip=false`. That is where the largest item came from, which no line mentioned:
+
+| Work in one warm load of the atlas, ms (mean of two profiles, both builds side by side) | before | after |
+|---|---|---|
+| the night calendar's month | 2340 | 430 |
+| the list the search completes from | 850 | 530, in parts |
+| the catalogue, from its files to ready | 800 | 650 |
+| of that, the star cross-references | 250 | 1 |
+| the sky's first picture | 600 | 480 |
+| the comets | 320 | 130 |
+| the star tiles of the view, read and keyed | 270 | 170 |
+| everything the page's thread did | 7600 | 4800 |
+
+Without the profiler, both builds loaded side by side on the desktop, medians of four: the stars are in after 4.0 s
+instead of 7.4 s, and the longest standstill is 0.9 s (the catalogue and the first picture) instead of 2.4 s (the calendar).
+The first picture comes after 2.8 s instead of 3.0 s: about a second of it is .NET starting, and nothing in it is waiting.
+
+- **The night calendar summarised its whole month on the way in**: for each of 42 nights it asked every ten minutes
+  whether the Moon is up, and each answer summed the Earth's whole orbit series three times. The Moon's altitude cannot
+  change faster than the sky turns (`NightSummary.MoonFastestDegreesPerHour`), so a Moon 30 degrees up is not asked for
+  again for two hours; the Earth's place is worked out once an instant (`VSOP87a.GetBodyAndEarth`); sunrise and every
+  twilight read the Sun at the same hours of the same day (`HourlyAltitudes`, kept by `Transform`). Every answer is the
+  one it was (`NightSummaryTests`, `TransformTests`). Every host gains; in a page the month also yields between nights.
+- **The star cross-references were decompressed at every load**, in this build alone: the desktop's had them expanded
+  since 2026-08-31. Now every build embeds them expanded, a record is read when its star is asked for, and the phase is
+  called `tycho2-cross-ref-join:packed` if a build ever unpacks them again, which the deploy's smoke test looks for.
+- **The search list was made before the sky's first picture and sorted twice more** before the stars were in, without the
+  comets and with them. It is made once, after the stars, or when somebody types first; the comets and the showers are
+  merged into the catalogue's sorted list (`SortedNames`), not sorted together with it. And it is made in parts that give
+  the thread back (`PrepareAutoCompleteListAsync`), for in one piece it was the longest standstill left, just when the
+  stars had come and somebody drags the sky.
+- **The sky's first picture walked every object of the catalogue** to pick the 9,000 bright stars, and built the set of
+  all indices for it. It takes them by their numbers.
+- **The comets were written to a file that dies with the page** (`IExternal.AppDataIsKept`).
+- **The star tiles were read one by one**, now eight at a time.
+- **The page waited for the browser's position** (up to ten seconds) before it read the catalogue, with the last site in
+  hand. The position is asked for and not waited for; one that is another place is applied when it comes.
+
+**GitHub Pages and its ten minutes.** It sends `max-age=600` with every file and no header of ours. Past that the browser
+asks about each file again, and was sent about half of them anew: a deploy lies on two sets of servers that give an
+unchanged file two different ETags (their timestamps differ by seconds), and whichever one refreshes the CDN's copy decides.
+Measured on the site, eleven minutes after the first load: 55 of 116 files sent again, 10.6 MB, and the catalogue ready
+3.4 s later than with everything kept. So the page says itself what may be kept:
+
+- **A file named by its content is taken from the cache whatever its age** (`force-cache`): the boot files in
+  `index.html`'s `loadBootResource`, the sky's data files through `ContentNamedFilesHandler`. An answer that is not OK is
+  asked for again past the cache, or a 404 from the minute of a deploy would be kept for good. The smoke test checks it.
+- **What the boot asks for one after the other is asked for at once**: scripts, fonts and the data index by the links
+  after the import map in `index.html`, the drawing library's three scripts by the program as it starts (`WebGlScripts`),
+  because their address carries the library's version. Each was a round trip of its own behind the one before. A link
+  with another address than the import's fetches the file twice and gains nothing; the smoke test looks for that.
+
+What the two are worth, with the work saved above, against a local server that behaves as GitHub's (HTTP/2, 250 ms an
+answer, 50 Mbit/s, half the ETags changed): the sky's first picture comes after 3.1 s instead of 8.0 s and its stars after
+4.6 s instead of 12.4 s, with 3 to 4 MB sent instead of 23 to 25 MB. (The builds measured have the function names in them,
+which the site's has not, so the megabytes are larger there than on the site.)
+
+**Cloudflare changes nothing here as the domain is set up** (`cloud-ops`, `sharpastro.app/README.md`): the records are "DNS
+only", so a visitor reaches GitHub directly and Cloudflare caches nothing. Hosting the files there would bring headers of our
+own, ETags that are a hash of the file, and a better compression than gzip (the boot files are 20.7 MB as GitHub sends them
+and 16.3 MB as the Brotli files the publish makes). Two files are over its 25 MiB a file, and neither has to be:
+
+- `tyc2.bin.lz` (28.8 MiB) is only the fallback for the 166 tiles, which are the same bytes, so it can go.
+- `dotnet.native.wasm` (29.4 MiB) is one module and cannot be linked in two, but it need not be fetched as it is: the
+  publish already makes a `.gz` of it, 10.5 MB, and `loadBootResource` can hand the runtime
+  `new Response(answer.body.pipeThrough(new DecompressionStream("gzip")), ...)` with the type `application/wasm`, which it
+  compiles as it arrives. Two halves joined in a `ReadableStream` work as well. Both were tried on a published build, with
+  the integrity check, five warm loads each: the program began after 1.0 s and 1.1 s, and after 1.1 s with the file whole.
+
+Not done: the move is the owner's to decide. Serving `/tianwen/` alone from there needs the domain's records to go through
+the proxy (a Worker's route does), which `cloud-ops` avoids for the sake of GitHub's certificate. An address of its own
+needs neither, Cloudflare makes its certificate itself, but there a visitor's pins and star tiles start afresh.
+
+**To measure it again**: publish with `-p:RunAOTCompilation=true -p:WasmNativeStrip=false`, and load it in a Chromium over the
+DevTools protocol, once cold and then warm in the same profile. Ten minutes later is another case than at once: a server with
+a short `max-age` and changing ETags shows it, over HTTP/2, and with a certificate the browser trusts, since Chromium keeps
+nothing from one it does not. The browser's own list of long tasks says when the page stands still; the console's lines do not.
+
+**Still the longest after this**, for whoever goes on: the catalogue's other phases (the console names them: the NGC list,
+the HD to HIP snapshot, the check of the SIMBAD snapshot against its 15 inputs), and the first picture's letters, whose
+outlines are turned into distance fields at every visit (`SdfFontAtlas`, DIR.Lib).
+
 ## llms.txt, what an agent reads instead of the page (2026-12-16)
 
 The site is one canvas, so a coding agent or a chat assistant that fetches it gets an empty shell. `wwwroot/llms.txt`
@@ -691,10 +790,11 @@ Tracked by #906.
 
 ## Open items
 
-Tracked by #907.
+None left. What #907 tracked:
 
-- Confirm CORS on the JPL SBDB comet endpoint from a github.io origin (else comets degrade to
-  "no repository" - the planner/atlas both handle a null `ICometRepository`).
-- WASM payload budget after Tycho-2 gating (DSO catalogs + HR + simbad_merge + hd_hip_cross +
-  pickles_sed ~ single-digit MB compressed; verify the published `_framework` size).
-- Register this plan in `docs/plans/summary.md`.
+- **JPL sends no CORS headers**, so the deploy bakes its answers and the page fetches those ("Infra adapters").
+- **The payload, measured on the site on 2027-01-01.** A first visit that opens on the atlas downloads 35.7 MB in 166
+  requests: 20.7 MB of boot files (74 of them, 49.2 MB unpacked; `dotnet.native.wasm` is 10.3 MB of it and
+  `TianWen.Lib.wasm` 5.3 MB), 9.4 MB of star tiles for the view, 2.3 MB of catalogues, 2.3 MB for the Milky Way and 1 MB
+  of everything else. What a later visit downloads is under "What a returning visitor waits for".
+- The plan is in `docs/plans/summary.md`.
