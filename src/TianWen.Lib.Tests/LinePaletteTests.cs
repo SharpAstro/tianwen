@@ -61,6 +61,31 @@ public class LinePaletteTests
         }
     }
 
+    /// <summary>"Normalize" brings the brightest to white as the palette shows it: pure oxygen is less bright in one that mixes hydrogen into its blue.</summary>
+    [Theory]
+    [MemberData(nameof(Every))]
+    public void NormalizeGoesByThePalettesOwnBrightest(LinePalette palette)
+    {
+        // Every colour has its brightest in the same pixel, so the prediction is exact but for a histogram's bin.
+        var planes = Image.CreateChannelData(3, 24, 24);
+        for (var i = 0; i < 24 * 24; i++)
+        {
+            (planes[0][i / 24, i % 24], planes[1][i / 24, i % 24], planes[2][i / 24, i % 24]) = (0.02f + (0.0001f * (i % 5)), 0.02f, 0.02f);
+        }
+        (planes[0][12, 12], planes[1][12, 12], planes[2][12, 12]) = (0.1f, 0.5f, 0.5f);
+        var picture = new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = SensorType.Color });
+        var stretch = new StretchUniforms(StretchMode.Unlinked, 1f, default, default, (0.4f, 0.4f, 0.4f), (1f, 1f, 1f), (1f, 1f, 1f)) { Palette = palette };
+        var drawn = new ushort[24 * 24 * 4];
+
+        picture.RenderStretchedRgba16(stretch, drawn);
+        var scale = Image.PredictPostStretchMaxScale(stretch, [.. Enumerable.Range(0, 3).Select(c => picture.Statistics(c))]);
+
+        var at = ((12 * 24) + 12) * 4;
+        var brightest = Math.Max(drawn[at], Math.Max(drawn[at + 1], drawn[at + 2])) / 65535f;
+        brightest.ShouldBeLessThan(0.8f, "premise: there is room above it");
+        (brightest * scale).ShouldBe(1f, 2e-3f);
+    }
+
     /// <summary>The sky and the white stars hold as much of one line as of the other, and no palette colours them.</summary>
     [Theory]
     [MemberData(nameof(Every))]

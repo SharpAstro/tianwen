@@ -1863,8 +1863,9 @@ with the numbers the picture itself is drawn with.
 
 - A big picture's pixels come from its file once, for what every palette has to know of it (ADR-18) and for the small copy together, and stay nowhere.
   The popover keeps the small copy, under a megabyte, until it closes. The workbench reads its step's input one colour after the other through one plane.
-- A raw photo, a video and a live frame are put together on the graphics card, so there is nothing to draw small: their tiles show a strip of the
-  palette's colours, from hydrogen alone to oxygen alone.
+- A raw photo's small copy holds the means of the red, the green and the blue photosites of each block, so nothing is demosaiced for it. A video's and a
+  live preview's frames go to the graphics card as they come and are not kept: their tiles show a strip of the palette's colours, from hydrogen
+  alone to oxygen alone.
 - The step `image foraxx` is `image palette --palette foraxx` now, and `foraxx` in a project is `palette`. Neither was in a release.
 - **Left out:** the pickers' palettes with a third line, a sulphur that is made up of the other two, and technique J. On six open nights J's rule,
   where the stronger line wins, coloured the empty sky blue and red, so it needs its floor first.

@@ -48,12 +48,13 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         static float Glow(int x, int y, float atX, float atY) => MathF.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2f * 130f * 130f));
     }
 
-    private async Task<string> ProjectAsync(Image original, LinePalette palette)
+    // A project of one picture with a palette step for each of these, one after the other.
+    private async Task<string> ProjectAsync(Image original, params LinePalette[] palettes)
     {
         var folder = _folders.Create("palettes-").FullName;
         var file = WorkbenchFixtures.WriteMaster(folder, "stretched", original);
         await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", file,
-            WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = palette.ToString() }))), TestContext.Current.CancellationToken);
+            [.. palettes.Select(static palette => WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = palette.ToString() }))])), TestContext.Current.CancellationToken);
         return folder;
     }
 
@@ -118,6 +119,47 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         Tile(e2e, LinePalette.RedTeal).Width.ShouldBeGreaterThan(100f);
     }
 
+    /// <summary>The tiles show the input of the step that is selected. One that nobody has made yet has samples in them, and not the small pictures of the step before.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnotherStepsTilesAreOfItsOwnInput()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync(Nebula(), LinePalette.OrangeAzure, LinePalette.RedTeal);
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.Actions.SelectStep(0);
+        await e2e.PumpWhenAskedAsync(() => e2e.Actions.PalettePictureOf(LinePalette.Foraxx) is not null, "the small pictures", ct);
+
+        e2e.Actions.SelectStep(1);
+        e2e.Settle();
+        (e2e.Actions.HasPalettePictures, e2e.Actions.PalettePictureOf(LinePalette.Foraxx)).ShouldBe((false, null), "its input is the result of a step that has not run");
+        Tile(e2e, LinePalette.GoldBlue).Width.ShouldBeGreaterThan(100f);
+
+        e2e.Actions.SelectStep(0);
+        await e2e.PumpWhenAskedAsync(() => e2e.Actions.PalettePictureOf(LinePalette.Foraxx) is not null, "the small pictures again", ct);
+    }
+
+    /// <summary>A press on the palette that is chosen already changes nothing, so the project is not written again.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APressOnThePaletteThatIsOnWritesNothing()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = await ProjectAsync(Nebula(), LinePalette.OrangeAzure);
+        var project = Path.Combine(folder, "project.json");
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.SelectStepOf(PaletteOperation.Id);
+        await e2e.PumpUntilAsync(() => e2e.Actions.PalettePictureOf(LinePalette.Foraxx) is not null, "the small pictures", ct);
+        var written = File.GetLastWriteTimeUtc(project);
+
+        e2e.Click(Tile(e2e, LinePalette.OrangeAzure));
+        await e2e.PumpUntilAsync(static () => true, "what the press began", ct);
+        File.GetLastWriteTimeUtc(project).ShouldBe(written);
+
+        e2e.Click(Tile(e2e, LinePalette.RedTeal));
+        await e2e.PumpUntilAsync(() => File.GetLastWriteTimeUtc(project) != written, "premise: another one is written", ct);
+    }
+
     /// <summary>A file's picture made small piece by piece is the one that is made small in memory, and its values are on the same scale.</summary>
     [Theory]
     [InlineData(3, 1f, 320)]
@@ -126,14 +168,16 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
     public void AFilesPictureIsMadeSmallWithoutHoldingItAll(int colours, float scale, int longSide)
     {
         var file = Path.Combine(_folders.Create("small-").FullName, "picture.fits");
-        Nebula(scale, colours).WriteToFitsFile(file);
+        var picture = Nebula(scale, colours);
+        new Image([.. Enumerable.Range(0, colours).Select(picture.GetChannelArray)], BitDepth.Float32, scale, 0f, 0.05f * scale, picture.ImageMeta).WriteToFitsFile(file);
         Image.TryReadFitsFile(file, out var whole).ShouldBeTrue();
+        whole.ShouldNotBeNull().Pedestal.ShouldBe(0.05f * scale, 1e-3f * scale, "premise: it states one");
 
         Image.TryReadSmall(file, longSide, out var small).ShouldBeTrue();
 
         var expected = longSide == 320 ? whole.ShouldNotBeNull().Downsample(3) : whole.ShouldNotBeNull();
         small.ShouldNotBeNull().Shape.ShouldBe(expected.Shape);
-        (small.MaxValue, small.MinValue, small.UnitScaleDivisor).ShouldBe((expected.MaxValue, expected.MinValue, expected.UnitScaleDivisor));
+        (small.MaxValue, small.MinValue, small.Pedestal, small.UnitScaleDivisor).ShouldBe((expected.MaxValue, expected.MinValue, expected.Pedestal, expected.UnitScaleDivisor));
         for (var c = 0; c < colours; c++)
         {
             small.GetChannelSpan(c).SequenceEqual(expected.GetChannelSpan(c)).ShouldBeTrue($"colour {c}");

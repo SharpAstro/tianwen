@@ -296,5 +296,6 @@ public sealed class ToneAndMixOperationTests : IDisposable
         new ReduceBackgroundOperation().Refusal(new ReduceBackgroundSettings { Sky = 0.5 }).ShouldNotBeNull();
         new MixOperation().Refusal(new MixSettings { Amount = 0f }).ShouldNotBeNull();
         new MixOperation().Refusal(new MixSettings { Form = (MixForm)9 }).ShouldNotBeNull();
+        new PaletteOperation().Refusal(new PaletteSettings { Palette = (LinePalette)9 }).ShouldNotBeNull();
     }
 }

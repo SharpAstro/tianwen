@@ -362,8 +362,10 @@ public class PaletteLookTests(ITestOutputHelper output)
     }
 
     /// <summary>A picture for a bright screen keeps the light that an ordinary one shows as white, and how much of it is told by the palette's colours with the lines apart.</summary>
-    [Fact]
-    public async Task ThePictureForBrightScreensIsThePalettes()
+    [Theory]
+    [InlineData(LinePalette.Foraxx)]
+    [InlineData(LinePalette.GoldBlue)]
+    public async Task ThePictureForBrightScreensIsThePalettes(LinePalette chosen)
     {
         var ct = TestContext.Current.CancellationToken;
         // Stars up to three times as bright as white, under a stretch that leaves a value where it is but for its midtones.
@@ -371,11 +373,11 @@ public class PaletteLookTests(ITestOutputHelper output)
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
         var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var plain = new StretchUniforms(StretchMode.Unlinked, 1f, default, default, (0.2f, 0.2f, 0.2f), (1f, 1f, 1f), (1f, 1f, 1f));
-        var palette = plain with { Palette = LinePalette.Foraxx, Lines = look.Lines };
+        var palette = plain with { Palette = chosen, Lines = look.Lines };
         var (ordinary, shown, written) = (Drawn(picture, palette), new float[Size * Size * 3], new float[Size * Size * 3]);
 
         picture.RenderHdrLinearRgb(palette, ordinary, shown, headroom: 4f);
-        picture.WithLinesApart(leak.ShouldNotBeNull().NoMoreThanIn(picture)).WithPalette(LinePalette.Foraxx).RenderHdrLinearRgb(plain, ordinary, written, headroom: 4f);
+        picture.WithLinesApart(leak.ShouldNotBeNull().NoMoreThanIn(picture)).WithPalette(chosen).RenderHdrLinearRgb(plain, ordinary, written, headroom: 4f);
 
         shown.Max().ShouldBeGreaterThan(1.5f, "premise: some of it is brighter than white");
         shown.Zip(written, static (a, b) => Math.Abs(a - b)).Max().ShouldBeLessThan(1e-3f);

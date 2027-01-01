@@ -25,35 +25,67 @@ public sealed class ViewerPaletteTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    internal static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true)
+    internal static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true, bool isRaw = false)
     {
-        var meta = PaletteLookTests.Osc(isBalanced: false);
+        var meta = PaletteLookTests.Osc(isBalanced: isRaw);
         var picture = await PaletteLookTests.LinearAsync(meta);
         var path = Path.Combine(folder, "nebula.fits");
+        if (isRaw)
+        {
+            var mosaic = new float[PaletteLookTests.Size, PaletteLookTests.Size];
+            for (var i = 0; i < mosaic.Length; i++)
+            {
+                var (y, x) = (i / PaletteLookTests.Size, i % PaletteLookTests.Size);
+                mosaic[y, x] = picture[(y & 1) + (x & 1), y, x];
+            }
+            new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, meta with { SensorType = SensorType.RGGB }).WithObservedRange().WriteToFitsFile(path);
+            return path;
+        }
+
         new Image([picture.GetChannelArray(0), picture.GetChannelArray(1), picture.GetChannelArray(2)], BitDepth.Float32, picture.MaxValue, picture.MinValue, 0f,
             meta with { Colours = colours, ColourCalibration = isMeasured ? meta.ColourCalibration : null }).WriteToFitsFile(path);
         return path;
     }
 
-    private static void ShouldBeTheWholeLook(StretchUniforms stretch, string what)
+    private static void ShouldBeTheWholeLook(StretchUniforms stretch, string what, LinePalette palette = LinePalette.Foraxx)
     {
-        stretch.Palette.ShouldBe(LinePalette.Foraxx, what);
+        stretch.Palette.ShouldBe(palette, what);
         stretch.Lines.IsNone.ShouldBeFalse($"{what}: its lines are apart");
         stretch.Oxygen.IsNone.ShouldBeFalse($"{what}: its oxygen is lifted");
     }
 
     /// <summary>A master that says it is to be shown in the palette is, from the first frame that shows it: not first with its lines mixed, and then another picture.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task APictureThatOpensInThePaletteHasTheWholeLookFromItsFirstFrame()
+    [Theory(Timeout = 120_000)]
+    [InlineData(PictureColours.Foraxx, LinePalette.Foraxx)]
+    [InlineData(PictureColours.GoldBlue, LinePalette.GoldBlue)]
+    public async Task APictureThatOpensInThePaletteHasTheWholeLookFromItsFirstFrame(PictureColours asked, LinePalette palette)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
-        var path = await WriteAsync(e2e.Folder, PictureColours.Foraxx);
+        var path = await WriteAsync(e2e.Folder, asked);
 
         e2e.Host.HandleDropFile(path);
-        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.Stretches.Picture.Palette is LinePalette.Foraxx, "the picture in the palette", ct);
+        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.Stretches.Picture.Palette == palette, "the picture in the palette", ct);
 
-        ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "the first frame");
+        ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "the first frame", palette);
+    }
+
+    /// <summary>A picture of one colour that is opened after one in a palette is shown in none.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APictureOfOneColourAfterOneInAPaletteIsInNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder), ct);
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.GoldBlue);
+        var mono = Path.Combine(e2e.Folder, "mono.fits");
+        new Image([(await PaletteLookTests.LinearAsync(PaletteLookTests.Osc(isBalanced: true))).GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f,
+            PaletteLookTests.Osc(isBalanced: true) with { SensorType = SensorType.Monochrome }).WithObservedRange().WriteToFitsFile(mono);
+
+        await e2e.OpenAsync(mono, ct);
+
+        e2e.State.StretchMode.ShouldBe(StretchMode.Unlinked);
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBeNull();
     }
 
     /// <summary>Chosen for a picture that is on show, the palette comes at once, and what it has to know of the picture as soon as that is read, with no move of the mouse.</summary>

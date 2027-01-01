@@ -14,8 +14,8 @@ namespace TianWen.UI.Abstractions;
 /// the other.
 /// </summary>
 /// <remarks>
-/// The small pictures are drawn beside the frames (<see cref="PalettePreviews"/>) and let go of when the popover closes. A source whose colours are only put together
-/// on the graphics card (a raw photo, a video, the live preview) has none; a sample of each palette's colours stands in their place.
+/// The small pictures are drawn beside the frames (<see cref="PalettePreviews"/>) and let go of when the popover closes. A video and the live preview, whose frames go
+/// to the graphics card as they come, have none; a sample of each palette's colours stands in their place.
 /// </remarks>
 partial class ImageRendererBase<TSurface>
 {
@@ -49,7 +49,7 @@ partial class ImageRendererBase<TSurface>
         }
 
         // What a palette has to know of the picture may be on its way already (ReadPaletteLooks).
-        if (document is null || !PalettePreviews.CanShow(document) || _palettesDrawn is { IsCompleted: false } || _paletteRead is { IsCompleted: false })
+        if (document is not { HoldsColours: true } || _palettesDrawn is { IsCompleted: false } || _paletteRead is { IsCompleted: false })
         {
             return;
         }
@@ -79,7 +79,7 @@ partial class ImageRendererBase<TSurface>
     {
         var small = BaseFontSize * 0.85f;
         var document = _document;
-        var hasPictures = document is not null && PalettePreviews.CanShow(document);
+        var hasPictures = document is { HoldsColours: true };
 
         // A picture that is very wide or very tall is drawn fitted into a tile that is not.
         var onShow = VisibleImageRegion(state);

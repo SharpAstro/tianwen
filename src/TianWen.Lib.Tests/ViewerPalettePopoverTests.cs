@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
+using SharpAstro.Ser;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.UI.Abstractions;
@@ -22,11 +23,11 @@ public class ViewerPalettePopoverTests
 {
     private static LinePalette?[] Offered => [null, .. LinePalette.All];
 
-    private static async Task<ViewerE2E> OpenedAsync(float dpiScale = 1f, PictureColours colours = PictureColours.Auto)
+    private static async Task<ViewerE2E> OpenedAsync(float dpiScale = 1f, PictureColours colours = PictureColours.Auto, bool isRaw = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var e2e = ViewerE2E.Start(dpiScale);
-        await e2e.OpenAsync(await ViewerPaletteTests.WriteAsync(e2e.Folder, colours), ct);
+        await e2e.OpenAsync(await ViewerPaletteTests.WriteAsync(e2e.Folder, colours, isRaw: isRaw), ct);
         await e2e.PumpUntilAsync(() => e2e.Controller.Document?.Findings.Stars is not null, "the opened picture's star detection", ct);
         e2e.Settle();
         return e2e;
@@ -70,6 +71,7 @@ public class ViewerPalettePopoverTests
         var tiles = Offered.Select(palette => Tile(e2e, palette)).ToArray();
         tiles.ShouldAllBe(tile => tile.Y >= button.Y + button.Height && tile.Y + tile.Height <= e2e.Renderer.Surface.Height && tile.X >= 0f && tile.X + tile.Width <= e2e.Renderer.Surface.Width, "under the button, whole");
         tiles.Select(static tile => (MathF.Round(tile.Width), MathF.Round(tile.Height))).Distinct().Count().ShouldBe(1, "all of one size");
+        tiles[0].Width.ShouldBeLessThan(180f * dpiScale, "the popover is as wide as three small pictures, not as the window");
 
         e2e.Key(InputKey.Escape);
         e2e.State.PalettePopover.IsOpen.ShouldBeFalse();
@@ -78,15 +80,18 @@ public class ViewerPalettePopoverTests
 
     /// <summary>
     /// Each small picture is the picture made small and drawn with the numbers that it is drawn with itself once its palette is chosen: with its lines taken apart and its
-    /// oxygen lifted, as they are then.
+    /// oxygen lifted, as they are then. So is a raw photo's, whose colours lie in different pixels.
     /// </summary>
-    [Fact(Timeout = 120_000)]
-    public async Task EachTileShowsThePictureAsItIsInThatPalette()
+    [Theory(Timeout = 120_000)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EachTileShowsThePictureAsItIsInThatPalette(bool isRaw)
     {
-        await using var e2e = await OpenedAsync();
+        await using var e2e = await OpenedAsync(isRaw: isRaw);
         var previews = await WithThePicturesAsync(e2e);
         var document = e2e.Controller.Document.ShouldNotBeNull();
-        var half = document.UnstretchedImage.Downsample(2);
+        document.UnstretchedImage.ChannelCount.ShouldBe(isRaw ? 1 : 3, "premise");
+        var half = isRaw ? document.UnstretchedImage.DownsampleMosaic(2) : document.UnstretchedImage.Downsample(2);
 
         var others = new List<byte[]>();
         foreach (var palette in Offered)
@@ -94,6 +99,7 @@ public class ViewerPalettePopoverTests
             ViewerActions.ChooseStretchLink(e2e.State, palette?.Mode ?? StretchMode.Auto);
             e2e.Frame();
             var stretch = e2e.Viewer.Stretches.Picture;
+            (stretch.Palette, stretch.Lines.IsNone).ShouldBe((palette, palette is null), "premise: the whole look");
             var expected = new byte[half.Width * half.Height * 4];
             half.RenderStretchedRgba(stretch, expected, curvesMidpoint: stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground));
 
@@ -254,16 +260,23 @@ public class ViewerPalettePopoverTests
         e2e.State.StretchMode.ShouldBe(StretchMode.GoldBlue);
     }
 
-    /// <summary>A raw photo's colours are put together on the graphics card, so there is nothing to draw a small picture from. Its tiles show a sample of each palette's colours, and they work.</summary>
+    /// <summary>A video's frames go to the graphics card as they come, so there is nothing to draw a small picture from. Its tiles show a sample of each palette's colours, and they work.</summary>
     [Fact(Timeout = 120_000)]
-    public async Task ARawPhotoHasASampleOfEachPaletteInstead()
+    public async Task AVideoHasASampleOfEachPaletteInstead()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
-        var raw = Path.Combine(e2e.Folder, "raw.fits");
-        OneColour(new ImageMeta { Instrument = "ZWO ASI533MC Pro", SensorType = SensorType.RGGB, TargetRA = double.NaN, TargetDec = double.NaN }).WriteToFitsFile(raw);
-        await e2e.OpenAsync(raw, ct);
-        OpenTheMenu(e2e).ShouldContain("Two-line palettes...", "premise: a raw photo is a colour picture too");
+        var video = Path.Combine(e2e.Folder, "nebula.ser");
+        using (var writer = new SerWriter(video, 64, 64, SerColorId.BayerRGGB, 8))
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                writer.AppendFrame([.. Enumerable.Range(0, 64 * 64).Select(at => (byte)(20 + ((at + i) % 7)))], new DateTimeOffset(2026, 8, 1, 12, 0, i, TimeSpan.Zero));
+            }
+        }
+        e2e.Host.HandleDropFile(video);
+        await e2e.PumpUntilAsync(() => e2e.State.SequencePath == video, "the video to open", ct);
+        OpenTheMenu(e2e).ShouldContain("Two-line palettes...", "premise: its frames are in colour");
         e2e.Key(InputKey.Escape);
 
         e2e.State.PalettePopover.Open();

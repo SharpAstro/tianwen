@@ -58,16 +58,16 @@ internal sealed class PalettePreviews
     public ThumbnailRaster? For(LinePalette? palette)
         => palette is not { } one ? Plain : LinePalette.All.IndexOf(one) is var at && at < InPalettes.Length ? InPalettes[at] : null as ThumbnailRaster?;
 
-    /// <summary>Whether a document's pixels hold three colours each. A raw mosaic's lie in different pixels and are put together on the graphics card.</summary>
-    public static bool CanShow(AstroImageDocument document) => document.UnstretchedImage.ChannelCount >= 3;
-
     private static PixelRect? PartOnShow(AstroImageDocument document, ViewerState state)
         => ViewerState.ResolveDisplayCrop(state.DisplayCrop, document.UnstretchedImage.Width, document.UnstretchedImage.Height);
 
     private static Image MadeSmall(Image picture, PixelRect? part)
     {
         var factor = Math.Max(1, (Math.Max(part?.Width ?? picture.Width, part?.Height ?? picture.Height) + LongSide - 1) / LongSide);
-        var small = picture.Downsample(factor);
+
+        // Two rows and two columns of a raw mosaic hold its three colours.
+        factor = picture.IsCfaMosaic ? factor + (factor & 1) : factor;
+        var small = picture.IsCfaMosaic ? picture.DownsampleMosaic(factor) : picture.Downsample(factor);
         return part is { } on ? small.Crop(new PixelRect(on.X / factor, on.Y / factor, Math.Max(1, on.Width / factor), Math.Max(1, on.Height / factor))) : small;
     }
 

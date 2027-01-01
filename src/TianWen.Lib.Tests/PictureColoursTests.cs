@@ -295,9 +295,10 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     /// hydrogen, and the palette. Where the balance is not one measured from stars, nothing says how much of one line the other's colour sees, and the lines stay as they are.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ThePictureHoldsWhatTheStepsMakeOneAfterTheOther(bool isAGuess)
+    [InlineData(PictureColours.Foraxx, false)]
+    [InlineData(PictureColours.Foraxx, true)]
+    [InlineData(PictureColours.GoldBlue, false)]
+    public async Task ThePictureHoldsWhatTheStepsMakeOneAfterTheOther(PictureColours asked, bool isAGuess)
     {
         var ct = TestContext.Current.CancellationToken;
         await FilterCurveDatabase.LoadAsync(ct);
@@ -310,8 +311,8 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         }
 
         var stretched = Drawn(apart, await UniformsAsync(PictureColours.Separate, apart));
-        var steps = stretched.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts).WithPalette(LinePalette.Foraxx);
-        var atOnce = Drawn(image, await UniformsAsync(PictureColours.Foraxx, image));
+        var steps = stretched.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts).WithPalette(asked.Palette.ShouldNotBeNull());
+        var atOnce = Drawn(image, await UniformsAsync(asked, image));
 
         var middle = (Size / 2) - 8;
         foreach (var (c, tolerance) in ((int, float)[])[(0, 0.005f), (1, 0.01f), (2, 0.01f)])
@@ -350,12 +351,14 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>The picture Explorer shows of a master is drawn in the colours the master asks for, like every other.</summary>
-    [Fact]
-    public async Task AThumbnailIsDrawnInTheColoursItsMasterStates()
+    [Theory]
+    [InlineData(PictureColours.Foraxx, 0.03f, 0.05f, 0.01f)]
+    [InlineData(PictureColours.GoldBlue, 0.05f, 0.02f, 0.02f)]
+    public async Task AThumbnailIsDrawnInTheColoursItsMasterStates(PictureColours colours, float red, float green, float blue)
     {
         var ct = TestContext.Current.CancellationToken;
         await FilterCurveDatabase.LoadAsync(ct);
-        var master = Nebula(Osc(LineSelective) with { ColourCalibration = Stated, Colours = PictureColours.Foraxx }, red: 0.03f, green: 0.05f, blue: 0.01f);
+        var master = Nebula(Osc(LineSelective) with { ColourCalibration = Stated, Colours = colours }, red: red, green: green, blue: blue);
 
         var rendered = Shown(master, (await RenderAsync(Renderer(), master)).Uniforms);
         var separate = Shown(master, (await RenderAsync(Renderer(PictureColours.Separate), master)).Uniforms);
@@ -365,7 +368,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         palette.R.ShouldBe(rendered.R, 0.02f);
         palette.G.ShouldBe(rendered.G, 0.02f);
         palette.B.ShouldBe(rendered.B, 0.02f);
-        (palette.B - separate.B).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour, its blue is mostly the camera's green");
+        (palette.B - separate.B).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour, its blue is mostly the camera's green, or is lifted with the oxygen");
     }
 
     /// <summary>A balance the master states, or holds in its pixels, is in the thumbnail as it is in the render.</summary>
