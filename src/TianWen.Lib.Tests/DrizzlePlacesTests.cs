@@ -68,7 +68,7 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
                 }
                 var all = x > 0 && y > 0 && x < Width - 1 && y < Height - 1
                     && !float.IsNaN(before[y - 1, x] + before[y, x - 1] + before[y, x + 1] + before[y + 1, x]);
-                var isRight = MathF.Abs(master[y, x] - Light(x, y)) < 2e-6f;
+                var isRight = IsRight(x, y);
                 (isRight || (!all && master[y, x] == before[y, x])).ShouldBeTrue($"({x}, {y}) is {master[y, x]}, not {Light(x, y)}, and was {before[y, x]}");
                 (whole, parted, left) = (whole + (all ? 1 : 0), parted + (!all && isRight ? 1 : 0), left + (isRight ? 0 : 1));
             }
@@ -77,8 +77,62 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
         holes.ShouldBeGreaterThan(20);
         left.ShouldBeGreaterThan(0, "at an edge some light would have to go outwards");
         parted.ShouldBeGreaterThan(3 * left);
+        // The light of an edge's cells comes from within as often as from without, so most of them are put back, in the first row and in the last, which has none beneath it to wait for.
+        (string Name, (int X, int Y)[] Cells)[] edges =
+        [
+            ("first row", [.. Enumerable.Range(0, Width).Select(static x => (x, 0))]),
+            ("last row", [.. Enumerable.Range(0, Width).Select(static x => (x, Height - 1))]),
+            ("first column", [.. Enumerable.Range(0, Height).Select(static y => (0, y))]),
+            ("last column", [.. Enumerable.Range(0, Height).Select(static y => (Width - 1, y))]),
+        ];
+        foreach (var (name, cells) in edges)
+        {
+            cells.Count(at => IsRight(at.X, at.Y)).ShouldBeGreaterThan(cells.Length / 2, name);
+        }
+
+        bool IsRight(int x, int y) => MathF.Abs(master[y, x] - Light(x, y)) < 2e-6f;
 
         static float Light(float x, float y) => 0.31f + (0.004f * x) - (0.003f * y);
+    }
+
+    /// <summary>At a corner of the canvas only two cells beside it say how steep the light is. One whose light comes from without is put back towards them. One whose light comes from between them stays as it was: to go away from all
+    /// that is known would add 0.63 to its variance.</summary>
+    [Theory]
+    [InlineData(-0.2f, true)]
+    [InlineData(0.2f, false)]
+    public void AtACornerLightIsPutBackInwardsOnly(float across, bool isPutBack)
+    {
+        var places = new DrizzlePlaces(1, 2, 2);
+        places.Across[0][0, 0] = across;
+        var was = 0.3f + (0.01f * across);
+        float[,] master = { { was, 0.31f }, { 0.28f, 0.29f } };
+
+        places.PutBack([master], [new float[,] { { 1f, 1f }, { 1f, 1f } }]);
+
+        output.WriteLine($"{was} became {master[0, 0]}");
+        if (isPutBack)
+        {
+            master[0, 0].ShouldBe(0.3f, 1e-6f);
+        }
+        else
+        {
+            master[0, 0].ShouldBe(was);
+        }
+        new[] { master[0, 1], master[1, 0], master[1, 1] }.ShouldBe([0.31f, 0.28f, 0.29f], "their light comes from their middles");
+    }
+
+    /// <summary>No plane goes through two cells, for they lie in one line. By the rounding of these two it seems to, and to be known well.</summary>
+    [Fact]
+    public void TwoCellsInOneLineStayAsTheyWere()
+    {
+        var places = new DrizzlePlaces(1, 2, 1);
+        (places.Across[0][0, 0], places.Down[0][0, 0]) = (0.17873122f, -0.3878583f);
+        (places.Across[0][1, 0], places.Down[0][1, 0]) = (-0.2821314f, -0.3878583f);
+        float[,] master = { { 0.31f }, { 0.33f } };
+
+        places.PutBack([master], [new float[,] { { 1f }, { 1f } }]);
+
+        new[] { master[0, 0], master[1, 0] }.ShouldBe([0.31f, 0.33f]);
     }
 
     /// <summary>What is noise stays noise: for light that comes from a quarter of a cell beside, its variance changes by about a fiftieth, and its level not at all.</summary>
@@ -161,7 +215,7 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
         static float Far(float x, float y) => Vector2.Distance(new Vector2(x, y), new Vector2((Canvas / 2f) + 0.3f, (Canvas / 2f) - 0.2f));
     }
 
-    /// <summary>A canvas that comes in strips is the whole one, to the bit, also where one ends and the next begins. Of so few frames that nothing is left out; the other kind is
+    /// <summary>A canvas that comes in strips is the whole one, to the bit, also where one ends and the next begins, and in its last row, which the frames reach beyond. Of so few frames that nothing is left out; the other kind is
     /// <see cref="DrizzleOutlierRejectionTests.TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary"/>.</summary>
     [Fact]
     public async Task InStripsItIsTheSame()
@@ -177,9 +231,10 @@ public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
             frame.RawCfa.WriteToFitsFile(path);
             sources.Add(new RawLightSource(path, frame.TransformToCanvas));
         }
-        var job = DrizzleOutlierRejectionTests.BuildJob(frames, new IntegrationOptions(ApplyNormalization: false), Width + (2 * Margin), Height + (2 * Margin));
+        var job = DrizzleOutlierRejectionTests.BuildJob(frames, new IntegrationOptions(ApplyNormalization: false), Width + (2 * Margin), Height);
 
         var whole = (await new DrizzleStrategy(minFrameCount: 1).RunAsync(job, ct)).Master;
+        float.IsFinite(whole.GetChannelArray(1)[Height - 1, Width / 2]).ShouldBeTrue("premise: there is light in the last row");
         var inStrips = (await new TilePipelinedDrizzleStrategy(minFrameCount: 1).RunAsync(job with { RawBayerFrameAt = null, RawLightSources = sources, Calibrator = new Calibrator() }, ct)).Master;
 
         for (var c = 0; c < 3; c++)

@@ -1824,7 +1824,7 @@ per rule and points here.
   the light there at first and 15 % on the seventh light, and was brighter than the bay all the same, so nobody saw it: the stack had a small star there with a ring of coloured dots, and no star is in the sky. So a light says one of
   three things of a place. It shows something: darker than a tenth of its surroundings. It shows nothing: a rest of a tenth would be seen, each quad taken together with the one across the place, so that a slope counts for nothing. Or it
   cannot tell, because its sky is too uneven there or its noise too high, and then it has no data there as well, where of each integration a quarter of the lights and more show the sky that any of them has there, with photosites that
-  nothing lies on, and reach every cell of a drizzle (`SensorPlace.IsGivenUpInDoubt`). On a crop of that night's 31 raw lights, added up without that place, the nebula goes on where the star was. A star
+  nothing lies on, and reach every cell of a drizzle (`SensorPlace.IsGivenUpInDoubt`). On a crop of that night's 31 raw lights the first 16 show that droplet and the others cannot tell, and in the stack the nebula goes on where the star was. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark
   current, which roughly doubles with every 6 degrees and grows with the exposure. No header has to say how much of that a light has, and no bias is needed: what a photosite has over those of its own colour

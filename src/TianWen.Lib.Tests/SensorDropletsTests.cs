@@ -378,13 +378,14 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
     public void APlaceIsGivenUpInDoubtWhereEveryIntegrationHasManyOthers(bool inOneHalf, bool isGivenUp)
     {
         // Lights 0, 2, 4 and so on are one half.
-        bool Elsewhere(int i) => inOneHalf ? i == 0 || i % 4 == 1 : i % 4 >= 2;
+        bool Elsewhere(int i) => inOneHalf ? i == 2 || i % 4 == 1 : i % 4 >= 2;
         (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 16).Select(i => Matrix3x2.CreateTranslation((0.3f * i) + (Elsewhere(i) ? 31f : 0f), (0.4f * i) - (Elsewhere(i) ? 44f : 0f)))
             .Select(static (toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], [Dew[1]])), toReference))];
 
-        var place = SensorDroplets.OnTheSensor(lights, Size, Size, integrations: [[.. Enumerable.Range(0, 8).Select(static i => 2 * i)], [.. Enumerable.Range(0, 8).Select(static i => (2 * i) + 1)]]);
+        var place = SensorDroplets.OnTheSensor(lights, Size, Size, integrations: [[.. Enumerable.Range(0, 8).Select(static i => 2 * i)], [.. Enumerable.Range(0, 8).Select(static i => (2 * i) + 1)]]).ShouldHaveSingleItem();
 
-        place.ShouldHaveSingleItem().IsGivenUpInDoubt.ShouldBe(isGivenUp);
+        place.IsReachedByADrizzle.ShouldBeTrue("premise: one light that shows the sky is enough where the place is seen");
+        place.IsGivenUpInDoubt.ShouldBe(isGivenUp);
     }
 
     /// <summary>

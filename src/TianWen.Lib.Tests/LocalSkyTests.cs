@@ -225,16 +225,25 @@ public class LocalSkyTests(ITestOutputHelper output)
         read.Select(static blocks => blocks[4]).ShouldBe([float.NaN, float.NaN, float.NaN, 100f]);
     }
 
+    /// <summary>What lies over the blocks that enclose it by less than those spread is no top: they are as high themselves in places.</summary>
+    [Fact]
+    public void WhatHardlyStandsOverTheSteepBlocksRoundItIsRead()
+    {
+        float[] blocks = [1f, 2f, 1f, 2f, 8f, 2f, 1f, 2f, 1f];
+        new LocalSky.SteepBlocks().LeaveOut([blocks], [[1f, 9f, 1f, 9f, 1f, 9f, 1f, 9f, 1f]], colours: [0], new BlockGrid(96, 96, 3, 3));
+        blocks.ShouldBe([1f, float.NaN, 1f, float.NaN, 8f, float.NaN, 1f, float.NaN, 1f]);
+    }
+
     /// <summary>A block that stands high beside one that an earlier frame read as sky, and took off, is no top, whatever this frame has on its other side.</summary>
     [Fact]
     public void WhatHangsTogetherWithSkyThatAnEarlierFrameReadIsRead()
     {
         const float none = float.NaN;
         var steep = new LocalSky.SteepBlocks();
-        var grid = new BlockGrid(4 * LocalSky.BlockPx, LocalSky.BlockPx, 4, 1);
+        var grid = new BlockGrid(9 * LocalSky.BlockPx, LocalSky.BlockPx, 9, 1);
 
-        Read([1f, 2f, none, none], [1f, 1f, none, none]).ShouldBe([1f, 2f, none, none]);
-        Read([1f, 2f, 100f, 3f], [1f, 1f, 1f, 9f]).ShouldBe([1f, 2f, 100f, none]);
+        Read([2f, none, none, none, none, none, none, none, none], [1f, none, none, none, none, none, none, none, none]).ShouldBe([2f, none, none, none, none, none, none, none, none]);
+        Read([2f, 100f, 3f, 3f, 3f, 1f, 1f, 1f, 1f], [1f, 1f, 9f, 9f, 9f, 1f, 1f, 1f, 1f]).ShouldBe([2f, 100f, none, none, none, 1f, 1f, 1f, 1f]);
 
         float[] Read(float[] blocks, float[] spread)
         {

@@ -61,9 +61,10 @@ internal sealed class CellMiddles
     /// <summary>The most that putting a cell's light back may add to its variance, as a share of it. With all four cells beside it nothing is added; at an edge, 0.18 for light that has to go half a cell outwards.</summary>
     internal const float MostAdded = 0.2f;
 
-    /// <summary>The least that the five cells' places have to reach over both axes (the determinant of their scatter), or they lie nearly in one line and there is no plane through them: 4 for all five, a third for the
-    /// three of a corner.</summary>
-    private const float LeastSpread = 0.2f;
+    /// <summary>The least that the cells' places have to reach over both axes (the determinant of their scatter: 4 for all five, a third for the three of a corner). Two cells lie in one line and say nothing across it, but by the
+    /// rounding they can seem to, and one came out 0.0016 off. Of twelve million drawn cells that lacked some beside them none was off by its rounding from a thousandth on. What a plane that is known badly does to the noise is
+    /// <see cref="MostAdded"/>'s to say.</summary>
+    private const float LeastSpread = 0.01f;
 
     private readonly int _width;
     private readonly float[] _done;
