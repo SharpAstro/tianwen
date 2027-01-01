@@ -556,6 +556,39 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         result.KeptCount.ShouldBe(result.Reasons.Count(static reason => reason == FrameRejectReason.Kept));
     }
 
+    /// <summary>
+    /// A least spread is that of the panel's own numbers, however unlike the panel beside it is: of two steady panels whose stars differ in length or in number, each has the lines it would have by
+    /// itself, and one light of the first that is a little off is judged by them.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 0.35f, 1000, 30, 0.50f, 1000, 1.05f, 1000, FrameRejectReason.Kept)]
+    [InlineData(30, 0.35f, 1000, 30, 0.50f, 1000, 1.11f, 1000, FrameRejectReason.EllipticityTooHigh)]
+    [InlineData(30, 0.30f, 1000, 30, 0.60f, 1000, 1.02f, 1000, FrameRejectReason.Kept)]
+    [InlineData(20, 0.60f, 1000, 40, 0.35f, 1000, 1.3f, 1000, FrameRejectReason.EllipticityTooHigh)]
+    [InlineData(30, 0.4f, 43, 30, 0.4f, 4100, 1f, 42, FrameRejectReason.Kept)]
+    [InlineData(30, 0.4f, 100, 30, 0.4f, 3000, 1f, 97, FrameRejectReason.Kept)]
+    [InlineData(30, 0.4f, 600, 30, 0.4f, 3200, 1f, 584, FrameRejectReason.Kept)]
+    [InlineData(20, 0.4f, 3000, 40, 0.4f, 100, 1f, 2750, FrameRejectReason.StarCountTooLow)]
+    public void ALeastSpreadOfAMosaicIsThatOfThePanel(int lights, float ecc, int stars, int others, float otherEcc, int otherStars, float longer, int offStars, FrameRejectReason expected)
+    {
+        FrameMetrics[] first = [.. Enumerable.Repeat(new FrameMetrics(2.5f, 2.2f, ecc, stars), lights)];
+        first[0] = first[0] with { MedianEllipticity = FrameQualityFilter.EllipticityOfLonger(ecc, longer - 1f), StarCount = offStars };
+        FrameMetrics[] second = [.. Enumerable.Repeat(new FrameMetrics(2.5f, 2.2f, otherEcc, otherStars), others)];
+        int[] panels = [.. Enumerable.Range(0, lights + others).Select(i => i < lights ? 0 : 1)];
+
+        var result = FrameQualityFilter.Filter([.. first, .. second], sigma: 3f, panels: panels);
+
+        result.Reasons[0].ShouldBe(expected);
+        result.Reasons[1..].ShouldAllBe(static reason => reason == FrameRejectReason.Kept);
+        var limits = result.LimitsOfPanels.ShouldNotBeNull();
+        foreach (var (panel, alone) in new[] { (0, first), (1, second) })
+        {
+            var byItself = FrameQualityFilter.Filter(alone, sigma: 3f).Limits;
+            limits[panel].EllipticityAbove.ShouldBe(byItself.EllipticityAbove, 1e-4f);
+            limits[panel].StarsBelow.ShouldBe(byItself.StarsBelow, 0.01f);
+        }
+    }
+
     /// <summary>One panel is a session, and is judged as one.</summary>
     [Fact]
     public void OnePanelIsJudgedAsASession()

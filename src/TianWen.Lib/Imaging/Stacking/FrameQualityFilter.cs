@@ -330,10 +330,14 @@ internal static class FrameQualityFilter
         // is left-tail (reject when metric falls below). No spread counts
         // as less than its least, in shares of how LONG the stars are
         // for the ellipticity, which near round stars is no measure of it.
-        FrameGateLimits LinesAt(float hfd, float ecc, float stars, float guide) => new(
+        // Of a panel of a mosaic the values are held against the middle of
+        // all, and its numbers are so many times as large as held. The least
+        // of the ellipticity and of the count do not grow in proportion, so
+        // each is worked out in the panel's numbers and held like a value.
+        FrameGateLimits LinesAt(float hfd, float ecc, float stars, float guide, float eccLargerBy = 1f, float starsLargerBy = 1f) => new(
             hfdMedian + sigma * MathF.Max(hfd, LeastSpread * hfdMedian),
-            MathF.Max(eccMedian + sigma * ecc, EllipticityOfLonger(eccMedian, sigma * LeastSpread)),
-            starMedian - sigma * MathF.Max(stars, LeastSpreadOfACount * MathF.Sqrt(starMedian)),
+            MathF.Max(eccMedian + sigma * ecc, EllipticityOfLonger(eccMedian * eccLargerBy, sigma * LeastSpread) / eccLargerBy),
+            starMedian - sigma * MathF.Max(stars, LeastSpreadOfACount * MathF.Sqrt(starMedian / starsLargerBy)),
             guidingMedian + sigma * MathF.Max(guide, LeastSpread * guidingMedian),
             guidingIsPeak);
 
@@ -353,11 +357,14 @@ internal static class FrameQualityFilter
                 {
                     continue;
                 }
+                var (eccLargerBy, starsLargerBy) = (LargerBy(eccOf, panel), LargerBy(starsOf, panel));
                 var lines = linesOf[panel] = LinesAt(
                     SpreadOfPanel(panel, hfds, hfdSpread, panels, frames, scratch),
                     SpreadOfPanel(panel, eccs, eccSpread, panels, frames, scratch),
                     SpreadOfPanel(panel, starCounts, starSpread, panels, frames, scratch),
-                    SpreadOfPanel(panel, guidingValues, guidingSpread, panels, frames, scratch));
+                    SpreadOfPanel(panel, guidingValues, guidingSpread, panels, frames, scratch),
+                    eccLargerBy,
+                    starsLargerBy);
                 limitsOf[panel] = lines with
                 {
                     HfdAbove = lines.HfdAbove * hfdOf.GetValueOrDefault(panel, float.NaN),
@@ -432,6 +439,9 @@ internal static class FrameQualityFilter
         }
         return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, limits) { LimitsOfPanels = limitsOf };
     }
+
+    // How many times as large a panel's numbers are as they are held; 1 where that says nothing, as of stars that are all round.
+    private static float LargerBy(Dictionary<int, float> ofPanel, int panel) => ofPanel.GetValueOrDefault(panel) is > 0f and < float.PositiveInfinity and var largerBy ? largerBy : 1f;
 
     /// <summary>How far a value is off the middle one towards a line: 1 on it, more past it, less than nothing on the other side of the middle.</summary>
     private static float HowFarOff(float value, float middle, float line) => line != middle ? (value - middle) / (line - middle) : 0f;
