@@ -122,11 +122,9 @@ internal sealed class PictureBlocks
             var (middles, lows, spreads) = (new float[_middles[c].Length], new float[_lows[c].Length], new float[_spreads[c].Length]);
             for (var i = 0; i < middles.Length; i++)
             {
-                // A block without a level has none afterwards: the curve would make a number of it.
+                // A block without a level is not a number, and the curve leaves it so.
                 var (middle, spread) = (_middles[c][i], _spreads[c][i]);
-                (middles[i], lows[i], spreads[i]) = float.IsFinite(middle)
-                    ? (At(middle, c), At(_lows[c][i], c), (At(middle + spread, c) - At(middle - spread, c)) / 2)
-                    : (float.NaN, float.NaN, float.NaN);
+                (middles[i], lows[i], spreads[i]) = (At(middle, c), At(_lows[c][i], c), (At(middle + spread, c) - At(middle - spread, c)) / 2);
             }
 
             drawn.Take(c, middles, lows, spreads);

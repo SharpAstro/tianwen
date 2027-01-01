@@ -32,7 +32,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
     };
 
     // A nebula of hydrogen, one of oxygen half over it and 200 stars, as the camera sees them: a part of each line in the colour that holds the other one.
-    internal static async Task<Image> LinearAsync(ImageMeta meta, double oxygen = 0.003, float unit = 1f, int border = 0, int stars = 200, double leaks = 1)
+    internal static async Task<Image> LinearAsync(ImageMeta meta, double oxygen = 0.003, float unit = 1f, int border = 0, int stars = 200, double leaks = 1, double oxygensWidth = 110, double redSky = Sky)
     {
         var (found, why) = await LineLeak.OfAsync(Osc(isBalanced: true), 3, TestContext.Current.CancellationToken);
         var leak = found.ShouldNotBeNull(why);
@@ -56,31 +56,38 @@ public class ForaxxLookTests(ITestOutputHelper output)
         {
             for (var x = border; x < Size; x++)
             {
-                var (h, o, s) = (0.01 * Glow(x, y, 270, 280, 110), oxygen * Glow(x, y, 380, 350, 110), starlight[y, x]);
-                planes[0][y, x] = Seen(h + (leaks * leak.OxygenInRed * o) + s, r);
-                planes[1][y, x] = Seen(o + (leaks * leak.InGreen * h) + s, g);
-                planes[2][y, x] = Seen(o + (leaks * leak.InBlue * h) + s, b);
+                var (h, o, s) = (0.01 * Glow(x, y, 270, 280, 110), oxygen * Glow(x, y, 380, 350, oxygensWidth), starlight[y, x]);
+                planes[0][y, x] = Seen(h + (leaks * leak.OxygenInRed * o) + s, r, redSky);
+                planes[1][y, x] = Seen(o + (leaks * leak.InGreen * h) + s, g, Sky);
+                planes[2][y, x] = Seen(o + (leaks * leak.InBlue * h) + s, b, Sky);
             }
         }
 
         return new Image(planes, BitDepth.Float32, unit, 0f, 0f, meta).WithObservedRange();
 
-        float Seen(double light, double gain) => (float)(unit * (Sky + ((light + Noise()) / gain)));
+        float Seen(double light, double gain, double sky) => (float)(unit * (sky + ((light + Noise()) / gain)));
 
         double Noise() => Grain * Math.Sqrt(-2 * Math.Log(1 - rng.NextDouble())) * Math.Cos(2 * Math.PI * rng.NextDouble());
     }
 
-    /// <summary>The picture <c>tianwen view</c> puts into a terminal is the one every other way to look at it shows, its stretch and its palette included.</summary>
+    /// <summary>
+    /// A file that is opened is shown as the steps write it, and the picture <c>tianwen view</c> puts into a terminal is the one every other way to look at it shows, its
+    /// stretch and its palette included.
+    /// </summary>
     [Fact]
     public async Task ATerminalShowsTheSamePicture()
     {
         var ct = TestContext.Current.CancellationToken;
         using var folders = new TempFolders();
         var path = Path.Combine(folders.Create("foraxx-view-").FullName, "nebula.fits");
-        (await LinearAsync(Osc(isBalanced: false))).WriteToFitsFile(path);
+        var picture = await LinearAsync(Osc(isBalanced: false));
+        picture.WriteToFitsFile(path);
+        var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
+        var written = StepByStep(picture, leak.ShouldNotBeNull(), balance: (0.7f, 1f, 0.9f), out _);
         var document = (await AstroImageDocument.OpenAsync(path, cancellationToken: ct)).ShouldNotBeNull();
         await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
-        var (state, terminal, expected) = (new ViewerState { StretchMode = StretchMode.Foraxx, BackgroundReduceEnabled = false }, new ConsoleImageRenderer(Size, Size), new byte[Size * Size * 4]);
+        var state = new ViewerState { StretchMode = StretchMode.Foraxx, StretchParameters = new StretchParameters(0.15, -3), BackgroundReduceEnabled = false };
+        var (terminal, expected) = (new ConsoleImageRenderer(Size, Size), new byte[Size * Size * 4]);
 
         terminal.RenderImage(document, state);
         var stretch = document.ComputeStretchUniforms(state.StretchMode, state.StretchParameters);
@@ -88,6 +95,9 @@ public class ForaxxLookTests(ITestOutputHelper output)
 
         (stretch.Lines.IsNone, stretch.Oxygen.IsNone).ShouldBe((false, false), "premise: the whole look");
         terminal.Surface.Pixels.Zip(expected, static (a, b) => Math.Abs(a - b)).Max().ShouldBeLessThan(2);
+        var (largest, mean) = Apart(Drawn(document.UnstretchedImage, stretch), written);
+        output.WriteLine($"off the steps by {largest:F2} levels of 255 at most, {mean:F3} on average");
+        largest.ShouldBeLessThan(0.5, "of a level");
     }
 
     private static double Glow(int x, int y, double atX, double atY, double wide) => Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2 * wide * wide));
@@ -222,13 +232,18 @@ public class ForaxxLookTests(ITestOutputHelper output)
         }
     }
 
-    /// <summary>A master is exactly zero where no frame reached, and that is black, whatever is taken off or added to the colours elsewhere.</summary>
-    [Fact]
-    public async Task WhereNoFrameReachedItStaysBlack()
+    /// <summary>
+    /// A master is exactly zero where no frame reached, and that is black, whatever is taken off or added to the colours elsewhere: under a sky that is bright in red, green
+    /// gets more than the whole of its own. Nor does a border that is wider than the part of a picture nobody reads, a tenth, count as its sky.
+    /// </summary>
+    [Theory]
+    [InlineData(40, Sky)]
+    [InlineData(200, Sky)]
+    [InlineData(40, 0.3)]
+    public async Task WhereNoFrameReachedItStaysBlack(int border, double redSky)
     {
-        const int border = 40;
         var ct = TestContext.Current.CancellationToken;
-        var picture = await LinearAsync(Osc(isBalanced: true), border: border);
+        var picture = await LinearAsync(Osc(isBalanced: true), border: border, redSky: redSky);
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
         var written = StepByStep(picture, leak.ShouldNotBeNull(), balance: null, out _);
 
@@ -251,16 +266,19 @@ public class ForaxxLookTests(ITestOutputHelper output)
     /// "Normalize" brings the brightest of a picture to white, in whatever units the picture is, and through the palette too. A picture in a camera's units was left as it
     /// was: its brightest was read as a part of 65535 and then divided by the picture's range once more.
     /// </summary>
+    /// <remarks>In the last two the oxygen is a small bright nebula, which is the brightest of the picture once it is lifted, and only then.</remarks>
     [Theory]
-    [InlineData(StretchMode.Unlinked, 1f)]
-    [InlineData(StretchMode.Unlinked, 60000f)]
-    [InlineData(StretchMode.Foraxx, 1f)]
-    [InlineData(StretchMode.Foraxx, 60000f)]
-    public async Task NormalizeBringsTheBrightestToWhite(StretchMode mode, float unit)
+    [InlineData(StretchMode.Unlinked, 1f, false)]
+    [InlineData(StretchMode.Unlinked, 60000f, false)]
+    [InlineData(StretchMode.Foraxx, 1f, false)]
+    [InlineData(StretchMode.Foraxx, 60000f, false)]
+    [InlineData(StretchMode.Foraxx, 1f, true)]
+    [InlineData(StretchMode.Foraxx, 60000f, true)]
+    public async Task NormalizeBringsTheBrightestToWhite(StretchMode mode, float unit, bool isSmallAndBright)
     {
         var ct = TestContext.Current.CancellationToken;
         // No stars: their cores are white already.
-        var picture = await LinearAsync(Osc(isBalanced: true), unit: unit, stars: 0);
+        var picture = await LinearAsync(Osc(isBalanced: true), oxygen: isSmallAndBright ? 0.008 : 0.003, unit: unit, stars: 0, oxygensWidth: isSmallAndBright ? 50 : 110);
         var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
         var stretch = mode is StretchMode.Foraxx
             ? look.On(Stretch(picture, look.Stats, mode, balance: null))
@@ -271,8 +289,11 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var after = Brightest(stretch with { NormalizeScale = scale });
 
         output.WriteLine($"brought up {scale:F3} times, the brightest from {before:F3} to {after:F3}");
-        before.ShouldBeLessThan(0.8, "premise: there is room above the brightest");
+        before.ShouldBeLessThan(0.9, "premise: there is room above the brightest");
+        (Brightest(stretch with { IsForaxx = false }) < 0.95 * before).ShouldBe(isSmallAndBright, "premise: whether the palette makes something brighter than it was");
         after.ShouldBeInRange(0.9, 1);
+        // The brightest of each colour are taken for one pixel, which they need not be, so it is not exact.
+        (before * scale).ShouldBeInRange(0.9, 1.05, "much brighter than white would cut off what stands above it");
 
         double Brightest(StretchUniforms by) => Drawn(picture, by).Where(static (_, at) => at % 4 != 3).Max() / 65535.0;
     }

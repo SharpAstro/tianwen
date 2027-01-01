@@ -118,19 +118,31 @@ public sealed class ViewerForaxxTests : IDisposable
         ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "with the balance");
     }
 
-    /// <summary>Both halves of a comparison are in the palette, each read off its own pixels, and the one from before holds none of them afterwards.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task BothHalvesOfAComparisonHaveTheWholeLook()
+    /// <summary>
+    /// Both halves of a comparison are in the palette, each read off its own pixels, and the one from before holds none of them afterwards: in a picture that opened in the
+    /// palette, and where it is chosen while the two stand side by side.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BothHalvesOfAComparisonHaveTheWholeLook(bool fromTheStart)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
         e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new Halved());
-        await OpenAsync(e2e, await WriteAsync(e2e.Folder, PictureColours.Foraxx), ct);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder, fromTheStart ? PictureColours.Foraxx : PictureColours.Auto), ct);
         var original = e2e.Controller.Document.ShouldNotBeNull();
 
         e2e.Key(InputKey.E);
         await e2e.PumpWhenAskedAsync(() => e2e.State is { IsEnhanced: true, IsEnhancing: false, NeedsTextureUpdate: false }, "the enhance", ct);
         e2e.Key(InputKey.A);
+        if (!fromTheStart)
+        {
+            await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null, "the comparison", ct);
+            original.LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue("premise: nobody has read it of the picture from before");
+            ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Foraxx);
+        }
+
         await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null && e2e.Viewer.Stretches is { Before.Lines.IsNone: false, Picture.Lines.IsNone: false }, "both halves", ct);
 
         ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "the enhanced half");
