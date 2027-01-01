@@ -168,6 +168,70 @@ public sealed class SensorDropletsTests(ITestOutputHelper output)
         SensorDroplets.OnTheSensor([.. lights.Select(static p => (p, Matrix3x2.Identity))], Size, Size).Length.ShouldBe(Dew.Length);
     }
 
+    /// <summary>
+    /// A stack of the M42 took seventeen lights by itself, and one of them looked elsewhere: thirteen black rings stayed for want of a second. One is enough, and for a drizzle too, but where its photosites land on
+    /// the very middle of cells: then it has red for one cell in four.
+    /// </summary>
+    [Theory]
+    [InlineData(30.5f, -43.5f, true)]
+    [InlineData(31.02f, -44.01f, true)]
+    [InlineData(31f, -44f, false)]
+    public void OneLightThatShowsTheSkyIsEnough(float dx, float dy, bool isReachedByADrizzle)
+    {
+        var places = SensorDroplets.OnTheSensor(NightThatMovedOnce(dx, dy, Dew), Size, Size);
+
+        output.WriteLine(string.Join("; ", places));
+        places.Length.ShouldBe(Dew.Length);
+        places.ShouldAllBe(place => place.IsReachedByADrizzle == isReachedByADrizzle);
+        SensorDroplets.ForADrizzle(places).Length.ShouldBe(isReachedByADrizzle ? Dew.Length : 0);
+    }
+
+    /// <summary>
+    /// The last light looks 31 photosites to the right of the others. At the left edge it does not show what they hide, and a droplet stays; where it shows a part of that, the rest would be a hole. At the right edge it
+    /// shows all of it. That nobody shows what the droplet hides on the last light itself, out where that one alone reaches, keeps no ring in the stack.
+    /// </summary>
+    [Theory]
+    [InlineData(22, false)]
+    [InlineData(36, false)]
+    [InlineData(52, true)]
+    [InlineData(Size - 22, true)]
+    public void ADropletNearAnEdgeGoesWhereTheLastLightShowsWhatMostOfThemHide(int x, bool goes)
+    {
+        var lights = NightThatMovedOnce(31f, -44f, [new(x, 200, 7)]);
+
+        lights.ShouldAllBe(static light => light.Dark.Patches.Length == 1);
+        SensorDroplets.OnTheSensor(lights, Size, Size).Length.ShouldBe(goes ? 1 : 0);
+    }
+
+    /// <summary>A droplet beside the sensor's edge, gone after a while. The sky drifts by two pixels, and the lights without it no longer show the outermost photosites of what it hid: no reason to keep it.</summary>
+    [Theory]
+    [InlineData(10, 200)]
+    [InlineData(300, Size - 11)]
+    public void ADropletBesideTheEdgeGoesAsAnyOther(int x, int y)
+    {
+        (DarkPatches Dark, Matrix3x2 ToReference)[] lights = [.. Enumerable.Range(0, 9).Select(i => Matrix3x2.CreateTranslation(0.25f * i, -0.25f * i))
+            .Select((toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], i < 5 ? [new(x, y, 7)] : [])), toReference))];
+
+        lights.Take(5).ShouldAllBe(static light => light.Dark.Patches.Length == 1);
+        SensorDroplets.OnTheSensor(lights, Size, Size).Length.ShouldBe(1);
+    }
+
+    /// <summary>The sky under one droplet lies under another on the only light that looks elsewhere. Without the two it would be a hole, so the first stays; what the second hides is shown.</summary>
+    [Fact]
+    public void ADropletStaysWhereAnotherLiesOnTheSkyUnderIt()
+    {
+        Spot[] two = [new(240.1, 260.4, 7), new(240.1 - 31 + 8, 260.4 + 44, 7)];
+
+        var place = SensorDroplets.OnTheSensor(NightThatMovedOnce(31f, -44f, two), Size, Size).ShouldHaveSingleItem();
+
+        Far(place.X, place.Y, two[1].X, two[1].Y).ShouldBeLessThan(2);
+    }
+
+    /// <summary>Eight lights that look at one sky, to two pixels, and a ninth that looks elsewhere. All of them show the droplets.</summary>
+    private static (DarkPatches Dark, Matrix3x2 ToReference)[] NightThatMovedOnce(float dx, float dy, Spot[] droplets)
+        => [.. Enumerable.Range(0, 9).Select(i => i < 8 ? Matrix3x2.CreateTranslation(0.3f * i, 0.2f * i) : Matrix3x2.CreateTranslation(dx, dy))
+            .Select((toReference, i) => (SensorDroplets.PatchesOn(Light(i, toReference, [], droplets)), toReference))];
+
     /// <summary>The smallest of that night were six to ten photosites across: a ring one quad wide about a bright middle, and no mean of nine quads is dark there.</summary>
     [Theory]
     [InlineData(3.6)]

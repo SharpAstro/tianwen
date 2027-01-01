@@ -35,6 +35,11 @@ public readonly record struct DarkPatches(ImmutableArray<DarkPatch> Patches, Imm
 /// <param name="Radius">How far about that it takes the sky's light, photosites.</param>
 public readonly record struct SensorPlace(double X, double Y, double Radius)
 {
+    /// <summary>
+    /// Whether the lights that show the sky it hides give every cell of a drizzle each colour there (<see cref="DrizzleCoverage.ReachesEveryCell"/>). Where they do not, a drizzle that leaves the place out has holes.
+    /// </summary>
+    public bool IsReachedByADrizzle { get; init; }
+
     internal double From(double x, double y) => Math.Sqrt(((x - X) * (x - X)) + ((y - Y) * (y - Y)));
 }
 
@@ -48,7 +53,9 @@ public readonly record struct SensorPlace(double X, double Y, double Radius)
 /// <para><b>How one is told from the sky.</b> A dark cloud takes the light of what lies behind it. The glow of our own air is before it, so on two lights and more nothing in the sky has a third of the light's darkest sky,
 /// and the ring of a droplet has a twentieth of it. A cloud goes with the sky, and is there for as long as the sky is. So what stays on the sensor while the sky moves is on the sensor; and so is what comes or goes while the
 /// sky stands still, on lights whose sky is not so bright that it would hide a cloud. Nothing is, however dark, that the lights that look elsewhere show at its place on the sky too. What none of this holds for stays:
-/// nobody can tell. And so does one whose sky no other light sees without it: a hole would be no better than a shadow.</para>
+/// nobody can tell. And so does one whose sky no other light shows: a hole would be no better than a shadow.</para>
+/// <para><b>One other light is enough.</b> The sky there has the grain of one light. As long as two were asked for, thirteen of the thirty-seven stayed as black rings in the stack that is made of that night by
+/// itself: of the seventeen lights it takes, one alone looks elsewhere (2027-01-01).</para>
 /// <para><b>What is done.</b> Each light is asked for itself, for a droplet fades: where the place is still darker than what lies round it, its photosites get no data (<see cref="Without"/>), before anything is demosaiced. The clean
 /// lights keep theirs, so the sky under a droplet comes from them.</para>
 /// </remarks>
@@ -138,9 +145,12 @@ internal static class SensorDroplets
     /// <param name="height">The sensor's height, photosites.</param>
     /// <param name="logger">Told what was found.</param>
     /// <param name="context">The run's name in that line.</param>
-    public static ImmutableArray<SensorPlace> OnTheSensor(IReadOnlyList<(DarkPatches Dark, Matrix3x2 ToReference)> lights, int width, int height, ILogger? logger = null, string? context = null)
+    /// <param name="drizzle">How the lights are drizzled, if they are; the defaults where nobody says.</param>
+    public static ImmutableArray<SensorPlace> OnTheSensor(IReadOnlyList<(DarkPatches Dark, Matrix3x2 ToReference)> lights, int width, int height, ILogger? logger = null, string? context = null,
+        DrizzleOptions? drizzle = null)
     {
         var (run, places, alone) = (new Run(lights, width, height), ImmutableArray.CreateBuilder<SensorPlace>(), 0);
+        var found = new List<(SensorPlace Place, HashSet<int> ShownBy)>();
         foreach (var track in run.Tracks())
         {
             if (run.IsOnTheSky(track) || (track.Count(static t => t.Patch.OfTheSky <= UnderAnySky) < LeastLights && !run.StaysWhileTheSkyMoves(track) && !run.ComesOrGoes(track)))
@@ -148,9 +158,13 @@ internal static class SensorDroplets
                 continue;
             }
             var place = new SensorPlace(Middle(track.Select(static t => t.Patch.X)), Middle(track.Select(static t => t.Patch.Y)), (0.5 * track.Max(static t => t.Patch.Across)) + Margin);
-            if (run.OthersSeeTheSkyUnder(track, place))
+            found.Add((place, [.. track.Select(static t => t.Light)]));
+        }
+        foreach (var (place, shownBy) in found)
+        {
+            if (run.OthersShowTheSkyUnder(place, shownBy, found, (drizzle ?? new DrizzleOptions()).Pixfrac) is { } isReached)
             {
-                places.Add(place);
+                places.Add(place with { IsReachedByADrizzle = isReached });
             }
             else
             {
@@ -167,8 +181,20 @@ internal static class SensorDroplets
             logger?.LogWarning("  {Context}{Count} places seem to have something on the sensor, more than dew would take: the lights keep them", name, places.Count);
             return [];
         }
-        logger?.LogInformation("  {Context}something lay on the sensor at {Count} places (dew): the lights that show it have no data there; {Alone} more stay, whose sky too few other lights see", name, places.Count, alone);
+        logger?.LogInformation("  {Context}something lay on the sensor at {Count} places (dew): the lights that show it have no data there; {Alone} more stay, whose sky no other light shows", name, places.Count, alone);
         return places.ToImmutable();
+    }
+
+    /// <summary>Those of <paramref name="places"/> that a drizzle leaves out (<see cref="SensorPlace.IsReachedByADrizzle"/>). At the others its lights keep their shadow.</summary>
+    public static ImmutableArray<SensorPlace> ForADrizzle(ImmutableArray<SensorPlace> places, ILogger? logger = null, string? context = null)
+    {
+        ImmutableArray<SensorPlace> reached = [.. places.Where(static place => place.IsReachedByADrizzle)];
+        if (reached.Length < places.Length)
+        {
+            logger?.LogInformation("  {Context}{Count} of those places keep their shadow in a drizzle: the lights that show the sky there do not give every pixel each colour",
+                context is null ? "" : $"[{context}] ", places.Length - reached.Length);
+        }
+        return reached;
     }
 
     /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
@@ -324,24 +350,46 @@ internal static class SensorDroplets
             return without >= LeastWithout;
         }
 
-        /// <summary>Whatever sky it hides on a light, enough others see that with photosites that nothing lies on.</summary>
-        public bool OthersSeeTheSkyUnder(List<(int Light, DarkPatch Patch)> track, SensorPlace place)
+        /// <summary>
+        /// Whether other lights show the sky that <paramref name="place"/> hides, and if so whether they reach every cell of a drizzle there; null if not. That of most lights that show the place counts: near an edge of the
+        /// sensor the last light to look elsewhere hides a sky that only it reaches, and shows what all the others hide.
+        /// </summary>
+        /// <param name="place">The place.</param>
+        /// <param name="shownBy">The lights that it shows on.</param>
+        /// <param name="all">Every such place: the sky under one may lie under another on the light that looks elsewhere.</param>
+        /// <param name="pixfrac">How wide a drop of a drizzle is, in photosites.</param>
+        public bool? OthersShowTheSkyUnder(SensorPlace place, HashSet<int> shownBy, List<(SensorPlace Place, HashSet<int> ShownBy)> all, float pixfrac)
         {
-            var with = track.Select(static t => t.Light).ToHashSet();
-            foreach (var (light, patch) in track)
+            var (shown, hidden, isReached) = (0, 0, true);
+            // Lights that look at one sky, to a pixel, hide the same, and are asked about once.
+            foreach (var alike in shownBy.Select(light => SkyUnder(place, light)).GroupBy(static sky => (MathF.Round(sky[0].X), MathF.Round(sky[0].Y))))
             {
-                var (without, at) = (0, OnTheSky(light, patch.X, patch.Y));
-                for (var i = 0; i < lights.Count && without < LeastWithout; i++)
+                var sky = alike.First();
+                Matrix3x2[] others = [.. Enumerable.Range(0, lights.Count).Where(i => Shows(i, sky, place.Radius, all)).Select(i => lights[i].ToReference)];
+                if (others.Length == 0)
                 {
-                    without += OnTheSensorOf(i, at) is { } here && !(with.Contains(i) && place.From(here.X, here.Y) <= 2.0 * place.Radius) ? 1 : 0;
+                    hidden += alike.Count();
+                    continue;
                 }
-                if (without < LeastWithout)
-                {
-                    return false;
-                }
+                shown += alike.Count();
+                isReached = isReached && Array.TrueForAll(sky, at => DrizzleCoverage.ReachesEveryCell(at, others, pixfrac));
             }
-            return true;
+            return shown > hidden ? isReached : null;
         }
+
+        // The sky under a place on a light: its middle, and four points about it. Beyond the edge of the sensor it hides none, and its own margin is no shadow.
+        private Vector2[] SkyUnder(SensorPlace place, int light)
+        {
+            var reach = place.Radius - Margin;
+            return [At(0.0, 0.0), At(-reach, 0.0), At(reach, 0.0), At(0.0, -reach), At(0.0, reach)];
+
+            Vector2 At(double x, double y) => OnTheSky(light, Math.Clamp(place.X + x, Margin, width - 1 - Margin), Math.Clamp(place.Y + y, Margin, height - 1 - Margin));
+        }
+
+        // All of that sky lies on the sensor of the light, and nothing on it there.
+        private bool Shows(int light, Vector2[] sky, double radius, List<(SensorPlace Place, HashSet<int> ShownBy)> all)
+            => Array.TrueForAll(sky, at => OnTheSensorOf(light, at) is not null) && OnTheSensorOf(light, sky[0]) is { } here
+                && !all.Exists(other => other.Place.From(here.X, here.Y) <= other.Place.Radius + radius && other.ShownBy.Contains(light));
 
         private ImmutableArray<DarkPatch> PatchesOf(int light) => _patches[light];
 

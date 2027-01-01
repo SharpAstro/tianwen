@@ -779,7 +779,8 @@ public static class SessionRegistrar
             session.Id, canvasW, canvasH, statsRect, reachedRect);
 
         // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it.
-        if (SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id) is { IsEmpty: false } covered)
+        var covered = SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id);
+        if (!covered.IsEmpty)
         {
             calibrator = (calibrator ?? Calibrator.NoMasters) with { Covered = covered };
         }
@@ -893,6 +894,11 @@ public static class SessionRegistrar
                 ? dueDrizzled.Select(master => DrizzleCoverage.Of([.. master.Pick.Select(i => transforms[i])], refW, refH, new DrizzleOptions().Pixfrac)).Aggregate(DrizzleFeed.WorseOf)
                 : null);
         var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
+        // The masters' frames alone: a tile of a sub goes on having no data where a droplet lay, and learns nothing of a shadow.
+        if (useDrizzle && !covered.IsEmpty && calibrator is not null)
+        {
+            calibrator = calibrator with { Covered = SensorDroplets.ForADrizzle(covered, logger, session.Id) };
+        }
         // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
         // rather than discovered at the frame that fills the disk: the 861-sub session above
         // spent forty minutes to fail at warped_0572, and the requirement was knowable from
