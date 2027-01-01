@@ -43,9 +43,9 @@ public class SessionMountLimitTests(ITestOutputHelper output)
     /// </param>
     private static async Task<SessionTestContext> TrackingRigAsync(
         ITestOutputHelper output, MountLimitConfiguration? limits, double hourAngleHours, CancellationToken ct,
-        PointingState? pointingState = PointingState.ThroughThePole)
+        PointingState? pointingState = PointingState.ThroughThePole, SessionConfiguration? configuration = null)
     {
-        var ctx = await SessionTestHelper.CreateSessionAsync(output, mountLimits: limits, cancellationToken: ct);
+        var ctx = await SessionTestHelper.CreateSessionAsync(output, configuration, mountLimits: limits, cancellationToken: ct);
 
         // SYNC rather than slew. A slew only BEGINS here, and the fake advances with the fake clock
         // which this test never pumps -- so a slewed mount stays exactly where it was and every
@@ -679,6 +679,58 @@ public class SessionMountLimitTests(ITestOutputHelper output)
         ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian);
         (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse("the meridian limit must still stop the mount");
     }
+
+    /// <summary>
+    /// A short goto over the meridian that nobody saw slew: two replies got lost, and by the third the mount stood. It is judged by the side it landed on. By the
+    /// side it came from it was past its limit a quarter of an hour later, and the run ended there.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoThatNobodySawSlewIsJudgedByTheSideItLandedOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await TrackingRigAsync(output, StopTrackingPastTheMeridian, -1.0, ct, pointingState: null);
+        var mount = ctx.Mount.ShouldBeOfType<FakeMountDriver>();
+        (await ctx.Session.GotoTargetAsync(await FromTheMeridianAsync(ctx, minutes: -1.0, dec: 45.0, ct), ct)).ShouldBe(Session.GotoOutcome.Arrived);
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.ThroughThePole, "premise: it came from this side");
+
+        var looks = 0;
+        mount.ReadAsked = read => looks += read is nameof(IMountDriver.GetSideOfPierAsync) ? 1 : 0;
+        mount.UnansweredReads[nameof(IMountDriver.IsSlewingAsync)] = 2;
+        (await ctx.Session.GotoTargetAsync(await FromTheMeridianAsync(ctx, minutes: 1.0, dec: 45.0, ct), ct)).ShouldBe(Session.GotoOutcome.Arrived);
+        mount.ReadAsked = null;
+
+        looks.ShouldBe(1, "premise: the one look at the landing, and none at a mount that slews");
+        ctx.TimeProvider.Advance(TimeSpan.FromMinutes(15));
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+        (await mount.IsTrackingAsync(ct)).ShouldBeTrue();
+        (await ctx.Session.GetSideOfPierAsync(ct)).ShouldBe(PointingState.Normal);
+    }
+
+    /// <summary>
+    /// A goto that lands past a limit says so itself, because the mount is looked at as it lands. It answered that it had arrived before, and its caller went on
+    /// with a mount that the next poll stopped. The landing is the first place where it shows: a mount whose axis is not read is not judged on its way.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AGotoThatLandsPastALimitSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ctx = await TrackingRigAsync(output, StopTrackingPastTheMeridian with { HorizonActionDeg = 40.0 }, -0.5, ct, pointingState: null,
+            SessionTestHelper.DefaultConfiguration with { SiteLatitude = 48.2, SiteLongitude = 16.3 });
+        await ctx.Session.PollDeviceStatesAsync(ct);
+        ctx.Session.MountState.Altitude.ShouldBeGreaterThan(45.0, "premise: it sets out from well above the limit");
+        ctx.Session.MountLimitVerdict.IsBreached.ShouldBeFalse(ctx.Session.MountLimitVerdict.Describe());
+
+        // West of the meridian, where it sinks, at an altitude of about 35 degrees: above the lowest that the run observes at, and below the limit.
+        var outcome = await ctx.Session.GotoTargetAsync(await FromTheMeridianAsync(ctx, minutes: 10.0, dec: -7.0, ct), ct);
+
+        outcome.ShouldBe(Session.GotoOutcome.MountEndsTheRun);
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Horizon);
+        (await ctx.Mount.IsTrackingAsync(ct)).ShouldBeFalse();
+    }
+
+    private static async Task<Target> FromTheMeridianAsync(SessionTestContext ctx, double minutes, double dec, CancellationToken ct)
+        => new Target(CoordinateUtils.ConditionRA(await ctx.Mount.GetSiderealTimeAsync(ct) - (minutes / 60.0)), dec, $"{minutes} min past the meridian", null);
 
     /// <summary>A stop that gets lost on its way is told again at the next look, and the mount is not taken to have stopped.</summary>
     [Fact]
