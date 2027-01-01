@@ -662,16 +662,16 @@ each, and its time is decoding them and building the catalogue in memory, at eve
 waiting for the thread. What holds the thread shows only in a CPU profile, and a profile has names only from a build
 published with `-p:WasmNativeStrip=false`. That is where the largest item came from, which no line mentioned:
 
-| Work in one warm load of the atlas, ms in the profile | before | after |
+| Work in one warm load of the atlas, ms (mean of two profiles, both builds side by side) | before | after |
 |---|---|---|
-| the night calendar's month | 3106 | 426 |
-| the list the search completes from | 1166 | 525, in parts |
-| the catalogue, from its files to ready | 978 | 496 |
-| of that, the star cross-references | 281 | 1 |
-| the sky's first picture | 708 | 382 |
-| the comets | 453 | 126 |
-| the star tiles of the view, read and keyed | 397 | 170 |
-| everything the page's thread did | 9968 | 4271 |
+| the night calendar's month | 2340 | 430 |
+| the list the search completes from | 850 | 530, in parts |
+| the catalogue, from its files to ready | 800 | 650 |
+| of that, the star cross-references | 250 | 1 |
+| the sky's first picture | 600 | 480 |
+| the comets | 320 | 130 |
+| the star tiles of the view, read and keyed | 270 | 170 |
+| everything the page's thread did | 7600 | 4800 |
 
 Without the profiler, both builds loaded side by side on the desktop, medians of four: the stars are in after 4.0 s
 instead of 7.4 s, and the longest standstill is 0.9 s (the catalogue and the first picture) instead of 2.4 s (the calendar).
