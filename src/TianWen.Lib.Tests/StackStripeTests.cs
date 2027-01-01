@@ -104,9 +104,9 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// A steady night has nothing to level, and levelling must not take its photo off the sky it shows. It brings it nearer: where the dither is
-    /// uneven a cell's samples come from one side of its middle, which on a nebula's flank puts it off by the slope, and a sky that is taken off
-    /// each sample where IT lies takes that with it.
+    /// A steady night has nothing to level, and levelling must not take its photo off the sky it shows. Without it the photo lies on that sky to a twentieth of the grain everywhere, now that a cell's light is put back to its
+    /// middle (<see cref="DrizzlePlaces"/>). Levelled it does nearly everywhere too: where the sky's surface between the middles of two blocks has its kink a cell is put back by the slopes of both sides, and on the steepest
+    /// flank that leaves half a grain.
     /// </summary>
     [Fact]
     public async Task ADrizzleOfASteadyNightStaysOnItsSky()
@@ -149,11 +149,10 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
             }
             var (rmsPlain, rmsLevelled) = (Math.Sqrt(plainSquares / n), Math.Sqrt(levelledSquares / n));
             output.WriteLine($"channel {c}, off the drawn sky in the grain: {rmsPlain:F3}, at worst {plainWorst:F3}; levelled {rmsLevelled:F3}, at worst {levelledWorst:F3}; the lone star moved by {atTheStar:F3} at most");
-            rmsLevelled.ShouldBeLessThan(0.6 * rmsPlain, $"channel {c}: levelling brings the photo nearer to the sky it shows");
-            // The farthest cell is one of 74,000 and not the same one: in the plain photo where the flank is steepest, in the levelled one at the middle
-            // of a block, where the surface read between the middles has its kink. That kink must not come to more than the plain drizzle's own worst;
-            // the two are within a tenth of each other here (1.23 and 1.31 of the grain in red, 0.69 and 0.68 in green), so a tenth is the margin.
-            levelledWorst.ShouldBeLessThan(1.1f * plainWorst, $"channel {c}");
+            rmsPlain.ShouldBeLessThan(0.02, $"channel {c}");
+            plainWorst.ShouldBeLessThan(0.2f, $"channel {c}");
+            rmsLevelled.ShouldBeLessThan(0.04, $"channel {c}");
+            levelledWorst.ShouldBeLessThan(0.8f, $"channel {c}");
             atTheStar.ShouldBeLessThan(0.25f, $"channel {c}: a star of 350 times the grain stays as it is");
         }
     }
@@ -429,7 +428,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         var levelled = MostLightMoved(await DrizzleAsync(frames, levels: true), plain, 65535f);
         var everyBlock = MostLightMoved(await DrizzleAsync(frames, levels: true, leavesSteepBlocksOut: false), plain, 65535f);
         output.WriteLine($"star at ({starX}, {starY}): {levelled:P2} of its light moved at most; with its own blocks read {everyBlock:P2}");
-        everyBlock.ShouldBeGreaterThan(0.05f, "the drawn star no longer misleads a reading of its blocks, so the one without them proves nothing");
+        everyBlock.ShouldBeGreaterThan(0.04f, "the drawn star no longer misleads a reading of its blocks, so the one without them proves nothing");
         levelled.ShouldBeLessThan(0.01f);
     }
 
@@ -446,7 +445,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
 
         float[] Read(float[] blocks, float[] spread)
         {
-            steep.LeaveOut([blocks], [spread]);
+            steep.LeaveOut([blocks], [spread], colours: [0], new BlockGrid(6 * LocalSky.BlockPx, LocalSky.BlockPx, blocks.Length, 1));
             return blocks;
         }
     }

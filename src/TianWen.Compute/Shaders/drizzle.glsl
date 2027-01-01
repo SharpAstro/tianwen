@@ -4,8 +4,8 @@
 //
 // A frame that lies bent on the canvas comes in patches, each with a place of its own, and a program runs once for each of them, over the cells that it can reach.
 //
-// A program that includes this file says what to do with a contribution: start(colour, cell) before the first of a colour, add(value, area), finish(colour, cell) after the last, and done() when
-// the cell has looked at all of them.
+// A program that includes this file says what to do with a contribution: start(colour, cell) before the first of a colour, add(value, area, beside), where beside is how far the drop's middle lies
+// from the cell's, finish(colour, cell) after the last, and done() when the cell has looked at all of them.
 #extension GL_EXT_buffer_reference : require
 layout(local_size_x = 64, local_size_y = 1) in;
 
@@ -37,6 +37,7 @@ layout(push_constant) uniform Share {
     Floats sums;                        // of the first pass, for each cell and colour: value * area, area, value * value * area
     Floats guide;                       // the cell's slope and its mean, which the processor works out between the passes
     Floats kept;                        // what goes into the picture: value * area and area, and three sums more for its standard error
+    Floats places;                      // and where it comes from: beside * area, across and down
     Counts counts;
     float lowSigma, highSigma, minOthers, slopeScale;
     int firstColumn, firstRow, hasBad;
@@ -54,7 +55,7 @@ float toFloat(int value) { return float(value); }
 //! shared ../../TianWen.Lib/Imaging/Stacking/DrizzleMath.cs
 
 void start(int colour, int cell);
-void add(float value, float area);
+void add(float value, float area, vec2 beside);
 void finish(int colour, int cell);
 void done();
 
@@ -95,7 +96,7 @@ void main() {
                 if (dy <= 0.0 || dx <= 0.0) continue;
                 float sky = s.frame.hasSky != 0 ? skyAt(place, p) : 0.0;
                 if (!touched) { start(colour, cell); touched = true; }
-                add(levelled(raw, s.frame.subtract[place], s.frame.multiply[place], sky), product(product(dx, dy), s.frame.counts[place]));
+                add(levelled(raw, s.frame.subtract[place], s.frame.multiply[place], sky), product(product(dx, dy), s.frame.counts[place]), p - vec2(at));
             }
         }
         if (touched) finish(colour, cell);

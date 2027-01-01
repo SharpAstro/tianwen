@@ -113,19 +113,22 @@ public class DrizzleParallelBitIdentityTests
         var (cw, ch) = CanvasFor(transform, 3);
         var serial = (Planes(ch, cw), Planes(ch, cw));
         var parallel = (Planes(ch, cw), Planes(ch, cw));
+        var (serialPlaces, parallelPlaces) = (new DrizzlePlaces(3, ch, cw), new DrizzlePlaces(3, ch, cw));
         var mask = Mask();
         for (var f = 0; f < 3; f++)
         {
             var raw = Frame(f);
             var t = TransformFor(transform, f);
             DrizzleKernel.IterateAndDeposit(raw, t, Pattern, HalfP, serial.Item1, serial.Item2,
-                0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+                0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true, places: serialPlaces);
             DrizzleKernel.IterateAndDepositParallel(raw, t, Pattern, HalfP, parallel.Item1, parallel.Item2,
-                cw, ch, mask, true);
+                cw, ch, mask, true, places: parallelPlaces);
         }
 
         ShouldBeBitIdentical(parallel.Item1, serial.Item1, "flux");
         ShouldBeBitIdentical(parallel.Item2, serial.Item2, "weight");
+        ShouldBeBitIdentical(parallelPlaces.Across, serialPlaces.Across, "across");
+        ShouldBeBitIdentical(parallelPlaces.Down, serialPlaces.Down, "down");
         serial.Item2.Sum(p => p.Cast<float>().Sum()).ShouldBeGreaterThan(0f, "the fixture deposits something");
     }
 
@@ -232,21 +235,24 @@ public class DrizzleParallelBitIdentityTests
         var clip = new DrizzleClip(3f, 5f);
         var serial = (Planes(ch, cw), Planes(ch, cw));
         var parallel = (Planes(ch, cw), Planes(ch, cw));
+        var (serialPlaces, parallelPlaces) = (new DrizzlePlaces(3, ch, cw), new DrizzlePlaces(3, ch, cw));
         long serialRejected = 0, serialTotal = 0, parallelRejected = 0, parallelTotal = 0;
         for (var f = 0; f < Frames; f++)
         {
             var (r, t) = DrizzleKernel.IterateAndDepositClipped(frames[f], TransformFor(transform, f), Pattern, HalfP,
-                serialMoments, clip, serial.Item1, serial.Item2, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+                serialMoments, clip, serial.Item1, serial.Item2, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true, places: serialPlaces);
             serialRejected += r;
             serialTotal += t;
             var (pr, pt) = DrizzleKernel.IterateAndDepositClippedParallel(frames[f], TransformFor(transform, f), Pattern, HalfP,
-                parallelMoments, clip, parallel.Item1, parallel.Item2, cw, ch, mask, true);
+                parallelMoments, clip, parallel.Item1, parallel.Item2, cw, ch, mask, true, places: parallelPlaces);
             parallelRejected += pr;
             parallelTotal += pt;
         }
 
         ShouldBeBitIdentical(parallel.Item1, serial.Item1, "clipped flux");
         ShouldBeBitIdentical(parallel.Item2, serial.Item2, "clipped weight");
+        ShouldBeBitIdentical(parallelPlaces.Across, serialPlaces.Across, "across, of what stayed");
+        ShouldBeBitIdentical(parallelPlaces.Down, serialPlaces.Down, "down, of what stayed");
         parallelTotal.ShouldBe(serialTotal);
         parallelRejected.ShouldBe(serialRejected);
         // At scale 2 a one-cell drop lands two canvas pixels from its neighbours, so few frames share a

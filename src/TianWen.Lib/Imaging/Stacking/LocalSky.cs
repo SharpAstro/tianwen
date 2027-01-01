@@ -35,7 +35,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// along the frame's own slope.</para>
 /// <para><b>A block over a giant star's glow is not read</b> (<see cref="SteepBlocks"/>). That glow follows the seeing by hundreds of times a
 /// frame's noise, and no surface with its nodes 32 px apart follows it there. On drawn giants whose seeing changes by 12 percent a photo levelled by
-/// those blocks too stood 11 to 14 of its grain off the truth 42 to 50 px from the star, a plain drizzle 5, and one without them 4.</para>
+/// those blocks too stood 11 to 14 of its grain off the truth 42 to 50 px from the star, a plain drizzle 5, and one without them 4. Nor is the burnt-out top of it, which is flat again.</para>
 /// <para><b>A frame deposits nothing in a block where something stands before its sky</b> (<see cref="ClipOf"/>, <see cref="LeftOut"/>). Which blocks
 /// those are is known once every frame was read, so it holds for the clipped second pass, the one the master is made of.</para>
 /// </remarks>
@@ -123,7 +123,8 @@ internal sealed class LocalSky
     public static LocalSky Of(Readings readings, SteepBlocks? steep)
     {
         var (raw, level, read, spread, atX, atY, grid, colours, patches, shifts) = readings;
-        steep?.LeaveOut(read, spread);
+        steep?.LeaveOut(read, spread, colours, grid);
+        WhereAllOfItsPlacesAre(read, colours);
 
         var held = new float[Places][];
         Normalizer.CfaNormalizationStats? whole = null;
@@ -139,6 +140,26 @@ internal sealed class LocalSky
             }
         }
         return new LocalSky(read, spread, new BlockSurface(held, grid), grid, colours, patches, shifts);
+    }
+
+    /// <summary>
+    /// Leaves a block of <paramref name="read"/> out for a colour where one of its places in the pattern is: both greens are read there, or neither.
+    /// </summary>
+    /// <remarks>A master is given one level back for each colour (<see cref="LevelOf"/>). Where one green was read and the other held from the blocks beside it, the cells that it feeds stood that much too high and those of
+    /// the other too low. In the dark bay before the core of the Orion Nebula, where the photosites of a block spread by five times the usual and its greens fell to either side of that line
+    /// (<see cref="SteepBlocks"/>), the master had a grid of green dots, up to 15 times its noise (#2787, 2027-01-01).</remarks>
+    private static void WhereAllOfItsPlacesAre(float[][] read, int[] colours)
+    {
+        for (var place = 0; place < Places; place++)
+        {
+            for (var other = 0; other < Places; other++)
+            {
+                for (var i = 0; other != place && colours[other] == colours[place] && i < read[place].Length; i++)
+                {
+                    read[place][i] = float.IsNaN(read[other][i]) ? float.NaN : read[place][i];
+                }
+            }
+        }
     }
 
     /// <summary>The sky by place of the pattern, every block of it.</summary>
@@ -317,10 +338,15 @@ internal sealed class LocalSky
     private static float[][] Grids(BlockGrid grid) => [new float[grid.Blocks], new float[grid.Blocks], new float[grid.Blocks], new float[grid.Blocks]];
 
     /// <summary>
-    /// The blocks of one stack that say nothing of the sky, because in them the photosites lie on no plane: a giant star's edge and the glow round it.
+    /// The blocks of one stack that say nothing of the sky: those in which the photosites lie on no plane, a giant star's edge and the glow round it, and the top of what makes them so steep.
     /// </summary>
-    /// <remarks><b>The same blocks in every frame</b>, so the first frame that reaches one says for all. A block that some frames read and others did not
-    /// would leave the star's light in those that did not and take it off the rest, and no one level gives that back.</remarks>
+    /// <remarks>
+    /// <para><b>The same blocks in every frame</b>, so the first frame that reaches one says for all. A block that some frames read and others did not
+    /// would leave the star's light in those that did not and take it off the rest, and no one level gives that back.</para>
+    /// <para><b>A top looks like the calmest sky there is</b>, for burnt-out photosites are all alike. In the core of the Orion Nebula one block had more than half of them burnt out and was read as a sky of 0.96 of white. The
+    /// steep blocks round it, which were left out, took that over from it (<see cref="BlockGrid.Hold"/>), so the sky that was taken off the dark hole beside the core rose by 0.8 of white from one block to the next. A cell's light
+    /// comes from beside its middle (<see cref="DrizzlePlaces"/>), and such a slope made a grid of red dots of it, up to 63 times the noise (#2787, 2027-01-01).</para>
+    /// </remarks>
     internal sealed class SteepBlocks
     {
         /// <summary>A block is left out where its photosites spread over this many times as far about their plane as in the frame's usual block.</summary>
@@ -331,8 +357,13 @@ internal sealed class LocalSky
         private readonly bool?[][] _leftOut = [[], [], [], []]; // [place][block], null until a frame has reached it
 
         /// <summary>Makes every reading (<c>[place][block]</c>, NaN where the frame has none) of a block that is left out NaN.</summary>
-        public void LeaveOut(float[][] read, float[][] spread)
+        /// <param name="read">The readings of one frame.</param>
+        /// <param name="spread">How far each block's photosites spread about theirs.</param>
+        /// <param name="colours">The colour of each place.</param>
+        /// <param name="grid">How the blocks lie.</param>
+        public void LeaveOut(float[][] read, float[][] spread, int[] colours, BlockGrid grid)
         {
+            var isNew = new bool[read.Length][];
             for (var p = 0; p < read.Length; p++)
             {
                 var blocks = read[p];
@@ -342,14 +373,94 @@ internal sealed class LocalSky
                 }
                 var finite = new float[blocks.Length];
                 var usual = StatisticsHelper.MedianFast(finite.AsSpan(0, StatisticsHelper.CompactFinite(spread[p], finite)));
+                isNew[p] = new bool[blocks.Length];
                 for (var i = 0; i < blocks.Length; i++)
                 {
-                    if (!float.IsNaN(blocks[i]))
+                    if (!float.IsNaN(blocks[i]) && _leftOut[p][i] is null)
                     {
                         // Frames without noise have no usual spread, and a block then stands out by nothing at all.
-                        var leftOut = _leftOut[p][i] ??= usual > 0f && spread[p][i] > MostSpread * usual;
-                        blocks[i] = leftOut ? float.NaN : blocks[i];
+                        _leftOut[p][i] = usual > 0f && spread[p][i] > MostSpread * usual;
+                        isNew[p][i] = true;
                     }
+                }
+            }
+            // All places' tops by what is steep alone, before any of them is left out as well.
+            List<int>[] tops = [.. read.Select((blocks, p) => TopsOf(blocks, spread[p], isNew[p], p, colours, grid))];
+            for (var p = 0; p < read.Length; p++)
+            {
+                foreach (var i in tops[p])
+                {
+                    _leftOut[p][i] = true;
+                }
+                for (var i = 0; i < read[p].Length; i++)
+                {
+                    read[p][i] = _leftOut[p][i] == true ? float.NaN : read[p][i];
+                }
+            }
+        }
+
+        // A top is a few blocks that hang together with no other that is read, for only blocks that are left out lie round them (and the canvas's edge), and that stand over those by more than those spread: by five times as much
+        // in the Orion Nebula. The calm inside of a bright ring does not. Never more of them than are steep, for what lies beyond an edge that crosses the picture is a sky of its own, however bright. And all of them are this
+        // frame's to say, for what an earlier one read as sky it has taken off.
+        private List<int> TopsOf(float[] blocks, float[] spread, bool[] isNew, int place, int[] colours, BlockGrid grid)
+        {
+            var tops = new List<int>();
+            // Both greens are left out where one is (WhereAllOfItsPlacesAre).
+            var isSteep = new bool[blocks.Length];
+            for (var p = 0; p < colours.Length; p++)
+            {
+                for (var i = 0; colours[p] == colours[place] && i < blocks.Length; i++)
+                {
+                    isSteep[i] |= _leftOut[p][i] == true;
+                }
+            }
+            var steep = isSteep.AsSpan().Count(true);
+            var seen = new bool[blocks.Length];
+            var (together, isInside, round, n) = (new List<int>(), true, 0f, 0); // round: how high the steep ones beside it reach, their spread added
+            for (var start = 0; steep > 0 && start < blocks.Length; start++)
+            {
+                if (!isNew[start] || isSteep[start] || seen[start])
+                {
+                    continue;
+                }
+                together.Clear();
+                (isInside, round, n) = (true, 0f, 0);
+                Look(start);
+                var own = 0f;
+                for (var k = 0; k < together.Count; k++)
+                {
+                    var (column, row) = (together[k] % grid.Columns, together[k] / grid.Columns);
+                    own += blocks[together[k]];
+                    Look(column > 0 ? together[k] - 1 : -1);
+                    Look(column < grid.Columns - 1 ? together[k] + 1 : -1);
+                    Look(row > 0 ? together[k] - grid.Columns : -1);
+                    Look(row < grid.Rows - 1 ? together[k] + grid.Columns : -1);
+                }
+                if (isInside && n > 0 && together.Count <= steep && own / together.Count > round / n)
+                {
+                    tops.AddRange(together);
+                }
+            }
+            return tops;
+
+            void Look(int at)
+            {
+                if (at < 0 || seen[at])
+                {
+                    return;
+                }
+                if (isSteep[at])
+                {
+                    (round, n) = float.IsNaN(blocks[at]) ? (round, n) : (round + blocks[at] + spread[at], n + 1);
+                }
+                else if (isNew[at])
+                {
+                    seen[at] = true;
+                    together.Add(at);
+                }
+                else if (_leftOut[place][at] is not null)
+                {
+                    isInside = false;
                 }
             }
         }

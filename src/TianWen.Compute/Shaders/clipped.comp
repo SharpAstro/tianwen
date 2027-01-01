@@ -3,7 +3,7 @@
 
 // The second pass: a contribution that stays, judged against the others in its cell, goes into the picture and into its standard error.
 vec3 sums;
-vec2 guide;
+vec2 guide, place;
 float kept[5];
 uint leftOut = 0u, judged = 0u;
 void start(int colour, int cell) {
@@ -13,8 +13,10 @@ void start(int colour, int cell) {
     guide = vec2(s.guide.v[at], s.guide.v[at + 1]);
     at = 15 * cell + 5 * colour;
     for (int i = 0; i < 5; i++) kept[i] = s.kept.v[at + i];
+    at = 6 * cell + 2 * colour;
+    place = vec2(s.places.v[at], s.places.v[at + 1]);
 }
-void add(float value, float area) {
+void add(float value, float area, vec2 beside) {
     judged++;
     if (!keeps(value, area, sums.x, sums.y, sums.z, guide.x, s.lowSigma, s.highSigma, s.minOthers, s.slopeScale)) { leftOut++; return; }
     float off = value - guide.y;
@@ -24,10 +26,14 @@ void add(float value, float area) {
     kept[2] += product(area, area);
     kept[3] += weighted;
     kept[4] += product(weighted, off);
+    place += product(beside, area);
 }
 void finish(int colour, int cell) {
     int at = 15 * cell + 5 * colour;
     for (int i = 0; i < 5; i++) s.kept.v[at + i] = kept[i];
+    at = 6 * cell + 2 * colour;
+    s.places.v[at] = place.x;
+    s.places.v[at + 1] = place.y;
 }
 void done() {
     if (leftOut != 0u) atomicAdd(s.counts.leftOut, leftOut);

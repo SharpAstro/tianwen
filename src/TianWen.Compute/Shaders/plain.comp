@@ -2,8 +2,20 @@
 //! include drizzle.glsl
 
 // A drizzle that leaves nothing out: one pass.
-vec2 total;
-void start(int colour, int cell) { int at = 15 * cell + 5 * colour; total = vec2(s.kept.v[at], s.kept.v[at + 1]); }
-void add(float value, float area) { total.x += product(value, area); total.y += area; }
-void finish(int colour, int cell) { int at = 15 * cell + 5 * colour; s.kept.v[at] = total.x; s.kept.v[at + 1] = total.y; }
+vec2 total, place;
+void start(int colour, int cell) {
+    int at = 15 * cell + 5 * colour;
+    total = vec2(s.kept.v[at], s.kept.v[at + 1]);
+    at = 6 * cell + 2 * colour;
+    place = vec2(s.places.v[at], s.places.v[at + 1]);
+}
+void add(float value, float area, vec2 beside) { total.x += product(value, area); total.y += area; place += product(beside, area); }
+void finish(int colour, int cell) {
+    int at = 15 * cell + 5 * colour;
+    s.kept.v[at] = total.x;
+    s.kept.v[at + 1] = total.y;
+    at = 6 * cell + 2 * colour;
+    s.places.v[at] = place.x;
+    s.places.v[at + 1] = place.y;
+}
 void done() { }
