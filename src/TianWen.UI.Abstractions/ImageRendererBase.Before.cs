@@ -275,6 +275,9 @@ namespace TianWen.UI.Abstractions
             /// <summary>Whether this document's planes are here, and stay until <see cref="LetGo"/>.</summary>
             public bool Holds(AstroImageDocument document) => Of(document) is { IsCompletedSuccessfully: true };
 
+            /// <summary>Whether this document's planes are still on their way. Their end asks for a frame.</summary>
+            public bool IsReading(AstroImageDocument document) => Of(document) is { IsCompleted: false };
+
             /// <summary>Starts the read, unless it is under way or done, and asks for a frame at its end.</summary>
             public void Request(AstroImageDocument document, ViewerState state)
             {

@@ -684,6 +684,17 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Controller.IsLoadPending.ShouldBeTrue("premise: it is being read");
         original.ReloadGate.Release();
         await e2e.PumpWhenAskedAsync(() => ReferenceEquals(e2e.Controller.Document, original) && !e2e.ViewerState.NeedsTextureUpdate, "the original", ct);
+
+        // Nor while the pixels of the picture on show are read back for another channel.
+        await e2e.PumpUntilAsync(() => e2e.Controller is { Document.Findings.Stars: not null, IsMeasuringPicture: false }, "the stars", ct);
+        original.PlaneBudgetBytes = 0;
+        original.ReleasePlanesAfterLoad().ShouldBeTrue("premise: a big picture gives its pixels up");
+        await original.ReloadGate.WaitAsync(ct);
+        (e2e.ViewerState.ChannelView, e2e.ViewerState.NeedsTextureUpdate) = (ChannelView.Blue, true);
+        e2e.Settle();
+        e2e.ViewerState.NeedsTextureUpdate.ShouldBeTrue("they are still being read");
+        original.ReloadGate.Release();
+        await e2e.PumpWhenAskedAsync(() => !e2e.ViewerState.NeedsTextureUpdate, "the blue channel", ct);
     }
 
     [Theory(Timeout = 120_000)]

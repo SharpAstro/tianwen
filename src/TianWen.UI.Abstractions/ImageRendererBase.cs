@@ -892,6 +892,18 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
+        /// True when the next frame would put <paramref name="source"/> on the card: the upload is owed (<see cref="ViewerState.NeedsTextureUpdate"/>), there is a picture
+        /// with a size to upload, which is what <c>PrepareFrame</c> asks before it uploads, and its pixels are not still being read back from its file.
+        /// </summary>
+        /// <remarks>
+        /// A host's redraw question asks this, never the flag alone. The flag starts set and only an upload clears it, so with no picture (the workbench's Home, a step with no
+        /// image yet) it asked for every frame, 32 whole frames a second on an idle window (2026-12-06), and it did so again while pixels were read back (2027-01-01). The
+        /// first frame asks for the read, and the end of the read asks for the frame that uploads.
+        /// </remarks>
+        public bool UploadWantsFrame(IPreviewSource? source, ViewerState state)
+            => state.NeedsTextureUpdate && source is { Width: > 0, Height: > 0 } && !(source is AstroImageDocument document && _reader.IsReading(document));
+
+        /// <summary>
         /// Uploads document textures based on the current channel view.
         /// Call when <see cref="ViewerState.NeedsTextureUpdate"/> is true.
         /// </summary>

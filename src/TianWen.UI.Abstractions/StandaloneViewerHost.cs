@@ -242,14 +242,14 @@ public sealed class StandaloneViewerHost<TSurface>
         // A frame that swaps its document repaints everything, whatever narrowing a mouse move in the same
         // tick may have declared: stale pixels from the previous document are the one failure the damage
         // tracking must never produce.
-        if (_controller.TextureUploadWantsFrame)
+        if (UploadWantsFrame)
         {
             _viewer.RequestFullFrameDamage();
         }
 
         // A frame asked for only to turn the spinner repaints the spinner's rect, but something else may have changed since the ask
         // (an enhance's progress lands from the pool, or a step above swapped the document): then it repaints everything.
-        if (_motionOnlyFrame && (_state.NeedsRedraw || _controller.TextureUploadWantsFrame))
+        if (_motionOnlyFrame && (_state.NeedsRedraw || UploadWantsFrame))
         {
             _viewer.RequestFullFrameDamage();
         }
@@ -297,6 +297,8 @@ public sealed class StandaloneViewerHost<TSurface>
         return true;
     }
 
+    private bool UploadWantsFrame => _viewer.UploadWantsFrame(_controller.Source, _state);
+
     /// <summary>Whether this iteration of the loop should draw a frame.</summary>
     /// <remarks>
     /// Every step with a side effect is EVALUATED before anything is combined, so none may sit on the right
@@ -322,7 +324,7 @@ public sealed class StandaloneViewerHost<TSurface>
         // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices; its box can land anywhere.
         var tooltipDue = Router.TooltipNeedsFrame;
         var owed = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
-            || _controller.StarMarksWantFrame || _controller.FileWantsFrame || _controller.TextureUploadWantsFrame
+            || _controller.StarMarksWantFrame || _controller.FileWantsFrame || UploadWantsFrame
             || _state.PendingMark is { Rename.IsCompleted: true };
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.
         return _frames.IsWanted(owed) || MotionFrameDue();

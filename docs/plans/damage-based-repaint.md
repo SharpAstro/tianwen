@@ -406,9 +406,10 @@ picture with a size. With no picture on show (the workbench's Home, a project on
 upload, so the flag stood set and every frame asked for the next. The FITS viewer's host asked the same flag the same way, and the
 workbench's view driver waited on it ("the pixels on show are the ones last requested"), so a step with no picture never let it settle.
 
-**The rule.** A redraw question asks `ViewerController.TextureUploadWantsFrame` (the upload is owed AND there is a picture to upload),
-never the flag alone. Setting the flag stays free everywhere: it asks for an upload, and the upload happens when there is something to
-upload. Both hosts (`WorkbenchHost`, `StandaloneViewerHost`) and `WorkbenchViewDriver` ask the controller now.
+**The rule.** A redraw question asks `ImageRendererBase.UploadWantsFrame` (the upload is owed AND there is a picture to upload AND its pixels are
+here: since 2027-01-01, before which it was `ViewerController.TextureUploadWantsFrame`), never the flag alone. Setting the flag stays free
+everywhere: it asks for an upload, and the upload happens when there is something to upload. Both hosts (`WorkbenchHost`,
+`StandaloneViewerHost`) ask the viewer; `WorkbenchViewDriver`, for which an owed upload is work that is not done, asks `ViewerController.IsUploadOwed`.
 
 **After**, the same five idle seconds: **0 frames and 0.0 % of the 3D engine**, on Home and with a project open on a step with no
 picture.
@@ -446,6 +447,8 @@ Looked for next, by the owner's word that "the goal is to only really paint when
   no frame where that is not on show.
 - **In the workbench the same move repainted the whole window**: the viewer knew nothing of the strip at the foot of it that has the values there. `WorkbenchScreen`
   names it as it paints (`HostReadout`), and an empty place while the log or the files are on show.
+- **While the pixels of the picture on show were read back** for another of its channels, which a big picture needs that gave them up once the card had them, the upload
+  was owed all the while and asked for a frame after every frame. The viewer, which reads them, says whether they are here (`UploadWantsFrame`).
 - A sky map that is not on screen asked for frames (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which it has not got.
 
 **The rule is `FrameDemand`'s**, for both hosts: a host says what waits for a frame, and nothing else. A frame that something waited for, or that another thread asked

@@ -73,7 +73,7 @@ internal sealed class WorkbenchViewDriver<TSurface>(
         && (viewer.BeforeRefusal is not null || (_stage == 1 && shown.File is not null));
 
     // Loaded, uploaded and nothing asked for: the pixels on show are the ones last requested.
-    private bool ViewerIdle => viewerState.RequestedFilePath is null && !controller.IsLoadPending && !controller.TextureUploadWantsFrame;
+    private bool ViewerIdle => viewerState.RequestedFilePath is null && !controller.IsLoadPending && !controller.IsUploadOwed;
 
     private void Begin(WorkbenchShown want)
     {

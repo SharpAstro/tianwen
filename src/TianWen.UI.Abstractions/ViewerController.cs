@@ -291,12 +291,10 @@ public sealed class ViewerController(
     internal Task LoadEnded => _loadTask ?? Task.CompletedTask;
 
     /// <summary>
-    /// True when the next frame would upload the picture's texture: the upload is owed (<see cref="ViewerState.NeedsTextureUpdate"/>) and
-    /// there is a picture with a size to upload, which is what <c>PrepareFrame</c> asks before it uploads. A host's redraw question asks
-    /// this, never the flag alone: the flag starts set and only an upload clears it, so with no picture (the workbench's Home, a step
-    /// with no image yet) the flag alone asked for every frame, 32 whole frames a second on an idle window (2026-12-06).
+    /// Whether the picture on show has yet to go to the card, also while its pixels are still read back from its file. Not a redraw question, which is
+    /// <see cref="ImageRendererBase{TSurface}.UploadWantsFrame"/>: nothing on the window changes while they are read.
     /// </summary>
-    public bool TextureUploadWantsFrame => state.NeedsTextureUpdate && Source is { Width: > 0, Height: > 0 };
+    internal bool IsUploadOwed => state.NeedsTextureUpdate && Source is { Width: > 0, Height: > 0 };
 
     /// <summary>
     /// Whether the picture is still being measured behind its open. What is found is published step by step (the stars, then the sky and the

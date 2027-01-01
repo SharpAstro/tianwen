@@ -586,6 +586,30 @@ public sealed class ViewerBeforeAfterTests
         held.ReloadGate.Release();
     }
 
+    /// <summary>
+    /// Nor while the pixels of the picture on show are read back, which a big one gave up once the card had them: another channel needs them again. The upload is owed
+    /// all the while, and asked for a frame after every frame.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AWindowIsQuietWhilePixelsAreReadBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        var document = e2e.Controller.Document.ShouldNotBeNull();
+        document.PlaneBudgetBytes = 0;
+        document.ReleasePlanesAfterLoad().ShouldBeTrue("premise: it gives its pixels up");
+        await document.ReloadGate.WaitAsync(ct);
+
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Blue, true);
+        e2e.Settle();
+        e2e.State.NeedsTextureUpdate.ShouldBeTrue("they are still being read");
+
+        document.ReloadGate.Release();
+        await e2e.PumpWhenAskedAsync(() => !e2e.State.NeedsTextureUpdate, "the blue channel", ct);
+        document.PlaneReloads.ShouldBe(1);
+    }
+
     private static async Task OpenAsync(ViewerE2E e2e, string path, CancellationToken ct)
     {
         await e2e.OpenAsync(path, ct);

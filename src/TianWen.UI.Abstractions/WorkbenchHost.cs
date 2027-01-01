@@ -184,7 +184,7 @@ public sealed class WorkbenchHost<TSurface>
             ViewerActions.Reprocess(_viewerState);
         }
 
-        if (_controller.TextureUploadWantsFrame)
+        if (UploadWantsFrame)
         {
             _viewer.RequestFullFrameDamage();
         }
@@ -192,7 +192,9 @@ public sealed class WorkbenchHost<TSurface>
 
     /// <summary>Whether this iteration of the loop should draw a frame. Every step with a side effect is evaluated before any is combined.</summary>
     public bool WantsFrame()
-        => _frames.IsWanted(Router.TooltipNeedsFrame || _controller.FileWantsFrame || _controller.TextureUploadWantsFrame || _views.WantsFrame);
+        => _frames.IsWanted(Router.TooltipNeedsFrame || _controller.FileWantsFrame || UploadWantsFrame || _views.WantsFrame);
+
+    private bool UploadWantsFrame => _viewer.UploadWantsFrame(_controller.Source, _viewerState);
 
     /// <summary>Paints the screen and the viewer in its canvas.</summary>
     public void Paint() => Screen.Render(State, Actions, _viewerState, _controller.Source, _width, _height);
