@@ -34,12 +34,14 @@ public sealed partial class StackingPipeline
             : ((Vector3, Vector3, Vector3?)?)null)]);
 
     /// <summary>Says how far the lights of a drizzled layer lay apart, in green: what they are brought to one contrast by is in no file but the manifest, and a night whose sky changed looks like any other.</summary>
-    private void SayContrasts(IReadOnlyList<MatchedLight> lights, IReadOnlyList<FrameContrast?> contrasts, IReadOnlyDictionary<string, FrameBrightness> brightness, IReadOnlyDictionary<string, Vector3> starlight)
+    private void SayContrasts(IReadOnlyList<MatchedLight> lights, IReadOnlyList<FrameContrast?> contrasts, IReadOnlyDictionary<string, FrameBrightness> brightness, IReadOnlyDictionary<string, Vector3> starlight, bool fromManifest)
     {
         var stars = lights.Where(light => starlight.ContainsKey(light.Light.Path)).Select(light => (double)starlight[light.Light.Path].Y).Order().ToArray();
         if (stars.Length == 0 || !contrasts.Any(static contrast => contrast is not null))
         {
-            logger.LogInformation("  [contrast] the lights have too few stars in common to be compared: each one's contrast goes by its sky");
+            // A run from a manifest compares nothing: it has what the manifest records, and one written before that was recorded has none.
+            logger.LogInformation("  [contrast] {Why}: each one's contrast goes by its sky",
+                fromManifest && stars.Length == 0 ? "the manifest records no starlight for these lights" : "the lights have too few stars in common to be compared");
             return;
         }
 

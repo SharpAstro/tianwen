@@ -2111,7 +2111,7 @@ public sealed partial class StackingPipeline(
             var isDrizzle = isStreamingDrizzle || isTiledDrizzle;
             if (isDrizzle)
             {
-                SayContrasts(lights, contrasts, brightness, starlight);
+                SayContrasts(lights, contrasts, brightness, starlight, fromManifest: manifestByDigest is not null);
             }
             var job = new IntegrationJob(
                 WarpedFrameAt: WarpedFrameAsync,

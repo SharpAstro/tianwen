@@ -55,7 +55,8 @@ public class SharedContrastStackingTests(ITestOutputHelper output)
         var older = Path.Combine(workspace.OutputDir, "older.manifest.json");
         await (recorded with { Frames = [.. recorded.Frames.Select(static frame => frame with { Starlight = null })] }).WriteAsync(older, ct);
         var (bySky, _) = await StackAsync(workspace, IntegrationStrategyKind.BayerDrizzle, "older", older);
-        output.Output.ShouldContain("each one's contrast goes by its sky");
+        output.Output.ShouldContain("the manifest records no starlight for these lights: each one's contrast goes by its sky");
+        output.Output.ShouldNotContain("too few stars in common to be compared");
         DotsIn(bySky, 0).ShouldBeGreaterThan(0.08);
         DotsIn(bySky, 1).ShouldBeGreaterThan(0.05);
         DotsIn(bySky, 2).ShouldBeGreaterThan(0.08);

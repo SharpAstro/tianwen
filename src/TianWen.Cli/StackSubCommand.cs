@@ -359,7 +359,7 @@ internal sealed class StackSubCommand(
         });
         var deviceOpt = new Option<string?>("--device")
         {
-            Description = "What a drizzled stack is added up on: auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
+            Description = "What a drizzled stack of 30 photos or more is added up on (a smaller one is always added up by the processor): auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
             HelpName = "auto|cpu|gpu|gpu0|name",
             Arity = ArgumentArity.ZeroOrOne,
         };
