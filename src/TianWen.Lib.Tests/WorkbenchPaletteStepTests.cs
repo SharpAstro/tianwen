@@ -130,12 +130,11 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width: 2000, height: 1500);
         await e2e.OpenProjectAsync(folder, ct);
         e2e.SelectStepOf(PaletteOperation.Id);
-        e2e.Settle();
-        string? Hover(LinePalette palette) => e2e.Regions().Single(region => region.Result == PaletteTiles.Hit(palette)).Tooltip;
+        await NothingUnderWay();
         Hover(LinePalette.RedTeal).ShouldNotBeNull().ShouldContain(LinePalette.RedTeal.Words);
 
         e2e.Actions.SelectStep(1);
-        e2e.Settle();
+        await NothingUnderWay();
         e2e.ClickRun();
         await e2e.PumpFramesUntilAsync(() => gate.Started.Task.IsCompleted, "the step at its gate", ct);
         e2e.SelectStepOf(PaletteOperation.Id);
@@ -147,7 +146,12 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         e2e.Actions.SettingControls().Single().Value.ShouldBe(nameof(LinePalette.NaturalMix), "nothing is chosen meanwhile");
 
         gate.Release.SetResult();
-        await e2e.PumpUntilAsync(() => Hover(LinePalette.RedTeal)?.Contains(LinePalette.RedTeal.Words, StringComparison.Ordinal) == true, "the tiles' own words again", ct);
+        await NothingUnderWay();
+        e2e.SelectStepOf(PaletteOperation.Id);
+        Hover(LinePalette.RedTeal).ShouldNotBeNull().ShouldContain(LinePalette.RedTeal.Words);
+
+        string? Hover(LinePalette palette) => e2e.Regions().Single(region => region.Result == PaletteTiles.Hit(palette)).Tooltip;
+        Task NothingUnderWay() => e2e.PumpUntilAsync(() => e2e.State is { IsReading: false, ChangesUnderWay: 0 } && !e2e.Actions.Jobs.IsRunning, "nothing to be under way", ct);
     }
 
     /// <summary>An input with nothing to mix has no small pictures. The tiles show samples of the palettes' colours, and the file is not read again in every frame.</summary>
