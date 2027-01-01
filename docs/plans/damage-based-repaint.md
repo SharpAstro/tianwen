@@ -439,13 +439,19 @@ of its lines was for. Four faults were in them, in `tianwen-fits` as in `tianwen
 - **The second picture of a comparison waited for the next move of the mouse in the workbench.** The frame that puts the first on the card asks for no other.
   `WorkbenchViewDriver.WantsFrame` says that the second can be asked for.
 
-And two that cost a frame now and then: a sky map that is not on screen asked for one (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which
-it has not got.
+Looked for next, by the owner's word that "the goal is to only really paint when we have to":
+
+- **A move over the picture repainted the status bar on every pixel crossed**, which has not shown the values under the pointer since they moved into the info
+  panel. With the panel closed that was a frame in which nothing changes. The move repaints the one place that shows them (`ImageRendererBase.Readout`) and asks for
+  no frame where that is not on show.
+- **In the workbench the same move repainted the whole window**: the viewer knew nothing of the strip at the foot of it that has the values there. `WorkbenchScreen`
+  names it as it paints (`HostReadout`), and an empty place while the log or the files are on show.
+- A sky map that is not on screen asked for frames (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which it has not got.
 
 **The rule is `FrameDemand`'s**, for both hosts: a host says what waits for a frame, and nothing else. A frame that something waited for, or that another thread asked
 for, repaints everything; one that the thread of the window asked for itself is as narrow as the input made it.
 
-**What keeps it:** `FrameDemandTests`, and the two harnesses' loop that draws only when it is asked to (`PumpWhenAskedAsync`), which the older one
+**What keeps it:** `FrameDemandTests`, `ViewerFrameDamageTests`, `WorkbenchE2ETests.AMoveOverThePictureRepaintsThePixelStripAlone`, and the two harnesses' loop that draws only when it is asked to (`PumpWhenAskedAsync`), which the older one
 (`PumpUntilAsync`) does not show: it draws whatever the question answers, so none of the four could fail a test.
 `ViewerBeforeAfterTests.EachPictureComesOnShowWithoutAMoveOfTheMouse` also holds how many frames that takes.
 

@@ -818,12 +818,14 @@ public sealed partial class WorkbenchScreen<TSurface>
             ? ($"Results kept in {Path.Combine(Path.GetFileName(Path.TrimEndingDirectorySeparator(view.Folder)), StepStore.FolderName)}",
                 $"Results kept in {Path.Combine(view.Folder, StepStore.FolderName)}")
             : (string.Empty, string.Empty);
-        var pixel = actions.EffectiveView() is WorkbenchViewKind.Log or WorkbenchViewKind.Files ? string.Empty : PixelWords(_viewerState?.CursorPixelInfo);
+        var pixel = ShowsPixel(actions) ? PixelWords(_viewerState?.CursorPixelInfo) : string.Empty;
         return Layout.Builder.HStack(
                 Hover(Layout.Builder.Text(pixel, BaseFontSize * 0.85f, palette.DimText, trim: TextTrim.End).WAuto(), pixel),
                 Hover(Layout.Builder.Text(kept, BaseFontSize * 0.85f, palette.DimText, TextAlign.Far, trim: TextTrim.Start).WStar(), whole))
             .WithGap(Gap * 2f).CrossCenter().Pad(Gap * 1.5f, 0f).Bg(palette.HeaderBg);
     }
+
+    private static bool ShowsPixel(WorkbenchActions actions) => actions.EffectiveView() is not (WorkbenchViewKind.Log or WorkbenchViewKind.Files);
 
     /// <summary>The pixel readout as the mockup words it: <c>x 120 y 45 · R 0.12 G 0.10 B 0.08</c>, dashes where the pointer is off the picture.</summary>
     internal static string PixelWords(PixelInfo? info)

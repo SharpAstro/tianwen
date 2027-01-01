@@ -447,6 +447,7 @@ internal sealed class ViewerE2E : IAsyncDisposable
             RenditionSlot slot, bool sampleBeforeChannels)
         {
             (sampleBeforeChannels ? ref _beforeQuad : ref _pictureQuad) = new RectF32(left, top, right - left, bottom - top);
+            (sampleBeforeChannels ? ref _beforeGrid : ref _pictureGrid) = wcs;
             if (PaintsPicture && source is not null)
             {
                 var surface = Renderer.Surface;
@@ -467,6 +468,12 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
         /// <summary>Where the picture was last drawn, all of it, and where a split last drew the one from before.</summary>
         internal (RectF32 Picture, RectF32 Before) Quads => (_pictureQuad, _beforeQuad);
+
+        private WCS? _pictureGrid;
+        private WCS? _beforeGrid;
+
+        /// <summary>The plate solutions whose grid was last drawn over the picture on show and over the one from before; null for a picture drawn without one.</summary>
+        internal (WCS? Picture, WCS? Before) Grids => (_pictureGrid, _beforeGrid);
 
         /// <summary>The graphics card: what the viewer uploaded and has not freed.</summary>
         internal CardStandIn Card { get; } = new();

@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Shouldly;
+using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Enhancement;
 using TianWen.UI.Abstractions;
@@ -96,8 +97,8 @@ public sealed class ViewerBeforeAfterTests
         e2e.Key(InputKey.A);
         await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
 
-        var (mode, boost) = (e2e.State.StretchMode, e2e.State.CurvesBoost);
-        (e2e.State.StretchMode, e2e.State.CurvesBoost) = (StretchMode.Luma, 0.8f);
+        var (mode, boost, sky) = (e2e.State.StretchMode, e2e.State.CurvesBoost, e2e.State.BackgroundNeutralizationMethod);
+        (e2e.State.StretchMode, e2e.State.CurvesBoost, e2e.State.BackgroundNeutralizationMethod) = (StretchMode.Luma, 0.8f, BackgroundNeutralizationMethod.MinPivot);
         var halves = Look(e2e);
         var divider = Divider(e2e) ?? throw new InvalidOperationException("no divider");
 
@@ -108,8 +109,105 @@ public sealed class ViewerBeforeAfterTests
         ShouldBeTheSame(halves, original, e2e, 0f, divider, "the left half against the original under the dials as they stand");
         Differing(original, opened, e2e, 0f, divider).Count.ShouldBeGreaterThan(1000, "the dials show");
 
-        (e2e.State.StretchMode, e2e.State.CurvesBoost) = (mode, boost);
+        (e2e.State.StretchMode, e2e.State.CurvesBoost, e2e.State.BackgroundNeutralizationMethod) = (mode, boost, sky);
         ShouldBeTheSame(Look(e2e), opened, e2e, 0f, float.MaxValue, "the original against itself as it was opened");
+    }
+
+    // The sky levelled or not, chosen while comparing, under the one stretch for all colours (one for each colour levels their skies by itself). N is the switch.
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheSwitchForTheSkyMovesBothHalves(bool on)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        (e2e.State.StretchMode, e2e.State.BackgroundNeutralizationEnabled) = (StretchMode.Linked, !on);
+        await OpenAsync(e2e, Write(e2e, "plain"), ct);
+        e2e.State.StretchMode = StretchMode.Linked;
+        await EnhanceAsync(e2e, ct);
+        e2e.Key(InputKey.A);
+        await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
+        var until = Look(e2e);
+        var divider = Divider(e2e) ?? throw new InvalidOperationException("no divider");
+
+        e2e.Key(InputKey.N);
+        e2e.State.BackgroundNeutralizationEnabled.ShouldBe(on, "premise: the key is the switch");
+        var halves = Look(e2e);
+
+        Differing(halves, until, e2e, 0f, divider).Count.ShouldBeGreaterThan(1000, "it shows on the left");
+        Differing(halves, until, e2e, divider, float.MaxValue).Count.ShouldBeGreaterThan(1000, "and on the right");
+        e2e.Key(InputKey.E);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsEnhanced && !e2e.State.NeedsTextureUpdate, "the original", ct);
+        ShouldBeTheSame(halves, Look(e2e), e2e, 0f, divider, "the left half against the original by itself");
+    }
+
+    /// <summary>The stars that Calibrate measures on the enhanced picture are the original's too, so its balance is, in a comparison and once Enhance is off.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABalanceMeasuredOnTheEnhancedPictureIsTheOriginalsToo(bool comparing)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "plain"), ct);
+        var opened = Look(e2e);
+        await EnhanceAsync(e2e, ct);
+        var enhanced = e2e.Controller.Document.ShouldNotBeNull();
+        (enhanced.ColorCalibration, enhanced.IsColourInPixels).ShouldBe((null, false), "premise: nothing has balanced it yet");
+        if (comparing)
+        {
+            e2e.Key(InputKey.A);
+            await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
+        }
+
+        enhanced.InheritColorCalibration((1f / s_cast[0], 1f, 1f / s_cast[2]), summary: null);
+        e2e.State.ColorCalibrationEnabled = true;
+        var calibrated = Look(e2e);
+        var divider = Divider(e2e);
+        e2e.Key(InputKey.E);
+        await e2e.PumpUntilAsync(() => !e2e.State.IsEnhanced && !e2e.State.NeedsTextureUpdate, "the original", ct);
+        var original = Look(e2e);
+
+        if (divider is { } x)
+        {
+            ShouldBeTheSame(calibrated, original, e2e, 0f, x, "the left half against the original by itself");
+        }
+        e2e.Controller.Document.ShouldNotBeNull().ColorCalibration.ShouldBe(enhanced.ColorCalibration);
+        Differing(original, opened, e2e, 0f, float.MaxValue).Count.ShouldBeGreaterThan(1000, "the balance shows");
+    }
+
+    /// <summary>The enhance of a crop is numbered from the crop's corner and the picture from before from its own, and the grid lies on the sky of both.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task TheGridLiesOnTheSkyInBothHalvesOfACrop(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(dpi);
+        var path = Path.Combine(e2e.Folder, "solved.fits");
+        const double ra = 5.5, dec = -5.4;
+        new Image(Scene(border: 16, 0f), BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { Instrument = "drawn", SensorType = SensorType.Color, FrameType = FrameType.Light, TargetRA = double.NaN, TargetDec = double.NaN })
+            .WriteToFitsFile(path, new WCS(ra, dec) { CRPix1 = W / 2, CRPix2 = H / 2, CD1_1 = -0.001, CD1_2 = 0.0002, CD2_1 = 0.0002, CD2_2 = 0.001 });
+        await OpenAsync(e2e, path, ct);
+        e2e.Key(InputKey.C, InputModifier.Shift);
+        await e2e.PumpUntilAsync(() => e2e.State.DisplayCrop is not null, "the crop", ct);
+        await EnhanceAsync(e2e, ct);
+        e2e.State.ShowGrid = true;
+        e2e.Key(InputKey.A);
+        await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
+        e2e.Frame();
+
+        var (picture, before) = (e2e.Viewer.Grids.Picture.ShouldNotBeNull(), e2e.Viewer.Grids.Before.ShouldNotBeNull());
+        before.CRPix1.ShouldNotBe(picture.CRPix1, "premise: two numberings");
+        var (quad, beforeQuad) = e2e.Viewer.Quads;
+        var size = e2e.Controller.Document.ShouldNotBeNull().UnstretchedImage;
+        foreach (var (atRa, atDec) in ((double, double)[])[(ra, dec), (ra + 0.004, dec + 0.03), (ra - 0.003, dec - 0.05)])
+        {
+            var (x, y) = picture.SkyToPixel(atRa, atDec) ?? throw new InvalidOperationException("off the picture");
+            var (bx, by) = before.SkyToPixel(atRa, atDec) ?? throw new InvalidOperationException("off the picture from before");
+            (beforeQuad.X + ((bx + 0.5) * beforeQuad.Width / W)).ShouldBe(quad.X + ((x + 0.5) * quad.Width / size.Width), 0.05, "across");
+            (beforeQuad.Y + ((by + 0.5) * beforeQuad.Height / H)).ShouldBe(quad.Y + ((y + 0.5) * quad.Height / size.Height), 0.05, "down");
+        }
     }
 
     [Theory(Timeout = 120_000)]
@@ -411,6 +509,7 @@ public sealed class ViewerBeforeAfterTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start(1f);
+        e2e.State.ShowInfoPanel = true; // which has the values under the pointer
         await OpenAsync(e2e, Write(e2e, "plain"), ct);
         var area = e2e.Viewer.ImageArea;
         var (x, y) = (area.X + (area.Width / 2f), area.Y + (area.Height / 2f));

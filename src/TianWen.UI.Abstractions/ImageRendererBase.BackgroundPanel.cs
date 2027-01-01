@@ -69,13 +69,22 @@ partial class ImageRendererBase<TSurface>
         }
         else
         {
-            if (_document is not null)
-            {
-                _document.BackgroundNeutralization = null;
-            }
-            state.BackgroundNeutralizationEnabled = false;
+            LeaveBackgroundAsItIs(state);
         }
         state.NeedsRedraw = true;
+    }
+
+    // The neutralisation off: for the picture on show, and for the one a comparison shows beside it, which was solved by itself while it was on show.
+    private void LeaveBackgroundAsItIs(ViewerState state)
+    {
+        foreach (var document in (ReadOnlySpan<AstroImageDocument?>)[_document, Split.BeforeDocument])
+        {
+            if (document is not null)
+            {
+                document.BackgroundNeutralization = null;
+            }
+        }
+        state.BackgroundNeutralizationEnabled = false;
     }
 
     /// <summary>The whole popover as one tree.</summary>

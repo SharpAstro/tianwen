@@ -242,7 +242,11 @@ output: a file that was still in memory could come on show in the middle of a fr
 graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.
 
 **The viewer and the workbench draw only when something on the window changes.** While a file was read both drew at the display's rate, for a window on which
-nothing moved. And what had arrived in the background, an original read back or the second picture of a comparison, could wait for the next move of the mouse.
+nothing moved. And what had arrived in the background, an original read back or the second picture of a comparison, could wait for the next move of the mouse. A
+move of the mouse over the picture repaints the values under the pointer and nothing else, where the workbench repainted its whole window for each pixel crossed.
+
+**A long message in the viewer's status line is no longer cut off at the window's edge.** It ends in an ellipsis, says what was just done first, and the whole of it
+is on hover.
 
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was

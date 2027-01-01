@@ -27,6 +27,9 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The key of the fill under the frame group panel, which says where the engine placed the panel's slot.</summary>
     internal const string PanelKey = "WorkbenchPanel";
 
+    // The keyed fill under the pixel strip, where the values under the pointer are.
+    private const string PixelStripKey = "WorkbenchPixelStrip";
+
     private static float BaseFontSize => GuiTheme.Metrics.BaseFontSize;
     internal const float PanelWidth = 340f;
     private const float Gap = 8f;
@@ -177,6 +180,8 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         _flows.Clear();
         PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : null);
 
+        // A move over the picture repaints the strip's numbers, and nothing at all where no picture is on show.
+        _viewer.HostReadout = onPages || !ShowsPixel(actions) ? default(RectF32) : ArrangedFills.RectOf(arranged, PixelStripKey);
         if (onPages)
         {
             // The pages of New project hold no canvas: the viewer is not drawn, and the only overlay is a file's kind menu.
@@ -385,7 +390,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         var rows = new List<Layout.Node> { TopBar(state, actions).WStar().HFixed(TopBarHeight) };
         rows.Add(Toolbar(state, actions).WStar().HFixed(ToolbarHeight));
         rows.Add(body);
-        rows.Add(PixelStrip(state, actions).WStar().HFixed(PixelStripHeight));
+        rows.Add(Layout.Builder.Overlay(Layout.Builder.Fill(key: PixelStripKey).WStar().HStar(), PixelStrip(state, actions).WStar().HStar()).WStar().HFixed(PixelStripHeight));
         return Layout.Builder.VStack([.. rows]).Stretch().Bg(palette.ContentBg);
     }
 

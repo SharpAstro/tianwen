@@ -614,6 +614,54 @@ public sealed class WorkbenchE2ETests : IDisposable
         seen.ShouldAllBe(static each => each != null);
     }
 
+    /// <summary>The values under the pointer are in the strip at the foot of the window and nowhere else. Every pixel the pointer crossed repainted the whole window.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task AMoveOverThePictureRepaintsThePixelStripAlone(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("strip", refusedStep: false);
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 1 }, ct)).Refusal.ShouldBeNull();
+        await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 1, ct);
+        await ShowAsync(e2e, "View:Original", Image(await Runner().StatusAsync(folder, "m", ct)).Steps[0].Output, ct);
+        var picture = e2e.Viewer.CurrentImageRect;
+        var (x, y) = (picture.X + (picture.Width * 0.5f), picture.Y + (picture.Height * 0.5f));
+        // Onto the picture first: what the pointer leaves on its way is the router's to repaint.
+        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        e2e.Settle();
+        e2e.Viewer.TryTakeFrameDamage([]);
+        var before = e2e.ScreenText();
+
+        // No await from here on: every frame and every move is on the one thread, as in the program.
+        e2e.Host.HandlePointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeTrue();
+        e2e.Host.WantsFrame();
+        e2e.Host.BeforeFrame();
+        var damage = new List<RectF32>();
+        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the picture has not moved");
+        var strip = damage.ShouldHaveSingleItem();
+        (strip.Width, strip.Y + strip.Height).ShouldBe((1600f, 1000f), "the strip at the foot of the window");
+        e2e.Host.Paint();
+        e2e.Host.AfterFrame();
+        e2e.ScreenText().ShouldNotBe(before, "premise: another pixel is named");
+        string.Join(' ', e2e.TextsIn(strip)).ShouldStartWith("x ");
+
+        e2e.Click(e2e.Region("View:Log"));
+        e2e.Settle();
+        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        e2e.Settle();
+        e2e.Host.HandlePointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeFalse("the log is on show, and no pixel");
+    }
+
+    private static async Task<AstroImageDocument> ShowAsync(WorkbenchE2E e2e, string view, string? file, CancellationToken ct)
+    {
+        e2e.Click(e2e.Region(view));
+        await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, file) && !e2e.Controller.IsMeasuringPicture && !e2e.ViewerState.NeedsTextureUpdate, view, ct);
+        return e2e.Controller.Document.ShouldNotBeNull();
+    }
+
     /// <summary>Nothing on the window changes while a picture is read, so nothing is drawn: it was, at the display's rate.</summary>
     [Fact(Timeout = 120_000)]
     public async Task TheWindowIsQuietWhileAPictureIsRead()
@@ -625,8 +673,8 @@ public sealed class WorkbenchE2ETests : IDisposable
         await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 1, ct);
-        var original = await ShowAsync("View:Original", steps[0].Output);
-        await ShowAsync("View:Result", steps[1].Output);
+        var original = await ShowAsync(e2e, "View:Original", steps[0].Output, ct);
+        await ShowAsync(e2e, "View:Result", steps[1].Output, ct);
         original.LetPlanesGo();
         await original.PlanesGoing;
         await original.ReloadGate.WaitAsync(ct);
@@ -636,13 +684,6 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Controller.IsLoadPending.ShouldBeTrue("premise: it is being read");
         original.ReloadGate.Release();
         await e2e.PumpWhenAskedAsync(() => ReferenceEquals(e2e.Controller.Document, original) && !e2e.ViewerState.NeedsTextureUpdate, "the original", ct);
-
-        async Task<AstroImageDocument> ShowAsync(string view, string? file)
-        {
-            e2e.Click(e2e.Region(view));
-            await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, file) && !e2e.Controller.IsMeasuringPicture && !e2e.ViewerState.NeedsTextureUpdate, view, ct);
-            return e2e.Controller.Document.ShouldNotBeNull();
-        }
     }
 
     [Theory(Timeout = 120_000)]

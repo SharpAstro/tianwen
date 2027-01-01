@@ -221,7 +221,7 @@ namespace TianWen.Lib.Tests
             var damage = new List<RectF32>();
             viewer.TryTakeFrameDamage(damage).ShouldBeTrue(
                 "a pointer travelling across the image is the 8%-GPU case this whole mechanism exists for");
-            damage.ShouldContain(viewer.StatusBar);
+            damage.ShouldBe([viewer.InfoPanel]);
         }
 
         /// <summary>
@@ -446,7 +446,6 @@ namespace TianWen.Lib.Tests
             /// <summary>The surface itself, for the clip that models the host's scissor.</summary>
             public RgbaImage Surface => ((RgbaImageRenderer)Renderer).Surface;
 
-            public RectF32 StatusBar => StatusBarRect;
 
             public RectF32 InfoPanel => InfoPanelRect;
 

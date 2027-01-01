@@ -77,7 +77,8 @@ the picture that was there (found by drawing each case, 2027-01-01; the owner ha
 So each half is drawn as the viewer shows that picture by itself, under the dials as they stand:
 
 - **Its own stretch.** `ImageRendererBase.PrepareBeforeStretch` solves it from the before's own statistics. A dial still moves both
-  halves, since both are solved with it.
+  halves, since both are solved with it. One dial writes into the document, the levelling of the sky's colour: switched off, it is taken
+  out of both (`LeaveBackgroundAsItIs`), where the left half had kept its own from the time it was on show.
 - **One balance for both.** A balance measured, or brought to another white, after the enhance is the original's too: same stars,
   same filter (`AstroImageDocument.TakeBalanceOf`, also when Enhance is turned off). Where the result holds its balance in the pixels,
   the original keeps its own, and the calibration switch, which does nothing to such a result, leaves both halves balanced.
