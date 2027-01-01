@@ -87,7 +87,7 @@ partial class ImageRendererBase<TSurface>
         var rows = new List<Layout.Node>
         {
             Layout.Builder.Text(PalettesHeading, small, ViewerTheme.Palette.DimText, trim: TextTrim.End).WStar(),
-            PaletteTiles.Build([null, .. LinePalette.All], state.StretchMode.Palette, chosen => ChoosePalette(state, chosen), palette => hasPictures ? _palettePreviews?.For(palette) is not null : null,
+            PaletteTiles.Build([null, .. LinePalette.All], palette => IsShownIn(palette, state), palette => ShowIn(palette, state), palette => hasPictures ? _palettePreviews?.For(palette) is not null : null,
                 MathF.Round(PalettePictureWidth / aspect), PaletteColumns, small),
         };
         if (document?.LinesLeftMixed is { } why)
@@ -110,12 +110,20 @@ partial class ImageRendererBase<TSurface>
             .WFixed(PalettePopoverWidth);
     }
 
-    private static void ChoosePalette(ViewerState state, LinePalette? palette)
+    // The picture may ask for a palette itself, which it is shown in under Auto. While the stretch is off it is as no tile shows it.
+    private bool IsShownIn(LinePalette? palette, ViewerState state)
+        => state.StretchMode is not StretchMode.None && palette == (_document?.PaletteUnder(state.StretchMode, state.ColorCalibrationEnabled) ?? state.StretchMode.Palette);
+
+    private void ShowIn(LinePalette? palette, ViewerState state)
     {
-        if (palette != state.StretchMode.Palette)
+        if (IsShownIn(palette, state))
         {
-            ViewerActions.ChooseStretchLink(state, palette?.Mode ?? ViewerActions.DefaultStretchMode);
+            return;
         }
+
+        ViewerActions.ChooseStretchLink(state, palette?.Mode
+            ?? _document?.InNoPalette(state.StretchModeOn, state.ColorCalibrationEnabled)
+            ?? (state.StretchModeOn.Palette is null ? state.StretchModeOn : ViewerActions.DefaultStretchMode));
     }
 
     private void RenderPalettePanel(ViewerState state)

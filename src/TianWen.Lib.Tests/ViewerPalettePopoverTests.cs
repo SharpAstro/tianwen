@@ -130,6 +130,49 @@ public class ViewerPalettePopoverTests
         }
     }
 
+    /// <summary>
+    /// A master that asks for a palette itself (<c>stack --colours goldblue</c>) is shown in it under Auto: its tile is the one that is on, and the tile for none is the
+    /// picture in none.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APictureThatAsksForAPaletteCanBeShownInNone()
+    {
+        await using var e2e = await OpenedAsync(colours: PictureColours.GoldBlue);
+        var previews = await WithThePicturesAsync(e2e);
+        e2e.State.StretchMode.ShouldBe(StretchMode.Auto, "premise: nobody chose a stretch");
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.GoldBlue, "premise: it is shown as it asks");
+        Offered.Where(one => LooksChosen(e2e, one)).ShouldBe([LinePalette.GoldBlue]);
+        Apart(previews.For(null).ShouldNotBeNull().Rgba, previews.For(LinePalette.GoldBlue).ShouldNotBeNull().Rgba).ShouldBeGreaterThan(0.1);
+
+        e2e.Click(Tile(e2e, null));
+        e2e.Settle();
+
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBeNull();
+        Offered.Where(one => LooksChosen(e2e, one)).ShouldBe([null]);
+        e2e.Viewer.PalettePreviewsForTest.ShouldBeSameAs(previews, "the small picture in none is that one");
+    }
+
+    /// <summary>A press on a tile shows the picture as the tile does: under the stretch that is on where that lays no palette, and with the stretch switched on where it is off.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task InNoPaletteItKeepsItsStretch()
+    {
+        await using var e2e = await OpenedAsync();
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Luma);
+        await WithThePicturesAsync(e2e);
+        Offered.Where(one => LooksChosen(e2e, one)).ShouldBe([null]);
+
+        e2e.Click(Tile(e2e, null));
+        e2e.State.StretchMode.ShouldBe(StretchMode.Luma);
+
+        ViewerActions.ToggleStretch(e2e.State);
+        e2e.State.StretchMode.ShouldBe(StretchMode.None, "premise: the picture is shown as it is in the file");
+        e2e.Settle();
+        Offered.Where(one => LooksChosen(e2e, one)).ShouldBeEmpty("no tile shows it so");
+
+        e2e.Click(Tile(e2e, null));
+        e2e.State.StretchMode.ShouldBe(StretchMode.Luma);
+    }
+
     private static bool LooksChosen(ViewerE2E e2e, LinePalette? palette)
         => e2e.Viewer.PaletteLayoutForTest.Single(arranged => arranged.Node.Hit == PaletteTiles.Hit(palette)).Node.Background == GuiTheme.Chosen.Fill;
 

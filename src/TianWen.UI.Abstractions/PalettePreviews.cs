@@ -29,11 +29,10 @@ internal sealed class PalettePreviews
     /// </summary>
     internal readonly record struct Shown(AstroImageDocument Document, DisplayRendition InPalette, DisplayRendition Plain, PixelRect? Part)
     {
-        /// <summary>What <paramref name="document"/> is shown with under <paramref name="state"/>. In no palette it is the stretch that is on, or the default where that lays one.</summary>
+        /// <summary>What <paramref name="document"/> is shown with under <paramref name="state"/>.</summary>
         public static Shown Now(AstroImageDocument document, ViewerState state)
         {
-            var plain = state.StretchModeOn.Palette is null ? state.StretchModeOn : ViewerActions.DefaultStretchMode;
-            return new Shown(document, In(LinePalette.Foraxx.Mode), In(plain), PartOnShow(document, state));
+            return new Shown(document, In(LinePalette.Foraxx.Mode), In(document.InNoPalette(state.StretchModeOn, state.ColorCalibrationEnabled)), PartOnShow(document, state));
 
             DisplayRendition In(StretchMode mode)
             {

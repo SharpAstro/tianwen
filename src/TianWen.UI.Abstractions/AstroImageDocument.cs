@@ -584,9 +584,21 @@ public sealed class AstroImageDocument : IPreviewSource
     /// (<see cref="ReadPaletteLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
     /// </summary>
     internal bool LacksPaletteLook(StretchMode mode, bool applyColorCalibration = true)
-        => Resolved(mode, applyColorCalibration).Palette is not null && Basis.LacksPaletteLook();
+        => PaletteUnder(mode, applyColorCalibration) is not null && Basis.LacksPaletteLook();
 
     private bool LacksPaletteLook() => UnstretchedImage.ChannelCount >= 3 && (_paletteLook is not { } read || read.Balance != BalanceOfItsStars);
+
+    /// <summary>The palette for two lines that this picture is shown in under <paramref name="mode"/>, or none. Under Auto it is the one the picture asks for itself (<see cref="ImageMeta.Colours"/>).</summary>
+    internal LinePalette? PaletteUnder(StretchMode mode, bool applyColorCalibration = true) => Resolved(mode, applyColorCalibration).Palette;
+
+    /// <summary>
+    /// The stretch that shows this picture in no palette: <paramref name="on"/> where that lays none, else the default, and for a picture that asks for a palette itself what
+    /// the default would be if it did not.
+    /// </summary>
+    internal StretchMode InNoPalette(StretchMode on, bool applyColorCalibration = true)
+        => PaletteUnder(on, applyColorCalibration) is null ? on
+            : PaletteUnder(ViewerActions.DefaultStretchMode, applyColorCalibration) is null ? ViewerActions.DefaultStretchMode
+            : Resolved(ViewerActions.DefaultStretchMode, applyColorCalibration, PictureColours.Auto);
 
     /// <summary>Why a palette shows this picture with its lines as the camera mixed them, in a sentence; null where they were taken apart, or nobody has looked yet.</summary>
     internal string? LinesLeftMixed => Basis._paletteLook?.Look?.LeftMixed is { } why ? $"The lines of this picture stay as the camera mixed them: {why}." : null;
@@ -1566,12 +1578,13 @@ public sealed class AstroImageDocument : IPreviewSource
     // A balance already IN the pixels (an enhanced master, IsColourInPixels) is a calibration being
     // shown, as the headless render counts it: rendered Unlinked, each channel's own curve undid it,
     // and the enhanced L-Quad Sculptor master came out olive where the CLI rendered it balanced.
-    private StretchMode Resolved(StretchMode mode, bool applyColorCalibration)
+    // asked: what the picture is to ask for in place of what it does (ImageMeta.Colours).
+    private StretchMode Resolved(StretchMode mode, bool applyColorCalibration, PictureColours? asked = null)
     {
         var isColour = UnstretchedImage.ChannelCount >= 3
             || UnstretchedImage.ImageMeta.SensorType is SensorType.RGGB;
         return mode.ResolveAuto(isColour, (applyColorCalibration && ColorCalibration is not null) || IsColourInPixels, ColourIsNotPhotometric,
-            ChannelsAlreadyAgree, UnstretchedImage.ImageMeta.Colours);
+            ChannelsAlreadyAgree, asked ?? UnstretchedImage.ImageMeta.Colours);
     }
 
     // The luma blend and the post-stretch normalisation, which apply to any stretch's uniforms alike.

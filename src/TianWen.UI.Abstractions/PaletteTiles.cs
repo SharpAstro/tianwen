@@ -37,28 +37,28 @@ internal static class PaletteTiles
     /// The tiles in rows of <paramref name="columns"/>, of one size: they share the width they are given.
     /// </summary>
     /// <param name="offered">What is offered, in order; null among them is the picture in no palette.</param>
-    /// <param name="chosen">Which is on.</param>
-    /// <param name="choose">What a press on another does.</param>
+    /// <param name="isOn">Whether it is the one that is on.</param>
+    /// <param name="choose">What a press does.</param>
     /// <param name="picture">Whether there is a small picture for it, or null where there will never be one: a sample of the palette's colours stands there instead.</param>
     /// <param name="pictureHeight">How high the room for a picture is, in design units. A picture of another shape than that room is fitted into it.</param>
     /// <param name="columns">How many stand beside each other.</param>
     /// <param name="fontSize">The size of their names.</param>
-    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, LinePalette? chosen, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float pictureHeight, int columns, float fontSize)
+    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, Func<LinePalette?, bool> isOn, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float pictureHeight, int columns, float fontSize)
     {
         var tiles = new Layout.Node[offered.Length];
         for (var i = 0; i < tiles.Length; i++)
         {
-            tiles[i] = Tile(offered[i], offered[i] == chosen, choose, picture(offered[i]), pictureHeight, fontSize);
+            tiles[i] = Tile(offered[i], isOn(offered[i]), choose, picture(offered[i]), pictureHeight, fontSize);
         }
 
         return Layout.Builder.Grid(columns, tiles).WithGaps(Gap, Gap).WithAutoRows().WStar();
     }
 
-    private static Layout.Node Tile(LinePalette? palette, bool isChosen, Action<LinePalette?> choose, bool? picture, float pictureHeight, float fontSize)
+    private static Layout.Node Tile(LinePalette? palette, bool isOn, Action<LinePalette?> choose, bool? picture, float pictureHeight, float fontSize)
     {
         var name = palette?.Name ?? NoPalette;
         var theme = GuiTheme.Palette;
-        var look = isChosen ? GuiTheme.Chosen : new ControlLook(theme.PanelBg, GuiTheme.Hover(theme.PanelBg), theme.BodyText);
+        var look = isOn ? GuiTheme.Chosen : new ControlLook(theme.PanelBg, GuiTheme.Hover(theme.PanelBg), theme.BodyText);
         var slot = picture is null ? Sample(palette?.Mix ?? default) : Layout.Builder.Fill(key: PictureKey(palette));
         return Layout.Builder.VStack(
                 slot.RowH(pictureHeight).Bg(theme.ContentBg),
