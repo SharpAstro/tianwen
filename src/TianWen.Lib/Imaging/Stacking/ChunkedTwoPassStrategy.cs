@@ -27,13 +27,14 @@ namespace TianWen.Lib.Imaging.Stacking;
 ///
 /// <para><b>Memory profile</b> -- 3008² × 3 channels:
 /// <list type="bullet">
-///   <item>Pass A: 3 × (sum + sumSq) channels at float32 + 1 count channel at
-///         uint32. ~252 MB total.</item>
+///   <item>Pass A: 3 × (sum + sumSq + count) channels at float32 and uint32.
+///         ~324 MB total. A colour is counted by itself, for it can have no data
+///         where another has (dew, the edge of a light).</item>
 ///   <item>After pass A: derive mean + sd (replace sumSq with sd in-place to
 ///         reuse the array). Drop sum (the sums are subsumed by sd via the
-///         identity sd² = (sumSq − sum²/n)/n). Keep mean + sd + count. ~252 MB.</item>
-///   <item>Pass B: add weightedSum (3 ch) + keptCount (1). ~144 MB.</item>
-///   <item>Peak: ~600 MB. Well under tight-host budgets and an order of
+///         identity sd² = (sumSq − sum²/n)/n). Keep mean + sd + count. ~324 MB.</item>
+///   <item>Pass B: add weightedSum, keptCount and squares (3 ch each). ~324 MB.</item>
+///   <item>Peak: ~650 MB. Well under tight-host budgets and an order of
 ///         magnitude below the historical chunk-buffer approach's
 ///         12.5 GB at the same workload.</item>
 /// </list></para>
@@ -70,12 +71,10 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
         var ramCap = budget.AllowedRam(probe);
-        // Pass A: sum + sumSq per channel + count = 3 × canvasBytes (float)
-        //   + 1 × (canvasBytes / 4 × 4) for count uint32. Round up to 4×.
-        // Pass B: mean + sd + count carried over, plus weightedSum (channelCount × float)
-        //   + keptCount (uint32). About another 2× canvasBytes.
+        // Pass A: sum + sumSq + count per channel = 3 × canvasBytes.
+        // Pass B: mean + sd + count carried over, plus weightedSum, keptCount and the
+        //   centred squares per channel. Another 3× canvasBytes.
         // One in-flight warped frame at canvasBytes. Output master + reject map.
-        // 7× canvasBytes upper bound (loose; real peak ~6×).
         var ram = probe.CanvasBytes * 7 + probe.OutputRamBytes;
         var eta = _costs.LoadAndCalibrateAllFrames(probe)
             + _costs.DebayerAllFrames(probe) * 2
@@ -115,7 +114,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         // canvas shape ahead of time.
         float[][,]? sumArr = null;
         float[][,]? sumSqArr = null;
-        uint[,]? countArr = null;
+        uint[][,]? countArr = null;
         int channels = 0, width = 0, height = 0;
         // Of the first frame as it was made. Only its header is read once it is spent.
         Image? firstFrame = null;
@@ -126,8 +125,8 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         using var drift = new FrameDrift.Reader();
 
         var plane = (long)job.CanvasWidth * job.CanvasHeight * sizeof(float);
-        // The sums of both passes and the answer are some 21 planes of a colour stack.
-        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor((21L + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
+        // The sums of both passes and the answer are some 23 planes of a colour stack.
+        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor((23L + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
         using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
         int[] numbers = [.. Enumerable.Range(0, n)];
 
@@ -141,12 +140,13 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                 (channels, width, height) = warped.Shape;
                 sumArr = new float[channels][,];
                 sumSqArr = new float[channels][,];
+                countArr = new uint[channels][,];
                 for (var c = 0; c < channels; c++)
                 {
                     sumArr[c] = new float[height, width];
                     sumSqArr[c] = new float[height, width];
+                    countArr[c] = new uint[height, width];
                 }
-                countArr = new uint[height, width];
             }
 
             readings.Add(drift.Read(normalised));
@@ -164,8 +164,8 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
 
         // Derive per-pixel mean + sd in place. sumSqArr becomes sdArr.
         // After this loop sumArr holds the per-pixel mean and sumSqArr holds
-        // the per-pixel standard deviation; both have NaN where count==0
-        // (pixels that no frame covered, typically union-BB edges).
+        // the per-pixel standard deviation; both have NaN where a colour's count==0
+        // (no frame has that colour there: union-BB edges, a droplet of dew).
         var meanArr = sumArr;
         var sdArr = sumSqArr;
         FinaliseMeanAndSd(meanArr, sdArr, countArr);
@@ -218,7 +218,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                 {
                     var k = keptCh[y, x];
                     // At the picture's edge the only frames that reach may be ones left out there (SkyClip): what they come to
-                    // then, and NaN where none reaches at all.
+                    // then, and NaN where none has this colour at all.
                     masterCh[y, x] = k > 0 ? sumCh[y, x] / k : meanCh[y, x];
                     // The kept samples' scatter over their count: the clip here decides each sample once, against
                     // pass A's statistics, so the survivors cannot collapse the way an iterated clip's can.
@@ -267,12 +267,12 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
 
         job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Finalizing, 1, 1, swStrat.Elapsed));
 
-        // Pass A already tallied, per pixel, how many frames put a finite sample there -- that IS the
+        // Pass A already tallied, per pixel and colour, how many frames put a finite sample there -- that IS the
         // coverage, and it was being thrown away while every consumer of this strategy's masters fell
         // to the edge walk for want of it. Surfaced, not recounted.
         return new IntegrationResult(masterImage, rejectMapImage, framesSeen, totalRejections, meanRate)
         {
-            Coverage = CoveragePlane.FromCounts(countArr, channels, framesSeen, firstFrame.ImageMeta),
+            Coverage = CoveragePlane.FromCounts(countArr, framesSeen, firstFrame.ImageMeta),
             StandardError = StandardErrorPlane.FromPlanes(standardErrorData, firstFrame.ImageMeta),
         };
 
@@ -291,7 +291,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
     }
 
 
-    private static void AccumulateStats(Image frame, BlockSurface sky, float[][,] sum, float[][,] sumSq, uint[,] count)
+    private static void AccumulateStats(Image frame, BlockSurface sky, float[][,] sum, float[][,] sumSq, uint[][,] count)
     {
         var (channels, w, h) = frame.Shape;
         for (var c = 0; c < channels; c++)
@@ -299,12 +299,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
             var srcCh = frame.GetChannelArray(c);
             var sumCh = sum[c];
             var sumSqCh = sumSq[c];
-            // Count is channel-shared: a NaN at (y, x) in any one channel
-            // typically means warp coverage missed there in ALL channels
-            // (the bilinear sampler emits NaN per-channel uniformly). We
-            // update count using channel 0 only and trust the symmetry.
-            // sum and sumSq still get per-channel updates.
-            var updateCount = c == 0;
+            var countCh = count[c];
             var channel = c;
             Parallel.For(0, h, y =>
             {
@@ -315,7 +310,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                     {
                         sumCh[y, x] += v;
                         sumSqCh[y, x] += v * v;
-                        if (updateCount) count[y, x]++;
+                        countCh[y, x]++;
                     }
                 }
             });
@@ -325,7 +320,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
     /// <summary>In-place transform of (sum, sumSq, count) into (mean, sd, count).
     /// sd uses the population formula sqrt(sumSq/n − (sum/n)²) clamped to 0
     /// when numerical error pushes the radicand slightly negative.</summary>
-    private static void FinaliseMeanAndSd(float[][,] sumToMean, float[][,] sumSqToSd, uint[,] count)
+    private static void FinaliseMeanAndSd(float[][,] sumToMean, float[][,] sumSqToSd, uint[][,] count)
     {
         var channels = sumToMean.Length;
         var h = sumToMean[0].GetLength(0);
@@ -334,11 +329,12 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         {
             var meanCh = sumToMean[c];
             var sdCh = sumSqToSd[c];
+            var countCh = count[c];
             Parallel.For(0, h, y =>
             {
                 for (var x = 0; x < w; x++)
                 {
-                    var n = count[y, x];
+                    var n = countCh[y, x];
                     if (n == 0)
                     {
                         meanCh[y, x] = float.NaN;

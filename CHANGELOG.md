@@ -178,7 +178,7 @@ a star's peak in place of 2.8. And it drizzles nights whose photos were moved le
 
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
 the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain. What no photo shows is a gap of a few pixels in
-the stack, which the viewer and every picture fill from what lies round it, and the log says how many pixels that are.
+the stack, which the viewer and every picture fill from what lies round it, and the log says how many pixels of the stack have no data, whether a drop or anything else left them so.
 Before a bright nebula a drop that is drying can hide, and looked like a small star in the stack. A photo on which nobody can tell gives those few pixels up, if a quarter of the photos show that sky.
 
 **A gap in a stack is filled smoothly** (#2573). A stack can have no data inside the picture, where a drop of dew lay or where a nebula's core is burnt out in every photo. Pictures of it, the viewer and the enhance fill that from what lies

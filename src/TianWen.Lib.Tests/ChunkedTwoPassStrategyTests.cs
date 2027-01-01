@@ -161,5 +161,6 @@ public class ChunkedTwoPassStrategyTests
             result.Master[c, 1, 2].ShouldBe(0.50f, 1e-6f, $"channel {c}");
         }
         result.TotalRejections.ShouldBe((long)width * height, "only channel 1's outlier was rejected");
+        result.Coverage.ShouldNotBeNull()[0, 1, 2].ShouldBe(frames.Count, "every frame has every colour there");
     }
 }
