@@ -453,6 +453,21 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         (lifts.Groups[1].Value == lifts.Groups[2].Value).ShouldBe(oneCurve, lifts.Value);
     }
 
+    /// <summary>A filter whose own curve is not in the data cannot be told to pass two lines, and the step says that it does not know it.</summary>
+    [Theory]
+    [InlineData("Optolong L-eXtreme", true)]
+    [InlineData("Antlia ALP-T", true)]
+    [InlineData(TwoLines, false)]
+    [InlineData("", false)]
+    public async Task AFilterWhoseCurveIsNotKnownIsSaid(string filter, bool said)
+    {
+        var picture = Stretched(oxygen: 0.3, Osc(s_balance, filter), inBlue: 0.15);
+
+        var (_, _, lines) = await RunAsync(new NormalizeLinesOperation(), new NormalizeLinesSettings(), Write(picture));
+
+        lines.Any(line => line.Contains($"its filter ({filter}) is not one whose curve is known here")).ShouldBe(said);
+    }
+
     [Fact]
     public async Task ALineBrighterThanHydrogenIsBroughtDownAndSaidSo()
     {

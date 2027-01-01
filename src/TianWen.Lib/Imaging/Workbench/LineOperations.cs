@@ -156,9 +156,18 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
 
     /// <inheritdoc/>
     protected override async ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken)
-        => !image.ImageMeta.LinesApart && await MasterPreviewRenderer.IsLineSelectiveAsync(image.ImageMeta, image.ChannelCount, cancellationToken)
+    {
+        var meta = image.ImageMeta;
+        // A product's name that no curve answers to: whether its green and blue hold one line cannot be told, so they were treated as two.
+        if (!PassesTwoLines(meta) && meta.Filter is { IsUnknown: true, RawName: { Length: > 0 } name } && !FilterCurveDatabase.TryMatchFilter(name, out _))
+        {
+            return $"its filter ({name}) is not one whose curve is known here, so green and blue got a curve each; behind a filter for two lines they hold the same one";
+        }
+
+        return !meta.LinesApart && await MasterPreviewRenderer.IsLineSelectiveAsync(meta, image.ChannelCount, cancellationToken)
             ? "its green still holds what the camera saw of hydrogen: image separate-lines takes that out of the linear picture, before the stretch"
             : null;
+    }
 
     // One colour picture of two lines: its green and its blue hold the same one. A filter named by its lines says so itself; a product's name says
     // nothing, and there the curves do.
