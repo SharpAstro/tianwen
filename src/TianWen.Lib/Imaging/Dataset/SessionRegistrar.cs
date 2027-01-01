@@ -778,12 +778,6 @@ public static class SessionRegistrar
         logger?.LogInformation("  [{Session}] canvas {W}x{H}, stats-rect {Rect}, reached-rect {Reached}",
             session.Id, canvasW, canvasH, statsRect, reachedRect);
 
-        // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it.
-        if (SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id) is { IsEmpty: false } covered)
-        {
-            calibrator = (calibrator ?? Calibrator.NoMasters) with { Covered = covered };
-        }
-
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
         //    As many subs in RAM at a time as StackingPipeline.LightsAtOnce says; the scratch FITS is the shared artifact the master
         //    integration and the tiler (#40) both read.
@@ -846,11 +840,6 @@ public static class SessionRegistrar
             badPixelMask = registrationMask;
         }
 
-        // Built before the pass that decides whether anything is written, because it is what closes
-        // the two routes to a warped sub: read the scratch FITS, or warp the source again with the
-        // very arguments this pass is about to use.
-        var warpedSubs = new WarpedSubSource(calibrator, debayerAlgorithm, warpInterpolation, canvasW, canvasH, badPixelMask);
-
         var warpStart = StageTimings.Start();
         var subs = ImmutableArray.CreateBuilder<RegisteredSub>(matched.Count);
         // The first raw load: the drizzle gate keys off its sensor and there is no cheaper
@@ -893,6 +882,24 @@ public static class SessionRegistrar
                 ? dueDrizzled.Select(master => DrizzleCoverage.Of([.. master.Pick.Select(i => transforms[i])], refW, refH, new DrizzleOptions().Pixfrac)).Aggregate(DrizzleFeed.WorseOf)
                 : null);
         var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
+        // Per strategy unless the caller insists.
+        var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle, drizzleMinFrames);
+        // What lay on the sensor for a part of the night (dew, #2573). Every pass from here on calibrates through this calibrator, so none sees it. A place stays where one of the masters that the session is due
+        // has no sub that shows the sky under it: a half without the one dry sub would be black there, and is tiled like any master.
+        var covered = SensorDroplets.OnTheSensor([.. matched.Select(static m => (m.Frame.Dark, m.Transform))], refW, refH, logger, session.Id,
+            integrations: [.. MastersDue(halfMasterFloor).Select(static master => master.Pick)]);
+        if (!covered.IsEmpty)
+        {
+            calibrator = (calibrator ?? Calibrator.NoMasters) with { Covered = covered };
+        }
+        // What closes the two routes to a warped sub: read the scratch FITS, or warp the source again with the
+        // very arguments the warp pass is about to use.
+        var warpedSubs = new WarpedSubSource(calibrator, debayerAlgorithm, warpInterpolation, canvasW, canvasH, badPixelMask);
+        // The masters' frames alone: a tile of a sub goes on having no data where a droplet lay, and learns nothing of a shadow.
+        if (useDrizzle && !covered.IsEmpty && calibrator is not null)
+        {
+            calibrator = calibrator with { Covered = SensorDroplets.ForADrizzle(covered, logger, session.Id) };
+        }
         // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
         // rather than discovered at the frame that fills the disk: the 861-sub session above
         // spent forty minutes to fail at warped_0572, and the requirement was knowable from
@@ -1014,8 +1021,6 @@ public static class SessionRegistrar
                 skyReference.Red.PerChannelMedian[0], skyReference.Green.PerChannelMedian[0], skyReference.Blue.PerChannelMedian[0]);
         }
 
-        // Per strategy unless the caller insists.
-        var halfMasterFloor = minSubsForHalfMasters ?? MinSubsForHalfMasters(useDrizzle, drizzleMinFrames);
         var integrateStart = StageTimings.Start();
 
         // A drizzled session builds every integration it needs (the master, its halves, each pier side
@@ -1197,7 +1202,19 @@ public static class SessionRegistrar
             return due;
         }
 
+        // Every master of the session is made here. Without a droplet's places, a drizzle on one dry sub has no data in single cells (a photosite known to be bad), and the tiler writes 0 for such a cell
+        // where every other reader of a stack fills it.
         async Task<IntegrationResult> IntegrateSubsetAsync(ImmutableArray<int> pick, string scratchName, PixelRect? subsetStatsRect = null)
+        {
+            var result = await IntegrateAsync(pick, scratchName, subsetStatsRect);
+            if (!covered.IsEmpty)
+            {
+                result.Master.FillInteriorHolesInPlace();
+            }
+            return result;
+        }
+
+        async Task<IntegrationResult> IntegrateAsync(ImmutableArray<int> pick, string scratchName, PixelRect? subsetStatsRect)
         {
             if (fused is not null && fused.Remove(scratchName, out var done))
             {

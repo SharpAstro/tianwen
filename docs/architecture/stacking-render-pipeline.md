@@ -1789,7 +1789,15 @@ per rule and points here.
   dark there. Once the lights are registered they tell together what of it is on the sensor (`OnTheSensor`). It has at most about a third of the light's darkest sky, on two lights or more: the glow of our own air is
   before every cloud, so nothing in the sky is as dark, and the ring of a droplet has a twentieth. Or it stays there while the sky moves
   on; or it comes or goes while the sky stands still, on lights whose sky is not so bright that it would hide a cloud. And the lights that look elsewhere do not have it at its place on the sky. A dark
-  cloud does none of these, nor does M42's own dark bay. A place whose sky fewer than two other lights see stays as it is: a hole would be no better than a shadow. From there on the run's calibrator
+  cloud does none of these, nor does M42's own dark bay. A place whose sky no other light shows stays as it is: a hole would be no better than a shadow. One that does is enough, with the grain of one
+  light: as long as two were asked for, a stack of that night kept thirteen black rings, for of the seventeen lights it takes by itself one alone looks elsewhere (2027-01-01). It has to show all of the place,
+  with nothing else on it there, and what counts is the sky that most of the lights with the droplet hide: near an edge of the sensor the light that looks elsewhere hides a sky that only it reaches. For a drizzle
+  one light does as well, save one whose photosites land on the very middle of cells, as the reference's own do. It has red for one cell in four, and the shadow stays
+  (`SensorPlace.IsReachedByADrizzle`, `DrizzleCoverage.ReachesEveryCell`). A photosite of that one light which is known to be bad leaves a hole of four cells in the drizzle, as it does wherever one
+  light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`); the dataset's tiler fills nothing, so the dataset build fills its masters before they are tiled.
+  Where a run is also integrated in parts (the halves and flip sides of a dataset's session, the panels of a mosaic), a place goes only if every part that holds it shows the sky by itself. No other panel reaches a
+  panel's sky outside the overlap, and a vote of all panels' lights took the places out of a panel that had no light without them (`MosaicStackTests`). So one such panel keeps the ring in all of them. The rule goes by what most lights with the
+  droplet hide: a light outside that majority whose own sky nobody else reaches has a black disc there, written as 0 by a stack that is not drizzled, which nothing fills. From there on the run's calibrator
   carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark
