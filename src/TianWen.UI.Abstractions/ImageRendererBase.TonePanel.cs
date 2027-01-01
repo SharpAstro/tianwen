@@ -280,7 +280,7 @@ partial class ImageRendererBase<TSurface>
         var dustReason = _document switch
         {
             null => DustNeedsAStillReason,
-            { UnstretchedImage.IsCfaMosaic: true } => DustNeedsDemosaicReason,
+            { CanDarkenDust: false } => DustNeedsDemosaicReason,
             _ when state.ChannelView is not ChannelView.Composite => DustNeedsAllChannelsReason,
             _ => null,
         };

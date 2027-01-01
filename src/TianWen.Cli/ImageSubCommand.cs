@@ -1905,7 +1905,7 @@ internal sealed partial class ImageSubCommand(
         };
         var dustLanesOpt = new Option<float>("--dust-lanes")
         {
-            Description = "Dust lanes and dark clouds drawn darker in the stretched PNG output, the viewer's Tone > Dust lanes; the sky beside bright things is left alone. 0 = off (default), 1 = about twice as deep, at most 5. What `image darken-dust` does to a picture that is stretched already. PNG / PNG-PQ only; ignored for --output-format jxr.",
+            Description = "Dust lanes and dark clouds drawn darker in the stretched PNG output, the viewer's Tone > Dust lanes; the sky beside bright things is left alone. 0 = off (default), 1 = about twice as deep, at most 5. What `image darken-dust` does to a picture that is stretched already. With --viewer it needs a stacked picture, not a single raw frame, as the viewer's dial does. PNG / PNG-PQ only; ignored for --output-format jxr.",
             DefaultValueFactory = _ => 0f,
         };
         // INHERIT a colour calibration instead of re-fitting one. The renderer has always had the
@@ -2279,6 +2279,11 @@ internal sealed partial class ImageSubCommand(
         // The neutralisation the viewer solves on every open (ViewerActions.NeutraliseBackground): without it a frame whose
         // balance is not neutral draws its sky in that balance's colour.
         ViewerActions.NeutraliseBackground(document, state);
+        // Asked after the enhance, which makes colours of a raw frame.
+        if (dustLanes > 0f && !document.CanDarkenDust)
+        {
+            consoleHost.WriteScrollable("[render] warning: --dust-lanes needs a stacked picture, not a single raw frame; no dust lanes are drawn");
+        }
         await ViewerController.WriteDisplayedRasterAsync(document, state, dst, DisplayRasterFormat.Png16, ct);
         consoleHost.WriteScrollable(
             $"[render] as the viewer shows it: {state.StretchMode} {state.StretchParameters}, boost {state.CurvesBoost:0.##} ({(state.CurvesMode == 1 ? "spline" : "power")}), " +

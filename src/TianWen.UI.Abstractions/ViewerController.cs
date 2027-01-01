@@ -897,7 +897,7 @@ public sealed class ViewerController(
         AstroImageDocument saveDoc, ViewerState state, StretchMode shownMode, bool starSplitShown)
         => new(RenditionMetadata.Software,
             Path.GetFileName(saveDoc.FilePath) is { Length: > 0 } source ? source : null,
-            RenditionMetadata.Json(state, shownMode, saveDoc.IsEnhanceResult, starSplitShown));
+            RenditionMetadata.Json(state, shownMode, saveDoc.IsEnhanceResult, starSplitShown, rawFrame: !saveDoc.CanDarkenDust));
 
     /// <summary>The rendition <paramref name="saveDoc"/> is drawn with under <paramref name="state"/>, through the one producer
     /// of its uniforms (<c>ComputeStretchUniforms</c>), so the save and the name it suggests agree on the stretch shown.</summary>
@@ -919,7 +919,8 @@ public sealed class ViewerController(
     /// </summary>
     internal static string SuggestedDisplayedFileName(AstroImageDocument saveDoc, ViewerState state, string stem)
         => stem + RenditionFileName.Suffix(state, DisplayedRendition(saveDoc, state).Stretch.ShownMode,
-            enhanced: saveDoc.IsEnhanceResult, starSplitShown: ShownStarSplit(saveDoc, state) is not null);
+            enhanced: saveDoc.IsEnhanceResult, starSplitShown: ShownStarSplit(saveDoc, state) is not null,
+            rawFrame: !saveDoc.CanDarkenDust);
 
     /// <summary>
     /// <paramref name="path"/> with a <c>.png</c> extension, for when the writer fell back to PNG

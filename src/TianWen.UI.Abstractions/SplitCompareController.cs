@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DIR.Lib;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.UI.Abstractions
 {
@@ -337,6 +338,18 @@ namespace TianWen.UI.Abstractions
                 // them names controls the user never touched.
                 PinnedControls = liveControls;
                 _pinRequested = false;
+            }
+        }
+
+        /// <summary>
+        /// Gives the pinned rendition the dark structures of the picture on show, as its own stretch shows it; null where there are none to draw. The map it was pinned with is of the picture that was on show
+        /// then, and everyone who draws the pinned half takes it from <see cref="Pinned"/>.
+        /// </summary>
+        internal void HoldPinnedDust(DustMap? map)
+        {
+            if (Pinned is { } pinned && !ReferenceEquals(pinned.Stretch.Dust, map))
+            {
+                Pinned = pinned with { Stretch = pinned.Stretch with { Dust = map } };
             }
         }
 

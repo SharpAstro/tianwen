@@ -21,7 +21,8 @@ public static class RenditionMetadata
     /// <param name="shownMode">The stretch actually on show, <see cref="StretchMode.Auto"/> resolved.</param>
     /// <param name="enhanced">Whether the document is an enhance's result.</param>
     /// <param name="starSplitShown">Whether a star split is composed into the picture; the star settings are written only then.</param>
-    public static string Json(ViewerState state, StretchMode shownMode, bool enhanced, bool starSplitShown)
+    /// <param name="rawFrame">Whether the document is a raw mosaic, in which no dust lanes are drawn: their amount is then written as 0, as it is with one channel on show.</param>
+    public static string Json(ViewerState state, StretchMode shownMode, bool enhanced, bool starSplitShown, bool rawFrame = false)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
@@ -63,7 +64,7 @@ public static class RenditionMetadata
             w.WriteNumber("hdrKnee", state.HdrKnee);
             w.WriteNumber("finishContrast", state.FinishContrast);
             w.WriteNumber("finishSaturation", state.FinishSaturation);
-            w.WriteNumber("dustLanes", state.DustAmount);
+            w.WriteNumber("dustLanes", !rawFrame && state.ChannelView is ChannelView.Composite ? state.DustAmount : 0f);
 
             if (starSplitShown)
             {
