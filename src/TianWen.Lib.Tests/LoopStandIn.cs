@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SdlVulkan.Renderer;
+using SharpAstro.Raster;
 using Shouldly;
 using TianWen.Lib.Devices;
 using TianWen.UI.Abstractions;
@@ -27,9 +28,9 @@ namespace TianWen.Lib.Tests;
 /// <param name="paint">Paints the whole window.</param>
 /// <param name="afterFrame">What it does after one.</param>
 /// <param name="isWoken">Whether one of its redraw flags is raised. Raised on another thread, it wakes the loop (<see cref="RedrawFlag.WakeHostOnRaise"/>).</param>
-internal sealed class LoopStandIn(RgbaImageRenderer renderer, TimeProvider clock, Func<bool> wantsFrame, Action beforeFrame, Action paint, Action afterFrame, Func<bool> isWoken) : IFrameLoop
+internal sealed class LoopStandIn(RgbaImageRenderer renderer, ITimeProvider clock, Func<bool> wantsFrame, Action beforeFrame, Action paint, Action afterFrame, Func<bool> isWoken) : IFrameLoop
 {
-    private readonly FrameSchedule _schedule = new FrameSchedule(clock);
+    private readonly FrameSchedule _schedule = new FrameSchedule(clock.System);
     private bool _isInAMove;
     private bool _saidInTheMove;
     private bool _repaintsEverything;
