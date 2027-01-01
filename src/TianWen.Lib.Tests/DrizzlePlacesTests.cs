@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using CommunityToolkit.HighPerformance;
+using Shouldly;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Calibration;
+using TianWen.Lib.Imaging.Stacking;
+using Xunit;
+
+namespace TianWen.Lib.Tests;
+
+/// <summary>
+/// A drizzle's cell shows how bright it is at its middle, though the photosites that reached it lie beside that (<see cref="DrizzlePlaces"/>, <see cref="CellMiddles"/>).
+/// </summary>
+public sealed class DrizzlePlacesTests(ITestOutputHelper output) : IDisposable
+{
+    private const int Margin = 12;
+
+    /// <summary>What a stack's 1 stands for, in counts.</summary>
+    private const float Full = 65535f;
+
+    private readonly TempFolders _folders = new();
+
+    public void Dispose() => _folders.Dispose();
+
+    /// <summary>
+    /// A plane of light comes out as it is, to the last digits, wherever in its cell the light came from: also beside a hole and at the edge, where a cell has fewer round it. Only one that would have
+    /// to be guessed from cells that hardly say it stays as it was, and a hole stays one. No size is a multiple of any number of lanes.
+    /// </summary>
+    [Fact]
+    public void APlaneOfLightIsReadAtTheMiddleOfEachCell()
+    {
+        const int Width = 61, Height = 47;
+        var rng = new Random(3);
+        var places = new DrizzlePlaces(1, Height, Width);
+        var (master, weight) = (new float[Height, Width], new float[Height, Width]);
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                if (rng.Next(40) == 0)
+                {
+                    master[y, x] = float.NaN;
+                    continue;
+                }
+                var (across, down, area) = (0.8f * (rng.NextSingle() - 0.5f), 0.8f * (rng.NextSingle() - 0.5f), 0.1f + (3f * rng.NextSingle()));
+                (master[y, x], weight[y, x], places.Across[0][y, x], places.Down[0][y, x]) = (Light(x + across, y + down), area, across * area, down * area);
+            }
+        }
+        var before = master.Copy();
+
+        places.PutBack([master], [weight]);
+
+        var (holes, whole, parted, left) = (0, 0, 0, 0);
+        for (var y = 0; y < Height; y++)
+        {
+            for (var x = 0; x < Width; x++)
+            {
+                if (float.IsNaN(before[y, x]))
+                {
+                    float.IsNaN(master[y, x]).ShouldBeTrue($"({x}, {y}) is a hole");
+                    holes++;
+                    continue;
+                }
+                var all = x > 0 && y > 0 && x < Width - 1 && y < Height - 1
+                    && Enumerable.Range(0, 9).All(i => !float.IsNaN(before[y + (i / 3) - 1, x + (i % 3) - 1]));
+                var isRight = MathF.Abs(master[y, x] - Light(x, y)) < 2e-6f;
+                (isRight || (!all && master[y, x] == before[y, x])).ShouldBeTrue($"({x}, {y}) is {master[y, x]}, not {Light(x, y)}, and was {before[y, x]}");
+                (whole, parted, left) = (whole + (all ? 1 : 0), parted + (!all && isRight ? 1 : 0), left + (isRight ? 0 : 1));
+            }
+        }
+        output.WriteLine($"{whole} cells with all eight round them, {parted} put back with fewer, {left} left as they were, {holes} holes");
+        holes.ShouldBeGreaterThan(20);
+        left.ShouldBeGreaterThan(0, "at an edge some light would have to go outwards");
+        parted.ShouldBeGreaterThan(4 * left);
+
+        static float Light(float x, float y) => 0.31f + (0.004f * x) - (0.003f * y);
+    }
+
+    /// <summary>What is noise stays noise: for light that comes from a quarter of a cell beside, its variance changes by about a hundredth, and its level not at all.</summary>
+    [Fact]
+    public void NoiseStaysAsItIs()
+    {
+        const int Side = 300;
+        var rng = new Random(8);
+        var places = new DrizzlePlaces(1, Side, Side);
+        var (master, weight) = (new float[Side, Side], new float[Side, Side]);
+        for (var y = 0; y < Side; y++)
+        {
+            for (var x = 0; x < Side; x++)
+            {
+                (master[y, x], weight[y, x], places.Across[0][y, x], places.Down[0][y, x]) = (0.2f + (0.001f * Gaussian(rng)), 1f, 0.18f * Gaussian(rng), 0.18f * Gaussian(rng));
+            }
+        }
+        var (level, noise) = Read(master);
+
+        places.PutBack([master], [weight]);
+
+        var (levelNow, noiseNow) = Read(master);
+        output.WriteLine($"noise {noise:E3}, then {noiseNow:E3}; level {level:F7}, then {levelNow:F7}");
+        (noiseNow / noise).ShouldBe(0.995, 0.01);
+        levelNow.ShouldBe(level, 2e-6);
+
+        static (double Level, double Noise) Read(float[,] plane)
+        {
+            var values = plane.Cast<float>().Select(static v => (double)v).ToArray();
+            var mean = values.Average();
+            return (mean, Math.Sqrt(values.Average(v => (v - mean) * (v - mean))));
+        }
+    }
+
+    /// <summary>
+    /// The drizzle itself, of a glow as steep as the one round the core of the Orion Nebula and frames without noise: where its cells were off by over a hundredth of their light, one this way and the
+    /// next that way, a twentieth of that is left. With a test for outliers and without one.
+    /// </summary>
+    [Theory]
+    [InlineData(6, false)]
+    [InlineData(8, true)]
+    [InlineData(12, true)]
+    [InlineData(40, true)]
+    public async Task ASteepGlowHasNoDots(int count, bool isClipped)
+    {
+        const int Side = 110, Canvas = Side + (2 * Margin);
+        var frames = Frames(count, Side, Side, static (x, y) => 500f + (20_000f * MathF.Exp(-Far(x, y) / 9f)));
+        var options = new IntegrationOptions(Rejector: isClipped ? StackingPipeline.BuildRejector(count) : null, ApplyNormalization: false);
+
+        var master = (await new DrizzleStrategy().RunAsync(DrizzleOutlierRejectionTests.BuildJob(frames, options, Canvas, Canvas), TestContext.Current.CancellationToken)).Master;
+
+        // As it was: the mean of what reached each cell.
+        float[][,] flux = Planes(Canvas), weight = Planes(Canvas);
+        foreach (var frame in frames)
+        {
+            DrizzleKernel.IterateAndDepositParallel(frame.RawCfa, frame.TransformToCanvas, SensorType.RGGB.GetBayerPatternMatrix(0, 0), 0.5f, flux, weight, Canvas, Canvas, default, false);
+        }
+        DrizzleKernel.FinaliseDivide(flux, weight, 1f / Full, Canvas, Canvas);
+        for (var c = 0; c < 3; c++)
+        {
+            var (was, now) = (Off(flux[c]), Off(master.GetChannelArray(c)));
+            output.WriteLine($"{count} frames, channel {c}: off by {100 * was:F2} % of the light there, now by {100 * now:F3} %");
+            was.ShouldBeGreaterThan(c == 1 ? 0.002 : 0.005);
+            now.ShouldBeLessThan(was / 4);
+            now.ShouldBeLessThan(0.0025);
+        }
+
+        // Root mean square, on the flank of the glow.
+        static double Off(float[,] plane) => Math.Sqrt((from y in Enumerable.Range(0, Canvas) from x in Enumerable.Range(0, Canvas) where Far(x, y) is > 4 and < 30
+            let light = (500f + (20_000f * MathF.Exp(-Far(x, y) / 9f))) / Full select Math.Pow((plane[y, x] - light) / light, 2)).Average());
+
+        static float Far(float x, float y) => Vector2.Distance(new Vector2(x, y), new Vector2((Canvas / 2f) + 0.3f, (Canvas / 2f) - 0.2f));
+    }
+
+    /// <summary>A canvas that comes in strips is the whole one, to the bit, also where one ends and the next begins. Of so few frames that nothing is left out; the other kind is
+    /// <see cref="DrizzleOutlierRejectionTests.TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary"/>.</summary>
+    [Fact]
+    public async Task InStripsItIsTheSame()
+    {
+        const int Width = 70, Height = TilePipelinedDrizzleStrategy.StripHeight + 30;
+        var ct = TestContext.Current.CancellationToken;
+        var frames = Frames(4, Width, Height, static (x, y) => 800f + (300f * MathF.Sin(x / 3f) * MathF.Cos(y / 4f)));
+        var folder = _folders.Create("drizzle-places").FullName;
+        var sources = new List<RawLightSource>();
+        foreach (var frame in frames)
+        {
+            var path = Path.Combine(folder, $"frame{sources.Count}.fits");
+            frame.RawCfa.WriteToFitsFile(path);
+            sources.Add(new RawLightSource(path, frame.TransformToCanvas));
+        }
+        var job = DrizzleOutlierRejectionTests.BuildJob(frames, new IntegrationOptions(ApplyNormalization: false), Width + (2 * Margin), Height + (2 * Margin));
+
+        var whole = (await new DrizzleStrategy(minFrameCount: 1).RunAsync(job, ct)).Master;
+        var inStrips = (await new TilePipelinedDrizzleStrategy(minFrameCount: 1).RunAsync(job with { RawBayerFrameAt = null, RawLightSources = sources, Calibrator = new Calibrator() }, ct)).Master;
+
+        for (var c = 0; c < 3; c++)
+        {
+            var (a, b) = (whole.GetChannelArray(c), inStrips.GetChannelArray(c));
+            var apart = (from y in Enumerable.Range(0, a.GetLength(0)) from x in Enumerable.Range(0, a.GetLength(1))
+                where BitConverter.SingleToInt32Bits(a[y, x]) != BitConverter.SingleToInt32Bits(b[y, x]) && !(float.IsNaN(a[y, x]) && float.IsNaN(b[y, x])) select (x, y)).ToArray();
+            apart.Length.ShouldBe(0, $"channel {c}, the first at {apart.FirstOrDefault()}");
+        }
+    }
+
+    private static float[][,] Planes(int side) => [new float[side, side], new float[side, side], new float[side, side]];
+
+    /// <summary>Frames that show <paramref name="light"/>, in counts, where it is on the canvas, each moved by about 3 px and turned a little.</summary>
+    private static List<RawBayerFrame> Frames(int count, int width, int height, Func<float, float, float> light)
+    {
+        var rng = new Random(count);
+        return [.. Enumerable.Range(0, count).Select(_ =>
+        {
+            var moved = new Vector2(Margin + Math.Clamp(3f * Gaussian(rng), -9f, 9f), Margin + Math.Clamp(3f * Gaussian(rng), -9f, 9f));
+            var toCanvas = Matrix3x2.CreateRotation(0.001f * Gaussian(rng), new Vector2(width / 2f, height / 2f)) * Matrix3x2.CreateTranslation(moved);
+            var plane = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var at = Vector2.Transform(new Vector2(x, y), toCanvas);
+                    plane[y, x] = light(at.X, at.Y);
+                }
+            }
+            return new RawBayerFrame(new Image([plane], BitDepth.Float32, maxValue: Full, minValue: 0f, pedestal: 0f, imageMeta: new ImageMeta { Instrument = "drizzle-places", SensorType = SensorType.RGGB }), toCanvas);
+        })];
+    }
+
+    private static float Gaussian(Random rng) => (float)(Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Sin(2.0 * Math.PI * rng.NextDouble()));
+}

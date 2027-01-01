@@ -53,9 +53,10 @@ internal interface IDrizzleAdder : IDisposable
 /// <param name="Weight">Their area.</param>
 /// <param name="Moments">What they were judged by; null where nothing was left out.</param>
 /// <param name="Scatter">What the master's standard error is made of; null likewise.</param>
+/// <param name="Places">Where each cell's light comes from.</param>
 /// <param name="LeftOut">How many contributions were outliers.</param>
 /// <param name="Judged">Of how many.</param>
-internal sealed record DrizzlePlanes(float[][,] Flux, float[][,] Weight, DrizzleMoments? Moments, DrizzleScatter? Scatter, long LeftOut, long Judged);
+internal sealed record DrizzlePlanes(float[][,] Flux, float[][,] Weight, DrizzleMoments? Moments, DrizzleScatter? Scatter, DrizzlePlaces Places, long LeftOut, long Judged);
 
 /// <summary>The processor, on all its cores (<see cref="DrizzleKernel"/>).</summary>
 internal sealed class ProcessorDrizzle : IDrizzleAdder
@@ -75,7 +76,7 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
     {
         (_width, _height, _halfDrop, _clips) = (canvasWidth, canvasHeight, halfDrop, [.. clips]);
         _planes = Array.ConvertAll(_clips, clip => new DrizzlePlanes(Planes(), Planes(), clip is null ? null : new DrizzleMoments(Colours, canvasHeight, canvasWidth),
-            clip is null ? null : new DrizzleScatter(Colours, canvasHeight, canvasWidth), 0, 0));
+            clip is null ? null : new DrizzleScatter(Colours, canvasHeight, canvasWidth), new DrizzlePlaces(Colours, canvasHeight, canvasWidth), 0, 0));
         _others = Array.ConvertAll(_planes, static planes => planes.Moments);
         for (var t = 0; t < _others.Length; t++)
         {
@@ -95,7 +96,8 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
             switch (into)
             {
                 case DrizzleSums.Everything:
-                    DrizzleKernel.IterateAndDepositParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, planes.Flux, planes.Weight, _width, _height, bad, hasBad, frame.Shifts);
+                    DrizzleKernel.IterateAndDepositParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, planes.Flux, planes.Weight, _width, _height, bad, hasBad, frame.Shifts,
+                        planes.Places);
                     break;
 
                 case DrizzleSums.Moments when planes.Moments is { } moments:
@@ -113,7 +115,7 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
                         others.TakeFrom(moments);
                     }
                     var (rejected, judged) = DrizzleKernel.IterateAndDepositClippedParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, moments, clip, planes.Flux, planes.Weight,
-                        _width, _height, bad, hasBad, planes.Scatter, frame.Shifts, others);
+                        _width, _height, bad, hasBad, planes.Scatter, frame.Shifts, others, planes.Places);
                     _planes[target] = planes with { LeftOut = planes.LeftOut + rejected, Judged = planes.Judged + judged };
                     break;
 

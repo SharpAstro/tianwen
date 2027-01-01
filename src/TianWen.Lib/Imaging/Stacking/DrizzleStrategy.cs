@@ -124,9 +124,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     public bool SupportsLiveStacking => false;
 
     /// <summary>Canvas planes per channel a rejecting drizzle target of <paramref name="frames"/> frames holds: flux and weight, the statistics pass's three
-    /// moments and its slope, the standard error's (<see cref="DrizzleScatter.PlanesPerChannel"/>), and four more where a cell is judged with its
-    /// neighbours (<see cref="DrizzleClip.WithNeighbours"/>): what it got by itself, and the three moments of all frames but the one that is judged.</summary>
-    internal static int PlanesPerChannel(int frames) => 6 + DrizzleScatter.PlanesPerChannel + (frames < DrizzleClip.LeastForACellAlone ? 4 : 0);
+    /// moments and its slope, the standard error's (<see cref="DrizzleScatter.PlanesPerChannel"/>), where its light comes from (<see cref="DrizzlePlaces.PlanesPerChannel"/>), and four more where a cell
+    /// is judged with its neighbours (<see cref="DrizzleClip.WithNeighbours"/>): what it got by itself, and the three moments of all frames but the one that is judged.</summary>
+    internal static int PlanesPerChannel(int frames) => 6 + DrizzleScatter.PlanesPerChannel + DrizzlePlaces.PlanesPerChannel + (frames < DrizzleClip.LeastForACellAlone ? 4 : 0);
 
     /// <summary>
     /// The largest share of its cells that may hang on one photosite (<see cref="DrizzleFeed.ThinShare"/>) for a mosaic to be drizzled without being asked for.
@@ -171,8 +171,8 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // accumulators -- streaming drizzle holds everything full-canvas.
         // A rejecting drizzle (every run the pipeline hands a rejector, i.e. 5 frames and up, which is
         // what a drizzle takes too) also holds the statistics pass's three moment planes and the slope plane
-        // derived from them beside the output pair, and the standard error's (DrizzleScatter), so
-        // nine planes per channel, or thirteen of few frames, not two (PlanesPerChannel).
+        // derived from them beside the output pair, the standard error's (DrizzleScatter) and its light's places
+        // (DrizzlePlaces), so eleven planes per channel, or fifteen of few frames, not two (PlanesPerChannel).
         var fluxWeightBytes = (long)probe.CanvasWidth * probe.CanvasHeight * 3 * sizeof(float) * PlanesPerChannel(probe.FrameCount);
         var inFlightRam = (long)probe.FrameWidth * probe.FrameHeight * sizeof(float); // 1-channel calibrated bayer
         var ram = fluxWeightBytes + inFlightRam;
@@ -658,6 +658,8 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 ? StandardErrorPlane.FromPlanes(scatter.StandardError(weight, invMax), refMeta)
                 : null;
             var coveredCells = DrizzleKernel.FinaliseDivide(flux, weight, invMax, canvasH, canvasW);
+            // Before the sky's level comes back on: that is worked out for each cell's middle as it is.
+            planes.Places.PutBack(flux, weight);
             if (skies.Count > 0)
             {
                 LocalSky.LevelOf(skies, Own(skies.Count)).AddTo(flux, invMax);

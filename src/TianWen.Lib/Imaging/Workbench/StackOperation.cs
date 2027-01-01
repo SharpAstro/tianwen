@@ -205,9 +205,10 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// Every light goes into a drizzle at the contrast its stars show (<see cref="SharedContrast"/>), where its sky's brightness said it. And colour lights that are not drizzled are demosaiced by
     /// held MHC (<see cref="StackingOptions.DefaultDebayer"/>), where it was AHD.
     /// Version 23 (2027-01-01, #2573): one light that shows the sky a droplet lay over is enough to take it from, where the shadow stayed unless two did, and near an edge of the sensor unless two
-    /// showed what each light hides (<see cref="Calibration.SensorDroplets"/>).</remarks>
+    /// showed what each light hides (<see cref="Calibration.SensorDroplets"/>).
+    /// Version 24 (2027-01-02, #2787): a drizzle's cell shows how bright it is at its middle, where it was how bright it is where its light came from (<see cref="DrizzlePlaces"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 23, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 24, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,
