@@ -688,7 +688,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 // What a palette is called does not say what it makes of a picture, so each is shown on the step's own input.
                 var chosen = Enum.TryParse<LinePalette>(control.Value, out var on) ? on : null as LinePalette?;
                 var tiles = PaletteTiles.Build([.. LinePalette.All], one => one == chosen, Choose, one => actions.HasPalettePictures ? actions.PalettePictureOf(one) is not null : null,
-                    PalettePictureHeight, PaletteColumns, BaseFontSize);
+                    PalettePictureHeight, PaletteColumns, BaseFontSize, tile => DimmedFor(waits, tile));
                 void Choose(LinePalette? one)
                 {
                     if (one is { } other && other != chosen)
@@ -698,7 +698,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 }
                 return Layout.Builder.VStack(
                         Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
-                        DimmedFor(waits, tiles))
+                        tiles)
                     .WithGap(Gap * 0.5f).WStar();
             }
 

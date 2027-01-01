@@ -117,6 +117,39 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         float PlaneAt(int colour) => picture.GetChannelArray(colour)[301, 451] / scale;
     }
 
+    /// <summary>While a run goes no setting changes, and a tile says so on hover. Its own words, what the palette makes of a picture, stood before the reason.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ATileThatWaitsForARunSaysSo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var gate = new GateOperation();
+        var catalog = new OperationCatalog([new PaletteOperation(), gate]);
+        var folder = _folders.Create("palettes-wait-").FullName;
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", WorkbenchFixtures.WriteMaster(folder, "stretched", Nebula()),
+            WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = nameof(LinePalette.NaturalMix) }), WorkbenchFixtures.Edit("gate"))), ct);
+        await using var e2e = WorkbenchE2E.Start(1f, new WorkbenchRunner(catalog), catalog, width: 2000, height: 1500);
+        await e2e.OpenProjectAsync(folder, ct);
+        e2e.SelectStepOf(PaletteOperation.Id);
+        e2e.Settle();
+        string? Hover(LinePalette palette) => e2e.Regions().Single(region => region.Result == PaletteTiles.Hit(palette)).Tooltip;
+        Hover(LinePalette.RedTeal).ShouldNotBeNull().ShouldContain(LinePalette.RedTeal.Words);
+
+        e2e.Actions.SelectStep(1);
+        e2e.Settle();
+        e2e.ClickRun();
+        await e2e.PumpFramesUntilAsync(() => gate.Started.Task.IsCompleted, "the step at its gate", ct);
+        e2e.SelectStepOf(PaletteOperation.Id);
+        foreach (var palette in LinePalette.All)
+        {
+            Hover(palette).ShouldBe(WorkbenchActions.StepsWaitForTheRun, palette.ToString());
+        }
+        e2e.Click(Tile(e2e, LinePalette.RedTeal));
+        e2e.Actions.SettingControls().Single().Value.ShouldBe(nameof(LinePalette.NaturalMix), "nothing is chosen meanwhile");
+
+        gate.Release.SetResult();
+        await e2e.PumpUntilAsync(() => Hover(LinePalette.RedTeal)?.Contains(LinePalette.RedTeal.Words, StringComparison.Ordinal) == true, "the tiles' own words again", ct);
+    }
+
     /// <summary>An input with nothing to mix has no small pictures. The tiles show samples of the palettes' colours, and the file is not read again in every frame.</summary>
     [Fact(Timeout = 120_000)]
     public async Task AnInputOfOneColourHasSamplesInstead()

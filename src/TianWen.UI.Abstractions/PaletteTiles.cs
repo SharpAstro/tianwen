@@ -43,12 +43,15 @@ internal static class PaletteTiles
     /// <param name="pictureHeight">How high the room for a picture is, in design units. A picture of another shape than that room is fitted into it.</param>
     /// <param name="columns">How many stand beside each other.</param>
     /// <param name="fontSize">The size of their names.</param>
-    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, Func<LinePalette?, bool> isOn, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float pictureHeight, int columns, float fontSize)
+    /// <param name="each">What is made of every tile last: one that cannot be pressed now has to say so itself, for its own hover text stands before that of what it lies in.</param>
+    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, Func<LinePalette?, bool> isOn, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float pictureHeight, int columns, float fontSize,
+        Func<Layout.Node, Layout.Node>? each = null)
     {
         var tiles = new Layout.Node[offered.Length];
         for (var i = 0; i < tiles.Length; i++)
         {
-            tiles[i] = Tile(offered[i], isOn(offered[i]), choose, picture(offered[i]), pictureHeight, fontSize);
+            var tile = Tile(offered[i], isOn(offered[i]), choose, picture(offered[i]), pictureHeight, fontSize);
+            tiles[i] = each is null ? tile : each(tile);
         }
 
         return Layout.Builder.Grid(columns, tiles).WithGaps(Gap, Gap).WithAutoRows().WStar();
