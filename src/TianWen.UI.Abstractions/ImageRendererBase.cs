@@ -2006,10 +2006,17 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
+            var gap = BaseSplitLabelGap * DpiScale;
+            if (Split.HostNamesHalves)
+            {
+                // Only the divider itself travels then, and the gap covers its line.
+                Split.SetLabelExtents(gap, gap);
+                return;
+            }
+
             var (leftText, rightText) = Split.HalfLabels(DisplayControls.FromState(state),
                 pixelsEnhanced: state.IsEnhanced);
             var fontSize = ToolbarFontSize;
-            var gap = BaseSplitLabelGap * DpiScale;
             var top = area.Y + PanelPadding;
 
             // Right-aligned into the left half, left-aligned into the right half, so each label sits

@@ -67,6 +67,9 @@ namespace TianWen.UI.Abstractions
         /// <summary>True when the split is showing.</summary>
         public bool IsOn => Fraction is not null;
 
+        /// <summary>True where the host says which half is which in words of its own, as the workbench does at the foot of its canvas. The viewer then writes none beside the divider.</summary>
+        public bool HostNamesHalves { get; set; }
+
         /// <summary>True while a planetary stack is on show (a source that can show its master unsharpened). Restated by the
         /// widget each frame, like the track.</summary>
         public bool OnStackView { get; set; }
