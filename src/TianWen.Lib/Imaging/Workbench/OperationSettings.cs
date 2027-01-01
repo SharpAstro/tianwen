@@ -194,6 +194,16 @@ public sealed record ReduceBackgroundSettings
     public double? Sky { get; set; }
 }
 
+/// <summary>The settings of <see cref="DarkenDustOperation"/>.</summary>
+public sealed record DarkenDustSettings
+{
+    /// <summary>How much deeper the dark structures get (<c>--amount</c>): 1 makes a dust lane about twice as deep.</summary>
+    public float Amount { get; set; } = 1f;
+
+    /// <summary>The widest structure that is made darker, in pixels (<c>--widest</c>), of which one a quarter as wide or less counts in full; null for a sixth of the image's shorter side.</summary>
+    public int? Widest { get; set; }
+}
+
 /// <summary>The settings of <see cref="MixOperation"/>.</summary>
 public sealed record MixSettings
 {
@@ -370,6 +380,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(SaturateSettings))]
 [JsonSerializable(typeof(NormalizeLinesSettings))]
 [JsonSerializable(typeof(CompressHighlightsSettings))]
+[JsonSerializable(typeof(DarkenDustSettings))]
 [JsonSerializable(typeof(ReduceBackgroundSettings))]
 [JsonSerializable(typeof(MixSettings))]
 [JsonSerializable(typeof(WhiteBalanceSettings))]

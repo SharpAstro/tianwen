@@ -46,6 +46,7 @@ public static class WorkbenchServiceCollectionExtensions
         services.AddSingleton<IOperation, SaturateOperation>();
         services.AddSingleton<IOperation, CompressHighlightsOperation>();
         services.AddSingleton<IOperation, ReduceBackgroundOperation>();
+        services.AddSingleton<IOperation, DarkenDustOperation>();
         services.AddSingleton<IOperation, SeparateLinesOperation>();
         services.AddSingleton<IOperation, NormalizeLinesOperation>();
         services.AddSingleton<IOperation, ForaxxOperation>();
