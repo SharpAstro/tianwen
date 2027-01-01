@@ -354,8 +354,9 @@ public record struct ImageMeta(
     /// it in a chain divided the frame by 2.995. The peak cannot tell a lifted star from ADU; only the producer knows.</para>
     /// <para><b>Who says it.</b> The deblur, the one routine that can lift a highlight past 2.0 on its input's unit scale,
     /// says it of its result (<c>NarrowbandCombination.DeblurAsync</c>). Every step after it reads the card into this and
-    /// carries its input's metadata onto its result, so the result says it too. An image the deblur never touched says
-    /// nothing, and its peak decides. A rescale clears it (<see cref="Rescale"/>): after one, 1.0 is no longer the full
+    /// carries its input's metadata onto its result, so the result says it too. So does a drizzle whose frames were not normalised, as a
+    /// dataset's master is (<c>IntegratedMaster</c>): it divides by the first frame's full scale or peak, and the brightest star of the
+    /// others may stand more than twice as high. An image that neither made says nothing, and its peak decides. A rescale clears it (<see cref="Rescale"/>): after one, 1.0 is no longer the full
     /// scale, and the peak decides again.</para>
     /// <para><b>A model still takes <c>[0, 1]</c>.</b> GraXpert's and TianWen's ONNX models refuse a peak above 1.5, so a
     /// declared image above 1.0 reaches one divided by its peak (<see cref="Image.ModelRangeDivisor"/>): the gradient step

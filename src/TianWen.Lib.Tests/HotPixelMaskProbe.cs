@@ -118,7 +118,8 @@ namespace TianWen.Lib.Tests
                 // What this probe compares is the drizzle, which leaves a masked photosite out of
                 // its deposit. A stack that demosaics repairs it in every frame instead (#453), which is
                 // another question with tests of its own (KnownDefectRepairTests). A capped TIANWEN_BPM_MAXLIGHTS
-                // below DrizzleStrategy.AutoSelectMinFrameCount matched frames is the way that happens.
+                // below DrizzleStrategy.AutoSelectMinFrameCount matched frames is one way that happens,
+                // and lights that were hardly moved are another (DrizzleStrategy.FeedReason).
                 reg.MasterStrategy.ShouldBe(IntegrationStrategyKind.BayerDrizzle,
                     $"{label}: fell back off drizzle, whose use of the mask this compares. Raise {MaxVar} or drop it.");
 

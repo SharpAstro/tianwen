@@ -19,11 +19,17 @@ internal interface IDropLevel
     /// asked for one by one.
     /// </summary>
     bool TryOf(Vector<float> values, int place, Vector<float> x, Vector<float> y, out Vector<float> deposited);
+
+    /// <summary>What a drop of the photosite at <paramref name="place"/> counts beside one as large from another frame.</summary>
+    float Counts(int place);
 }
 
-/// <summary>All of it: the frame was put on its stack's level before.</summary>
-internal readonly struct AlreadyLevel : IDropLevel
+/// <summary>All of it: the frame was put on its stack's level before, by <paramref name="by"/>, which still says what it counts; null for one that counts like any other.</summary>
+internal readonly struct AlreadyLevel(CfaLevel? by) : IDropLevel
 {
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float Counts(int place) => by is null ? 1f : by.Counts[place];
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place, Vector2 at) => value;
 
@@ -51,6 +57,9 @@ internal readonly struct OntoTheLevel(CfaLevel whole, LocalSky? sky) : IDropLeve
 
     /// <summary>The frame's own sky, taken off place by place; null takes off none.</summary>
     public LocalSky? Sky => sky;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public float Counts(int place) => whole.Counts[place];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float Of(float value, int place, Vector2 at) => sky is null ? whole.Of(value, place) : whole.Of(value, place, sky.At(place, at));

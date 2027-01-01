@@ -153,20 +153,24 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
     public async Task AStackByAnyStrategyHasNoDotsWhereItsDarkIsHot(IntegrationStrategyKind strategy)
     {
         var ct = TestContext.Current.CancellationToken;
-        var clean = await StackAsync([], strategy, 8f, ct);
-        var (plain, tops) = (PlainPlaces(clean), StarTops(clean));
+        // The colours are left where they lie: with a bad photosite under every star there is, their alignment would read the lens by those, a third of a pixel in the corners.
+        var clean = await StackAsync([], strategy, 8f, ct, alignsColours: false);
+        var (plain, tops) = (PlainPlaces(clean), StarTops());
 
-        var unmasked = await StackAsync([.. plain, .. tops], strategy, 0f, ct);
-        var night = await StackAsync([.. plain, .. tops], strategy, 8f, ct);
+        var unmasked = await StackAsync([.. plain, .. tops], strategy, 0f, ct, alignsColours: false);
+        var night = await StackAsync([.. plain, .. tops], strategy, 8f, ct, alignsColours: false);
 
         // The canvas of a night that never moved is the sensor's, a pixel wider at the most.
         output.WriteLine($"{plain.Length} hot photosites; dots with no map: {plain.Count(p => IsDot(unmasked, p, reach: 2))}, with it: {plain.Count(p => IsDot(night, p, reach: 2))}");
         plain.Count(p => IsDot(unmasked, p, reach: 2)).ShouldBe(plain.Length);
         plain.Count(p => IsDot(night, p, reach: 2)).ShouldBe(0);
-        // Every star has a hot photosite under its top as well, and is as high as without in every colour.
-        var kept = tops.Select(p => Enumerable.Range(0, clean.ChannelCount).Min(c => Height(night, c, p) / Height(clean, c, p))).Order().ToArray();
+        // Every star has a hot photosite under its top as well, which five times out of six has more left of it than the star's own light there, and is about as high as without in every colour. What a
+        // faint one had is a guess by what is beside it, whichever way the light is demosaiced.
+        var (its, whole) = (OnCanvas(night, tops), OnCanvas(clean, tops));
+        var kept = Enumerable.Range(0, tops.Length).Select(i => Enumerable.Range(0, clean.ChannelCount).Min(c => Height(night, c, its[i]) / Height(clean, c, whole[i]))).Order().ToArray();
         output.WriteLine($"{kept.Length} stars with a hot photosite under the top; of its height the colour that lost most has {kept[0]:0.00} at the least, {kept[kept.Length / 2]:0.00} in the middle");
-        kept[0].ShouldBeGreaterThan(0.8f);
+        kept[0].ShouldBeGreaterThan(0.7f);
+        kept[kept.Length / 20].ShouldBeGreaterThan(0.85f);
     }
 
     /// <summary>
@@ -356,13 +360,13 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         return registered.ShouldNotBeNull();
     }
 
-    private async Task<Image> StackAsync(ImmutableArray<(int X, int Y)> hot, IntegrationStrategyKind strategy, float hotPixelSigma, CancellationToken ct, double darkSeconds = 1.0)
+    private async Task<Image> StackAsync(ImmutableArray<(int X, int Y)> hot, IntegrationStrategyKind strategy, float hotPixelSigma, CancellationToken ct, double darkSeconds = 1.0, bool alignsColours = true)
     {
         using var workspace = new TempStackingWorkspace();
         var darks = Directory.CreateDirectory(Path.Combine(workspace.RootDir, "DARK")).FullName;
         RgbBayerSyntheticFixture.WriteSyntheticLights(workspace.LightsDir, 8, int.MaxValue, Still, Hot(hot, DarkCurrent * Warmer));
         RgbBayerSyntheticFixture.WriteSyntheticDarks(darks, Hot(hot, DarkCurrent), darkSeconds);
-        var options = new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, ForcedStrategy: strategy, HotPixelSigma: hotPixelSigma);
+        var options = new StackingOptions(DataRoot: workspace.RootDir, OutputDir: workspace.OutputDir, ForcedStrategy: strategy, HotPixelSigma: hotPixelSigma, AlignColours: alignsColours);
         await foreach (var result in new StackingPipeline(options, new XunitLogger(output), catalogDb: null).RunAsync(ct))
         {
             result.SkipReason.ShouldBeEmpty();
@@ -395,17 +399,36 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         return places.ToImmutable();
     }
 
-    /// <summary>The highest photosites of the drawn stars, those that stand well out in every colour.</summary>
-    private static ImmutableArray<(int X, int Y)> StarTops(Image stack)
+    /// <summary>The highest photosites of the drawn stars on the sensor, those that stand well out: read off a light of the night, each photosite in parts of its own colour's sky.</summary>
+    private ImmutableArray<(int X, int Y)> StarTops()
     {
-        var plane = stack.GetChannelArray(1);
-        var tops = ImmutableArray.CreateBuilder<(int X, int Y)>();
-        for (var y = 14; y < stack.Height - 14; y++)
+        var folder = _folders.Create("drawn").FullName;
+        RgbBayerSyntheticFixture.WriteSyntheticLights(folder, 1, int.MaxValue, Still);
+        Image.TryReadFitsFile(Path.Combine(folder, "light_00.fits"), out var light).ShouldBeTrue();
+        var plane = light.ShouldNotBeNull().GetChannelArray(0).Copy();
+        var (height, width) = (plane.GetLength(0), plane.GetLength(1));
+        for (var place = 0; place < 4; place++)
         {
-            for (var x = 14; x < stack.Width - 14; x++)
+            var own = (from y in Enumerable.Range(0, height / 2) from x in Enumerable.Range(0, width / 2) select plane[(2 * y) + (place >> 1), (2 * x) + (place & 1)] - RgbBayerSyntheticFixture.DarkLevel).ToArray();
+            var sky = StatisticsHelper.MedianFast(own);
+            for (var y = place >> 1; y < height; y += 2)
+            {
+                for (var x = place & 1; x < width; x += 2)
+                {
+                    plane[y, x] = (plane[y, x] - RgbBayerSyntheticFixture.DarkLevel) / sky;
+                }
+            }
+        }
+
+        var (level, deviation) = StatisticsHelper.MedianAndMad(plane.Cast<float>().ToArray());
+        var tops = ImmutableArray.CreateBuilder<(int X, int Y)>();
+        for (var y = 14; y < height - 14; y++)
+        {
+            for (var x = 14; x < width - 14; x++)
             {
                 var top = plane[y, x];
-                var isTop = float.IsFinite(top);
+                // 30 noises of the stack of eight, as the stars that the repair was measured on had (BadPixelDetection): one light shows a fainter one no better than what the hot photosite has left.
+                var isTop = top - level > 30f / MathF.Sqrt(8f) * 1.4826f * deviation;
                 for (var dy = -3; dy <= 3 && isTop; dy++)
                 {
                     for (var dx = -3; dx <= 3 && isTop; dx++)
@@ -413,7 +436,7 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
                         isTop = (dy == 0 && dx == 0) || plane[y + dy, x + dx] < top;
                     }
                 }
-                if (isTop && Enumerable.Range(0, stack.ChannelCount).All(c => IsDot(stack, (x, y), reach: 0, limit: 20f, only: c)))
+                if (isTop)
                 {
                     tops.Add((x, y));
                 }
@@ -421,6 +444,14 @@ public sealed class KnownDefectRepairTests(ITestOutputHelper output) : IDisposab
         }
         tops.Count.ShouldBeGreaterThan(15, "the night has its stars");
         return tops.ToImmutable();
+    }
+
+    /// <summary>Photosites of the sensor on the canvas of a night that never moved, which begins with the sensor or a pixel before it: by how the last digits of its lights' places fall.</summary>
+    private static ImmutableArray<(int X, int Y)> OnCanvas(Image stack, ImmutableArray<(int X, int Y)> tops)
+    {
+        var green = stack.GetChannelArray(1);
+        return (from down in Enumerable.Range(0, 2) from right in Enumerable.Range(0, 2) select tops.Select(p => (X: p.X + right, Y: p.Y + down)).ToImmutableArray())
+            .MaxBy(moved => moved.Sum(p => green[p.Y, p.X]));
     }
 
     private static float Height(Image stack, int channel, (int X, int Y) at)

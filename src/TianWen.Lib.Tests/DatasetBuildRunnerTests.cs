@@ -1271,7 +1271,7 @@ namespace TianWen.Lib.Tests
             var ct = TestContext.Current.CancellationToken;
             // A session above the drizzle gate is Bayer-drizzled and demosaics nothing; the gate is set out of reach so
             // this one is demosaiced and warped, which is the path the option governs.
-            var options = DebayerOptions("debayer", out _) with { DrizzleMinFrames = 10_000 };
+            var options = DebayerOptions("debayer", out _) with { DrizzleMinFrames = DatasetSyntheticFixtures.DrizzlesNothing };
 
             var vngRun = await DatasetBuildRunner.RunAsync(
                 options with { OutputDir = Path.Combine(_dir, "debayer-vng-out"), Debayer = DebayerAlgorithm.VNG }, cancellationToken: ct);

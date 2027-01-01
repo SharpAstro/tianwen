@@ -1679,7 +1679,7 @@ nights, 47,788 stars; three cameras).
   1.3 % once each stack was balanced by its own stars; its blue 3 % and 4 %.
 - **Nights of one camera do not come closer.** Three stacks of the Rim nebula lay 0.5 to 9 % apart in red as the camera saw them, and
   2 to 15 % balanced. So a balance is no finer than about a tenth to a seventh.
-- **A stack of few photos that were demosaiced gets a wrong one** (#2787). An interpolation loses more of a small star's red and blue
+- **A stack of few photos that were demosaiced gets a wrong one** (#2787; since 2027-01-01 a stack of 5 to 59 is drizzled like a large one, where its photos were moved). An interpolation loses more of a small star's red and blue
   than of its green, and none of a nebula's, so its nebulae come out bluer than in a drizzled stack of the same nebula, by 15 to 38 %,
   and redder, by 3 to 26 % (nine pairs).
 

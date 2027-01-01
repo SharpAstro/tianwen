@@ -127,8 +127,8 @@ public static class IntegrationFitsWriter
     /// not a sky image).</param>
     /// <param name="strategy">Which <see cref="IIntegrationStrategy"/>
     /// produced this master -- stamped into the <c>STRATEGY</c> FITS
-    /// header so downstream tools can tell a drizzle master from an
-    /// AHD+stack master without having to read pixel data. Null is
+    /// header so downstream tools can tell a drizzle master from a
+    /// demosaiced stack's master without having to read pixel data. Null is
     /// allowed for non-pipeline callers (tests, manual workflows) that
     /// don't have a strategy kind handy.</param>
     /// <param name="modifiedBy">Stamped into <c>SWMODIFY</c> (MaxIm DL's

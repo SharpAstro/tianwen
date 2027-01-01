@@ -114,6 +114,34 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image darken-dust --------------------------------
+
+    private Command BuildDarkenDustCommand()
+    {
+        var inputArg = new Argument<string>("input") { Description = StretchedInput };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_dust.fits." };
+        var amountOpt = new Option<float>("--amount")
+        {
+            Description = $"How much deeper the dark structures get, above 0 and at most {DarkenDustOperation.MaxAmount}: 1 makes a dust lane about twice as deep, 0.5 half as much.",
+            DefaultValueFactory = static _ => new DarkenDustSettings().Amount,
+        };
+        var widestOpt = new Option<int?>("--widest") { Description = "The widest dark structure that is made darker, in pixels; one a quarter as wide or less counts in full. Default: a sixth of the image's shorter side." };
+        var cmd = new Command("darken-dust", "Make dust lanes before a nebula and dark clouds before a field of stars darker, and leave the sky beside bright things alone. It works with the stars "
+            + "in the image too, best between image remove-stars and image add-stars.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt, amountOpt, widestOpt },
+        };
+        var darken = new DarkenDustOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            var settings = new DarkenDustSettings { Amount = parseResult.GetValue(amountOpt), Widest = parseResult.GetValue(widestOpt) };
+            return await RunStepAsync("darken-dust", darken, settings, [input], StepOutput(input, "_dust", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image mix ----------------------------------------
 
     private Command BuildMixCommand()

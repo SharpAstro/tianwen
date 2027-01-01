@@ -140,7 +140,8 @@ them, takes about half as long to read. Every pixel comes out as before: in a st
 all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number, and `WarpedFrames` is `WarpedFrameAt`;
 `FrameRegistration.WarpToCanvasAsync` is `AdoptOntoCanvasAsync`, which takes the photo it is given.
 
-**Drizzled photos are added up on the graphics card** (#3047). `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
+**Drizzled photos are added up on the graphics card** (#3047), where there are 30 or more of them; fewer are added up by the processor.
+`tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
 `cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
 out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
 the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
@@ -159,7 +160,17 @@ numbers, the maps and the preview are compressed in pieces, and no photo is read
 of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
-**A stack that is not drizzled takes less time.** With fewer than 60 photos, or from a mono camera, each photo is turned into colour and laid on the stack's grid by
+**A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, where they were moved enough from one to the next; until now that took 60. Fewer were
+turned into colour one by one first, which made red a fifth too weak and blue a tenth: of one night of Eta Carinae 33, 18, 12, 8 and 6 photos all come out with the same balance now. A satellite's trail in one of
+5 photos is gone, where it used to stay whole in a stack of up to 9. An empty sky has a little more grain in red and blue, about a fifth. Photos that are too few for that or hardly moved, so that a
+pixel would get its red and blue from beside its own place, are still turned into colour one by one, and the log says why. But they keep their stars' colours now: that is done by MHC, held between the neighbours, and no longer
+by AHD, which washed out a quarter to four fifths of the differences between the stars. `--drizzle-min-frames 60 --stack-debayer AHD` brings back the old least number of photos and the old demosaic, not the old question of how far the photos were moved. A workbench project stacks again once.
+
+**The brightest part of a nebula has no grid of dots any more** (#2787). Each photo of a drizzled stack was scaled by how bright its sky was. When the sky got darker through the night the later photos went in with
+more contrast than the first ones, though their stars were as bright, and where neighbouring pixels get their light from different photos, as in the core of Orion on a night of three pointings, that showed. The photos are
+compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should.
+
+**A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
 different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
@@ -222,6 +233,11 @@ colour balance measured from the stars, never takes more than the picture shows,
 stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
 That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*.
 
+**Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
+field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.
+`--amount 1` makes a lane about twice as deep, and `--widest` says up to which width a structure counts. The stars may stay in the picture, but the step is best
+between taking them off and putting them back.
+
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
 giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
 redder: by about 5 % through a 3 nm filter for hydrogen and oxygen, and by about 3 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
@@ -268,9 +284,9 @@ little brighter; on the ASI462MC they are a fifth of the noise apart. The demosa
 out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one
 was; the stacks of the others come out as before.
 
-**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With any demosaic but AHD the stacker could choose the one strategy that works strip by
-strip, which only AHD can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
-`--strategy TilePipelined` with such a demosaic in one sentence before it reads a light.
+**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With a demosaic such as VNG the stacker could choose the one strategy that works strip by
+strip, which only AHD, MHC and held MHC can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
+`--strategy TilePipelined` with any other demosaic in one sentence before it reads a light.
 
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now

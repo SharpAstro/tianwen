@@ -65,14 +65,14 @@ Snapshot taken 2026-08-29. Update the STATUS cell in place as linked plans chang
    day, see background-extraction.md's "Reference review"). The path claim was wrong twice, once
    as an in-repo relative path and once as a sibling checkout; cite the GitHub URL.
 
-Two more SetiAstro/PixInsight-script-derived backlog items, both NOT STARTED, both in the same
-`docs/todo/imaging.md` section:
+Two more SetiAstro/PixInsight-script-derived items, both from the same `docs/todo/imaging.md` section:
 
 - **`DarkStructureEnhance`** (a one-sided unsharp mask that darkens dust lanes; read from source,
   `DarkStructureEnhance.js`, Carlos Sonnenstein + Oriol Lehmkuhl/PTeam). Its reuse terms have not
-  been established, so any implementation is algorithm-only from the written description, never a
-  code copy.
-- **An autostretch confidence-signal estimator**, mirroring Siril's `find_linked_midtones_balance`.
+  been established. **TianWen has the tool since 2027-01-01 by a way of its own** (`image darken-dust`),
+  which leaves no black rim round a bright nebula:
+  [ai-enhancement-next.md](ai-enhancement-next.md), "4. Dust lanes made darker". The viewer's control is open (#527).
+- **An autostretch confidence-signal estimator** (NOT STARTED), mirroring Siril's `find_linked_midtones_balance`.
   **License caution, worth repeating exactly**: the doc cites EZ_SoftStretch as prior art for one
   approach and notes its source "carries a bare copyright line with [no license grant at all] --
   do not go looking for the code." Implement from the description, never from that source.
@@ -142,9 +142,9 @@ new doc, no pointer needed beyond what already exists at each site.
    `tianwen image flatten --backend`); the GUI half (#508) and the pipeline step (#832) are open. GraXpert 4.0's Siril
    sample-free mode is compared in [background-extraction.md](background-extraction.md) "GraXpert 4.0".
 3. **Narrowband colour** -- 15 ADRs already written, the largest unbuilt chunk here.
-4. **`DarkStructureEnhance` + the autostretch confidence estimator** -- both NOT STARTED backlog
-   items; the latter carries an explicit license trap (EZ_SoftStretch: no license grant, don't look
-   at the source).
+4. **The autostretch confidence estimator** -- NOT STARTED; it carries an explicit license trap
+   (EZ_SoftStretch: no license grant, don't look at the source). `DarkStructureEnhance`'s counterpart is built
+   (`image darken-dust`), its control in the viewer is not.
 
 ## Maintenance rule
 

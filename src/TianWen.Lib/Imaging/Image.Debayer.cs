@@ -91,8 +91,8 @@ public partial class Image
     /// </summary>
     /// <param name="destination">Pre-allocated full-canvas channels (3 for
     /// AHD/VNG, 1 for BilinearMono). Caller owns and reuses across calls.</param>
-    /// <param name="debayerAlgorithm">Currently <see cref="DebayerAlgorithm.AHD"/>
-    /// is the only sub-region-aware impl; other algorithms throw.</param>
+    /// <param name="debayerAlgorithm">One that has a form for a part of a frame
+    /// (<see cref="HasRegionForm"/>); the others throw.</param>
     /// <param name="sourceRect">Pixel rect in source-frame coordinates. The demosaic
     /// needs no halo in it, for it reads the source as far as it has to; a caller that
     /// samples between the pixels adds what its own kernel reads.</param>
@@ -101,7 +101,7 @@ public partial class Image
 
     /// <inheritdoc cref="DebayerRegionIntoAsync(Channel[], DebayerAlgorithm, PixelRect, CancellationToken)"/>
     /// <param name="destination">Pre-allocated full-canvas channels.</param>
-    /// <param name="debayerAlgorithm">Only AHD is sub-region aware.</param>
+    /// <param name="debayerAlgorithm">As for the overload without a logger.</param>
     /// <param name="sourceRect">Pixel rect in source-frame coordinates, as for the overload without a logger.</param>
     /// <param name="logger">As for <see cref="DebayerAsync(DebayerAlgorithm, bool, ILogger, CancellationToken)"/>. The gains
     /// are cached per frame, so a frame's strips say it once, from the first one.</param>
@@ -124,10 +124,17 @@ public partial class Image
         return debayerAlgorithm switch
         {
             DebayerAlgorithm.AHD => DebayerAHDAsync(scale: 1.0f, cancellationToken, destArrays, sourceRect, logger),
+            DebayerAlgorithm.MHC => DebayerMHCAsync(scale: 1.0f, cancellationToken, destArrays, region: sourceRect),
+            DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale: 1.0f, cancellationToken, destArrays, held: true, region: sourceRect),
             _ => throw new NotSupportedException(
-                $"DebayerRegionIntoAsync currently only supports AHD on Bayer sources; {debayerAlgorithm} would need a sub-region overload of its inner loop."),
+                $"DebayerRegionIntoAsync does AHD and MHC on Bayer sources; {debayerAlgorithm} would need a sub-region overload of its inner loop."),
         };
     }
+
+    /// <summary>Whether a part of a frame can be demosaiced alone by <paramref name="debayerAlgorithm"/>, as
+    /// <see cref="DebayerRegionIntoAsync(Channel[], DebayerAlgorithm, PixelRect, CancellationToken)"/> does.</summary>
+    internal static bool HasRegionForm(DebayerAlgorithm debayerAlgorithm)
+        => debayerAlgorithm is DebayerAlgorithm.AHD or DebayerAlgorithm.MHC or DebayerAlgorithm.MHCHeld;
 
     private void CopyRectIntoDestination(float[][,] destArrays, PixelRect sourceRect)
     {
@@ -280,9 +287,11 @@ public partial class Image
     /// the GPU shader / stretch pipeline, exactly as <see cref="DebayerAHDAsync"/> and <see cref="DebayerVNGAsync"/> do.
     /// <para>With <paramref name="held"/> (<see cref="DebayerAlgorithm.MHCHeld"/>, the shader's mode 5) each filled-in value is
     /// then kept between its same-colour neighbours (<see cref="HeldBetween"/>).</para>
+    /// <para>With a <paramref name="region"/> only its pixels are written, each as the whole frame's demosaic has it: the source is
+    /// read as far round it as the kernels go.</para>
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, bool held = false)
+    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, bool held = false, PixelRect? region = null)
     {
         var width = Width;
         var height = Height;
@@ -297,8 +306,12 @@ public partial class Image
         var rx = imageMeta.BayerOffsetX & 1;
         var ry = imageMeta.BayerOffsetY & 1;
 
+        var (left, right, top, bottom) = region is { } part
+            ? (Math.Max(0, part.X), Math.Min(width, part.X + part.Width), Math.Max(0, part.Y), Math.Min(height, part.Y + part.Height))
+            : (0, width, 0, height);
+
         var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
-        Parallel.For(0, height, parallelOptions, y =>
+        Parallel.For(top, bottom, parallelOptions, y =>
         {
             var yRed = (y & 1) == ry;
             var dR = MemoryMarshal.CreateSpan(ref dstR[y, 0], width);
@@ -311,7 +324,7 @@ public partial class Image
             // Same coefficients in the same order, so the interior is bit-identical to the mirrored
             // kernels where both are defined; it is the read that changed, from a bounds-checked
             // float[,] index behind four branches per tap to a slice bounded once per row.
-            var xEnd = 0;
+            var (xStart, xEnd) = (0, 0);
             if (y >= 2 && y < height - 2 && width >= 5)
             {
                 var m2 = MemoryMarshal.CreateReadOnlySpan(ref src[y - 2, 0], width);
@@ -319,8 +332,8 @@ public partial class Image
                 var m0 = MemoryMarshal.CreateReadOnlySpan(ref src[y, 0], width);
                 var p1 = MemoryMarshal.CreateReadOnlySpan(ref src[y + 1, 0], width);
                 var p2 = MemoryMarshal.CreateReadOnlySpan(ref src[y + 2, 0], width);
-                xEnd = width - 2;
-                for (var x = 2; x < xEnd; x++)
+                (xStart, xEnd) = (Math.Max(2, left), Math.Min(width - 2, right));
+                for (var x = xStart; x < xEnd; x++)
                 {
                     var c = m0[x];
                     var xRed = (x & 1) == rx;
@@ -376,11 +389,12 @@ public partial class Image
             }
 
             // The border (or the whole row, near the top and bottom), mirrored at the plane's edge.
-            for (var x = 0; x < width; x++)
+            for (var x = left; x < right; x++)
             {
-                if (x == 2 && xEnd > 2)
+                if (x == xStart && xEnd > xStart)
                 {
-                    x = xEnd; // skip the interior the loop above has written
+                    x = xEnd - 1; // skip the interior the loop above has written
+                    continue;
                 }
 
                 var c = src[y, x];

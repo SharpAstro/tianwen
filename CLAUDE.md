@@ -324,8 +324,9 @@ the planetary stacker.
   all of its stars** (`FrameRegistration.MoreQuadStars`, `LeastInCommon`, `IsBorneOut`, `Confirm`; #1543).
 - **A mosaic is one stack** (`--mosaic`, `StackingPipeline.Mosaic.cs`; `docs/plans/wcs-reprojection.md`): a light's place on its canvas is `LightPatches`, never one matrix; a panel is judged
   and combined by itself, all of them drizzled or none, and `MosaicJoin` alone makes them equally bright and high.
-- **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; above 0.4 a mosaic is not
-  drizzled unasked, for a masked photosite would leave a hole.
+- **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; whether its colour lights are drizzled (from 5 on) is how
+  they would feed the cells (`DrizzleCoverage`, #2787): hardly one from one photosite alone, and red and blue from at most 0.25 px beside the middle; else held MHC (`StackingOptions.DefaultDebayer`). Of 5 to 29 a sample is judged by what the other frames gave nine cells (`DrizzleClip.WithNeighbours`).
+- **A light goes into a drizzle at the contrast that its stars show, never its sky, and counts by its noise there** (`SharedContrast`, #2787): neighbouring cells are fed by different lights.
 - **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates
   through that calibrator.
 - **A light loses as much of its dark's unevenness as it says it has** (`DarkWarmth`, carried by `Calibrator.Warmth`, #455), never what a header's temperature would make of it.

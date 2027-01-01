@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -59,6 +60,30 @@ public class DrizzleOnACardTests
         await Should.ThrowAsync<DrizzleAdderException>(async () => await new DrizzleStrategy().RunAsync(job with { Card = lost }, ct));
     }
 
+    /// <summary>
+    /// A cell of few frames is judged together with its neighbours, which no card does. That is no fault of a card's, so it ends nobody's stack who asked for one, as a stack that is demosaiced does not: the processor
+    /// does the work, and whoever asked is told.
+    /// </summary>
+    [Theory]
+    [InlineData(12, false)]
+    [InlineData(12, true)]
+    [InlineData(DrizzleClip.LeastForACellAlone, true)]
+    public async Task FewFramesAreTheProcessors(int count, bool cardOnly)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var few = count < DrizzleClip.LeastForACellAlone;
+        var job = Job(count);
+        var card = new CardOfTheTest(static (w, h, halfDrop, clips) => new ProcessorDrizzle(w, h, halfDrop, clips));
+        var logger = new RecordingLogger();
+
+        var stack = await new DrizzleStrategy().RunAsync(job with { Card = card, CardOnly = cardOnly, Logger = logger }, ct);
+
+        card.Asked.ShouldBe(few ? 0 : 1);
+        ShouldBeTheSame(stack, await new DrizzleStrategy().RunAsync(job, ct));
+        logger.Entries.Where(static entry => entry.Message.Contains("judged together with its neighbours, which the test's card does not do")).Select(static entry => entry.Level)
+            .ShouldBe(few ? [cardOnly ? LogLevel.Warning : LogLevel.Information] : []);
+    }
+
     [Theory]
     [InlineData("auto", ComputeDeviceKind.Auto, null, null, "auto")]
     [InlineData("", ComputeDeviceKind.Auto, null, null, "auto")]
@@ -77,11 +102,11 @@ public class DrizzleOnACardTests
         ComputeDevice.Parse(device.ToString()).ShouldBe(device);
     }
 
-    private static IntegrationJob Job()
+    private static IntegrationJob Job(int count = Frames)
     {
-        var (width, height) = DrizzleParallelBitIdentityTests.CanvasFor("rotation", Frames);
-        var frames = Enumerable.Range(0, Frames).Select(static f => new RawBayerFrame(DrizzleParallelBitIdentityTests.Frame(f), DrizzleParallelBitIdentityTests.TransformFor("rotation", f))).ToList();
-        return DrizzleParallelBitIdentityTests.Job(frames, StackingPipeline.BuildRejector(Frames), width, height);
+        var (width, height) = DrizzleParallelBitIdentityTests.CanvasFor("rotation", count);
+        var frames = Enumerable.Range(0, count).Select(static f => new RawBayerFrame(DrizzleParallelBitIdentityTests.Frame(f), DrizzleParallelBitIdentityTests.TransformFor("rotation", f))).ToList();
+        return DrizzleParallelBitIdentityTests.Job(frames, StackingPipeline.BuildRejector(count), width, height);
     }
 
     private static void ShouldBeTheSame(IntegrationResult actual, IntegrationResult expected)

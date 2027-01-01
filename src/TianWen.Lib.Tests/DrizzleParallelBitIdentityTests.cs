@@ -257,6 +257,119 @@ public class DrizzleParallelBitIdentityTests
         }
     }
 
+    /// <summary>
+    /// The same where a cell is judged by what the other frames gave it and its neighbours, as in a stack of few frames: the sums of nine cells against plain loops over them, the others' against those of a stack that never had the
+    /// judged frame, and the deposit in parts against the one in one piece.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Transforms))]
+    public void ACellAndItsNeighboursInParallel_AreTheSerialOnes(string transform)
+    {
+        const int Frames = 12;
+        var (cw, ch) = CanvasFor(transform, Frames);
+        var mask = Mask();
+        var clip = DrizzleClip.From(StackingPipeline.BuildRejector(Frames), Frames) ?? throw new InvalidOperationException("twelve frames have a clip");
+        clip.WithNeighbours.ShouldBeTrue();
+        var frames = Enumerable.Range(0, Frames).Select(static f => Frame(f)).ToArray();
+        var (one, many) = (new DrizzleMoments(3, ch, cw), new DrizzleMoments(3, ch, cw));
+        for (var f = 0; f < Frames; f++)
+        {
+            DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, one, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, many, cw, ch, mask, true);
+        }
+
+        var (sum, weight, squares) = (Around(one.Sum), Around(one.Weight), Around(one.Squares));
+        one.MakeReady(clip);
+        many.MakeReady(clip);
+        foreach (var moments in new[] { one, many })
+        {
+            ShouldBeBitIdentical(moments.Sum, sum, "sums of nine");
+            ShouldBeBitIdentical(moments.Weight, weight, "weights of nine");
+            ShouldBeBitIdentical(moments.Squares, squares, "squares of nine");
+        }
+
+        var (serial, parallel) = ((Planes(ch, cw), Planes(ch, cw)), (Planes(ch, cw), Planes(ch, cw)));
+        var (othersOne, othersMany) = (one.Others(), many.Others());
+        var (left, leftInParallel) = ((0L, 0L), (0L, 0L));
+        for (var f = 0; f < Frames; f++)
+        {
+            othersOne.StartFrame();
+            othersMany.StartFrame();
+            DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, othersOne, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, othersMany, cw, ch, mask, true);
+            othersOne.TakeFrom(one);
+            othersMany.TakeFrom(many);
+            foreach (var (had, had2, what) in new[] { (othersOne.Sum, othersMany.Sum, "sums"), (othersOne.Weight, othersMany.Weight, "weights"), (othersOne.Squares, othersMany.Squares, "squares"), (one.Slope, many.Slope, "slope") })
+            {
+                ShouldBeBitIdentical(had2, had, $"the {what} of all but frame {f}");
+            }
+            if (f == 3)
+            {
+                TheOthersAreAStackWithoutTheFrame(f);
+            }
+            var (r, t) = DrizzleKernel.IterateAndDepositClipped(frames[f], TransformFor(transform, f), Pattern, HalfP, one, clip, serial.Item1, serial.Item2, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true,
+                others: othersOne);
+            left = (left.Item1 + r, left.Item2 + t);
+            (r, t) = DrizzleKernel.IterateAndDepositClippedParallel(frames[f], TransformFor(transform, f), Pattern, HalfP, many, clip, parallel.Item1, parallel.Item2, cw, ch, mask, true, others: othersMany);
+            leftInParallel = (leftInParallel.Item1 + r, leftInParallel.Item2 + t);
+        }
+
+        ShouldBeBitIdentical(parallel.Item1, serial.Item1, "clipped flux");
+        ShouldBeBitIdentical(parallel.Item2, serial.Item2, "clipped weight");
+        leftInParallel.ShouldBe(left);
+        left.Item1.ShouldBeGreaterThan(0, "the fixture's streak gives the clip something to reject");
+
+        void TheOthersAreAStackWithoutTheFrame(int left)
+        {
+            var never = new DrizzleMoments(3, ch, cw);
+            foreach (var f in Enumerable.Range(0, Frames).Where(f => f != left))
+            {
+                DrizzleKernel.IterateAndAccumulateMoments(frames[f], TransformFor(transform, f), Pattern, HalfP, never, 0, cw, 0, ch, new PixelRect(0, 0, W, H), mask, true);
+            }
+            var (itsSum, itsWeight, itsSquares) = (Around(never.Sum), Around(never.Weight), Around(never.Squares));
+            for (var c = 0; c < 3; c++)
+            {
+                for (var y = 0; y < ch; y++)
+                {
+                    for (var x = 0; x < cw; x++)
+                    {
+                        if (itsWeight[c][y, x] < 0.2f)
+                        {
+                            continue;
+                        }
+                        othersOne.Weight[c][y, x].ShouldBe(itsWeight[c][y, x], 1e-4f, $"weight at ({x}, {y})");
+                        (othersOne.Sum[c][y, x] / othersOne.Weight[c][y, x]).ShouldBe(itsSum[c][y, x] / itsWeight[c][y, x], 0.5f, $"mean at ({x}, {y})");
+                        othersOne.Squares[c][y, x].ShouldBe(itsSquares[c][y, x], 4e-6f * (squares[c][y, x] + 1f), $"squares at ({x}, {y})");
+                    }
+                }
+            }
+        }
+
+        // The sums of nine cells, row by row and then down, in the order in which the lanes add them.
+        static float[][,] Around(float[][,] planes) => [.. planes.Select(static plane =>
+        {
+            var (h, w) = (plane.GetLength(0), plane.GetLength(1));
+            var (across, around) = (new float[h, w], new float[h, w]);
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var three = x > 0 ? plane[y, x - 1] + plane[y, x] : plane[y, x];
+                    across[y, x] = x < w - 1 ? three + plane[y, x + 1] : three;
+                }
+            }
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var three = y > 0 ? across[y - 1, x] + across[y, x] : across[y, x];
+                    around[y, x] = y < h - 1 ? three + across[y + 1, x] : three;
+                }
+            }
+            return around;
+        })];
+    }
+
     [Fact]
     public void TheSimdFinalDivide_IsTheScalarOne()
     {
@@ -306,14 +419,17 @@ public class DrizzleParallelBitIdentityTests
 
     /// <summary>
     /// A frame that is put on the stack's level, and has its own sky taken off, WHILE it is deposited gives the sums of one that was levelled in a plane of its own before. The planes the
-    /// strategy used to write first are gone, and nothing else may be: the tiled drizzle still writes them, and the two have to agree.
+    /// strategy used to write first are gone, and nothing else may be: the tiled drizzle still writes them, and the two have to agree. Of a frame at a contrast of its own they have to agree about
+    /// what it counts as well, which its plane does not hold.
     /// </summary>
     [Theory]
-    [InlineData("shift", true, 0, 0)]
-    [InlineData("rotation", true, 1, 0)]
-    [InlineData("flip", false, 0, 1)]
-    [InlineData("double", false, 1, 1)]
-    public void AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore(string transform, bool normalised, int bayerX, int bayerY)
+    [InlineData("shift", "normalised", 0, 0)]
+    [InlineData("rotation", "normalised", 1, 0)]
+    [InlineData("flip", "offset", 0, 1)]
+    [InlineData("double", "offset", 1, 1)]
+    [InlineData("shift", "contrast", 1, 1)]
+    [InlineData("rotation", "contrast", 0, 0)]
+    public void AFrameLevelledWhileItIsDeposited_GivesTheSumsOfOneLevelledBefore(string transform, string onto, int bayerX, int bayerY)
     {
         const float Target = 0.5f;
         var (cw, ch) = CanvasFor(transform, 3);
@@ -324,6 +440,7 @@ public class DrizzleParallelBitIdentityTests
         var (before, now) = (new DrizzleMoments(3, ch, cw), new DrizzleMoments(3, ch, cw));
         var (steepBefore, steepNow) = (new LocalSky.SteepBlocks(), new LocalSky.SteepBlocks());
         var levelled = new List<Image>();
+        var counted = new List<AlreadyLevel>();
         var levels = new List<OntoTheLevel>();
         Normalizer.CfaNormalizationStats? reference = null;
         for (var f = 0; f < 3; f++)
@@ -334,11 +451,24 @@ public class DrizzleParallelBitIdentityTests
             var stats = Normalizer.ComputeCfaStats(raw);
             reference ??= Normalizer.ComputeCfaStats(Frame(7, bayerX, bayerY));
 
-            var plane = normalised ? Normalizer.ApplyCfa(raw, stats, Target) : Normalizer.OffsetCfaToReference(raw, stats, reference);
+            // No two frames alike, nor two colours.
+            var contrast = new FrameContrast(new Vector3(0.0021f, 0.0017f, 0.0019f) * (1f + (0.1f * f)), new Vector3(1.31f, 0.83f, 0.67f) / (1f + f));
+            var whole = onto switch
+            {
+                "normalised" => CfaLevel.Normalised(stats, Target, pattern),
+                "offset" => CfaLevel.OnReference(stats, reference, pattern),
+                _ => CfaLevel.AtContrast(stats, contrast, Target, pattern),
+            };
+            var plane = onto switch
+            {
+                "normalised" => Normalizer.ApplyCfa(raw, stats, Target),
+                "offset" => Normalizer.OffsetCfaToReference(raw, stats, reference),
+                _ => whole.AppliedInPlace(Frame(f, bayerX, bayerY)),
+            };
             levelled.Add(LocalSky.Measure(plane, pattern, t, shifts, cw, ch, steepBefore).TakeOffInPlace(plane));
-            DrizzleKernel.IterateAndAccumulateMomentsParallel(levelled[f], t, pattern, HalfP, before, cw, ch, mask, true, shifts);
+            counted.Add(new AlreadyLevel(onto is "contrast" ? whole : null));
+            DrizzleKernel.IterateAndAccumulateMomentsParallel(levelled[f], counted[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, before, cw, ch, mask, true, shifts);
 
-            var whole = normalised ? CfaLevel.Normalised(stats, Target, pattern) : CfaLevel.OnReference(stats, reference, pattern);
             levels.Add(new OntoTheLevel(whole, LocalSky.Of(LocalSky.Read(raw, whole, pattern, LightPatches.InOnePiece(W, H, t), shifts, cw, ch), steepNow)));
             DrizzleKernel.IterateAndAccumulateMomentsParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, now, cw, ch, mask, true, shifts);
         }
@@ -355,9 +485,9 @@ public class DrizzleParallelBitIdentityTests
             var raw = Frame(f, bayerX, bayerY);
             var t = TransformFor(transform, f);
             var pattern = SensorType.RGGB.GetBayerPatternMatrix(bayerX, bayerY);
-            var was = DrizzleKernel.IterateAndDepositClippedParallel(levelled[f], t, pattern, HalfP, before, clip, flux, weight, cw, ch, mask, true, null, shifts);
+            var was = DrizzleKernel.IterateAndDepositClippedParallel(levelled[f], counted[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, before, clip, flux, weight, cw, ch, mask, true, null, shifts);
             DrizzleKernel.IterateAndDepositClippedParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, now, clip, fluxNow, weightNow, cw, ch, mask, true, null, shifts).ShouldBe(was);
-            DrizzleKernel.IterateAndDepositParallel(levelled[f], t, pattern, HalfP, plain, plainWeight, cw, ch, mask, true, shifts);
+            DrizzleKernel.IterateAndDepositParallel(levelled[f], counted[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, plain, plainWeight, cw, ch, mask, true, shifts);
             DrizzleKernel.IterateAndDepositParallel(raw, levels[f], LightPatches.InOnePiece(W, H, t), pattern, HalfP, plainNow, plainWeightNow, cw, ch, mask, true, shifts);
         }
         ShouldBeBitIdentical(fluxNow, flux, "clipped flux");

@@ -20,6 +20,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
     float less[3];                      // by how much smaller a colour is drawn
     float halfDrop;
     float subtract[4], multiply[4];     // by a photosite's place in the 2 by 2 pattern: 2 times its row's parity and its column's
+    float counts[4];                    // what a drop of it counts beside one as large from another frame
     int colours[4];
     int hasSky, badWordsPerRow;
     uint nothing;                       // 0, which the compiler cannot know (product)
@@ -94,7 +95,7 @@ void main() {
                 if (dy <= 0.0 || dx <= 0.0) continue;
                 float sky = s.frame.hasSky != 0 ? skyAt(place, p) : 0.0;
                 if (!touched) { start(colour, cell); touched = true; }
-                add(levelled(raw, s.frame.subtract[place], s.frame.multiply[place], sky), product(dx, dy));
+                add(levelled(raw, s.frame.subtract[place], s.frame.multiply[place], sky), product(product(dx, dy), s.frame.counts[place]));
             }
         }
         if (touched) finish(colour, cell);
