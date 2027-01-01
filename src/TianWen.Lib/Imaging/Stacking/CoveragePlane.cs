@@ -1,4 +1,7 @@
-﻿using TianWen.Lib.Imaging;
+﻿using System;
+using System.Linq;
+using System.Threading;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.Lib.Imaging.Stacking
 {
@@ -19,6 +22,47 @@ namespace TianWen.Lib.Imaging.Stacking
     /// </remarks>
     internal static class CoveragePlane
     {
+        /// <summary>
+        /// Says by NaN which pixels of <paramref name="stack"/> no light gave a colour, as a drizzle does; an integration of warped lights wrote 0 there. Returns how many pixels lack a colour.
+        /// </summary>
+        /// <param name="stack">The stack, whose own planes are written to.</param>
+        /// <param name="but">Pixels that are neither asked nor counted: the ring round the picture, which a master holds as zeros (<see cref="Image.AbsentPixels"/>). What is left are holes inside it, such as a droplet of dew
+        /// leaves (<see cref="Calibration.SensorDroplets"/>), and a hole is filled only where it is NaN (<see cref="Image.FillInteriorHolesInPlace"/>).</param>
+        internal static int MarkWhereNoLightReached(IntegrationResult stack, BitMatrix? but = null)
+        {
+            var (master, lacking) = (stack.Master, 0);
+            float[][,] planes = [.. Enumerable.Range(0, master.ChannelCount).Select(master.GetChannelArray)];
+            float[][,]? counts = stack.Coverage is { } coverage ? [.. planes.Select((_, channel) => coverage.GetChannelArray(Math.Min(channel, coverage.ChannelCount - 1)))] : null;
+            ParallelFor.RunBands(master.Height, (from, to) =>
+            {
+                var its = 0;
+                for (var y = from; y < to; y++)
+                {
+                    for (var x = 0; x < master.Width; x++)
+                    {
+                        if (but is { } ring && ring[y, x])
+                        {
+                            continue;
+                        }
+                        var lacks = false;
+                        for (var channel = 0; channel < planes.Length; channel++)
+                        {
+                            var plane = planes[channel];
+                            // At a light's very edge a pixel can have one colour and not the others, and is counted as a part of a light. Where nobody counted, what the stack holds has to say it.
+                            if (counts is null ? plane[y, x] == 0f : counts[channel][y, x] <= 0f || (counts[channel][y, x] < 1f && plane[y, x] == 0f))
+                            {
+                                plane[y, x] = float.NaN;
+                            }
+                            lacks |= float.IsNaN(plane[y, x]);
+                        }
+                        its += lacks ? 1 : 0;
+                    }
+                }
+                Interlocked.Add(ref lacking, its);
+            });
+            return lacking;
+        }
+
         /// <summary>The per-pixel counts a sink accumulated, as a coverage image.</summary>
         internal static Image Finalise(IIntegrationSink sink, int frameCount, in ImageMeta meta)
             => sink.FinaliseAsImage(

@@ -629,36 +629,6 @@ public partial class Image
     private readonly record struct AbsenceScan(BitMatrix Absent, BitMatrix? NaN, bool AnyNaN);
 
     /// <summary>
-    /// Replaces every INTERIOR NaN with the mean of its valid neighbours, in place, and returns how many
-    /// pixel-channels were written. The canvas ring is left exactly as it was.
-    /// </summary>
-    /// <remarks>
-    /// <para><b>A drizzle canvas carries NaN where no drop's footprint reached</b>, and those pixels are
-    /// scattered through the interior rather than gathered at the edge: 53 of the 79 masters in one bake,
-    /// every <c>BayerDrizzle</c> one, 19 to 324 components and 35 to 1,856 px (issue #250). Since 8.0 the
-    /// crop KEEPS them (see <see cref="LargestCoveredRectangle()"/>), which is right for the rectangle
-    /// and leaves every consumer downstream holding a NaN it has to have an answer for: the render paints
-    /// it black, a statistic has to remember to skip it, a save writes it back out.</para>
-    /// <para><b>The ring is not filled, and that separation is the whole reason this is safe.</b> A ring
-    /// is genuinely absent -- no frame reached it, and inventing a number there would erase the only
-    /// evidence the crop has to work from. A hole is surrounded by data that was measured, so the mean of
-    /// its neighbours is an interpolation rather than an invention. Both come out of the same
-    /// <see cref="ScanAbsence"/> call the crop uses, so the two can never draw the line in
-    /// different places.</para>
-    /// <para><b>Per channel, because the absence test is not.</b> A pixel counts as a hole when ANY
-    /// channel is NaN, but only the channels that are actually NaN get written; a green plane that has a
-    /// number keeps it.</para>
-    /// <para>Each pass fills only from neighbours that already have a value, and every value in a pass is
-    /// read before any is written, so the result does not depend on the order pixels are visited. A hole
-    /// closes from its rim inward at one pixel per pass, so the cap bounds the RADIUS a hole can have;
-    /// anything still NaN after it is left alone, which is the honest outcome rather than a fabricated
-    /// one. The real distribution needs three passes at most.</para>
-    /// <para><b>An in-place mutation, and the name says so</b>, per the rule on <see cref="Image"/> that
-    /// the four (now five) deliberate mutators state it. Unlike a rescale this one does not invalidate
-    /// anything on the instance: the pixels it writes lie between their own neighbours, so every
-    /// statistic the image carries stays as true as it was.</para>
-    /// </remarks>
-    /// <summary>
     /// This image with its interior holes filled, for a caller that does not OWN the pixels: the same
     /// instance when there is nothing to fill, a filled copy otherwise.
     /// </summary>
@@ -692,6 +662,40 @@ public partial class Image
         return copy;
     }
 
+    /// <summary>
+    /// Replaces every INTERIOR NaN with the mean of the pixels round it, in place, and returns how many
+    /// pixel-channels were written. The canvas ring is left exactly as it was.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>A drizzle canvas carries NaN where no drop's footprint reached</b>, and those pixels are
+    /// scattered through the interior rather than gathered at the edge: 53 of the 79 masters in one bake,
+    /// every <c>BayerDrizzle</c> one, 19 to 324 components and 35 to 1,856 px (issue #250). Since 8.0 the
+    /// crop KEEPS them (see <see cref="LargestCoveredRectangle()"/>), which is right for the rectangle
+    /// and leaves every consumer downstream holding a NaN it has to have an answer for: the render paints
+    /// it black, a statistic has to remember to skip it, a save writes it back out.</para>
+    /// <para><b>The ring is not filled, and that separation is the whole reason this is safe.</b> A ring
+    /// is genuinely absent -- no frame reached it, and inventing a number there would erase the only
+    /// evidence the crop has to work from. A hole is surrounded by data that was measured, so the mean of
+    /// its neighbours is an interpolation rather than an invention. Both come out of the same
+    /// <see cref="ScanAbsence"/> call the crop uses, so the two can never draw the line in
+    /// different places.</para>
+    /// <para><b>Per channel, because the absence test is not.</b> A pixel counts as a hole when ANY
+    /// channel is NaN, but only the channels that are actually NaN get written; a green plane that has a
+    /// number keeps it.</para>
+    /// <para><b>Every pixel of a hole ends as the mean of the eight round it, the filled ones among them</b>, so a
+    /// slope of the sky goes on through the hole and the grain of its rim dies out a few pixels in. Until
+    /// 2 January 2027 a hole was closed from its rim inward and left at that: each pass handed the rim's
+    /// grain on to the next, and where droplets of dew had lain over one piece of the sky on every light of
+    /// a stack, eighteen pixels of the picture were a star of coloured streaks (#2573).</para>
+    /// <para>It is still closed first, each pass only from neighbours that already have a value, and that is
+    /// where the cap counts: it bounds the RADIUS a hole can have, and anything still NaN after it is left
+    /// alone, which is the honest outcome rather than a fabricated one. A drizzle's own holes need three
+    /// passes at most.</para>
+    /// <para><b>An in-place mutation, and the name says so</b>, per the rule on <see cref="Image"/> that
+    /// the four (now five) deliberate mutators state it. Unlike a rescale this one does not invalidate
+    /// anything on the instance: the pixels it writes lie between their own neighbours, so every
+    /// statistic the image carries stays as true as it was.</para>
+    /// </remarks>
     /// <param name="maxPasses">How far a fill may reach into a hole, in pixels.</param>
     public int FillInteriorHolesInPlace(int maxPasses = 32)
     {
@@ -721,9 +725,8 @@ public partial class Image
         }
 
         // What is left is a walk of BITS -- no float reads, no per-channel indirection -- and it yields
-        // the hole list each pass then iterates instead of the frame. A hole closes from its rim inward
-        // at one pixel per pass, so a frame-wide scan per pass per channel would be a dozen passes over
-        // nine million pixels to write under two thousand of them.
+        // the hole list every channel then iterates instead of the frame, for under two thousand pixels
+        // of nine million.
         // NextSetBit walks WORDS, so an empty stretch of row costs one test per 64 columns rather than
         // 64 tests. A hole census is 0.02 percent of a frame; a per-column loop pays for the other 99.98.
         var absent = scan.Absent;
@@ -745,69 +748,142 @@ public partial class Image
         }
 
         var filled = 0;
-        var pending = new List<(int Y, int X, float Value)>();
-
         for (var c = 0; c < channels; c++)
         {
-            var plane = GetChannelArray(c);
-
-            for (var pass = 0; pass < maxPasses; pass++)
-            {
-                pending.Clear();
-
-                foreach (var (y, x) in holes)
-                {
-                    if (float.IsNaN(plane[y, x]))
-                    {
-                        var sum = 0f;
-                        var n = 0;
-                        for (var dy = -1; dy <= 1; dy++)
-                        {
-                            var ny = y + dy;
-                            if (ny < 0 || ny >= height)
-                            {
-                                continue;
-                            }
-
-                            for (var dx = -1; dx <= 1; dx++)
-                            {
-                                var nx = x + dx;
-                                if ((dx == 0 && dy == 0) || nx < 0 || nx >= width)
-                                {
-                                    continue;
-                                }
-
-                                var v = plane[ny, nx];
-                                if (!float.IsNaN(v))
-                                {
-                                    sum += v;
-                                    n++;
-                                }
-                            }
-                        }
-
-                        if (n > 0)
-                        {
-                            pending.Add((y, x, sum / n));
-                        }
-                    }
-                }
-
-                if (pending.Count == 0)
-                {
-                    break;
-                }
-
-                foreach (var (y, x, value) in pending)
-                {
-                    plane[y, x] = value;
-                }
-
-                filled += pending.Count;
-            }
+            filled += new HoleFiller(GetChannelArray(c), absent, maxPasses).Fill(holes);
         }
 
         return filled;
+    }
+
+    /// <summary>
+    /// Fills the holes of one plane, each by itself (<see cref="FillInteriorHolesInPlace"/>). A pixel of a hole never lies on the
+    /// picture's border, for what is missing there is absent, so all eight round it are in the picture.
+    /// </summary>
+    private sealed class HoleFiller(float[,] plane, BitMatrix absent, int maxPasses)
+    {
+        // A hole has settled when no pixel of it is off the mean of those round it by more than this part of how far its values lie apart. It is gone over no more often than so many times its depth.
+        private const float Settled = 1e-5f;
+        private const int RoundsAPass = 16;
+
+        private readonly BitMatrix _open = new(plane.GetLength(0), plane.GetLength(1));
+        private readonly List<(int Y, int X)> _hole = [], _reached = [];
+        private readonly List<(int Y, int X, float Value)> _pass = [];
+
+        /// <summary>Gives those of <paramref name="holes"/> that have no value in this plane one, and returns how many got it.</summary>
+        public int Fill(List<(int Y, int X)> holes)
+        {
+            foreach (var (y, x) in holes)
+            {
+                _open[y, x] = float.IsNaN(plane[y, x]);
+            }
+            var filled = 0;
+            foreach (var (y, x) in holes)
+            {
+                if (_open[y, x])
+                {
+                    TakeTheHoleAt(y, x);
+                    var depth = Close();
+                    if (_reached.Count > 1)
+                    {
+                        Settle(depth);
+                    }
+                    filled += _reached.Count;
+                }
+            }
+            return filled;
+        }
+
+        // Everything that hangs together with a pixel, at the corners too.
+        private void TakeTheHoleAt(int y, int x)
+        {
+            _hole.Clear();
+            _hole.Add((y, x));
+            _open[y, x] = false;
+            for (var i = 0; i < _hole.Count; i++)
+            {
+                var (row, column) = (_hole[i].Y - 1, _hole[i].X - 1);
+                for (var k = 0; k < 9; k++)
+                {
+                    if (_open[row + (k / 3), column + (k % 3)])
+                    {
+                        _open[row + (k / 3), column + (k % 3)] = false;
+                        _hole.Add((row + (k / 3), column + (k % 3)));
+                    }
+                }
+            }
+        }
+
+        // From the rim inward, a pixel's depth a pass. Every value of a pass is read before any is written, so the order of the pixels does not count. Returns how many passes it took.
+        private int Close()
+        {
+            _reached.Clear();
+            for (var pass = 0; pass < maxPasses; pass++)
+            {
+                _pass.Clear();
+                foreach (var (y, x) in _hole)
+                {
+                    if (float.IsNaN(plane[y, x]) && MeanRound(y, x) is var mean && !float.IsNaN(mean))
+                    {
+                        _pass.Add((y, x, mean));
+                    }
+                }
+                if (_pass.Count == 0)
+                {
+                    return pass;
+                }
+                foreach (var (y, x, value) in _pass)
+                {
+                    plane[y, x] = value;
+                    _reached.Add((y, x));
+                }
+            }
+            return maxPasses;
+        }
+
+        // Until each is the mean of the eight round it: over the hole from its rim inward and back again, every pixel each time somewhat past that mean, so that a hole takes as many rounds as it is wide and not the square of it.
+        private void Settle(int depth)
+        {
+            var (least, most) = (float.PositiveInfinity, float.NegativeInfinity);
+            foreach (var (y, x) in _reached)
+            {
+                (least, most) = (MathF.Min(least, plane[y, x]), MathF.Max(most, plane[y, x]));
+            }
+            // Nor can a value be righted by less than its last digit.
+            var largest = MathF.Max(MathF.Abs(least), MathF.Abs(most));
+            var settled = MathF.Max(Settled * (most - least), 2f * (MathF.BitIncrement(largest) - largest));
+            var past = (float)(2.0 / (1.0 + Math.Sin(Math.PI / ((2 * depth) + 1))));
+            for (var round = 0; round < RoundsAPass * depth; round++)
+            {
+                var off = 0f;
+                for (var i = 0; i < _reached.Count; i++)
+                {
+                    var (y, x) = _reached[(round & 1) == 0 ? i : _reached.Count - 1 - i];
+                    var step = MeanRound(y, x) - plane[y, x];
+                    plane[y, x] += past * step;
+                    off = MathF.Max(off, MathF.Abs(step));
+                }
+                if (off <= settled)
+                {
+                    return;
+                }
+            }
+        }
+
+        // Of those round a pixel that have a value, NaN where none has. The ring's zeros are none: it can touch a hole at a corner.
+        private float MeanRound(int y, int x)
+        {
+            var (sum, n) = (0f, 0);
+            for (var k = 0; k < 9; k++)
+            {
+                var (row, column) = (y + (k / 3) - 1, x + (k % 3) - 1);
+                if (k != 4 && plane[row, column] is var value && !float.IsNaN(value) && (value != 0f || !absent[row, column]))
+                {
+                    (sum, n) = (sum + value, n + 1);
+                }
+            }
+            return n > 0 ? sum / n : float.NaN;
+        }
     }
 
     /// <summary>

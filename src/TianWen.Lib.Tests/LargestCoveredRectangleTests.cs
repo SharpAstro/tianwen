@@ -295,6 +295,61 @@ namespace TianWen.Lib.Tests
             float.IsNaN(plane[2, 3]).ShouldBeTrue("the core is two pixels in and the budget was one");
         }
 
+        /// <summary>
+        /// Where droplets of dew had lain over one piece of the sky on every light of a stack, eighteen pixels of the picture were a star
+        /// of coloured streaks: each pass of the fill handed the grain of the rim on to the next. What lies a few pixels in is now calm, and a slope of
+        /// the sky goes on through the hole, where it stood still.
+        /// </summary>
+        [Theory]
+        [InlineData(9)]
+        [InlineData(20)]
+        public void AHoleGoesOnAsTheSkyRoundItAndNotAsItsGrain(int radius)
+        {
+            const int size = 80;
+            const float grain = 0.01f;
+            var random = new Random(7);
+            float Sky(int x, int y) => 0.2f + (0.002f * x) - (0.001f * y);
+            bool InTheHole(int x, int y) => ((x - 41) * (x - 41)) + ((y - 38) * (y - 38)) <= radius * radius;
+            var even = Synthetic(size, size, 1, (_, x, y) => InTheHole(x, y) ? float.NaN : Sky(x, y));
+            var grained = Synthetic(size, size, 3, (_, x, y) => InTheHole(x, y) ? float.NaN : Sky(x, y) + (grain * ((2f * random.NextSingle()) - 1f)));
+
+            var pixels = even.FillInteriorHolesInPlace();
+            grained.FillInteriorHolesInPlace().ShouldBe(3 * pixels);
+
+            var (off, streaks) = (0f, 0f);
+            for (var y = 38 - radius; y <= 38 + radius; y++)
+            {
+                for (var x = 41 - radius; x <= 41 + radius; x++)
+                {
+                    off = MathF.Max(off, MathF.Abs(even[0, y, x] - Sky(x, y)));
+                    if (((x - 41) * (x - 41)) + ((y - 38) * (y - 38)) <= (radius - 4) * (radius - 4))
+                    {
+                        for (var c = 0; c < 3; c++)
+                        {
+                            // Against the two beside it, along a row and down a column: a slope is none.
+                            var along = grained[c, y, x] - (0.5f * (grained[c, y, x - 1] + grained[c, y, x + 1]));
+                            var down = grained[c, y, x] - (0.5f * (grained[c, y - 1, x] + grained[c, y + 1, x]));
+                            streaks = MathF.Max(streaks, MathF.Max(MathF.Abs(along), MathF.Abs(down)));
+                        }
+                    }
+                }
+            }
+            off.ShouldBeLessThan(0.0001f, "a twentieth of what the sky changes from one pixel to the next");
+            streaks.ShouldBeLessThan(0.03f * grain);
+        }
+
+        /// <summary>A hole can touch the canvas ring at a corner, and the ring's zeros are no sky.</summary>
+        [Fact]
+        public void TheRingIsNoNeighbourOfAHole()
+        {
+            var image = Synthetic(12, 12, 1, static (_, x, y) => y < 3 && x < 3 ? 0f : x == 3 && y == 3 ? float.NaN : 0.25f);
+
+            image.FillInteriorHolesInPlace().ShouldBe(1);
+
+            image[0, 3, 3].ShouldBe(0.25f);
+            image[0, 2, 2].ShouldBe(0f, "the ring stays");
+        }
+
         /// <summary>Zero has to hold in EVERY channel: one black channel is not an uncovered pixel.</summary>
         [Fact]
         public void AZeroInOneChannelOfThreeIsNotAbsent()

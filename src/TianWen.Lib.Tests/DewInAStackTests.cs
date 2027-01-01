@@ -65,7 +65,7 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// A session with half masters. The one sub without dew goes into one half alone, so the droplets keep their shadow in every master rather than leave the other half black; with five, both halves have the sky.
+    /// A session with half masters. The one sub without dew goes into one half alone, and the other has the sky there from what lies round the droplets; with five, both halves have it from their own.
     /// </summary>
     [Theory(Timeout = 120_000)]
     [InlineData(Lights)]
@@ -87,6 +87,7 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         foreach (var master in new[] { night.Master, night.HalfMasterA.ShouldNotBeNull(), night.HalfMasterB.ShouldNotBeNull() })
         {
             HasNoCellWithoutLight(master, count);
+            HasTheSkyWhereDropletsLay(master, count, ARingInTheGrainOfOne);
         }
     }
 
@@ -113,29 +114,47 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
-    /// The light that alone shows the sky is the one that all others are placed on. Its photosites lie on the drizzle's cells, so it has red for one in four, and the places would have holes: they keep the shadow.
+    /// The light that alone shows the sky is the one that all others are placed on. Its photosites lie on the drizzle's cells, so it has red for one in four, and the others are holes between those.
     /// </summary>
     [Fact(Timeout = 120_000)]
-    public async Task ADrizzleHasNoHolesWhereTheReferenceAloneShowsTheSky()
+    public async Task ADrizzleHasTheSkyWhereTheReferenceAloneShowsIt()
     {
         var master = await StackAsync(IntegrationStrategyKind.BayerDrizzle, OneWithout, reference: $"light_{WithDew:00}");
 
-        foreach (var (x, y, radius) in Droplets)
+        var (holes, cells) = HolesUnderTheDroplets(master, OneWithout);
+        output.WriteLine($"{holes} of {cells} cells under the droplets hold no light");
+        holes.ShouldBeInRange(cells / 20, cells / 2, "premise: many cells lack a colour, and not all");
+        master.FillInteriorHolesInPlace();
+        HasTheSkyWhereDropletsLay(master, OneWithout);
+    }
+
+    /// <summary>
+    /// Every light shows the droplets, and none all of the sky under one. The stack has no data where none of them has, which it says in the same way whatever made it, and who fills that sees no ring.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(IntegrationStrategyKind.InRamAllFrames)]
+    [InlineData(IntegrationStrategyKind.TilePipelined)]
+    [InlineData(IntegrationStrategyKind.BayerDrizzle)]
+    public async Task AStackHasHolesAndNoRingsWhereNoLightShowsTheSky(IntegrationStrategyKind strategy)
+    {
+        var master = await StackAsync(strategy, WithDew);
+
+        foreach (var (x, y, _) in Droplets)
         {
-            var at = OnTheCanvas(x, y, 0, OneWithout);
+            var (first, last) = (OnTheCanvas(x, y, 0, WithDew), OnTheCanvas(x, y, WithDew - 1, WithDew));
             for (var c = 0; c < master.ChannelCount; c++)
             {
-                var (plane, holes) = (master.GetChannelArray(c), 0);
-                for (var row = at.Y - radius; row <= at.Y + radius; row++)
-                {
-                    for (var column = at.X - radius; column <= at.X + radius; column++)
-                    {
-                        holes += float.IsFinite(plane[row, column]) && plane[row, column] != 0f ? 0 : 1;
-                    }
-                }
-                holes.ShouldBe(0, $"colour {c}, where the droplet lay at ({x}, {y})");
+                float.IsNaN(master.GetChannelArray(c)[(first.Y + last.Y) / 2, (first.X + last.X) / 2]).ShouldBeTrue($"colour {c}, in the middle of where the droplet lay at ({x}, {y})");
             }
         }
+        var ring = master.AbsentPixels().ShouldNotBeNull();
+        ring[0, master.Width - 1].ShouldBeTrue("premise: the canvas is wider than what the lights reach");
+        if (strategy is not IntegrationStrategyKind.BayerDrizzle)
+        {
+            master.GetChannelArray(0)[0, master.Width - 1].ShouldBe(0f, "the ring round the picture stays as it was");
+        }
+        master.FillInteriorHolesInPlace().ShouldBeGreaterThan(0);
+        HasTheSkyWhereDropletsLay(master, WithDew, ARingInTheGrainOfOne);
     }
 
     private async Task<Image> StackAsync(IntegrationStrategyKind strategy, int lights, string? reference = null)
@@ -236,9 +255,9 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         return (holes, cells);
     }
 
-    private void HasTheSkyWhereDropletsLay(Image master, int lights)
+    private void HasTheSkyWhereDropletsLay(Image master, int lights, float? limit = null)
     {
-        var aRing = lights == OneWithout ? ARingInTheGrainOfOne : ARing;
+        var aRing = limit ?? (lights == OneWithout ? ARingInTheGrainOfOne : ARing);
         for (var c = 0; c < master.ChannelCount; c++)
         {
             var plane = master.GetChannelArray(c);

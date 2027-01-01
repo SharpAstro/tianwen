@@ -41,10 +41,11 @@ public sealed class GradientOperation(
     /// colour frame, the sky levelled in the pixels, so a chain of single steps is the enhance (the one-step enhance's, on the input's scale); the same settings give other
     /// pixels on a colour frame. Version 3 (2026-12-17, #2202): an input in ADU comes back in ADU, where it came back on [0, 1];
     /// one on a unit scale is as it was. Version 4 (2026-12-22, #2284): its input's coverage and saturation go with the result, for the
-    /// white balance, the crop and the denoise after it; its own pixels are as they were.</remarks>
+    /// white balance, the crop and the denoise after it; its own pixels are as they were. Version 5 (2027-01-02, #2573): a hole inside
+    /// the picture is filled for GraXpert's model as in the enhance's version 14.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "Gradient",
         Verb: "image flatten",
         OperationOutputKind.Stored,
