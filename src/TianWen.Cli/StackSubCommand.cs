@@ -372,6 +372,11 @@ internal sealed class StackSubCommand(
             Description = "Uniform AI strength for the sharpen pass in [0, 1]. 0 = each AI step is a no-op (master passes through unmodified); 1 = full AI output. Applied to the stellar-sharpen, non-stellar deconv, and denoise steps. Implies --enhance.",
             DefaultValueFactory = _ => 1.0f,
         };
+        var removeHalosOpt = new Option<bool>("--remove-halos")
+        {
+            Description = "With --enhance: take the discs round the bright stars off, once the stars are out, as image remove-stars "
+                + "--remove-halos does. Implies --enhance.",
+        };
         var splitPlatesOpt = new Option<bool>("--split-plates")
         {
             Description = "Also emit edit-ready, dual-stretched per-plate TIFFs (master_*_stars.tif + master_*_starless.tif) from the SAME enhance pass - no second AI run. The stars-only and starless plates produced internally by the BlurX-first enhance are stretched (StarStretch / MTF + reduce-bg + compress-highlights, fixed defaults) and written as sRGB-ICC float TIFFs, cropped to the autocrop AABB, for layering in Photoshop / Affinity (Screen-blend stars over starless). Implies --enhance.",
@@ -430,7 +435,7 @@ internal sealed class StackSubCommand(
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
                 inheritWbOpt, coloursOpt, whiteOpt,
                 noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, deviceOpt, verboseOpt,
-                enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
+                enhanceOpt, enhanceBlendOpt, removeHalosOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
                 saturationOpt, contrastBoostOpt,
             },
@@ -736,7 +741,7 @@ internal sealed class StackSubCommand(
                 consoleHost.WriteError(enhanceError);
                 return 1;
             }
-            enhanceOptions = enhanceOptions with { Gradient = parseResult.GetValue(gradientOpt) };
+            enhanceOptions = enhanceOptions with { Gradient = parseResult.GetValue(gradientOpt), RemoveHalos = parseResult.GetValue(removeHalosOpt) };
 
             // Masked preview boost: identity values collapse to null so the render path
             // stays byte-identical to the pre-option behaviour when the flags are unused.
@@ -754,7 +759,7 @@ internal sealed class StackSubCommand(
 
             var enhanceArg = parseResult.GetValue(enhanceOpt) || enhanceBlendArg < 1.0f || splitPlatesArg
                 || enhanceOptions.Backend != EnhanceBackend.Auto || enhanceOptions.Tuning is not null
-                || enhanceOptions.Gradient != GradientBackend.Auto;
+                || enhanceOptions.Gradient != GradientBackend.Auto || enhanceOptions.RemoveHalos;
             // What a step runs with, then what only this verb does: a comet run, an enhance, a rendition, and this
             // computer's clear nights.
             var options = StackOperation.OptionsOf(settings, dataRoot, outputDir) with

@@ -653,6 +653,19 @@ public sealed class SharpenPipeline(
                             starless = HoldRing(plates[0], starsInput);
                             starsOnly = HoldRing(stars[0], starsInput);
                         }
+                        // Last, on the finished pair, as image remove-stars does it. The light goes from both pictures, so the recombine
+                        // does not bring it back.
+                        if (options.RemoveHalos)
+                        {
+                            var (withHalos, itsStars) = (starless, starsOnly);
+                            (starless, starsOnly, var halos) = await Task.Run(() => StarRemoval.HaloRemoval.Apply(withHalos, itsStars, cancellationToken), cancellationToken);
+                            logger?.LogInformation("SharpenPipeline: {Halos}", StarRemoval.HaloRemoval.Describe(halos));
+                            if (!ReferenceEquals(starless, withHalos))
+                            {
+                                withHalos.Release();
+                                itsStars.Release();
+                            }
+                        }
                         linearStarlessNoise = starless.EstimateNoiseProfile();
                         timings.Add(("remove-stars+split", phaseSw.ElapsedMilliseconds, linearStarlessNoise));
                         // gradientCorrected's only consumer was the star

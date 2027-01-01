@@ -16,8 +16,9 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// </summary>
 /// <remarks>
 /// Settings cross this interface in their canonical form: the JSON <see cref="TryReadSettings"/> answers, every setting
-/// stated, in the type's own order. A step's key is made from that text, so two ways of writing the same settings (a
-/// default left out, or stated) are one step.
+/// stated, in the type's own order. The one exception is a setting that came after results were stored and is left out
+/// at its default, so their keys stay (<see cref="EnhanceSettings.RemoveHalos"/>). A step's key is made from that text,
+/// so two ways of writing the same settings (a default left out, or stated) are one step.
 /// </remarks>
 public interface IOperation
 {
