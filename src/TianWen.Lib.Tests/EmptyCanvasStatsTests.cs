@@ -154,6 +154,29 @@ public class EmptyCanvasStatsTests
     }
 
     [Fact]
+    public void ACanvasOfZerosAndOfNoNumberIsLeftOutOnce()
+    {
+        // What holds no number was never counted, so only the zeros are taken out. Taken out twice, a bin of the histogram would fall below nought.
+        const int Margin = 31;
+        var (bare, both) = (Picture(4e-4f, margin: 0), Picture(4e-4f, Margin));
+        foreach (var plane in Enumerable.Range(0, 3).Select(both.GetChannelArray))
+        {
+            for (var y = both.Height - Margin; y < both.Height; y++)
+            {
+                for (var x = 0; x < both.Width; x++)
+                {
+                    plane[y, x] = float.NaN;
+                }
+            }
+        }
+        both.CanvasToLeaveOut().ShouldNotBeNull().PopCount().ShouldBe((both.Width * both.Height) - (Side * Side), "premise: both belong to the canvas");
+
+        ShouldBeTheSame(StretchSolver.CollectPerChannelStats(both, 3), StretchSolver.CollectPerChannelStats(bare, 3));
+        both.Statistics(0).Total.ShouldBe(Side * Side);
+        both.Statistics(0).Histogram.AsSpan().SequenceEqual(bare.Statistics(0).Histogram.AsSpan()).ShouldBeTrue();
+    }
+
+    [Fact]
     public void AnEmptyPictureIsReadAsItWas()
     {
         var empty = new Image(Image.CreateChannelData(3, 64, 64), BitDepth.Float32, 1f, 0f, 0f, default);
