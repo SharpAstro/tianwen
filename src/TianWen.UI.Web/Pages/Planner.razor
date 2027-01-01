@@ -2619,6 +2619,9 @@
             // doesn't linger over the next view (the chip is a DOM button, so no canvas pointer event
             // fires to deactivate it -- this is the single choke point for chip / back-forward / deep link).
             DeactivateTextInput();
+            // And hand the keyboard to the canvas, now that no field owns it: SwitchView's own hand-back
+            // came while the search box still did, so it was skipped and the focus ended up on nothing.
+            RestoreCanvasFocus();
             _view = view;
             RenderFrame();
         }

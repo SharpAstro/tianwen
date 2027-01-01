@@ -82,7 +82,9 @@ public sealed class PlannerSearchTests(TianWenWebFixture fixture)
         await canvas.ClickAsync(new LocatorClickOptions { Position = Center(searchRect) });
         await Expect(input).ToBeVisibleAsync(new() { Timeout = BootTimeout });
 
-        // 2. Type a query -> the autocomplete dropdown renders on the canvas.
+        // 2. Type a query -> the autocomplete dropdown renders on the canvas. From an empty box: it keeps its text across a
+        //    visit to the atlas, and what another test left there ("Andro") would make this one "AndroAndrom", which finds nothing.
+        await input.FillAsync("");
         await input.PressSequentiallyAsync("Androm");
         var suggestionRect = await GetRectAsync(page, "getPlannerSuggestionRect", 0);
 
@@ -169,5 +171,8 @@ public sealed class PlannerSearchTests(TianWenWebFixture fixture)
         // The overlay must not carry onto the atlas.
         await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bactive\b"));
         await Expect(input).ToBeHiddenAsync(new() { Timeout = BootTimeout });
+
+        // And the map has the keyboard, which the hidden box would otherwise have left to nothing.
+        await Expect(canvas).ToBeFocusedAsync();
     }
 }
