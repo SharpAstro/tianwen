@@ -28,6 +28,8 @@ The pieces it holds:
   It asks the runner off the render thread and its answer is adopted in `BeforeFrame`, where the document may change.
 - `WorkbenchJobs`: one run at a time (see "Jobs and cancel").
 - `WorkbenchViewDriver`: gives the viewer the file for the chosen view.
+- `FrameDemand`: when the window draws, and how much of it: the rule `tianwen-fits` has too ([damage-based-repaint.md](../plans/damage-based-repaint.md),
+  "One rule for the viewer's two windows"). The host says what waits for a frame and nothing else.
 - `WorkbenchScreen<TSurface>`: the layout.
 
 ## The screen and the layout

@@ -614,6 +614,37 @@ public sealed class WorkbenchE2ETests : IDisposable
         seen.ShouldAllBe(static each => each != null);
     }
 
+    /// <summary>Nothing on the window changes while a picture is read, so nothing is drawn: it was, at the display's rate.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheWindowIsQuietWhileAPictureIsRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("quiet", refusedStep: false);
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 1 }, ct)).Refusal.ShouldBeNull();
+        var steps = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 1, ct);
+        var original = await ShowAsync("View:Original", steps[0].Output);
+        await ShowAsync("View:Result", steps[1].Output);
+        original.LetPlanesGo();
+        await original.PlanesGoing;
+        await original.ReloadGate.WaitAsync(ct);
+
+        e2e.Click(e2e.Region("View:Original"));
+        e2e.Settle();
+        e2e.Controller.IsLoadPending.ShouldBeTrue("premise: it is being read");
+        original.ReloadGate.Release();
+        await e2e.PumpWhenAskedAsync(() => ReferenceEquals(e2e.Controller.Document, original) && !e2e.ViewerState.NeedsTextureUpdate, "the original", ct);
+
+        async Task<AstroImageDocument> ShowAsync(string view, string? file)
+        {
+            e2e.Click(e2e.Region(view));
+            await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, file) && !e2e.Controller.IsMeasuringPicture && !e2e.ViewerState.NeedsTextureUpdate, view, ct);
+            return e2e.Controller.Document.ShouldNotBeNull();
+        }
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]

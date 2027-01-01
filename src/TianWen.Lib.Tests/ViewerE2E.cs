@@ -168,6 +168,17 @@ internal sealed class ViewerE2E : IAsyncDisposable
         return frames;
     }
 
+    /// <summary>Frames until none is asked for any more. Fails where each asks for the next, which a window does that is left alone and never rests.</summary>
+    internal void Settle()
+    {
+        Frame();
+        for (var frames = 1; Host.WantsFrame(); frames++)
+        {
+            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
+            Draw();
+        }
+    }
+
     private void Draw()
     {
         Host.BeforeFrame();

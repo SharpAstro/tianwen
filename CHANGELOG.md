@@ -241,6 +241,9 @@ output: a file that was still in memory could come on show in the middle of a fr
 **The viewer holds a picture fewer times.** Counted in whole pictures, an enhanced one whose stars were taken apart was held seven times, in memory and on the
 graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.
 
+**The viewer and the workbench draw only when something on the window changes.** While a file was read both drew at the display's rate, for a window on which
+nothing moved. And what had arrived in the background, an original read back or the second picture of a comparison, could wait for the next move of the mouse.
+
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
 measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is

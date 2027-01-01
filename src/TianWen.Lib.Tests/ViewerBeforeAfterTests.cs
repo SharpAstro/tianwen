@@ -415,7 +415,8 @@ public sealed class ViewerBeforeAfterTests
         var area = e2e.Viewer.ImageArea;
         var (x, y) = (area.X + (area.Width / 2f), area.Y + (area.Height / 2f));
         e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
-        Settle(e2e);
+        e2e.Settle();
+        e2e.Viewer.TryTakeFrameDamage([]);
         // No await from here on: every frame and every move is on the one thread, as in the program.
         MoveAndBegin(x + 4f).ShouldBeFalse("premise: a move over the picture repaints the readout alone");
 
@@ -478,24 +479,12 @@ public sealed class ViewerBeforeAfterTests
 
         e2e.Host.HandleDropFile(slow);
         e2e.Host.WantsFrame().ShouldBeTrue("a file is asked for, and a frame picks that up");
-        Settle(e2e);
+        e2e.Settle();
         e2e.Controller.IsLoadPending.ShouldBeTrue("it is still being read");
 
         e2e.Host.HandleDropFile(next);
         await e2e.PumpWhenAskedAsync(() => e2e.Controller is { IsLoadPending: false } && e2e.IsShowing(next) && !e2e.State.NeedsTextureUpdate, "the file asked for last", ct);
         held.ReloadGate.Release();
-    }
-
-    // Frames until none is asked for any more, where a window that is asked for one after the other never gets.
-    private static void Settle(ViewerE2E e2e)
-    {
-        e2e.Frame();
-        for (var frames = 1; e2e.Host.WantsFrame(); frames++)
-        {
-            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
-            e2e.Frame();
-        }
-        e2e.Viewer.TryTakeFrameDamage([]);
     }
 
     private static async Task OpenAsync(ViewerE2E e2e, string path, CancellationToken ct)

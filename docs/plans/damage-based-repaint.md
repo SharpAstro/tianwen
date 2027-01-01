@@ -449,10 +449,7 @@ for, repaints everything; one that the thread of the window asked for itself is 
 (`PumpUntilAsync`) does not show: it draws whatever the question answers, so none of the four could fail a test.
 `ViewerBeforeAfterTests.EachPictureComesOnShowWithoutAMoveOfTheMouse` also holds how many frames that takes.
 
-**Open: all three windows on the loop's schedule** (#FOLLOWUP). The GUI tells `SdlEventLoop` each of its causes, with the rectangle it changes or none, and the loop
-draws a frame narrowed only where every cause since the last one gave a rectangle (below). That is the same rule, kept by the library for every app on it. The
-viewer and the workbench still keep their own list of rectangles (`ImageRendererBase.Damage.cs`, `TryTakeFrameDamage`, and the lines in both `Program.cs` that
-hand it to the renderer), which goes once both state their causes as the GUI does.
+Both hosts stating their causes to the event loop, as the GUI does, is the step after this one: "The schedule moved into the loop (#2838)", at its end.
 
 **The caret is the loop's** (#2723, SharpAstro/.github#13). Since #2723 `SdlEventLoop` owns the caret: `tianwen-gui` hands it the window's
 settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
@@ -506,3 +503,8 @@ pilot's windows use it too. The sections above name the types as they were then;
     give the stated colour, which the clear colour need not be.
 - **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
   narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.
+
+**Open: the viewer's two windows on the same schedule** (#3073). `tianwen-fits` and `tianwen-edit` share one rule since 2027-01-01 (`FrameDemand`, above), but still
+keep their own list of rectangles (`ImageRendererBase.Damage.cs`, `TryTakeFrameDamage`, and the lines in both `Program.cs` that hand it to the renderer) and ask
+themselves at every refresh whether to draw. Once both state each cause to the loop, with the rectangle it changes or none, that list goes, and an idle window waits
+for an event.

@@ -559,8 +559,9 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   (`docs/plans/web-showcase.md`).
 - **The web host paints per event**: continuous gestures coalesce through `RequestRenderCoalesced()`; a delayed step
   waits at least 1 ms and loops. `docs/plans/web-host-carve-out.md`.
-- **An idle window owes no frame**: a redraw question asks `ViewerController.TextureUploadWantsFrame`, never `NeedsTextureUpdate` alone
-  (`RedrawAsksTheUploadTests`); measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
+- **An idle window owes no frame, and no wish for one is lost**: a viewer's host says what waits for a frame and `FrameDemand` decides, the whole window where another thread
+  asked. It asks `ViewerController.TextureUploadWantsFrame` and `FileWantsFrame`, never `NeedsTextureUpdate` (`RedrawAsksTheUploadTests`) or `IsLoadPending`; a test of what comes
+  on show by itself pumps with `PumpWhenAskedAsync`; measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
 - **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`), and on a
   control its lit fill too (`ReadableInkWhenLit`, a mark `SeenOn`; `WhatStandsOnAControlIsReadWhenItIsLit`).
 - **Theme** (`GuiTheme`): a cache of palette colours keys on `GuiTheme.PaletteGeneration`; Night has zero blue and is

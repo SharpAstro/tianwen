@@ -9,6 +9,7 @@ using DIR.Lib;
 using SharpAstro.Raster;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Shouldly;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging.Workbench;
@@ -156,6 +157,17 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         }
 
         return frames;
+    }
+
+    /// <summary>Frames until none is asked for any more. Fails where each asks for the next, which a window does that is left alone and never rests.</summary>
+    internal void Settle()
+    {
+        Frame();
+        for (var frames = 1; Host.WantsFrame(); frames++)
+        {
+            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
+            Draw();
+        }
     }
 
     private void Draw()
