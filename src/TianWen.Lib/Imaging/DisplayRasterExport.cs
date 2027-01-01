@@ -220,6 +220,8 @@ public static class DisplayRasterExport
             ? await image.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken).ConfigureAwait(false)
             : image;
 
+        var stretch = uniforms;
+
         // A view crop is part of "as seen on screen", so it reaches the file. Applied AFTER the
         // debayer above and never before it: a crop origin with an odd coordinate re-phases a CFA
         // mosaic, which would exchange red and blue in the saved file while the screen, which debayers
@@ -229,6 +231,8 @@ public static class DisplayRasterExport
             source = source.Crop(region);
             // The stars plate is read pixel for pixel beside the picture, so it is cut to the same region.
             starScreen = starScreen is null ? null : starScreen with { Stars = starScreen.Stars.Crop(region) };
+            // The dark structures are the whole picture's, as on the screen; the region's own would be others.
+            stretch = uniforms with { Dust = uniforms.Dust?.CutTo(Math.Max(0, region.X), Math.Max(0, region.Y)) };
         }
 
         var (channelCount, width, height) = source.Shape;
@@ -345,7 +349,7 @@ public static class DisplayRasterExport
         byte[] RenderRgba8()
         {
             var rgba = new byte[pixelCount * 4];
-            source.RenderStretchedRgba(uniforms, rgba, curvesBoost, curvesMode,
+            source.RenderStretchedRgba(stretch, rgba, curvesBoost, curvesMode,
                 curveLut.IsDefaultOrEmpty ? default : curveLut.AsSpan(), curvesMidpoint, hdrAmount, hdrKnee, starScreen);
             CollapseToDisplayedChannel(rgba, byte.MaxValue);
             return rgba;
@@ -354,7 +358,7 @@ public static class DisplayRasterExport
         ushort[] RenderRgba16()
         {
             var rgba = new ushort[pixelCount * 4];
-            source.RenderStretchedRgba16(uniforms, rgba, curvesBoost, curvesMode,
+            source.RenderStretchedRgba16(stretch, rgba, curvesBoost, curvesMode,
                 curveLut.IsDefaultOrEmpty ? default : curveLut.AsSpan(), curvesMidpoint, hdrAmount, hdrKnee, starScreen);
             CollapseToDisplayedChannel(rgba, ushort.MaxValue);
             return rgba;

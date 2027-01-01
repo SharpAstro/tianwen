@@ -8,7 +8,7 @@ namespace TianWen.Lib.Tests;
 
 /// <summary>
 /// Coverage for <see cref="FrameQualityFilter"/>: MAD-based outlier
-/// rejection on HFD + ellipticity with a hard 80% keep floor. Tests are
+/// rejection on HFD, ellipticity and star count with a keep floor. Tests are
 /// pure-function and run in &lt; 5 ms each (no images, no I/O).
 /// </summary>
 public class FrameQualityFilterTests(ITestOutputHelper output)
@@ -57,8 +57,8 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
     [Fact]
     public void Filter_AllIdentical_KeepsAll()
     {
-        // MAD = 0 -> threshold = median + 0; no frame exceeds the
-        // median (strict >), so nothing is rejected. Correct behaviour.
+        // MAD = 0, so the lines are drawn by the least spreads; no frame is
+        // off the median at all, so nothing is rejected.
         var metrics = Frames(10, baseHfd: 2.8f, baseEcc: 0.45f);
         var result = FrameQualityFilter.Filter(metrics, sigma: 3f);
         result.KeptCount.ShouldBe(10);
@@ -134,22 +134,107 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
     public void Filter_ReportsTheLinesItDrew()
     {
         // The limits a caller logs to say WHY a frame went: median + sigma x 1.4826 x MAD on the right-tail
-        // metrics, median - the same on the star count. The ten frames' star counts are 1000..1009 and the
-        // eleventh 100: over all eleven the median is 1004 and the MAD 3, so the star line is 1004 - 3 x 1.4826 x 3.
+        // metrics, median - the same on the star count. The ten frames' star counts are 1000, 1050 .. 1450 and the
+        // eleventh 100: over all eleven the median is 1200 and the MAD 150.
         var arr = new FrameMetrics[11];
         for (var i = 0; i < 10; i++)
         {
-            arr[i] = new FrameMetrics(MedianHfd: 2.5f, MedianFwhm: 2.5f, MedianEllipticity: 0.45f, StarCount: 1000 + i);
+            arr[i] = new FrameMetrics(MedianHfd: 2.5f, MedianFwhm: 2.5f, MedianEllipticity: 0.45f, StarCount: 1000 + (50 * i));
         }
         arr[10] = new FrameMetrics(MedianHfd: 2.5f, MedianFwhm: 2.5f, MedianEllipticity: 0.45f, StarCount: 100);
 
         var result = FrameQualityFilter.Filter(arr, sigma: 3f);
 
         result.Limits.Drawn.ShouldBeTrue();
-        result.Limits.StarsBelow.ShouldBe(1004f - 3f * 1.4826f * 3f, 0.01f);
-        result.Limits.HfdAbove.ShouldBe(2.5f, 1e-5f, "a metric with no spread draws its line at the median");
-        result.Limits.EllipticityAbove.ShouldBe(0.45f, 1e-5f);
+        result.Limits.StarsBelow.ShouldBe(1200f - 3f * 1.4826f * 150f, 0.01f);
+        result.Limits.HfdAbove.ShouldBe(2.75f, 1e-5f, "a metric with no spread draws its line a tenth off the median");
+        result.Limits.EllipticityAbove.ShouldBe(0.5839f, 1e-4f, "stars 1.12 times as long as wide, then 1.23 times");
         arr[10].StarCount.ShouldBeLessThan((int)result.Limits.StarsBelow, "the dropped frame sits under the line it was dropped by");
+    }
+
+    /// <summary>Twenty lights of a night that hardly changed, and one that is off: its stars that much wider, or longer for their width.</summary>
+    private static FrameMetrics[] SteadyNight(float wider, float longer = 1f)
+    {
+        var lights = new FrameMetrics[21];
+        for (var i = 0; i < 20; i++)
+        {
+            lights[i] = new FrameMetrics(2.5f + (0.002f * (i % 5)), 2.2f, 0.45f + (0.002f * (i % 5)), 1000 + (i % 5));
+        }
+        var usual = lights[2];
+        lights[20] = usual with { MedianHfd = usual.MedianHfd * wider, MedianEllipticity = FrameQualityFilter.EllipticityOfLonger(usual.MedianEllipticity, longer - 1f) };
+        return lights;
+    }
+
+    /// <summary>
+    /// On a night whose lights are all alike three spreads are next to nothing. A light goes there for stars a tenth wider than usual, or a tenth longer for their width, and not for being the least
+    /// good of many good ones.
+    /// </summary>
+    [Theory]
+    [InlineData(1.09f, 1f, FrameRejectReason.Kept)]
+    [InlineData(1.11f, 1f, FrameRejectReason.HfdTooBroad)]
+    [InlineData(1f, 1.09f, FrameRejectReason.Kept)]
+    [InlineData(1f, 1.11f, FrameRejectReason.EllipticityTooHigh)]
+    public void OnASteadyNightALightGoesWhereItsStarsAreATenthWorse(float wider, float longer, FrameRejectReason expected)
+    {
+        var result = FrameQualityFilter.Filter(SteadyNight(wider, longer), FrameQualityFilter.DefaultSigma);
+
+        result.Reasons[20].ShouldBe(expected);
+        result.Reasons[..20].ShouldAllBe(static reason => reason == FrameRejectReason.Kept);
+    }
+
+    /// <summary>The cut stays the caller's: at half of it a light goes that is half as far off.</summary>
+    [Theory]
+    [InlineData(1.04f, 1.5f, FrameRejectReason.Kept)]
+    [InlineData(1.06f, 1.5f, FrameRejectReason.HfdTooBroad)]
+    [InlineData(1.06f, 3f, FrameRejectReason.Kept)]
+    public void AFinerCutIsFinerOnASteadyNightToo(float wider, float sigma, FrameRejectReason expected)
+        => FrameQualityFilter.Filter(SteadyNight(wider), sigma).Reasons[20].ShouldBe(expected);
+
+    /// <summary>Where the night itself changed, its own spread draws the line, as ever: here three times a tenth and a half.</summary>
+    [Theory]
+    [InlineData(1.3f, FrameRejectReason.Kept)]
+    [InlineData(1.5f, FrameRejectReason.HfdTooBroad)]
+    public void OnARestlessNightItsOwnSpreadDrawsTheLine(float wider, FrameRejectReason expected)
+    {
+        var lights = Enumerable.Range(0, 21).Select(static i => new FrameMetrics(2.5f * (1f + (0.1f * ((i % 5) - 2))), 2.2f, 0.45f, 1000)).ToArray();
+        lights[20] = lights[20] with { MedianHfd = 2.5f * wider };
+
+        FrameQualityFilter.Filter(lights, sigma: 3f).Reasons[20].ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// A count of stars is not forgiven a tenth. On a steady night 4 in 100 are not missing by chance: something lies before them, as a power line did on six lights of the archive, and it leaves a
+    /// stripe in the stack. But the faintest stars come and go by the noise alone, and of 43 stars one is no sign of anything.
+    /// </summary>
+    [Theory]
+    [InlineData(4100, 4070, FrameRejectReason.Kept)]
+    [InlineData(4100, 3936, FrameRejectReason.StarCountTooLow)]
+    [InlineData(43, 42, FrameRejectReason.Kept)]
+    [InlineData(43, 39, FrameRejectReason.Kept)]
+    [InlineData(43, 34, FrameRejectReason.StarCountTooLow)]
+    public void OnASteadyNightALightGoesForStarsThatAreMissingAndNotForTheFaintestFew(int usual, int stars, FrameRejectReason expected)
+    {
+        var lights = Enumerable.Range(0, 21).Select(i => new FrameMetrics(2.5f, 2.2f, 0.45f, i < 20 ? usual : stars)).ToArray();
+
+        FrameQualityFilter.Filter(lights, sigma: 3f).Reasons[20].ShouldBe(expected);
+    }
+
+    /// <summary>
+    /// Where the cap spares some of the lights past a line, the worst go first, whatever they are worst in. Half the stars are gone from one of these and the other's are an eighth wider, which is
+    /// many more of the night's spreads, for its stars were all as wide.
+    /// </summary>
+    [Fact]
+    public void TheLightThatIsWorstGoesFirstWhateverItIsWorstIn()
+    {
+        var lights = Enumerable.Range(0, 22).Select(static i => new FrameMetrics(2.5f + (0.001f * (i % 5)), 2.2f, 0.45f, 960 + (20 * (i % 5)))).ToArray();
+        lights[20] = lights[20] with { MedianHfd = 2.82f };
+        lights[21] = lights[21] with { StarCount = 500 };
+        FrameQualityFilter.Filter(lights, sigma: 3f).Reasons[20..].ShouldBe([FrameRejectReason.HfdTooBroad, FrameRejectReason.StarCountTooLow], "premise: both are past a line");
+
+        var result = FrameQualityFilter.Filter(lights, sigma: 3f, maxRejectFraction: 0.05f);
+
+        result.FloorTriggered.ShouldBeTrue("premise: one of the two may go");
+        result.Reasons[20..].ShouldBe([FrameRejectReason.Kept, FrameRejectReason.StarCountTooLow]);
     }
 
     [Fact]
@@ -352,7 +437,7 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
 
     /// <summary>
     /// Mosaics of seven panels with five lights each: every second panel lies in a crowded part of the sky, the last was taken on a night of bad air, and in one of the crowded ones a light went soft
-    /// and another through a cloud. By the way, each number of a good light is off by a hundredth.
+    /// and another through a cloud. By the way, each number of a good light is off by a twelfth.
     /// </summary>
     private static (FrameMetrics[] Metrics, int[] Panels) Mosaic(int seed)
     {
@@ -362,21 +447,21 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         for (var i = 0; i < metrics.Length; i++)
         {
             var panel = panels[i] = i / 5;
-            var hfd = (panel == 6 ? 3.1f : 2.4f) * About() * (i == Soft ? 1.15f : 1f);
-            var stars = (panel % 2 == 0 ? 600 : 3200) * About() * (i == Clouded ? 0.6f : 1f);
+            var hfd = (panel == 6 ? 3.1f : 2.4f) * About() * (i == Soft ? 1.9f : 1f);
+            var stars = (panel % 2 == 0 ? 600 : 3200) * About() * (i == Clouded ? 0.2f : 1f);
             metrics[i] = new FrameMetrics(hfd, hfd, 0.4f * About(), (int)stars);
         }
         return (metrics, panels);
 
-        // A bell curve of a hundredth.
-        float About() => 1f + (0.01f * MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle()));
+        // A bell curve of a twelfth, so that the night's own spread draws the lines.
+        float About() => 1f + (0.08f * MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle()));
     }
 
     private const int Soft = 6, Clouded = 18;
 
     /// <summary>
-    /// A light of a mosaic is held against the others of its panel, by what all panels together say is usual. As one sky the clouded light passes, for a crowded panel has many stars left, and each panel
-    /// by itself loses one good light in ten, for five cannot say what is usual.
+    /// A light of a mosaic is held against the others of its panel, by what those and all panels together say is usual. As one sky the clouded light passes, for a crowded panel has many stars left, and
+    /// each panel by itself loses one good light in twenty, for five cannot say what is usual.
     /// </summary>
     [Fact]
     public void ALightOfAMosaicIsHeldAgainstItsPanel()
@@ -398,7 +483,7 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         together.Clouded.ShouldBe(Mosaics);
         together.GoodOnesLost.ShouldBeLessThan(33 * Mosaics / 50);
         asOneSky.Clouded.ShouldBe(0);
-        byThemselves.GoodOnesLost.ShouldBeGreaterThan(33 * Mosaics / 15);
+        byThemselves.GoodOnesLost.ShouldBeGreaterThan(33 * Mosaics / 30);
     }
 
     private sealed class Tally
@@ -417,6 +502,46 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A panel is judged by its own night, however even the night of the panel beside it was. Here its stars grow wider, longer and two fifths fewer from its first light to its last, and none of these
+    /// lights is one to leave out. The one that went soft goes in either panel: in the even one it is a seventh wider than the others, as some good lights of the restless one are. And each panel's lines
+    /// are told in its own numbers.
+    /// </summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(20)]
+    [InlineData(8)]
+    public void APanelIsJudgedByItsOwnNight(int lights)
+    {
+        const int Even = 60;
+        var metrics = new FrameMetrics[Even + lights];
+        for (var i = 0; i < Even; i++)
+        {
+            var off = (i % 5) - 2;
+            metrics[i] = new FrameMetrics(2.4f * (1f + (0.002f * off)), 2.4f, 0.42f + (0.002f * off), 3500 + (20 * off));
+        }
+        for (var i = 0; i < lights; i++)
+        {
+            // From -1 at the panel's first light to 1 at its last.
+            var hour = (2f * i / (lights - 1)) - 1f;
+            metrics[Even + i] = new FrameMetrics(2.7f * (1f + (0.16f * hour)), 2.7f, 0.46f * (1f + (0.36f * hour)), (int)(1500f * (1f - (0.25f * hour))));
+        }
+        var (soft, softer) = (30, Even + (lights / 2));
+        metrics[soft] = metrics[soft] with { MedianHfd = 1.15f * metrics[soft].MedianHfd };
+        metrics[softer] = metrics[softer] with { MedianHfd = 1.8f * metrics[softer].MedianHfd };
+        int[] panels = [.. Enumerable.Range(0, metrics.Length).Select(static i => i < Even ? 4 : 9)];
+
+        var result = FrameQualityFilter.Filter(metrics, sigma: 3f, panels: panels);
+
+        result.Reasons.Index().Where(static each => each.Item != FrameRejectReason.Kept).ShouldBe([(soft, FrameRejectReason.HfdTooBroad), (softer, FrameRejectReason.HfdTooBroad)]);
+        var limits = result.LimitsOfPanels.ShouldNotBeNull();
+        limits.Keys.ShouldBe([4, 9], ignoreOrder: true);
+        metrics.Index().Where(each => IsPast(each.Item, limits[panels[each.Index]])).Select(static each => each.Index).ShouldBe([soft, softer], "the lines are in the numbers of the panel");
+
+        static bool IsPast(FrameMetrics light, FrameGateLimits lines)
+            => light.MedianHfd > lines.HfdAbove || light.MedianEllipticity > lines.EllipticityAbove || light.StarCount < lines.StarsBelow;
+    }
+
     /// <summary>A panel of three lights says nothing of what is usual, so it is kept whole, as a session of three is; a light without a star is no light in any panel.</summary>
     [Fact]
     public void APanelOfThreeLightsIsNotJudged()
@@ -431,6 +556,39 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         result.KeptCount.ShouldBe(result.Reasons.Count(static reason => reason == FrameRejectReason.Kept));
     }
 
+    /// <summary>
+    /// A least spread is that of the panel's own numbers, however unlike the panel beside it is: of two steady panels whose stars differ in length or in number, each has the lines it would have by
+    /// itself, and one light of the first that is a little off is judged by them.
+    /// </summary>
+    [Theory]
+    [InlineData(30, 0.35f, 1000, 30, 0.50f, 1000, 1.05f, 1000, FrameRejectReason.Kept)]
+    [InlineData(30, 0.35f, 1000, 30, 0.50f, 1000, 1.11f, 1000, FrameRejectReason.EllipticityTooHigh)]
+    [InlineData(30, 0.30f, 1000, 30, 0.60f, 1000, 1.02f, 1000, FrameRejectReason.Kept)]
+    [InlineData(20, 0.60f, 1000, 40, 0.35f, 1000, 1.3f, 1000, FrameRejectReason.EllipticityTooHigh)]
+    [InlineData(30, 0.4f, 43, 30, 0.4f, 4100, 1f, 42, FrameRejectReason.Kept)]
+    [InlineData(30, 0.4f, 100, 30, 0.4f, 3000, 1f, 97, FrameRejectReason.Kept)]
+    [InlineData(30, 0.4f, 600, 30, 0.4f, 3200, 1f, 584, FrameRejectReason.Kept)]
+    [InlineData(20, 0.4f, 3000, 40, 0.4f, 100, 1f, 2750, FrameRejectReason.StarCountTooLow)]
+    public void ALeastSpreadOfAMosaicIsThatOfThePanel(int lights, float ecc, int stars, int others, float otherEcc, int otherStars, float longer, int offStars, FrameRejectReason expected)
+    {
+        FrameMetrics[] first = [.. Enumerable.Repeat(new FrameMetrics(2.5f, 2.2f, ecc, stars), lights)];
+        first[0] = first[0] with { MedianEllipticity = FrameQualityFilter.EllipticityOfLonger(ecc, longer - 1f), StarCount = offStars };
+        FrameMetrics[] second = [.. Enumerable.Repeat(new FrameMetrics(2.5f, 2.2f, otherEcc, otherStars), others)];
+        int[] panels = [.. Enumerable.Range(0, lights + others).Select(i => i < lights ? 0 : 1)];
+
+        var result = FrameQualityFilter.Filter([.. first, .. second], sigma: 3f, panels: panels);
+
+        result.Reasons[0].ShouldBe(expected);
+        result.Reasons[1..].ShouldAllBe(static reason => reason == FrameRejectReason.Kept);
+        var limits = result.LimitsOfPanels.ShouldNotBeNull();
+        foreach (var (panel, alone) in new[] { (0, first), (1, second) })
+        {
+            var byItself = FrameQualityFilter.Filter(alone, sigma: 3f).Limits;
+            limits[panel].EllipticityAbove.ShouldBe(byItself.EllipticityAbove, 1e-4f);
+            limits[panel].StarsBelow.ShouldBe(byItself.StarsBelow, 0.01f);
+        }
+    }
+
     /// <summary>One panel is a session, and is judged as one.</summary>
     [Fact]
     public void OnePanelIsJudgedAsASession()
@@ -441,5 +599,6 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
 
         alone.Reasons.ShouldBe(session.Reasons);
         alone.Limits.ShouldBe(session.Limits);
+        alone.LimitsOfPanels.ShouldBeNull("one sky has one set of lines");
     }
 }

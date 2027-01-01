@@ -491,6 +491,8 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
         protected override void ReleaseStarTextures() => Card.ReleaseStars();
 
+        protected override void KeepDustMaps(DustMap? shown, DustMap? compared) => Card.KeepDust(shown, compared);
+
         public override bool HasBeforeImageTextures => Card.HasBefore;
 
         public override (int Width, int Height) BeforeImageSize => Card.BeforeSize;

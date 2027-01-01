@@ -81,10 +81,10 @@ public class BackgroundReduceTests
         state.BackgroundReduceEnabled.ShouldBeTrue("on by default in the viewer");
         state.BackgroundSky.ShouldBe(ViewerState.DefaultBackgroundSkyLevel);
         // Within a float step: the uniform stores its distance from 1, as FinishSaturation does.
-        DisplayRendition.FromState(u, state).Stretch.BackgroundSky.ShouldBe(ViewerState.DefaultBackgroundSkyLevel, 1e-6f);
+        DisplayRendition.FromState(u, state, 3).Stretch.BackgroundSky.ShouldBe(ViewerState.DefaultBackgroundSkyLevel, 1e-6f);
 
         state.BackgroundReduceEnabled = false;
-        DisplayRendition.FromState(u, state).Stretch.HasBackgroundReduce.ShouldBeFalse();
+        DisplayRendition.FromState(u, state, 3).Stretch.HasBackgroundReduce.ShouldBeFalse();
     }
 
     [Fact]

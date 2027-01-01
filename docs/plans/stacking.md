@@ -1301,7 +1301,7 @@ Benchmarks: `src/TianWen.UI.Benchmarks/PartialFitsReaderBenchmarks.cs`
 ### P. The frame gate judges the guiding of each light's own exposure
 
 Done for #450. `FrameQualityFilter.Filter` takes each light's `ImageMeta.Guiding` (already parsed with the frame, no second
-header read) and draws a guiding line beside its HFD, ellipticity and star lines: median plus sigma times the MAD, under the
+header read) and draws a guiding line beside its HFD, ellipticity and star lines: median plus sigma times the MAD (at least a tenth, section R), under the
 same keep floor, with `FrameRejectReason.GuidingTooPoor` as its own flag. The line is on `GUIDEPK` when at least four lights
 state a peak, else on `GUIDERMS`, one choice per session so every light is judged on the same quantity;
 `FrameGateLimits.GuidingAbove` carries it (NaN when not drawn) and `GuidingIsPeak` says which. A light with no guiding cards is
@@ -1396,3 +1396,49 @@ and over a hundred where the trail had burnt the sensor out. Plain differences o
 
 **Left as it is.** From 30 photos on a cell is judged alone, by a slope that holds the judged sample: a burnt-out trail leaves lines of some 3 noises 1 to 3 px from its middle in a stack of 33, an ordinary satellite 0.2. The card's programs hold that
 rule, so changing it is a change to both.
+
+### R. A light is left out for being worse, not for being the least good of many alike
+
+Done 2027-01-02. The gate (sections O and P) draws each line three spreads off the session's middle light, so the steadier a night was, the nearer the line lay. Of nine photos of Eta Carinae that were all alike it left out
+the one with the sharpest and the most stars, for they were 0.4 % longer than usual. In the dataset of October (101 sessions that nothing is kept from, 8,628 lights that registered) the gate left out 325, 120 of them
+for missing stars. The other 205, held against the middle light of those that were used:
+
+| left out for | lights | least | half of them under | a tenth of them over |
+|---|---|---|---|---|
+| wide stars alone | 81 | 0.6 % wider | 4.5 % | 13.7 % |
+| long stars alone | 97 | 0.4 % longer | 2.3 % | 5.6 % |
+| both | 27 | 2.2 % wider | 11.2 % | 13.8 % |
+
+That threw light away for nothing one could see: ten in a hundred lights whose stars are a tenth wider make a stack's stars a hundredth wider, and its noise a twentieth less. So the spread of a width, of a length and of a
+guiding error counts as at least a thirtieth of its middle value (`FrameQualityFilter.LeastSpread`). At the default cut of 3 a light goes from a tenth worse on, and a finer cut is still finer. The length is that of the
+stars for their width, which the ellipticity says steeply near round ones: 0.45 is 1.12 times as long as wide, and a tenth longer is 0.58. 169 of the 205 come back. The session that
+gains most for its size is 12P of 2024-06-23, 7 of its 29 lights, and the one that gains the most lights the Lagoon and Trifid of 2023-08-03, 25 of 237.
+
+**A count of stars is not forgiven that.** On a steady night 4 in 100 stars are not missing by chance, something lies before them. On the night of the Helix Nebula with a power line across its first six lights a line 4 % under
+the usual count told all six from the rest (by a stand-in for the count, [stacking-obstruction-detection.md](stacking-obstruction-detection.md)), and such lights leave a darker stripe in the stack. A count does not always say
+it, though: on the 14 covered lights of the M42 of 2022-12-03 it is higher than on the others, and their sky's level is what leaves them out. The faintest stars come and go by the noise alone, so the spread of a count is at least
+0.3 of its square root (`LeastSpreadOfACount`). That is for small counts, where a light went for 42 stars instead of 43.
+
+**A panel of a mosaic is judged by its own night.** Its lights are held against the others of their panel, but how far off is usual was read off all panels together, since five lights cannot say it. So a panel of a restless night
+was judged by the calm of another. Of a mosaic of two nights of the archive, 64 lights of the Orion Nebula and 63 of the Horsehead, 22 of Orion's went: its stars grew a tenth wider and a third fewer from the night's first
+hour to its last, and the Horsehead's lights were alike to a hundredth. With the least spreads above it were still 8, all for their count of stars. Stacked by itself Orion loses none. Now the panel's own lights say how far
+off is usual, and all panels together beside them, which count for as much as twenty of its own (`AllPanelsCountFor`). Neither of the two panels loses a light so, and a handful of lights is still judged by what the
+others say. Good lights left out in made-up mosaics, of a panel whose lights vary by a tenth beside one of 60 that vary by a fiftieth:
+
+| lights in the restless panel | all panels said it | now | stacked by itself |
+|---|---|---|---|
+| 60 | 24 % | 1 % | 1 % |
+| 20 | 35 % | 3 % | 1 % |
+| 8 | 40 % | 5 % | 3 % |
+| 5 | 43 % | 13 % | 6 % |
+
+**Of a mosaic each least spread is that of the panel's own numbers.** A panel's values are held against the middle of all panels, and the least of a length and of a count do not grow in proportion to them. So each is
+worked out from the panel's own middle value. Taken from the middle of all, a panel of 43 stars beside one of 4100 lost a light for 42, and of two panels of different ellipticity one lost a light whose stars were a
+twentieth longer.
+
+The bad lights are found as before: in 60 made-up mosaics of seven panels with five lights, all 60 that went soft and all 60 behind a cloud, and 8 of the 1,980 good ones go where it were 17. The stack's log names each panel's
+lines in that panel's own numbers.
+
+What the cap spares is chosen by how far off a light is, in parts of what its line allows, where it was in spreads: on a night of even widths a light an eighth too wide no longer goes before one that has lost half its stars.
+
+Tests: `FrameQualityFilterTests`, `GuidingGateTests`.

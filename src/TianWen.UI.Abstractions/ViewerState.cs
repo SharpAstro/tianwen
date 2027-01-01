@@ -416,6 +416,12 @@ public sealed class ViewerState
     public float FinishSaturation { get; set; } = 1f;
 
     /// <summary>
+    /// The Tone popover's dust lanes: how much darker the picture's dark structures are drawn, 0 (off) and up, at 1 a lane comes out about twice as deep (<see cref="StretchUniforms.DustAmount"/>). The
+    /// workbench's step <c>darken-dust</c> does the same to a picture that is written, and the CLI's <c>image render --dust-lanes</c> is the same stage.
+    /// </summary>
+    public float DustAmount { get; set; }
+
+    /// <summary>
     /// The Tone popover's Stars dial: the stretch factor a star split's stars are drawn with, PixInsight's ArcsinhStretch's
     /// (<see cref="StarSplit.StarCurve"/>, <see cref="StarSplit.BetaFor"/>, <see cref="ScreenedStars"/>), apart from every
     /// other lever, and <c>image render --star-stretch</c>. A frame with no split ignores it.
@@ -1293,6 +1299,7 @@ public sealed class ViewerState
         HdrKnee = HdrKnee,
         FinishContrast = FinishContrast,
         FinishSaturation = FinishSaturation,
+        DustAmount = DustAmount,
         StarStretch = StarStretch,
         StarSaturation = StarSaturation,
         StarMethod = StarMethod,

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -1717,8 +1718,8 @@ public partial class Image
     /// <summary>
     /// A pixel drawn at its own luminance (read with <paramref name="weights"/>), its colour pulled toward the grey of that
     /// luminance only as far as it takes to bring every channel into [0, 1]; a pixel past white is white, one at or below black
-    /// is black. A pixel already in range is returned as it is. The Luma stretch and a star split's screened stars both clip
-    /// through it, as the shader's <c>clipKeepingLuminance</c> does.
+    /// is black. A pixel already in range is returned as it is. The Luma stretch, the end of the tone, a star split's screened
+    /// stars and the saturation step all clip through it, as the shader's <c>clipKeepingLuminance</c> does.
     /// </summary>
     /// <remarks>
     /// <para>Holding the hue instead, the whole pixel scaled down by its largest channel, drew a pixel at its luminance over its
@@ -2138,8 +2139,8 @@ public partial class Image
 
     /// <summary>
     /// The one stretched pixel of the CPU renders: built once per render from the image's channels, the uniforms and the
-    /// render arguments, it takes a pixel index through every stage (stretch, background reduce, curves, HDR, finish,
-    /// normalise, star screen, gamut-preserving max-channel scale) and hands back the three linear values in [0, ..].
+    /// render arguments, it takes a pixel index through every stage (stretch, background reduce, dust, curves, HDR, finish,
+    /// normalise, the clip that keeps the luminance, star screen) and hands back the three linear values in [0, ..].
     /// <see cref="RenderStretchedRgba"/> and <see cref="RenderStretchedRgba16"/> only quantise them, so the two cannot drift
     /// apart (#2734).
     /// </summary>
@@ -2166,15 +2167,22 @@ public partial class Image
 
         public StretchedPixel(Image image, in StretchUniforms u, float curvesBoost, int curvesMode, ReadOnlySpan<float> curveLut,
             float curvesMidpoint, float hdrAmount, float hdrKnee, ScreenedStars? starScreen)
+            : this(image.GetChannelSpan(0), image.ChannelCount >= 3 ? image.GetChannelSpan(1) : default, image.ChannelCount >= 3 ? image.GetChannelSpan(2) : default,
+                u, curvesBoost, curvesMode, curveLut, curvesMidpoint, hdrAmount, hdrKnee, StarScreenSpans(starScreen, image.Width, image.Height))
         {
-            var (channelCount, width, height) = image.Shape;
+        }
+
+        /// <summary>Over the pixels of some rows: one plane for a mono picture, the other two empty, or three.</summary>
+        public StretchedPixel(ReadOnlySpan<float> red, ReadOnlySpan<float> green, ReadOnlySpan<float> blue, in StretchUniforms u, float curvesBoost, int curvesMode, ReadOnlySpan<float> curveLut,
+            float curvesMidpoint, float hdrAmount, float hdrKnee, StarScreen stars)
+        {
             this.u = u;
             lines = u.Lines;
             takesLinesApart = !lines.IsNone;
-            isColor = channelCount >= 3;
-            ch0 = image.GetChannelSpan(0);
-            ch1 = isColor ? image.GetChannelSpan(1) : default;
-            ch2 = isColor ? image.GetChannelSpan(2) : default;
+            isColor = !green.IsEmpty;
+            ch0 = red;
+            ch1 = green;
+            ch2 = blue;
             this.curvesBoost = curvesBoost;
             this.curveLut = curveLut;
             this.curvesMidpoint = curvesMidpoint;
@@ -2185,11 +2193,17 @@ public partial class Image
             reduceCompression = u.BackgroundReduceCompression(curvesMidpoint);
             reduce = reduceCompression < 1f;
             pivot = u.ReducedBackground(curvesMidpoint);
-            stars = StarScreenSpans(starScreen, width, height);
+            this.stars = stars;
         }
 
+        /// <param name="i">The pixel.</param>
+        /// <param name="x">Where it lies in its row.</param>
+        /// <param name="dust">What the dark structures leave the pixels of that row.</param>
+        /// <param name="rOut">Its red.</param>
+        /// <param name="gOut">Its green.</param>
+        /// <param name="bOut">Its blue.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Compute(int i, out float rOut, out float gOut, out float bOut)
+        public void Compute(int i, int x, in DustRow dust, out float rOut, out float gOut, out float bOut)
         {
         if (isColor)
         {
@@ -2259,6 +2273,15 @@ public partial class Image
             ReduceBackgroundRgb(ref rOut, ref gOut, ref bOut, curvesMidpoint, reduceCompression);
         }
 
+        // The dark structures, before the tone: the whole pixel by one factor, so the hue stays, as the shader's dustKept.
+        if (!dust.IsNone)
+        {
+            var kept = dust.Of(x, isColor ? (rOut + gOut + bOut) / 3f : rOut);
+            rOut *= kept;
+            gOut *= kept;
+            bOut *= kept;
+        }
+
         if (hasLut)
         {
             rOut = ApplyCurveLut(rOut, curveLut, curvesBoost);
@@ -2294,6 +2317,14 @@ public partial class Image
             bOut *= u.NormalizeScale;
         }
 
+        // What the tone drove past white, by more saturation or by the normalise, is drawn at its own luminance and gives up only as
+        // much colour as it must (ClipKeepingLuminance, #2627), as in the shader. Scaled down by its largest channel it was darker in
+        // a saved picture than on the screen, where that channel alone was cut off.
+        if (MathF.Max(rOut, MathF.Max(gOut, bOut)) > 1f)
+        {
+            (rOut, gOut, bOut) = ClipKeepingLuminance(rOut, gOut, bOut, u.LumaWeights);
+        }
+
         // The star split: the stars plate, stretched by its own colour asinh, screened over the starless picture after
         // everything the picture took (ScreenedStars.Display, ScreenStars, the shader's starScreen).
         if (stars.Curve is { } starCurve)
@@ -2303,26 +2334,13 @@ public partial class Image
             gOut = ScreenStars(gOut, sg);
             bOut = ScreenStars(bOut, sb);
         }
-
-        // Gamut-preserving max-channel scale before per-channel clamp:
-        // a saturated overshoot would otherwise hit one channel's ceiling
-        // first and skew the hue. Scaling all three by 1/max keeps the
-        // colour ratio (the pixel desaturates toward white instead of
-        // shifting hue). Negative values from float wobble get clamped
-        // to 0; max-scale only fires when at least one channel >1.
-        var maxOut = MathF.Max(rOut, MathF.Max(gOut, bOut));
-        if (maxOut > 1f)
-        {
-            var s = 1f / maxOut;
-            rOut *= s; gOut *= s; bOut *= s;
-        }
         }
     }
 
     /// <summary>
     /// CPU mirror of the full GLSL fragment shader (image path); renders this image into an RGBA
     /// buffer at native resolution. Used by tests and headless renderers that cannot use the GPU.
-    /// The pipeline order matches GLSL exactly: stretch (per-channel or luma) -> curves
+    /// The pipeline order matches GLSL exactly: stretch (per-channel or luma) -> background reduce -> dust -> curves
     /// (LUT or boost) -> HDR -> clamp to [0, 1] -> byte. For Bayer images, debayer first via
     /// <see cref="DebayerAsync"/>.
     /// </summary>
@@ -2352,14 +2370,20 @@ public partial class Image
             throw new ArgumentException($"rgba32 length ({rgba32.Length}) too small for {width}x{height} ({pixelCount * 4} bytes needed)", nameof(rgba32));
 
         var pixel = new StretchedPixel(this, u, curvesBoost, curvesMode, curveLut, curvesMidpoint, hdrAmount, hdrKnee, starScreen);
-        for (var i = 0; i < pixelCount; i++)
+        using var forDust = u.RentForDust();
+        for (var y = 0; y < height; y++)
         {
-            pixel.Compute(i, out var rOut, out var gOut, out var bOut);
-            var o = i * 4;
-            rgba32[o] = (byte)(MathF.Max(rOut, 0f) * 255f);
-            rgba32[o + 1] = (byte)(MathF.Max(gOut, 0f) * 255f);
-            rgba32[o + 2] = (byte)(MathF.Max(bOut, 0f) * 255f);
-            rgba32[o + 3] = 255;
+            var dust = u.DustOn(y, forDust);
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * width) + x;
+                pixel.Compute(i, x, dust, out var rOut, out var gOut, out var bOut);
+                var o = i * 4;
+                rgba32[o] = (byte)(MathF.Max(rOut, 0f) * 255f);
+                rgba32[o + 1] = (byte)(MathF.Max(gOut, 0f) * 255f);
+                rgba32[o + 2] = (byte)(MathF.Max(bOut, 0f) * 255f);
+                rgba32[o + 3] = 255;
+            }
         }
     }
 
@@ -2393,14 +2417,57 @@ public partial class Image
             throw new ArgumentException($"rgba64 length ({rgba64.Length}) too small for {width}x{height} ({pixelCount * 4} ushorts needed)", nameof(rgba64));
 
         var pixel = new StretchedPixel(this, u, curvesBoost, curvesMode, curveLut, curvesMidpoint, hdrAmount, hdrKnee, starScreen);
-        for (var i = 0; i < pixelCount; i++)
+        using var forDust = u.RentForDust();
+        for (var y = 0; y < height; y++)
         {
-            pixel.Compute(i, out var rOut, out var gOut, out var bOut);
-            var o = i * 4;
-            rgba64[o] = (ushort)(MathF.Max(rOut, 0f) * 65535f);
-            rgba64[o + 1] = (ushort)(MathF.Max(gOut, 0f) * 65535f);
-            rgba64[o + 2] = (ushort)(MathF.Max(bOut, 0f) * 65535f);
-            rgba64[o + 3] = 65535;
+            var dust = u.DustOn(y, forDust);
+            for (var x = 0; x < width; x++)
+            {
+                var i = (y * width) + x;
+                pixel.Compute(i, x, dust, out var rOut, out var gOut, out var bOut);
+                var o = i * 4;
+                rgba64[o] = (ushort)(MathF.Max(rOut, 0f) * 65535f);
+                rgba64[o + 1] = (ushort)(MathF.Max(gOut, 0f) * 65535f);
+                rgba64[o + 2] = (ushort)(MathF.Max(bOut, 0f) * 65535f);
+                rgba64[o + 3] = 65535;
+            }
+        }
+    }
+
+    /// <summary>
+    /// How bright the pixels of some rows are drawn, each the mean of its colours, by the stages up to the background reduce: what <see cref="DustMap.Of"/> looks for dark structures in, so nobody has to keep
+    /// a stretched copy of the picture for it.
+    /// </summary>
+    /// <param name="stars">Stars that are in this picture and are taken off it first, or null.</param>
+    /// <param name="u">What shows it (<see cref="StretchUniforms.BeforeTheDust"/>).</param>
+    /// <param name="background">The stretched sky.</param>
+    /// <param name="from">The first row.</param>
+    /// <param name="rows">How many rows.</param>
+    /// <param name="light">Takes them, row after row.</param>
+    internal void StretchedLight(Image? stars, in StretchUniforms u, float background, int from, int rows, Span<float> light)
+    {
+        var (start, count) = (from * Width, rows * Width);
+        var colours = ChannelCount >= 3 ? 3 : 1;
+        using var starless = stars is null ? null : ScratchMemory.Rent<float>(colours * count);
+        var pixel = new StretchedPixel(Plane(0), colours == 3 ? Plane(1) : default, colours == 3 ? Plane(2) : default,
+            u, curvesBoost: 0f, curvesMode: 0, curveLut: default, background, hdrAmount: 0f, hdrKnee: 1f, stars: default);
+        for (var i = 0; i < count; i++)
+        {
+            pixel.Compute(i, 0, default, out var r, out var g, out var b);
+            light[i] = colours == 3 ? (MathF.Max(r, 0f) + MathF.Max(g, 0f) + MathF.Max(b, 0f)) / 3f : MathF.Max(r, 0f);
+        }
+
+        ReadOnlySpan<float> Plane(int c)
+        {
+            var plane = GetChannelSpan(c).Slice(start, count);
+            if (stars is null || starless is null)
+            {
+                return plane;
+            }
+
+            var without = starless.AsSpan().Slice(c * count, count);
+            TensorPrimitives.Subtract(plane, stars.GetChannelSpan(c).Slice(start, count), without);
+            return without;
         }
     }
 

@@ -114,9 +114,14 @@ internal sealed class CardStandIn
         _beforeIsUploaded = false;
     }
 
+    private (DustMap? Shown, DustMap? Compared) _dust;
+
+    /// <summary>Holds the maps that the next frame makes dust lanes darker by, and no others.</summary>
+    internal void KeepDust(DustMap? shown, DustMap? compared) => _dust = (shown, compared);
+
     /// <summary>
     /// Draws one of the two sets over <paramref name="quad"/>, inside <paramref name="clip"/>. Each screen pixel takes the mean of the picture's
-    /// pixels under it, so a fitted frame keeps its faint stars.
+    /// pixels under it, so a fitted frame keeps its faint stars. Dust lanes are made darker by a map that is held and by no other, as on a card.
     /// </summary>
     internal void Draw(RgbaImage surface, RectInt clip, IPreviewSource source, in TextureLayout layout, in DisplayRendition rendition, RectF32 quad, bool before, ScreenedStars? stars)
     {
@@ -127,13 +132,15 @@ internal sealed class CardStandIn
         }
 
         ref var kept = ref _drawn[before ? 1 : 0];
-        if (kept is null || !kept.Planes.AsSpan().SequenceEqual(planes) || kept.Layout != layout || !Same(kept.Rendition, rendition))
+        var stretch = rendition.Stretch.Dust is { } dust && !ReferenceEquals(dust, _dust.Shown) && !ReferenceEquals(dust, _dust.Compared) ? rendition.Stretch with { Dust = null } : rendition.Stretch;
+        var drawn = rendition with { Stretch = stretch };
+        if (kept is null || !kept.Planes.AsSpan().SequenceEqual(planes) || kept.Layout != layout || !Same(kept.Rendition, drawn))
         {
-            var background = rendition.Stretch.ComputePostStretchBackground(source.PerChannelBackground, source.LumaBackground);
+            var background = stretch.ComputePostStretchBackground(source.PerChannelBackground, source.LumaBackground);
             var rgba = new byte[first.Width * first.Height * 4];
-            PictureOf(planes, first, layout).RenderStretchedRgba(rendition.Stretch, rgba, rendition.CurvesBoost, rendition.CurveSpan.IsEmpty ? 0 : rendition.CurvesMode,
+            PictureOf(planes, first, layout).RenderStretchedRgba(stretch, rgba, rendition.CurvesBoost, rendition.CurveSpan.IsEmpty ? 0 : rendition.CurvesMode,
                 rendition.CurveSpan, background, rendition.HdrAmount, rendition.HdrKnee, stars);
-            kept = new Drawn([.. planes], layout, rendition, rgba);
+            kept = new Drawn([.. planes], layout, drawn, rgba);
         }
 
         var (sx, sy) = (first.Width / quad.Width, first.Height / quad.Height);
