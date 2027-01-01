@@ -192,6 +192,7 @@ public class HttpDataFilesTests
         using var owned = http;
 
         (await source.OpenAsync("a.bin", ct)).ShouldBeNull();
+        (await source.AddressOfAsync("a.bin", ct)).ShouldBeNull();
         source.OpenIfAtHand("a.bin").ShouldBeNull();
         handler.Requests.ShouldBe([HttpDataFiles.IndexFileName]);
     }
@@ -218,6 +219,37 @@ public class HttpDataFilesTests
         (await ReadAsync((await source.OpenAsync("b.bin", ct)).ShouldNotBeNull(), ct)).ShouldBe([2]);
         (await source.OpenAsync("NGC.gs.3f9ac2d1ab.gz", ct)).ShouldBeNull("the published name is the folder's own affair");
         handler.Requests.Distinct().OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["NGC.gs.3f9ac2d1ab.gz", "b.bin", HttpDataFiles.IndexFileName]);
+    }
+
+    /// <summary>What not every visit needs (the atlas's two pictures, 2.6 MB) is on the index and is not downloaded with the catalogue.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AFileMarkedWhenAskedIsFetchedOnlyOnceAReaderAsksForIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (source, handler, http) = Serve(new()
+        {
+            [HttpDataFiles.IndexFileName] = Index("a.bin", "sky.png sky.3f9ac2d1ab.png when-asked", "plain.png when-asked", "odd.bin odd.1.bin later more"),
+            ["a.bin"] = [1],
+            ["sky.3f9ac2d1ab.png"] = [7, 8],
+            ["plain.png"] = [9],
+        });
+        using var owned = http;
+
+        await source.WhenFetchedAsync(ct);
+        (await source.OpenAsync("a.bin", ct)).ShouldNotBeNull().Dispose();
+
+        // Where it lies is known without fetching it, for a browser that decodes the picture itself.
+        (await source.AddressOfAsync("sky.png", ct)).ShouldBe(new Uri(Folder, "sky.3f9ac2d1ab.png"));
+        (await source.AddressOfAsync("plain.png", ct)).ShouldBe(new Uri(Folder, "plain.png"));
+        (await source.AddressOfAsync("a.bin", ct)).ShouldBe(new Uri(Folder, "a.bin"));
+        (await source.AddressOfAsync("not-listed.png", ct)).ShouldBeNull();
+        (await source.OpenAsync("odd.bin", ct)).ShouldBeNull("a line that says more than is known is not guessed at");
+        source.OpenIfAtHand("sky.png").ShouldBeNull();
+        handler.Requests.OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["a.bin", HttpDataFiles.IndexFileName]);
+
+        (await ReadAsync((await source.OpenAsync("sky.png", ct)).ShouldNotBeNull(), ct)).ShouldBe([7, 8]);
+        (await ReadAsync((await source.OpenAsync("plain.png", ct)).ShouldNotBeNull(), ct)).ShouldBe([9]);
+        handler.Requests.OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["a.bin", HttpDataFiles.IndexFileName, "plain.png", "sky.3f9ac2d1ab.png"]);
     }
 
     [Fact(Timeout = 30_000)]
