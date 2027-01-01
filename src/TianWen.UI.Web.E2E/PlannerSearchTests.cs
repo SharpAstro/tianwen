@@ -82,7 +82,9 @@ public sealed class PlannerSearchTests(TianWenWebFixture fixture)
         await canvas.ClickAsync(new LocatorClickOptions { Position = Center(searchRect) });
         await Expect(input).ToBeVisibleAsync(new() { Timeout = BootTimeout });
 
-        // 2. Type a query -> the autocomplete dropdown renders on the canvas.
+        // 2. Type a query -> the autocomplete dropdown renders on the canvas. From an empty box: it keeps its text across a
+        //    visit to the atlas, and what another test left there ("Andro") would make this one "AndroAndrom", which finds nothing.
+        await input.FillAsync("");
         await input.PressSequentiallyAsync("Androm");
         var suggestionRect = await GetRectAsync(page, "getPlannerSuggestionRect", 0);
 
@@ -99,6 +101,49 @@ public sealed class PlannerSearchTests(TianWenWebFixture fixture)
         await Expect(input).ToBeVisibleAsync(new() { Timeout = BootTimeout });
         await input.PressSequentiallyAsync("M42");
         await GetRectAsync(page, "getPlannerSuggestionRect", 0);
+    }
+
+    // The star tiles load for seconds after the atlas first opens, and the page drops every press on the atlas until they are
+    // in. It used to drop them on the planner as well, so a visitor who went back found a search box that took no click
+    // (#3076). The tiles' manifest is held back here, which keeps the atlas loading for as long as the test needs it, on a dev
+    // server as on a published page.
+    [Fact]
+    public async Task ThePlannerTakesAClickWhileTheAtlasIsStillLoading()
+    {
+        var page = await fixture.NewPageAsync();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await page.RouteAsync("**/tyc2/manifest.bin", async route =>
+        {
+            await release.Task;
+            await route.ContinueAsync();
+        });
+        try
+        {
+            await page.GotoAsync(fixture.BaseUrl + "?e2e=1", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Expect(page.Locator("[data-view=planner]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
+            await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+
+            var loading = page.Locator("[data-atlas-loading]");
+            await page.Locator("[data-view=sky]").ClickAsync();
+            await Expect(loading).ToBeVisibleAsync(new() { Timeout = BootTimeout });
+
+            await page.Locator("[data-view=planner]").ClickAsync();
+            await Expect(page.Locator("[data-view=planner]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
+            await Expect(loading).ToHaveCountAsync(0);
+            var searchRect = await GetRectAsync(page, "getPlannerSearchRect");
+            await page.Locator("#planner").ClickAsync(new LocatorClickOptions { Position = Center(searchRect) });
+            await Expect(page.Locator(".canvas-text-input")).ToBeVisibleAsync();
+
+            // The atlas itself is still loading, and says so again.
+            await page.Locator("[data-view=sky]").ClickAsync();
+            await Expect(loading).ToBeVisibleAsync(new() { Timeout = BootTimeout });
+        }
+        finally
+        {
+            await page.UnrouteAllAsync(new() { Behavior = UnrouteBehavior.IgnoreErrors });
+            release.SetResult();
+            await page.Context.CloseAsync();
+        }
     }
 
     // The blur-FIRST ordering the suggestion-click test cannot reach: clicking a DOM element (the Sky
@@ -126,5 +171,8 @@ public sealed class PlannerSearchTests(TianWenWebFixture fixture)
         // The overlay must not carry onto the atlas.
         await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bactive\b"));
         await Expect(input).ToBeHiddenAsync(new() { Timeout = BootTimeout });
+
+        // And the map has the keyboard, which the hidden box would otherwise have left to nothing.
+        await Expect(canvas).ToBeFocusedAsync();
     }
 }

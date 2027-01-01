@@ -2,7 +2,7 @@
 
 Slices the Tycho-2 catalog into region-aligned lzip members so the browser can fetch the sky it is
 looking at instead of all 2.5M stars. Run by the "Stage Tycho-2 for the Sky Atlas" step in
-`.github/workflows/pages.yml`. Design and measurements: [`docs/plans/web-tycho2.md`](../../docs/plans/web-tycho2.md).
+`.github/actions/publish-web/action.yml`. Design and measurements: [`docs/plans/web-tycho2.md`](../../docs/plans/web-tycho2.md).
 
 ```bash
 dotnet run --project tools/bake-tycho2/BakeTycho2.csproj -c Release -- \

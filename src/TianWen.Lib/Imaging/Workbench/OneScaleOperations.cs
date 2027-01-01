@@ -519,6 +519,9 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             new OperationSetting("keepOvershoot", "Leave the plate as the remover wrote it. By default it is held at or under its input, so the stars are "
                 + "never negative and plate plus stars is the input (#2433); where the input is itself a hole under the sky about a removed "
                 + "star (a clipped core's), at or under that sky instead, so the hole is not copied (#2701).") { Label = "Keep overshoot", Everyday = true },
+            new OperationSetting("removeHalos", "Take the discs round the bright stars off the finished plate and off the stars, whichever of the two the remover left "
+                + "them in: flat, round light with an edge, as a filter throws it (#1659). A nebula round a star has no such edge and stays, and so does a soft glow. Put back "
+                + "together the two are the input without its halos.") { Label = "Take halos off", Everyday = true },
             new OperationSetting("measuredNoise", "Hand TianWen's own remover the noise the stack measured in each part of the image, where the master has it "
                 + "beside it, so it can tell a faint star from the grain around it. Off, the noise is estimated from the picture. Another remover is handed none.")
                 { Label = "Use the measured noise" },
@@ -586,6 +589,11 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
         if (settings.KeepOvershoot)
         {
             line.Add("--keep-overshoot");
+        }
+
+        if (settings.RemoveHalos)
+        {
+            line.Add("--remove-halos");
         }
 
         if (!settings.MeasuredNoise)
@@ -696,6 +704,20 @@ public sealed class RemoveStarsOperation(IStarRemover? starRemover = null, ICele
             if (cores?[i] is { } mask)
             {
                 CoreCatalogue.Describe(members[i].Name, mask, say);
+            }
+
+            if (settings.RemoveHalos)
+            {
+                // The last step, on the finished pair; seconds of work, so never on the caller's own thread.
+                var (withHalos, itsStars) = (starless[i], stars[i]);
+                (starless[i], stars[i], var halos) = await Task.Run(() => HaloRemoval.Apply(withHalos, itsStars, cancellationToken), cancellationToken);
+                if (!ReferenceEquals(starless[i], withHalos))
+                {
+                    withHalos.Release();
+                    itsStars.Release();
+                }
+
+                say?.Invoke($"{members[i].Name}: {HaloRemoval.Describe(halos)}");
             }
 
             // The plate keeps its input's counts, for a denoise after it; the stars are never denoised, so they take none.
