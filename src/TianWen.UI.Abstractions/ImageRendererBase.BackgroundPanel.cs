@@ -196,7 +196,7 @@ partial class ImageRendererBase<TSurface>
         return string.Create(inv,
             $"sky RGB {Level(without, 0)}, {Level(without, 1)}, {Level(without, 2)} to {Level(stretch, 0)}, {Level(stretch, 1)}, {Level(stretch, 2)}");
 
-        int Level(in StretchUniforms u, int c) => (int)MathF.Round(Math.Clamp(Image.StretchNormalisedCpu(sky[c], c, u), 0f, 1f) * 255f);
+        int Level(in StretchUniforms u, int c) => (int)MathF.Round(Math.Clamp(u.StretchSkyCpu(sky, c), 0f, 1f) * 255f);
     }
 
     /// <summary>Where the reduce puts the sky, in 0..255 levels of the stretched luminance; null where it does not run.</summary>

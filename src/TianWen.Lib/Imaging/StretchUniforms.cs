@@ -181,13 +181,19 @@ public readonly record struct StretchUniforms(
         // the render applies (neutralisation, then white balance, then the curve), via the one
         // definition of it. The measured background is already pedestal-subtracted and unit-scaled,
         // which is why this enters after the pedestal rather than at StretchChannelCpu.
-        var r = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 0) + SkyShift.R, 0, this);
-        var g = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 1) + SkyShift.G, 1, this);
-        var b = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 2) + SkyShift.B, 2, this);
+        var r = StretchSkyCpu(perChannelBackground, 0);
+        var g = StretchSkyCpu(perChannelBackground, 1);
+        var b = StretchSkyCpu(perChannelBackground, 2);
 
         var Y = LumaWeights.R * r + LumaWeights.G * g + LumaWeights.B * b;
         return Math.Clamp(Y, 0.01f, 0.99f);
     }
+
+    /// <summary>
+    /// One channel of the measured sky as this stretch draws it, each channel by itself: <see cref="SkyShift"/> added, then the pre-curve chain and the curve.
+    /// </summary>
+    public readonly float StretchSkyCpu(float[] perChannelBackground, int channel)
+        => Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, channel) + (channel switch { 0 => SkyShift.R, 1 => SkyShift.G, _ => SkyShift.B }), channel, this);
 
     private static float GetChannelBg(float[] perChannelBackground, int ch)
         => ch < perChannelBackground.Length ? perChannelBackground[ch] : perChannelBackground[0];
