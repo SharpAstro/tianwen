@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -79,14 +78,8 @@ public sealed class DrizzleCostProbe(ITestOutputHelper output)
         var lights = await LightsAsync(ct);
         var frames = lights.Frames;
 
-        static async IAsyncEnumerable<Image> NoWarped([EnumeratorCancellation] CancellationToken token)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
         var job = new IntegrationJob(
-            WarpedFrames: NoWarped,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(frames.Count)),
             StagingDir: Path.GetTempPath(),

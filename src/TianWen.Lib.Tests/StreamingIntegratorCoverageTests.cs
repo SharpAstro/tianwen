@@ -1,4 +1,6 @@
 ﻿using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -19,6 +21,50 @@ namespace TianWen.Lib.Tests;
 public class StreamingIntegratorCoverageTests
 {
     private const int Size = 32;
+
+    /// <summary>
+    /// A frame's file is asked for some stripes at a time, not for each row by the thread that wants it: a disk that has to seek takes its time for every one. How many stripes are read at a time goes by what
+    /// one of single precision from all the frames takes: two where all of them lie in files of half precision, and more where most are in memory.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 4, 10)]
+    [InlineData(true, 4, 5)]
+    [InlineData(true, 1, 2)]
+    public void AFramesFileIsReadSomeStripesAtATime(bool half, int inFiles, int timesPerChannel)
+    {
+        const int Rows = 10 * StreamingIntegrator.DefaultStripeHeight, Channels = 2;
+        using var folders = new TempFolders();
+        var folder = folders.Create("stripes-").FullName;
+        var frames = new List<StagedAlignedFrame>();
+        try
+        {
+            for (var f = 0; f < 4; f++)
+            {
+                var image = new Image([new float[Rows, Size], new float[Rows, Size]], BitDepth.Float32, 1f, 0f, 0f, default);
+                var path = Path.Combine(folder, $"{f}.bin");
+                if (half)
+                {
+                    StreamingFrameStaging.WriteHalf(image, path);
+                }
+                else
+                {
+                    StreamingFrameStaging.Write(image, path);
+                }
+                frames.Add(new StagedAlignedFrame(f < inFiles ? new StreamingFrameReader(path) : StreamingFrameReader.InMemoryOnly(image), default, 1f, 0f, null, null));
+            }
+
+            _ = StreamingIntegrator.Integrate(frames, new IntegrationOptions(ApplyNormalization: false));
+
+            frames.Take(inFiles).ShouldAllBe(each => each.Reader.TimesRead == Channels * timesPerChannel);
+        }
+        finally
+        {
+            foreach (var frame in frames)
+            {
+                frame.Dispose();
+            }
+        }
+    }
 
     [Fact]
     public void CoverageCountsTheFramesWithAFiniteSampleOnEachPixel()

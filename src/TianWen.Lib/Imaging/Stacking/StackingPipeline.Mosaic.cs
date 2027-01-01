@@ -455,13 +455,8 @@ public sealed partial class StackingPipeline
         {
             var perPixel = ((3L * channels) + 2) * sizeof(float);
             needed = (((long)plan.Width * plan.Height) + parts.Sum(static part => (long)part.Window.Width * part.Window.Height)) * perPixel;
-            free = MemoryBudget.Current.FreeBytes;
-            if (needed > free)
-            {
-                // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next.
-                ManagedHeap.GiveBack();
-                free = MemoryBudget.Current.FreeBytes;
-            }
+            // The lights just measured are let go of, and count as used until a collection.
+            free = MemoryBudget.Current.FreeFor(needed);
             return needed <= free;
         }
     }

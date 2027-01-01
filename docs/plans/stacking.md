@@ -339,7 +339,8 @@ test (Rosner, 1983), **written from the paper and not ported from another progra
 before it becomes what `BuildRejector` picks anywhere. The comet layer is the case to measure first: there a
 pixel can hold a star in several frames, which is the several-outliers case the test is built for
 ([comet-integration.md](comet-integration.md), "Rejection: the comet layer and the star layer want opposite
-thresholds").
+thresholds"). **The winsorized clip is none** (#3055, 2026-12-31): from 1.35 sigmas on it keeps exactly what the plain
+sigma clip keeps, because its sigma is a median deviation and does not feel where the outermost values are pulled to.
 
 ### I. Tile-pipelined integrator (`TianWen.Lib.Imaging.Stacking`)
 
@@ -941,6 +942,10 @@ producing a 3179×3159 canvas, 242 matched + 2 skipped, SigmaClipRejector, Float
 **Rejection-only ceiling** for SoL: 2.68 µs × 27M pixel-columns ÷ 12 cores ≈ **6 s wall ≈ 1.8% of 334 s**.
 Even a perfect 2× SIMD speedup is ≤ 3 s on a 5.5-min run. **Do not write the SIMD rejector kernel.**
 
+(Written after all on 2026-12-31, `ColumnLanes`. This verdict counted the rejector's own call and not what stands around it: with the filling of a column, its mean and its standard error a
+column cost seven to fourteen times what it does now. And since a demosaic takes 27 ms and not 547, that was a quarter of such a stack: 7 of 30.6 s for 24 photos.
+`stacking-render-pipeline.md`, "Outliers are looked for in many columns of the stack at once".)
+
 **Real targets, in order:**
 1. **Debayer**: 133 s on 243 frames = 547 ms/frame. AHD is already vectorised
    (`Unsafe.Add` Phases 1+2+3, ~28% speedup commits 958e42e + ee0afd2). Either
@@ -1116,11 +1121,10 @@ Two-tier strong+weak cache keyed by frame index (`FrameCache.cs`):
 Wired into:
 - **`TilePipelinedStrategy`** directly (pass 1 populates, pass 2's strip loop
   `TryGet`s; miss → re-decode raw + re-register).
-- **`StreamingFrameReader`** holds an optional `WeakReference<Image>` registered
-  via `SetCachedImage`. `ReadStripe` slices from the in-memory channel data when
-  alive, falling through to the disk + byte-decode path when the GC reclaimed it.
-  **`StagedStrategy`** (both its footprint and float16 stagers) wires a `FrameCache`
-  + call `reader.SetCachedImage(warped)` per frame at staging time.
+- `StagedStrategy` does not use it any more (2026-12-31): a frame stays in memory by its reader
+  (`StreamingFrameReader.AdoptInMemory`, `HalfInMemory`) and reads back as its file would, or it is on the disk.
+  The weak tier made a stack depend on the garbage collector: a float16 frame that was still alive came back
+  unrounded. It takes from `FrameCache` how large a share of the memory frames may have.
 - `ChunkedTwoPassStrategy` not wired: it doesn't use `StreamingFrameReader`,
   it's RAM-only with a per-chunk buffer drop, so there's no read-path surface
   to interpose on.
@@ -1268,10 +1272,10 @@ src/TianWen.Lib/Imaging/Calibration/
 ├── FrameCache.cs                # Two-tier strong+weak cache, DecideCacheCap heuristic
 ├── InRamAllFramesStrategy.cs
 ├── TilePipelinedStrategy.cs     # 2-pass strip-pipelined; uses FrameCache directly
-├── StagedStrategy.cs            # One staged strategy, two stagers: float32 footprint-trimmed and float16 full canvas; wires FrameCache + reader cache
+├── StagedStrategy.cs            # One staged strategy, two stagers: float32 footprint-trimmed and float16 full canvas; what the memory takes stays there
 ├── ChunkedTwoPassStrategy.cs    # RAM-only chunked partial sums; no cache surface
 ├── LiveAccumulatorStrategy.cs   # Welford online (selector-level only today)
-├── StreamingFrameStaging.cs     # StreamingFrameReader (cache-aware ReadStripe), staging writers
+├── StreamingFrameStaging.cs     # StreamingFrameReader (a frame in its file or in memory, the same rows from both), staging writers
 ├── StreamingIntegrator.cs       # Chunk reader/reject/combine for staged strategies
 ├── Integrator.cs                # In-memory integrator used by InRam + per-strip in TilePipelined
 ├── Normalizer.cs                # Per-channel min/median stats + Normalizer.Apply

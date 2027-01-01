@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,7 +17,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// its 80-frame chunk).
 /// </summary>
 /// <remarks>
-/// <para>The strategy iterates <see cref="IntegrationJob.WarpedFrames"/>
+/// <para>The strategy asks for each of <see cref="IntegrationJob.WarpedFrameAt"/>'s frames
 /// twice. On the test orchestrator's producer (Phase 8.5) the calibrated-
 /// frame cache absorbs the second iteration's Load + Calibrate cost almost
 /// entirely; only Debayer + Warp run twice per frame, plus the per-pixel
@@ -116,6 +117,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         float[][,]? sumSqArr = null;
         uint[,]? countArr = null;
         int channels = 0, width = 0, height = 0;
+        // Of the first frame as it was made. Only its header is read once it is spent.
         Image? firstFrame = null;
         var framesSeen = 0;
         long totalRejections = 0;
@@ -123,7 +125,13 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         var skies = new List<BlockSurface>(n);
         using var drift = new FrameDrift.Reader();
 
-        await foreach (var warped in job.WarpedFrames(ct).WithCancellation(ct))
+        var plane = (long)job.CanvasWidth * job.CanvasHeight * sizeof(float);
+        // The sums of both passes and the answer are some 21 planes of a colour stack.
+        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor((21L + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
+        using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
+        int[] numbers = [.. Enumerable.Range(0, n)];
+
+        await foreach (var (normalised, warped) in SideBySide.SelectAsync(numbers, atOnce, FrameAsync, ct))
         {
             firstFrame ??= warped;
             // All three are allocated together, so they are CHECKED together -- which is also what
@@ -141,17 +149,17 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
                 countArr = new uint[height, width];
             }
 
-            var normalised = NormaliseIfRequested(warped, job);
             readings.Add(drift.Read(normalised));
             skies.Add(FrameDrift.SkyOf(readings[^1], width, height));
             AccumulateStats(normalised, skies[^1], sumArr, sumSqArr, countArr);
+            normalised.Release();
             framesSeen++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, framesSeen, n, swStrat.Elapsed));
         }
 
-        if (sumArr is null || sumSqArr is null || countArr is null || firstFrame is null || framesSeen == 0)
+        if (sumArr is null || sumSqArr is null || countArr is null || firstFrame is null)
         {
-            throw new InvalidOperationException("ChunkedTwoPass: producer yielded no frames");
+            throw new InvalidOperationException("ChunkedTwoPass: a stack of no frames");
         }
 
         // Derive per-pixel mean + sd in place. sumSqArr becomes sdArr.
@@ -163,7 +171,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         FinaliseMeanAndSd(meanArr, sdArr, countArr);
 
         // ----- Pass B: stream again, sigma-clip + combine -----
-        // Re-iterate the producer. The Phase 8.5 calibrated-frame cache on
+        // Ask for each frame again. The Phase 8.5 calibrated-frame cache on
         // the test orchestrator makes this near-free for Load + Calibrate;
         // only Debayer + Warp run twice per frame.
         var (kappaLow, kappaHigh) = ExtractKappa(rejector);
@@ -183,27 +191,13 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
         }
         var passBFrames = 0;
 
-        await foreach (var warped in job.WarpedFrames(ct).WithCancellation(ct))
+        await foreach (var (normalised, _) in SideBySide.SelectAsync(numbers, atOnce, FrameAsync, ct))
         {
-            ct.ThrowIfCancellationRequested();
-            if (passBFrames == framesSeen)
-            {
-                // One more than pass A saw, and so one whose sky nobody read: the count below says so.
-                passBFrames++;
-                break;
-            }
-            var normalised = NormaliseIfRequested(warped, job);
             var localRejected = AccumulateClippedCombine(normalised, passBFrames, skies[passBFrames], clip, meanArr, sdArr, kappaLow, kappaHigh, combineSum, keptCounts, centredSquares);
             totalRejections += localRejected;
+            normalised.Release();
             passBFrames++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, passBFrames, framesSeen, swStrat.Elapsed));
-        }
-
-        if (passBFrames != framesSeen)
-        {
-            throw new InvalidOperationException(
-                $"ChunkedTwoPass: producer yielded {passBFrames} frames in pass B vs {framesSeen} in pass A. " +
-                "WarpedFrames must be repeatable for two-pass strategies.");
         }
 
         // ----- Finalise master + rejection map -----
@@ -281,19 +275,21 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
             Coverage = CoveragePlane.FromCounts(countArr, channels, framesSeen, firstFrame.ImageMeta),
             StandardError = StandardErrorPlane.FromPlanes(standardErrorData, firstFrame.ImageMeta),
         };
+
+        // Normalised, where that is asked for; and the frame as it was made, spent where it is another one.
+        async Task<(Image Normalised, Image Warped)> FrameAsync(int index, CancellationToken token)
+        {
+            var warped = await job.WarpedFrameAt(index, token);
+            if (!job.Options.ApplyNormalization)
+            {
+                return (warped, warped);
+            }
+            var normalised = Normalizer.Apply(warped, job.StatsOf(warped), job.Options.NormalizationTarget);
+            warped.Release();
+            return (normalised, warped);
+        }
     }
 
-    /// <summary>Normalise the warped frame using stats taken over
-    /// <see cref="IntegrationJob.StatsRect"/> when set, else whole-frame.
-    /// Mirrors the historical chunked-path behaviour.</summary>
-    private static Image NormaliseIfRequested(Image warped, IntegrationJob job)
-    {
-        if (!job.Options.ApplyNormalization) return warped;
-        var stats = job.StatsRect.Width > 0 && job.StatsRect.Height > 0
-            ? Normalizer.ComputeStats(warped, job.StatsRect)
-            : Normalizer.ComputeStats(warped);
-        return Normalizer.Apply(warped, stats, job.Options.NormalizationTarget);
-    }
 
     private static void AccumulateStats(Image frame, BlockSurface sky, float[][,] sum, float[][,] sumSq, uint[,] count)
     {

@@ -195,9 +195,13 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// would have it (<see cref="SharedSky"/>), where it stepped to that of those which are left.
     /// Version 19 (2026-12-31): a pixel beside a place without data takes its colour from those of its
     /// neighbours that have some (<see cref="AhdTiles"/>), where it could lose it. A sum in the demosaic is rounded differently too, so anywhere a near tie
-    /// between its two directions can fall the other way.</remarks>
+    /// between its two directions can fall the other way.
+    /// Version 20 (2026-12-31): where a stack is not drizzled, a pixel's mean is
+    /// summed in double (<see cref="MeanCombiner"/>), so last digits are others; which values are left out is as it was.
+    /// Not so for <see cref="Stacking.ChunkedTwoPassStrategy"/>, which holds no column and adds in float, as before.
+    /// Version 21 (2026-12-31): a stack staged in half precision has every frame rounded to it (<see cref="StagedStrategy"/>), where one that the memory still held was not, by how much was free.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 19, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 21, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

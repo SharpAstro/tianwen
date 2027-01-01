@@ -1081,8 +1081,58 @@ percent off a star only two photosites wide, with no cast at all, and #2053 owns
 of the bound back to 3 percent.
 
 **The demosaic and the warp of a photo take a thirteenth and a quarter of the time** (2026-12-31; `image-pipeline.md`, "The AHD demosaic in tiles, and the Lanczos-3 warp
-many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk. What is
-left there is mostly the outliers' rejection, a column of the stack at a time, and the photos written to the disk between.
+many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk.
+
+**Outliers are looked for in many columns of the stack at once** (2026-12-31, `ColumnLanes`). Where nothing is drizzled, a pixel of the master is a column of as many values as there are photos: put on
+one level, clipped, averaged and asked for its standard error. The clip asks for a middle value in every round, and so does the error, and each sorted the column anew. Now as many columns as the
+processor has lanes, four or eight, are sorted together and once, by a list of comparisons that is the same whatever the values are (`SortingNetwork`), and the rest is read off the sorted column: a
+middle value is looked up, the distances from it are two sorted lists end to end, and what a clip by sigmas keeps is one stretch. Only a clip along a line (`LinearFitClipRejector`, under 30 photos)
+keeps a mark for each value. One thread of a laptop (Snapdragon X, four lanes), for one column, with the rejector that a stack of so many photos takes:
+
+| Photos | One by one | Together |
+|---|---|---|
+| 8 | 720 ns | 102 ns |
+| 24 | 887 ns | 64 ns |
+| 60 | 817 ns | 70 ns |
+
+The same 24 drawn photos, kept in half precision this time (`Float16Staged`, where the run above wrote them to the disk in full, `FootprintStaged`), stack in 25.6 s instead of 30.6, their rejection in 2
+instead of 7. What is left there is mostly one photo after another being made ready.
+
+- **A column comes out as if it were alone**: the same values are left out, and mean, counts and error are the same to the bit (`ColumnLanesTests`, against the rejectors themselves).
+- **The mean is summed in double**, in which a column's values add up without rounding (they would have to lie some million times apart). So it is the same for four lanes, for eight and for one by
+  one, and for any order of the photos. In single precision it was not, and the last digit of a master moves.
+- **The two-pass strategy is the exception** (`ChunkedTwoPassStrategy`, which the selector can take for a stack that is not drizzled). It holds no column: it clips each photo against the mean and
+  spread of a first pass and adds what is kept in single precision, so neither of the two points above is true of it.
+- **A rejector that changes has to change in both places**, in its own class and in `ColumnLanes`. One that is not known there (`Plan.For`: percentiles, the lowest and highest values, any combiner but
+  the mean) still works, a column at a time.
+- The winsorized clip that 30 to 59 photos get is taken for the clip by sigmas, which is what it comes to at any limit from 1.35 sigma up (`WinsorizedSigmaClipRejector`, #3055).
+
+**The photos of a stack that is not drizzled are made ready several at a time** (2026-12-31). Each has to be loaded, calibrated, demosaiced, laid on the canvas and asked for its levels before it can be
+combined. One photo by itself keeps about four of twelve cores busy with that, and they went one after another. As many as are measured at a time are made ready at a time now
+(`StackingPipeline.LightsAtOnce`: at most four, fewer where memory is short), by the strategies that hold or stage whole photos (`InRamAllFramesStrategy`, `StagedStrategy`, `ChunkedTwoPassStrategy`) and by
+the warp pass of the training bake (`SessionRegistrar`). On a laptop (Snapdragon X, twelve cores, little memory free, so that half of the photos go to
+the disk) 24 drawn photos of 5.8 megapixels were ready in 7.3, 8.6 and 10.2 seconds instead of 11.5, 14.1 and 15.9, in turn.
+
+- **A photo is asked for by its number** (`IntegrationJob.WarpedFrameAt`), each once a pass, and **the strategy owns what it is given and releases it**. The making of one looks at no other and writes nothing
+  shared. What has an order, a photo's sky against those before it (`FrameDrift.Reader`) and the ticks, is done in the stack's order as they come back (`SideBySide`), so which of them is done first is no
+  part of a stack.
+- **The step that both pipelines share takes the photo** (`FrameRegistration.AdoptOntoCanvasAsync`): its defects are repaired in its own planes, the demosaic and the warp write into planes of the pool,
+  and each goes back as soon as it is spent. Only the demosaic and the warp know every sample of their planes to be written; a rented plane comes as its last user left it.
+- **A staged photo reads back the same from memory and from the disk.** Which photos stay in memory is a matter of what is free, so it must be no part of the picture: in half precision
+  (`Float16Staged`) one that stays is rounded as its file would be (`HalfRows`), which lets twice as many stay, and one that is cut to its footprint shows nothing outside it. Until now a photo that had gone to
+  the disk came back unrounded for as long as the garbage collector had not taken it, so two stacks of the same photos could differ in their last digits.
+- **The room is shared out once, before there is a photo**: first the planes of those under way, then as much of the rest as `FrameCache` allows for those that stay. What this program let go of since the last
+  collection counts as used, so a plan that wants more than seems free has it given back first (`MemoryBudget.FreeFor`).
+- **Rows are combined one by one, each by the thread that takes it** (`IntegrationColumnKernel.Stack`): the row of every photo then fits a processor's cache. A strip of 64 rows was read whole and then
+  combined, with every thread woken and waited for twice. Now the threads are woken for up to eight strips. A file is still read some strips at a time and not row by row
+  (`StreamingFrameReader.ReadAhead`), since a disk that has to seek takes its time for each; how many goes by the memory that one strip in single precision took before. 24 photos of 3 x 2 megapixels, the best of
+  seven rounds, measured twice, for about the same processor time (0.8 to 1.2 s):
+
+| Photos in files | Strip by strip | Row by row |
+|---|---|---|
+| all 24 | 638 and 701 ms | 236 and 293 ms |
+| 12 | 428 and 414 ms | 116 and 150 ms |
+| none | 298 and 320 ms | 110 and 223 ms |
 
 **Output contract is by data type -- do not regress it:** **Linear (canonical)** is FITS, full-frame
 `master_<slug>.fits` AND cropped `_autocrop.fits` (`--output-format exr` mirrors both; full-frame linear
@@ -1658,7 +1708,7 @@ per rule and points here.
 - **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
   photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it
   (`BadPixelDetection.WithMaskedFromNeighbours`) before the demosaic, in the one step both pipelines share
-  (`FrameRegistration.WarpToCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
+  (`FrameRegistration.AdoptOntoCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
   warps again (`WarpedSubSource`); a drizzle leaves it out of its deposit, as before. Until then only the drizzle read the map,
   on the ground that a clip across the frames takes an outlier out. It cannot where the sky hardly moves between them, for no
   frame disagrees: the comet 12P of 2024-06-23 (21 subs, 16 of them at one pointing) kept some 430 coloured dots, the Rosette of

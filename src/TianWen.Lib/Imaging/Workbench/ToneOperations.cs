@@ -23,6 +23,9 @@ public abstract class ToneOperation<TSettings> : Operation<TSettings> where TSet
     /// <summary>The step's curve over <paramref name="unit"/>, an image on a unit scale, with what it did in words; or false with why it cannot.</summary>
     protected abstract bool TryApply(TSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words);
 
+    /// <summary>What <see cref="TryApply"/> needs loaded before it can run; nothing for most.</summary>
+    protected virtual ValueTask ReadyAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
     /// <summary>What a person should know of <paramref name="image"/> beside this step's result, as a whole line; null where there is nothing to say.</summary>
     protected virtual ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken) => ValueTask.FromResult<string?>(null);
 
@@ -42,6 +45,7 @@ public abstract class ToneOperation<TSettings> : Operation<TSettings> where TSet
         }
 
         var unit = image.ScaleFloatValuesToUnit();
+        await ReadyAsync(cancellationToken);
         if (!TryApply(settings, unit, out var result, out var words))
         {
             return OperationOutcome.BadInput($"{input.Name}: {words}");

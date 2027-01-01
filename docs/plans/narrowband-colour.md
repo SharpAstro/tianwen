@@ -1766,7 +1766,8 @@ and where it shows less than the curves say, what it shows counts, and the step 
 
 **Decision (2026-12-31, the owner's yes to "narrowband normalization as its own step").** Technique F as a step between the stretch and the
 palette: `image normalize-lines` (`Image.WithLinesEquallyBright`). Hydrogen is the yardstick and stays as it is; every other line gets a
-midtones curve of its own above its sky that makes it as bright as hydrogen on average, or a part of the way (`--strength`). Written from
+midtones curve of its own above its sky that makes it as bright as hydrogen on average, or a part of the way (`--strength`): a weaker line is
+lifted, and a stronger one (oxygen in many planetary nebulae) brought down, which the step says. Written from
 what the script does, not from its text (ADR-2).
 
 **What is done otherwise, and why.**
@@ -1781,7 +1782,10 @@ what the script does, not from its text (ADR-2).
 - **Where the curve begins.** At the sky, and gently over three times the noise, or a grainy sky takes on the line's colour.
 - **How far.** At most four times at the sky, for the noise grows as much. A line less than a tenth as bright as hydrogen is left alone.
   Both are said in words.
-- **Green and blue hold one oxygen** behind a colour camera's filter, so they get one curve, told by both.
+- **Green and blue hold one oxygen** behind a colour camera's filter, so they get one curve, told by both. That the filter passes two lines is read off its bandpass where its
+  name states one, else off the curves (`LineLeak.PassesTwoLines`): a product's name states none. So one curve holds only for a filter whose
+  own curve is matched. L-eXtreme, ALP-T and Triband ship only as sensor times filter, so behind them green and blue are not taken for one line, and the
+  step says that it does not know the filter.
 
 **Consequence.** It measures nothing: a picture with twice the oxygen comes out no bluer, and nothing is to call it a measurement. The step
 says it when the lines were not taken apart before the stretch, for then it lifts green's share of the hydrogen with the oxygen.

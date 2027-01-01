@@ -99,8 +99,8 @@ public sealed partial class StackingPipeline
         return (int)Math.Clamp(Math.Min(processors, byMemory), 1, MostLightsAtOnce);
     }
 
-    private const int PlanesPerLight = 8;
-    private const int MostLightsAtOnce = 4;
+    internal const int PlanesPerLight = 8;
+    internal const int MostLightsAtOnce = 4;
 
     /// <summary>
     /// Loads, calibrates and reads one light: its stars, their size, what is dark on it, its votes on bad pixels, its colours' offsets and its grade. It looks at no other light and

@@ -111,7 +111,7 @@ public interface IIntegrationStrategy
     StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget);
 
     /// <summary>
-    /// Execute the integration. Consumes <see cref="IntegrationJob.WarpedFrames"/>
+    /// Execute the integration. Consumes <see cref="IntegrationJob.WarpedFrameAt"/>
     /// and produces an <see cref="IntegrationResult"/>. Implementations that
     /// can't run yet throw <see cref="System.NotImplementedException"/> with a
     /// message describing what's missing -- the selector lets callers see this

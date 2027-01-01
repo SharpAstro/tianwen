@@ -5,9 +5,10 @@ namespace TianWen.Lib.Imaging.Stacking;
 
 /// <summary>
 /// Two-tier strong+weak cache for per-frame <see cref="Image"/> instances,
-/// keyed by frame index. Shared by every integration strategy that wants to
-/// avoid re-doing expensive work (raw decode for <see cref="TilePipelinedStrategy"/>,
-/// disk read for the staged strategies).
+/// keyed by frame index, for an integration strategy that wants to
+/// avoid re-doing expensive work (raw decode for <see cref="TilePipelinedStrategy"/>).
+/// The staged strategies keep their frames themselves (<see cref="StagedStrategy"/>) and take
+/// from here how large a share of the memory frames may have (<see cref="ScaledBudgetFraction"/>).
 /// <list type="bullet">
 /// <item>The first <c>strongCap</c> slots hold a strong reference -- these
 ///   frames are guaranteed-present for the duration of the integration.</item>
@@ -20,7 +21,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <remarks>
 /// <para>The cache framing is "the on-disk / raw-FITS copy is the source of
 /// truth, RAM is a survivable accelerator." A strategy populates the cache
-/// at staging-write time (or pass-1 decode time for raw-consuming strategies);
+/// at pass-1 decode time;
 /// downstream consumers (chunk readers, strip warpers) look up before falling
 /// back to the source-of-truth path. Both miss handling and hit handling are
 /// safe under concurrent strategy reads as long as <see cref="Image"/>

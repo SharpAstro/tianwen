@@ -76,10 +76,12 @@ public static class DatasetSessionLedger
     /// point has a plate solution too, by its stars alone (<see cref="Astrometry.PlateSolve.StarPatternFinder"/>); sessions of recipes 5 to 14 are kept.
     /// 16 (2026-12-31): past the place where some subs end the sky of a master goes on as all of them together would have it (<see cref="Stacking.SharedSky"/>); a session's tiles lie where every sub reaches, so sessions of recipes 5 to 15 are kept.
     /// 17 (2026-12-31): a pixel of a sub beside a place without data takes its colour from those of its neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; sessions of recipes 5 to 16 are kept.
+    /// 18 (2026-12-31): the mean of a pixel that is not drizzled is summed in double (<see cref="Stacking.MeanCombiner"/>), which moves last digits; sessions of recipes 5 to 17 are kept.
+    /// 19 (2026-12-31): every sub of a master that is staged in half precision is rounded to it, where those that the memory took were not (<see cref="Stacking.StagedStrategy"/>), which moves last digits; sessions of recipes 5 to 18 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 17; // the colour of a pixel beside a place without data (AhdTiles)
+    public const int RecipeVersion = 19; // a frame staged in half precision reads back rounded from memory too (StagedStrategy)
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

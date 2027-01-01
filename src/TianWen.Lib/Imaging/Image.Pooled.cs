@@ -14,6 +14,17 @@ public partial class Image
     /// </summary>
     internal bool IsPooled => _channelBuffers is { } buffers && Array.TrueForAll(buffers, static buffer => buffer?.GoesBackBy(ToThePool) is true);
 
+    /// <summary>Planes of the pool, each as its last user left it.</summary>
+    private static float[][,] RentPlanes(int count, int height, int width)
+    {
+        var planes = new float[count][,];
+        for (var c = 0; c < count; c++)
+        {
+            planes[c] = Array2DPool<float>.Rent(height, width);
+        }
+        return planes;
+    }
+
     /// <summary>A picture of <paramref name="planes"/> that were rented for it, every sample of which has been written: a rented one comes as its last user left it.</summary>
     internal static Image OfRented(float[][,] planes, BitDepth bitDepth, float maxValue, float minValue, float pedestal, ImageMeta imageMeta)
     {

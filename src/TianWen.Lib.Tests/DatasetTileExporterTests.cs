@@ -353,8 +353,7 @@ namespace TianWen.Lib.Tests
                         all.Add((seA[y, x], d));
                     }
                 }
-                var (_, mad) = TianWen.Lib.Stat.StatisticsHelper.MedianAndMad(differences.ToArray().AsSpan());
-                var pair = 1.4826 * mad;
+                var pair = SpreadWithoutOutliers(differences);
                 var halfError = Median(sky);
                 var masterError = Median(skyMaster);
                 var flagged = all.Where(p => p.Error > 10 * halfError).ToArray();
@@ -408,6 +407,17 @@ namespace TianWen.Lib.Tests
             }
             var (_, mad) = TianWen.Lib.Stat.StatisticsHelper.MedianAndMad(d.AsSpan());
             return 1.4826 * mad;
+        }
+
+        /// <summary>
+        /// The root mean square of what lies within five sigma of the middle, by the MAD's sigma. Not that sigma itself: a sub is kept in half precision, whose samples are half an ADU apart at the drawn sky, which has
+        /// a noise of one. So two halves of four subs differ by multiples of an eighth, and the middle deviation is one of these (it read 0.524 where the spread is 0.57).
+        /// </summary>
+        private static double SpreadWithoutOutliers(List<float> values)
+        {
+            var (median, mad) = TianWen.Lib.Stat.StatisticsHelper.MedianAndMad(values.ToArray().AsSpan());
+            var reach = 5 * 1.4826 * mad;
+            return Math.Sqrt(values.Where(v => Math.Abs(v - median) <= reach).Average(v => (double)(v - median) * (v - median)));
         }
 
         private static double Median(List<double> values)

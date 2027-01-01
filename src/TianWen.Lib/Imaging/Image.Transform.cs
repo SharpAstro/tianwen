@@ -119,26 +119,52 @@ public partial class Image
     /// </summary>
     internal async Task<Image> WarpToReferenceGridAsync(LightPatches place, int refWidth, int refHeight, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken = default)
     {
-        var shifted = ChannelCount == 3 && !shifts.IsZero;
-        var bent = place.Count > 1;
-
-        // Identity-skip fast path. The reference frame in StackingPipeline
-        // is registered against itself with transform = Matrix3x2.Identity
-        // and the canvas grid is sized to the reference dims, so this
-        // branch fires once per group and avoids the per-pixel bilinear
-        // sample + NaN-bounds check that otherwise runs over the full
-        // canvas. Matches the precedent in TransformAsync (line 53) where
-        // identity already short-circuits.
-        if (!shifted && !bent && place.Whole.IsIdentity && refWidth == Width && refHeight == Height)
+        if (LiesOnTheGrid(place, refWidth, refHeight, shifts))
         {
-            await Task.CompletedTask;
             return this;
         }
+        var output = CreateChannelData(ChannelCount, refHeight, refWidth);
+        await WarpIntoAsync(output, place, interpolation, shifts, cancellationToken);
+        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, MetaOnTheGrid);
+    }
 
+    /// <summary>
+    /// The same in planes of the pool, for one who releases what comes back, and only of a picture that does not lie on the grid already (<see cref="LiesOnTheGrid"/>). This picture stays as it is, and
+    /// its owner's.
+    /// </summary>
+    internal async Task<Image> WarpPooledAsync(LightPatches place, int refWidth, int refHeight, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken)
+    {
+        var output = RentPlanes(ChannelCount, refHeight, refWidth);
+        await WarpIntoAsync(output, place, interpolation, shifts, cancellationToken);
+        return OfRented(output, BitDepth.Float32, MaxValue, MinValue, pedestal, MetaOnTheGrid);
+    }
+
+    /// <summary>
+    /// Whether a warp would have nothing to move, and hands back the very picture it was given. The reference frame in StackingPipeline
+    /// is registered against itself with transform = Matrix3x2.Identity
+    /// and the canvas grid is sized to the reference dims, so this
+    /// is so once per group and avoids the per-pixel
+    /// sample + NaN-bounds check that otherwise runs over the full
+    /// canvas. Matches the precedent in TransformAsync where
+    /// identity already short-circuits.
+    /// </summary>
+    internal bool LiesOnTheGrid(LightPatches place, int refWidth, int refHeight, ChannelShifts shifts)
+        => (ChannelCount != 3 || shifts.IsZero) && place.Count <= 1 && place.Whole.IsIdentity && refWidth == Width && refHeight == Height;
+
+    // The pixels sit on the reference grid then, not where the input's origin on its own stack's frame said: the card is dropped
+    // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568). So is the area
+    // every frame reaches, which is a rectangle of the input's own grid.
+    private ImageMeta MetaOnTheGrid => imageMeta with { Alignment = null, StackSection = null };
+
+    /// <summary>The warp itself, into <paramref name="output"/>, whose planes are of the grid's size and which it writes every sample of: NaN where the picture does not reach.</summary>
+    private async Task WarpIntoAsync(float[][,] output, LightPatches place, WarpInterpolation interpolation, ChannelShifts shifts, CancellationToken cancellationToken)
+    {
+        var shifted = ChannelCount == 3 && !shifts.IsZero;
+        var bent = place.Count > 1;
         var channelCount = ChannelCount;
         var srcW = Width;
         var srcH = Height;
-        var output = CreateChannelData(channelCount, refHeight, refWidth);
+        var (refHeight, refWidth) = (output[0].GetLength(0), output[0].GetLength(1));
         // How many columns and rows of the grid are read through one patch. A patch is four times as wide, so what it is off a little past its edge is not much more than within.
         const int Block = 32;
         var step = bent ? Block : refWidth;
@@ -182,11 +208,6 @@ public partial class Image
                 }
             }), cancellationToken);
         }
-
-        // The pixels now sit on the reference grid, not where the input's origin on its own stack's frame said: the card is dropped
-        // (a caller that knows the reference's origin states it), never left stating a place the pixels no longer are (#2568). So is the area
-        // every frame reaches, which is a rectangle of the input's own grid.
-        return new Image(output, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta with { Alignment = null, StackSection = null });
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
@@ -12,8 +13,12 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <see cref="IStager"/>: <see cref="Footprint"/> stages float32 over each frame's non-NaN footprint AABB
 /// (5-50% less disk than the full canvas, depending on mount motion), <see cref="Float16"/> stages the full
 /// canvas as half precision (half the bytes, a small unpack cost on the read path, mantissa bits lost well
-/// below the read-noise floor). Frames within the <see cref="FrameCache"/> strong tier never touch disk.
+/// below the read-noise floor). As many frames as the memory takes never touch the disk, and read back as those that do.
 /// </summary>
+/// <remarks>
+/// <b>Several frames are made ready at the same time</b> (<see cref="IntegrationJob.FramesUnderWay"/>), each in one piece of work: made, asked for its statistics, and staged. Only its sky is read in the
+/// stack's order, for it is read against the frames before it.
+/// </remarks>
 public sealed class StagedStrategy : IIntegrationStrategy
 {
     /// <summary>What differs between the two staged kinds: how many bytes a staged frame takes, what it costs to read
@@ -26,6 +31,9 @@ public sealed class StagedStrategy : IIntegrationStrategy
 
         /// <summary>Bytes one spilled frame takes on disk.</summary>
         long StagedBytesPerFrame(IntegrationProbe probe);
+
+        /// <summary>Bytes that a sample takes in a frame that stays in memory.</summary>
+        int BytesPerKeptSample { get; }
 
         /// <summary>CPU time to expand the spilled frames on read; zero when staging is float32.</summary>
         TimeSpan UnpackCost(IntegrationCostModel costs, IntegrationProbe probe, int diskFrames);
@@ -41,6 +49,9 @@ public sealed class StagedStrategy : IIntegrationStrategy
 
         /// <summary>Writes the spilled frame at <paramref name="path"/>.</summary>
         void Write(Image warped, string path, int index, IReadOnlyList<PixelRect>? footprints);
+
+        /// <summary>Holds a frame in memory, and gives back of it what its file would. Says whether that is the frame itself, which the reader then releases.</summary>
+        (StreamingFrameReader Reader, bool HoldsTheFrame) Keep(Image warped, int index, IReadOnlyList<PixelRect>? footprints);
     }
 
     private sealed class FootprintStager(double footprintFraction) : IStager
@@ -52,6 +63,8 @@ public sealed class StagedStrategy : IIntegrationStrategy
         public double FidelityScore => 0.95;
 
         public long StagedBytesPerFrame(IntegrationProbe probe) => (long)(probe.CanvasBytes * footprintFraction);
+
+        public int BytesPerKeptSample => sizeof(float);
 
         public TimeSpan UnpackCost(IntegrationCostModel costs, IntegrationProbe probe, int diskFrames) => TimeSpan.Zero;
 
@@ -65,18 +78,23 @@ public sealed class StagedStrategy : IIntegrationStrategy
         /// NaN-pads outside it); otherwise the full canvas (v1 format).</summary>
         public void Write(Image warped, string path, int index, IReadOnlyList<PixelRect>? footprints)
         {
-            if (footprints is { Count: > 0 } && index < footprints.Count)
+            if (FootprintOf(index, footprints) is { } footprint)
             {
-                var fp = footprints[index];
-                if (fp.Width > 0 && fp.Height > 0)
-                {
-                    StreamingFrameStaging.WriteWithFootprint(warped, path, fp);
-                    return;
-                }
+                StreamingFrameStaging.WriteWithFootprint(warped, path, footprint);
             }
-
-            StreamingFrameStaging.Write(warped, path);
+            else
+            {
+                StreamingFrameStaging.Write(warped, path);
+            }
         }
+
+        /// <summary>The file has every sample in full, so the frame itself says the same, within the same footprint.</summary>
+        public (StreamingFrameReader Reader, bool HoldsTheFrame) Keep(Image warped, int index, IReadOnlyList<PixelRect>? footprints)
+            => (StreamingFrameReader.AdoptInMemory(warped, FootprintOf(index, footprints) ?? new PixelRect(0, 0, warped.Width, warped.Height)), true);
+
+        // Null for the full canvas.
+        private static PixelRect? FootprintOf(int index, IReadOnlyList<PixelRect>? footprints)
+            => footprints is not null && index < footprints.Count && !footprints[index].IsEmpty ? footprints[index] : null;
 
         private static string DiskLabel(DiskKind kind) => kind switch
         {
@@ -98,7 +116,9 @@ public sealed class StagedStrategy : IIntegrationStrategy
         /// <summary>Half the bytes of float32 (full canvas, sizeof(half) = 2).</summary>
         public long StagedBytesPerFrame(IntegrationProbe probe) => probe.CanvasBytes / 2;
 
-        /// <summary>f16 to f32 unpack only for the spilled portion; cached frames slice straight from RAM.</summary>
+        public int BytesPerKeptSample => sizeof(short);
+
+        /// <summary>f16 to f32 unpack for the spilled portion; that of the frames in memory is not worth counting.</summary>
         public TimeSpan UnpackCost(IntegrationCostModel costs, IntegrationProbe probe, int diskFrames)
         {
             var unpackPixels = (double)probe.CanvasBytes / sizeof(float) * diskFrames;
@@ -115,6 +135,9 @@ public sealed class StagedStrategy : IIntegrationStrategy
         /// <summary>Pixel data stored as <see cref="Half"/>; the reader unpacks it on stripe reads. Footprints are ignored.</summary>
         public void Write(Image warped, string path, int index, IReadOnlyList<PixelRect>? footprints)
             => StreamingFrameStaging.WriteHalf(warped, path);
+
+        /// <summary>In half precision here too, or a stack would come out by how many of its frames the memory took.</summary>
+        public (StreamingFrameReader Reader, bool HoldsTheFrame) Keep(Image warped, int index, IReadOnlyList<PixelRect>? footprints) => (StreamingFrameReader.HalfInMemory(warped), false);
     }
 
     private readonly IntegrationCostModel _costs;
@@ -132,12 +155,11 @@ public sealed class StagedStrategy : IIntegrationStrategy
     public static StagedStrategy Float16(IntegrationCostModel? costs = null) => new(costs, new Float16Stager());
 
     /// <summary>Test overload of <see cref="Float16(IntegrationCostModel?)"/> that fixes the strong cap (see <see cref="StrongCapOverride"/>).</summary>
-    internal static StagedStrategy Float16(IntegrationCostModel? costs, int? strongCapOverride, bool readSpilledFramesFromDisk = false)
-        => new(costs, new Float16Stager(), strongCapOverride) { ReadSpilledFramesFromDisk = readSpilledFramesFromDisk };
+    internal static StagedStrategy Float16(IntegrationCostModel? costs, int? strongCapOverride) => new(costs, new Float16Stager(), strongCapOverride);
 
     /// <summary>Test overload of <see cref="Footprint(IntegrationCostModel?, double)"/> that fixes the strong cap (see <see cref="StrongCapOverride"/>).</summary>
-    internal static StagedStrategy Footprint(IntegrationCostModel? costs, double footprintFraction, int? strongCapOverride, bool readSpilledFramesFromDisk = false)
-        => new(costs, new FootprintStager(footprintFraction), strongCapOverride) { ReadSpilledFramesFromDisk = readSpilledFramesFromDisk };
+    internal static StagedStrategy Footprint(IntegrationCostModel? costs, double footprintFraction, int? strongCapOverride)
+        => new(costs, new FootprintStager(footprintFraction), strongCapOverride);
 
     /// <summary>Stage float32 over each frame's non-NaN footprint.</summary>
     /// <param name="costs">Cost-model coefficients (default ok).</param>
@@ -152,13 +174,8 @@ public sealed class StagedStrategy : IIntegrationStrategy
 
     public bool SupportsLiveStacking => false;
 
-    /// <summary>Test seam: fixes the <see cref="FrameCache.StrongCap"/> RunAsync uses instead of deciding it from the host's RAM, so a small
-    /// frame can be forced down the spilled (staged to disk) branch. Null, the default, decides as before.</summary>
+    /// <summary>Test seam: how many of the first frames stay in memory, the others going to the disk. Null, the default, goes by the memory that is free.</summary>
     internal int? StrongCapOverride { get; }
-
-    /// <summary>Test seam: a spilled frame's reader is not given the live image, so every read of it goes through the staged file.
-    /// False, the default, keeps the live frame for the reader as before.</summary>
-    internal bool ReadSpilledFramesFromDisk { get; init; }
 
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
@@ -184,13 +201,13 @@ public sealed class StagedStrategy : IIntegrationStrategy
                 Rationale: $"tile floor {IntegrationTileSizing.MinTileSide} px would need more than {Format.GB(ramCap)} for {probe.FrameCount} frames");
         }
 
-        // Disk: per-frame staged bytes x N_spilled, write once + read once = 2x. Frames within the FrameCache
-        // strong tier stay in RAM (no disk write, no read back, full float32 precision); only the overflow is
-        // staged. The cap is sized on canvas bytes (worst case), as the runtime FrameCache.DecideCacheCap call is,
+        // Disk: per-frame staged bytes x N_spilled, write once + read once = 2x. The frames that the memory takes
+        // stay there (no disk write, no read back); only the overflow is
+        // staged. The cap is sized on canvas bytes (worst case), as the run itself shares its memory out,
         // and fed the PROBE's budget, not this process's live GC state: planning has to answer for the host it
         // was told about. See the availableBytes remark on DecideCacheCap.
         var perFrameStaged = _stager.StagedBytesPerFrame(probe);
-        var strongCap = FrameCache.DecideCacheCap(probe.FrameCount, probe.CanvasBytes,
+        var strongCap = FrameCache.DecideCacheCap(probe.FrameCount, probe.CanvasBytes / sizeof(float) * _stager.BytesPerKeptSample,
             availableBytes: budget.AllowedRam(probe));
         var diskFrames = Math.Max(0, probe.FrameCount - strongCap);
         var diskBytes = perFrameStaged * diskFrames;
@@ -228,73 +245,50 @@ public sealed class StagedStrategy : IIntegrationStrategy
             Rationale: $"tile {tile} px, {Format.GB(diskBytes)} disk -- {_stager.RationaleEnd(spillNote, probe.StagingDiskKind)}");
     }
 
+    /// <summary>A frame that has been put aside: its reader, its statistics where frames are normalised, and the frame itself, whose sky is still to be read.</summary>
+    private readonly record struct Staged(Image Warped, StreamingFrameReader Reader, NormalizationStats? Stats, bool ReaderHoldsTheFrame);
+
     public async ValueTask<IntegrationResult> RunAsync(IntegrationJob job, CancellationToken ct)
     {
         Directory.CreateDirectory(job.StagingDir);
 
-        // Per-frame stats are taken from the float32 warped image before staging so quantisation noise (float16) does
-        // not bias the normalisation min/median. Every reader registers the warped Image so the integrator can slice
-        // from RAM: on a roomy host all N frames stay alive end to end and disk reads collapse to RAM slices; a
-        // spilled reader falls back to its staged file only when the cached image is gone.
-        var staged = new List<StagedAlignedFrame>(job.ExpectedFrameCount);
-        FrameCache? cache = null;
+        var n = job.ExpectedFrameCount;
+        var staged = new List<StagedAlignedFrame>(n);
+        // Each in its frame's own place, so that one which was staged while another failed is let go of too: its file is open.
+        var readers = new StreamingFrameReader?[n];
         using var drift = new FrameDrift.Reader();
         var swStrat = System.Diagnostics.Stopwatch.StartNew();
-        var n = job.ExpectedFrameCount;
+        // What is free is shared out once, before there is a frame: first to those under way, and of the rest as much as FrameCache allows to those that stay.
+        var plane = (long)job.CanvasWidth * job.CanvasHeight;
+        var underWay = StackingPipeline.PlanesPerLight * plane * sizeof(float);
+        var budget = MemoryBudget.Current;
+        var free = budget.FreeFor((3 * n * plane * _stager.BytesPerKeptSample) + (StackingPipeline.MostLightsAtOnce * underWay));
+        var atOnce = job.FramesUnderWay(free);
+        var room = (long)(Math.Max(0, free - (atOnce * underWay)) * FrameCache.ScaledBudgetFraction(budget.TotalBytes));
+        using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
         try
         {
-            var index = 0;
-            await foreach (var warped in job.WarpedFrames(ct).WithCancellation(ct))
+            await foreach (var frame in SideBySide.SelectAsync([.. Enumerable.Range(0, n)], atOnce, StageAsync, ct))
             {
-                // Keyed on the cache being absent rather than on index == 0. They are the same instant (this is the
-                // only assignment), and saying it this way lets every read below see a cache that exists, instead of
-                // asserting it with a `!`.
-                if (cache is null)
-                {
-                    var (c, w, h) = warped.Shape;
-                    var frameBytes = (long)w * h * c * sizeof(float);
-                    cache = new FrameCache(job.ExpectedFrameCount, StrongCapOverride ?? FrameCache.DecideCacheCap(job.ExpectedFrameCount, frameBytes));
-                }
-
-                var stats = job.StatsRect.Width > 0 && job.StatsRect.Height > 0
-                    ? Normalizer.ComputeStats(warped, job.StatsRect)
-                    : Normalizer.ComputeStats(warped);
-
-                // Spill-to-disk: frames within the cache strong tier stay in RAM only (no write, no read back, no
-                // quantisation noise; the in-memory reader holds its own strong ref). Frames past the cap are staged.
-                StreamingFrameReader reader;
-                if (index < cache.StrongCap)
-                {
-                    reader = StreamingFrameReader.InMemoryOnly(warped);
-                }
-                else
-                {
-                    var stagingPath = Path.Combine(job.StagingDir, $"frame_{index:D4}.bin");
-                    _stager.Write(warped, stagingPath, index, job.FrameFootprints);
-                    reader = new StreamingFrameReader(stagingPath);
-                    if (!ReadSpilledFramesFromDisk)
-                    {
-                        reader.SetCachedImage(warped);
-                    }
-                }
-
+                var (warped, stats) = (frame.Warped, frame.Stats);
                 staged.Add(new StagedAlignedFrame(
-                    reader,
+                    frame.Reader,
                     warped.ImageMeta,
                     warped.MaxValue,
                     warped.Pedestal,
-                    stats.PerChannelFloor,
-                    stats.PerChannelMedian)
+                    stats?.PerChannelFloor,
+                    stats?.PerChannelMedian)
                 {
                     // In the units the integrator combines in, which it takes from the same two statistics.
-                    Sky = job.Options.ApplyNormalization
-                        ? drift.Read(warped, stats.PerChannelFloor, Normalizer.ComputeScales(stats, job.Options.NormalizationTarget))
-                        : drift.Read(warped),
+                    Sky = stats is null
+                        ? drift.Read(warped)
+                        : drift.Read(warped, stats.PerChannelFloor, Normalizer.ComputeScales(stats, job.Options.NormalizationTarget)),
                 });
-
-                cache.Set(index, warped);
-                index++;
-                job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, index, n, swStrat.Elapsed));
+                if (!frame.ReaderHoldsTheFrame)
+                {
+                    warped.Release();
+                }
+                job.Progress?.Report(new IntegrationProgress(IntegrationPhase.LoadingFrames, staged.Count, n, swStrat.Elapsed));
             }
 
             // Honour the selector's sink decision; null factory falls back to ArraySink inside StreamingIntegrator.
@@ -305,11 +299,33 @@ public sealed class StagedStrategy : IIntegrationStrategy
         }
         finally
         {
-            foreach (var s in staged) s.Dispose();
+            foreach (var reader in readers)
+            {
+                reader?.Dispose();
+            }
             try { Directory.Delete(job.StagingDir, recursive: true); }
             catch { /* best-effort; caller may inspect intermediates */ }
-            // cache falls out of scope; FrameCache holds no native resources.
-            _ = cache;
+        }
+
+        // It touches nothing that another frame's writes, but for the room, which is taken in whatever order they come: what a frame reads back as does not depend on where it lies.
+        async Task<Staged> StageAsync(int index, CancellationToken token)
+        {
+            var warped = await job.WarpedFrameAt(index, token);
+            // Of the frame as it was made, so that what staging rounds off does not bias the normalisation.
+            var stats = job.Options.ApplyNormalization ? job.StatsOf(warped) : null;
+            var (channels, width, height) = warped.Shape;
+            var stays = StrongCapOverride is { } cap ? index < cap : Interlocked.Add(ref room, -((long)width * height * channels * _stager.BytesPerKeptSample)) >= 0;
+            if (stays)
+            {
+                var (reader, holdsTheFrame) = _stager.Keep(warped, index, job.FrameFootprints);
+                readers[index] = reader;
+                return new Staged(warped, reader, stats, holdsTheFrame);
+            }
+            var path = Path.Combine(job.StagingDir, $"frame_{index:D4}.bin");
+            _stager.Write(warped, path, index, job.FrameFootprints);
+            var fromFile = new StreamingFrameReader(path);
+            readers[index] = fromFile;
+            return new Staged(warped, fromFile, stats, ReaderHoldsTheFrame: false);
         }
     }
 }

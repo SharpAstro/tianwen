@@ -39,14 +39,13 @@ public sealed record RawLightSource(
 /// Everything an <see cref="IIntegrationStrategy.RunAsync"/> implementation
 /// needs to turn N registered + warped frames into a master.
 /// </summary>
-/// <param name="WarpedFrames">Async producer that yields each warped frame
-/// in turn. Producer pattern so staged strategies can consume + stage + drop
-/// each frame without holding all N in RAM. In-RAM strategies collect into
-/// a list. Frames must already be warped to the union-BB canvas
+/// <param name="WarpedFrameAt">Makes one of the <paramref name="ExpectedFrameCount"/> frames by its number, warped to the union-BB canvas
 /// (<see cref="IntegrationProbe.CanvasWidth"/> × <see cref="IntegrationProbe.CanvasHeight"/>);
-/// the strategy is not responsible for warping.</param>
-/// <param name="ExpectedFrameCount">Hint for buffer pre-sizing; the actual
-/// stream may yield fewer frames if some fail downstream.</param>
+/// the strategy is not responsible for warping. By number and not as a stream, because <b>several are asked for at once</b>
+/// (<see cref="FramesUnderWay"/>), and each once a pass: the making of one looks at no other and writes nothing that another one reads. The
+/// strategy OWNS what it is given and releases it once it has read it (the frame-ownership conventions on <see cref="Image"/>), so staged
+/// strategies never hold all N in RAM.</param>
+/// <param name="ExpectedFrameCount">How many frames there are.</param>
 /// <param name="Options">Rejector + combiner + normalization knobs, same as
 /// the existing <see cref="IntegrationOptions"/>.</param>
 /// <param name="StagingDir">Directory the staged strategies may write to.
@@ -56,16 +55,16 @@ public sealed record RawLightSource(
 /// rectangle (intersection of all warped frame footprints on the canvas).
 /// Pass <see cref="PixelRect.Empty"/> to fall back to whole-frame stats.</param>
 /// <param name="FrameFootprints">Per-frame non-NaN bounding boxes on the
-/// canvas, indexed in the same order as <see cref="WarpedFrames"/> yields.
+/// canvas, by the frame's number as in <see cref="WarpedFrameAt"/>.
 /// Used by the footprint <see cref="StagedStrategy"/> to write only the footprint
 /// sub-region of each frame to disk; ignored by strategies that stage the
 /// full canvas. <c>null</c> = fall back to full-canvas staging.</param>
 /// <param name="RawLightSources">Per-frame raw FITS path + transform-to-canvas.
-/// Used by <see cref="TilePipelinedStrategy"/> to bypass the WarpedFrames
-/// producer entirely -- the strategy loads, calibrates, debayers, and warps
+/// Used by <see cref="TilePipelinedStrategy"/> to bypass <see cref="WarpedFrameAt"/>
+/// entirely -- the strategy loads, calibrates, debayers, and warps
 /// per-tile from the raw FITS. <c>null</c> means the strategy can't run
 /// (will throw NotImplementedException). Provided in the same frame order
-/// as <see cref="WarpedFrames"/> yields, so per-frame stats lookups stay
+/// as <see cref="WarpedFrameAt"/> numbers them, so per-frame stats lookups stay
 /// consistent across strategies.</param>
 /// <param name="Calibrator">Required by <see cref="TilePipelinedStrategy"/>
 /// (or any future strategy that calibrates raw input). Other strategies
@@ -76,12 +75,12 @@ public sealed record RawLightSource(
 /// ignore this.</param>
 /// <param name="CanvasWidth">Output canvas width. Filled in by the
 /// orchestrator from the same union-BB computation that drives
-/// <see cref="WarpedFrames"/>. Used by <see cref="TilePipelinedStrategy"/>
+/// <see cref="WarpedFrameAt"/>. Used by <see cref="TilePipelinedStrategy"/>
 /// to size its output buffer + tile grid; other strategies infer this
 /// from the warped frames they consume and may leave it as 0.</param>
 /// <param name="CanvasHeight">See <see cref="CanvasWidth"/>.</param>
 public sealed record IntegrationJob(
-    Func<CancellationToken, IAsyncEnumerable<Image>> WarpedFrames,
+    Func<int, CancellationToken, Task<Image>> WarpedFrameAt,
     int ExpectedFrameCount,
     IntegrationOptions Options,
     string StagingDir,
@@ -117,8 +116,8 @@ public sealed record IntegrationJob(
     // SEVERAL ARE ASKED FOR AT ONCE, and each once a pass: a load looks at no other
     // frame and writes nothing that another one reads. The strategy OWNS what it is given
     // and releases it once it is added up (frame-ownership conventions on Image). Other strategies leave this null
-    // and consume WarpedFrames instead. Kept separate (rather than overloading
-    // WarpedFrames) so the contracts stay distinct and a misuse would
+    // and ask WarpedFrameAt instead. Kept separate (rather than overloading
+    // WarpedFrameAt) so the contracts stay distinct and a misuse would
     // surface as a NullReferenceException rather than as a silent
     // "we got 1-channel where 3-channel was expected" miscompare.
     Func<int, CancellationToken, Task<RawBayerFrame>>? RawBayerFrameAt = null,
@@ -130,10 +129,10 @@ public sealed record IntegrationJob(
     // from the masters and the lights (BadPixelDetection.BuildMaskFromMasters, BadPixelAccumulator).
     // A drizzle skips the flagged cells in its accumulation pass. TilePipelined repairs them from
     // their own colour's neighbours before it demosaics (BadPixelDetection.WithMaskedFromNeighbours,
-    // #453); the other strategies take frames whose producer did that already (WarpedFrames,
-    // FrameRegistration.WarpToCanvasAsync).
+    // #453); the other strategies take frames whose producer did that already (WarpedFrameAt,
+    // FrameRegistration.AdoptOntoCanvasAsync).
     BitMatrix[]? BadPixelMask = null,
-    // The resampling kernel every strategy that warps places its frames with (the WarpedFrames
+    // The resampling kernel every strategy that warps places its frames with (WarpedFrameAt's
     // producer applies it upstream; TilePipelined warps per strip and reads it here). Clamped
     // Lanczos-3 since 7.1; bilinear is every master built before R1, see WarpInterpolation.
     WarpInterpolation WarpInterpolation = WarpInterpolation.Lanczos3Clamped,
@@ -148,10 +147,17 @@ public sealed record IntegrationJob(
     public bool CardOnly { get; init; }
 
     /// <summary>
-    /// How many frames <see cref="DrizzleStrategy"/> prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>), but never
+    /// How many frames a strategy prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>), for <see cref="DrizzleStrategy"/> never
     /// fewer than two (<see cref="DrizzleStrategy.FramesAtOnce"/>). Never a part of a result: the tests state it to show that.
     /// </summary>
     internal int? FramesAtOnce { get; init; }
+
+    /// <summary>A warped frame's statistics, over <see cref="StatsRect"/> where there is one, else over all of it.</summary>
+    internal NormalizationStats StatsOf(Image warped)
+        => StatsRect.Width > 0 && StatsRect.Height > 0 ? Normalizer.ComputeStats(warped, StatsRect) : Normalizer.ComputeStats(warped);
+
+    /// <summary>How many of <see cref="WarpedFrameAt"/>'s frames are under way at once where <paramref name="freeBytes"/> are free.</summary>
+    internal int FramesUnderWay(long freeBytes) => FramesAtOnce ?? StackingPipeline.LightsAtOnce(CanvasWidth, CanvasHeight, Environment.ProcessorCount, freeBytes);
 }
 
 /// <summary>

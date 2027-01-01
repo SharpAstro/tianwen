@@ -458,7 +458,7 @@ would still produce a correct master -- and which was seen to fail with the flag
 |---|---|---|
 | Master building | 3 (`MasterFrameBuilder`) | **pooled** |
 | `LoadFullAsync` -> `Apply` -> use | 6 (`SessionFrameAnalyzer`, `SessionRegistrar` x2, `StackingPipeline` x3) | blocked: nothing releases the calibrated frame |
-| Warped-scratch re-readers | 3 (`SessionRegistrar`, `DatasetTileExporter` x2) | blocked: the frame is yielded or stretched onward and no consumer releases |
+| Warped-scratch re-readers | 3 (`SessionRegistrar`, `DatasetTileExporter` x2) | **`SessionRegistrar` pooled (2026-12-31)**: a warped frame belongs to the strategy that asked for it, which releases it (`IntegrationJob.WarpedFrameAt`). `DatasetTileExporter` x2 blocked: the frame is stretched onward and may be kept |
 | `RawLightDecoder` (tile strategies) | 1 | blocked twice over, see below |
 | One-shot readers | ~18 (CLI, MCP, hosting, viewer, plate solve, polar align, `MasterCache`) | pooling buys nothing: one read per invocation, and several keep the frame for the life of a document |
 | Tests | 39 | own concern |
@@ -609,9 +609,12 @@ logged as the single exception so that it stays one rather than becoming the pre
   stands and is still the right answer to the narrower question of how to TYPE an ownership
   obligation, if that is ever wanted for `TryLease`'s return.
 - **Does the whole stacking pipeline want an ownership model?** Raised by P3's audit rather than
-  answered by it. Nothing there releases a frame: not the `LoadFullAsync` consumers, not the warped
+  answered by it. Then nothing there released a frame: not the `LoadFullAsync` consumers, not the warped
   scratch re-readers, and not `FrameCache`, whose WEAK tier structurally cannot hold a recycled frame.
-  That is free today and is the single thing standing between the pipeline and pooled reads.
+  **Answered for all but the strip-wise strategies (2026-12-30 and 31):** a light, its calibrated and its warped frame are
+  each owned by one, who hands it on or releases it (`Calibrator.Apply` consumes its light, `FrameRegistration.AdoptOntoCanvasAsync`
+  the calibrated one, a strategy the warped one), so all their planes are the pool's. `TilePipelinedStrategy` still keeps
+  its raw frames in `FrameCache`, unpooled.
 - Should `Array2DPool` participate in `TryLease` accounting, so a pooled frame's refcount and the
   pool's byte budget are one number rather than two? Currently the pool sees a return, and the
   refcount sees a release, and only `ChannelBuffer` knows they are the same event.

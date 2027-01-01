@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -374,14 +373,8 @@ public class StackingPipelineRgbBayerDrizzleTest(ITestOutputHelper output)
             frames.Add(new RawBayerFrame(img, Matrix3x2.Identity));
         }
 
-        static async IAsyncEnumerable<Image> EmptyWarpedFrames([EnumeratorCancellation] CancellationToken token)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
         var job = new IntegrationJob(
-            WarpedFrames: EmptyWarpedFrames,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(ApplyNormalization: false),
             StagingDir: Path.GetTempPath(),

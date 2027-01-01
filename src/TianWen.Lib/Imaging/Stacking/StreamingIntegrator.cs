@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -62,7 +64,7 @@ public sealed class StagedAlignedFrame : IDisposable
 /// <summary>
 /// Streaming counterpart to <see cref="Integrator"/>. Reads each frame from a
 /// <see cref="StreamingFrameStaging"/> file row-stripe by row-stripe so peak RAM
-/// is bounded by the stripe buffer, not the total frame count. Same per-column
+/// is bounded by the stripes read, not the total frame count. Same per-column
 /// algorithm: optional rejector (<see cref="IPixelRejector"/>), combiner
 /// (<see cref="IPixelCombiner"/>), and per-frame normalisation. Output master is
 /// assembled in memory (a single full-res image, ~108 MB for 3008^2 RGB) and
@@ -70,14 +72,14 @@ public sealed class StagedAlignedFrame : IDisposable
 /// </summary>
 public static class StreamingIntegrator
 {
-    /// <summary>Default stripe height in rows. 64 keeps the per-stripe buffer
-    /// at ~568 MB for 244 frames of 3008-wide RGB, which is comfortable on
+    /// <summary>Default stripe height in rows. 64 keeps what is read of the files at a time
+    /// at ~190 MB for 244 frames 3008 wide, which is comfortable on
     /// 8+ GB machines. Increase for fewer seeks at higher RAM cost.</summary>
     public const int DefaultStripeHeight = 64;
 
     /// <summary>Integrates <paramref name="alignedFrames"/> into a master image
-    /// without ever holding more than <paramref name="stripeHeight"/> rows of
-    /// pixel data from all frames in memory simultaneously.</summary>
+    /// without ever holding more of the frames that lie in files than <paramref name="stripeHeight"/> rows
+    /// of all of them take, and one row of every frame for each thread.</summary>
     /// <param name="alignedFrames">Staged frames sharing shape + reference grid.</param>
     /// <param name="options">Rejector / combiner / normalisation knobs.</param>
     /// <param name="stripeHeight">Stripe height in rows -- see
@@ -164,60 +166,40 @@ public static class StreamingIntegrator
         }
         var drift = FrameDrift.From(skies, width, height, rejector);
 
-        long totalRejections = 0;
-
-        // Stripe buffer reused across stripes. Shape: stripe row-major within
-        // each (channel, frame): stripeRows * width floats per (channel, frame).
-        // Stored as flat float[n] per (channel, stripeRowGlobal) -- we walk one
-        // channel at a time so the same buffer slot serves every channel.
-        // Total allocation: stripeHeight * width * n floats * sizeof(float).
-        var stripeBufferSize = (long)stripeHeight * width * n;
-        if (stripeBufferSize > int.MaxValue)
-        {
-            throw new ArgumentException(
-                $"Stripe buffer would exceed int.MaxValue floats (stripeHeight={stripeHeight}, width={width}, n={n}). " +
-                "Lower stripeHeight or split the run.");
-        }
-        var stripeBuffer = new float[stripeBufferSize];
-        var stripes = channelCount * ((height + stripeHeight - 1) / stripeHeight);
-        var stripesDone = 0;
+        // What lies in files is read ahead, some stripes of every such frame in one piece, so that a disk which has to seek is asked no more often than that; how many stripes goes by the memory that one of
+        // single precision samples from all the frames would take. Then each thread takes row after row for itself: that of every frame, read into memory of its own, fits its cache.
+        int[] inFiles = [.. Enumerable.Range(0, n).Where(f => alignedFrames[f].Reader.BytesPerSampleInItsFile > 0)];
+        var bytesInFiles = inFiles.Sum(f => alignedFrames[f].Reader.BytesPerSampleInItsFile);
+        var stripesAtOnce = bytesInFiles == 0 ? IntegrationColumnKernel.MostStripsAtOnce : Math.Clamp(n * sizeof(float) / bytesInFiles, 1, IntegrationColumnKernel.MostStripsAtOnce);
         var sinks = new IntegrationColumnKernel.Sinks(masterSinkInUse, rejectSinkInUse, coverageSink, standardErrorSink);
         var settings = new IntegrationColumnKernel.Settings(n, width, rejector, combiner, drift);
-
-        for (var channelIdx = 0; channelIdx < channelCount; channelIdx++)
-        {
-            for (var stripeStart = 0; stripeStart < height; stripeStart += stripeHeight)
+        var totalRejections = IntegrationColumnKernel.Stack(
+            (channelCount, height), stripeHeight, stripesAtOnce, settings, frameMin, frameScale, sinks,
+            (channel, row, held) =>
             {
-                var stripeRows = Math.Min(stripeHeight, height - stripeStart);
-
-                // Read [stripeRows x width] from each frame for this channel.
-                // Each frame's stripe goes to buffer[f * stripeRows * width .. (f+1) * stripeRows * width].
-                // Disk-bound; could parallelise across frames, but per-frame
-                // mutex inside StreamingFrameReader would serialise anyway.
-                var rowFloats = stripeRows * width;
                 for (var f = 0; f < n; f++)
                 {
-                    var offset = f * rowFloats;
-                    alignedFrames[f].Reader.ReadStripe(channelIdx, stripeStart, stripeRows, stripeBuffer.AsSpan(offset, rowFloats));
+                    alignedFrames[f].Reader.ReadStripe(channel, row, 1, held.Span.Slice(f * width, width));
                 }
-
-                totalRejections += IntegrationColumnKernel.Strip(
-                    new StripeBuffer(stripeBuffer, stripeStart, rowFloats, width), channelIdx, stripeStart, stripeStart + stripeRows, settings,
-                    frameMin?[channelIdx], frameScale?[channelIdx], sinks);
-                tick?.Invoke(IntegrationPhase.Integrating, ++stripesDone, stripes);
-            }
-        }
+                return new RowOfEachFrame(held.Span, width);
+            },
+            holdsRows: true,
+            ready: inFiles.Length == 0 ? null : (channel, firstRow, endRow) => Parallel.ForEach(inFiles, f => alignedFrames[f].Reader.ReadAhead(channel, firstRow, endRow - firstRow)),
+            tick);
 
         var firstFrame = alignedFrames[0];
         return IntegrationColumnKernel.Finish(sinks, n, channelCount, width, height, rejector is not null, totalRejections,
             firstFrame.Meta, firstFrame.MaxValue, firstFrame.Pedestal, normalised: frameMin is not null);
     }
 
-    /// <summary>A column's samples from the stripe buffer: frame f's rows of the stripe, row-major, from global row
-    /// <c>stripeStart</c> on.</summary>
-    private readonly struct StripeBuffer(float[] buffer, int stripeStart, int rowFloats, int width) : IColumnSamples
+    /// <summary>A column's samples from one row of every frame, one after the other.</summary>
+    private readonly ref struct RowOfEachFrame(ReadOnlySpan<float> samples, int width) : IColumnSamples
     {
-        public float Sample(int frame, int row, int col) => buffer[(frame * rowFloats) + ((row - stripeStart) * width) + col];
+        private readonly ReadOnlySpan<float> _samples = samples;
+
+        public float Sample(int frame, int row, int col) => _samples[(frame * width) + col];
+
+        public ReadOnlySpan<float> Row(int frame, int row) => _samples.Slice(frame * width, width);
     }
 
     private static void ValidateInput(IReadOnlyList<StagedAlignedFrame> frames)

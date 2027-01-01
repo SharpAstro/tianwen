@@ -6,7 +6,6 @@ using TianWen.Lib.Geometry;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Imaging.Calibration;
@@ -219,7 +218,7 @@ public static class SessionRegistrar
     /// </summary>
     /// <summary>
     /// Planes the warp pass writes per sub. <see cref="Image.DebayerAsync"/> is a documented NO-OP
-    /// for <see cref="SensorType.Monochrome"/> and <see cref="FrameRegistration.WarpToCanvasAsync"/>
+    /// for <see cref="SensorType.Monochrome"/> and <see cref="FrameRegistration.AdoptOntoCanvasAsync(Image, Matrix3x2, DebayerAlgorithm, int, int, WarpInterpolation, ChannelShifts, BitMatrix[], CancellationToken)"/>
     /// debayers BEFORE warping, so a mono session's <c>warped_*.fits</c> carries one plane where a
     /// CFA mosaic or an already-colour frame carries three.
     /// <para>
@@ -799,7 +798,7 @@ public static class SessionRegistrar
         }
 
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
-        //    One sub in RAM at a time; the scratch FITS is the shared artifact the master
+        //    As many subs in RAM at a time as StackingPipeline.LightsAtOnce says; the scratch FITS is the shared artifact the master
         //    integration and the tiler (#40) both read.
         var sessionScratch = Path.Combine(scratchDir, Sanitize(session.Id));
         if (Directory.Exists(sessionScratch))
@@ -819,7 +818,7 @@ public static class SessionRegistrar
         // and the union canvas grew by exactly (+37, +27) for the same reason.
         //
         // Built before the warp pass, and for every session: a drizzle leaves these photosites out of its deposit, and a
-        // stack that demosaics repairs them in each frame first (FrameRegistration.WarpToCanvasAsync, #453). Only the drizzle
+        // stack that demosaics repairs them in each frame first (FrameRegistration.AdoptOntoCanvasAsync, #453). Only the drizzle
         // read the mask until then, on the ground that a clip across the frames takes an outlier out. It cannot where the
         // sky hardly moves from frame to frame: the same photosite lands on the same stars every time.
         // The masters' mask, built before the measure pass (the dark's hot photosites and the flat's defects).
@@ -867,11 +866,12 @@ public static class SessionRegistrar
 
         var warpStart = StageTimings.Start();
         var subs = ImmutableArray.CreateBuilder<RegisteredSub>(matched.Count);
-        // Captured off the first raw load: the drizzle gate keys off it and there is no cheaper
+        // The first raw load: the drizzle gate keys off its sensor and there is no cheaper
         // authoritative source here. Invariant within a session by construction (frames with a
         // different sensor land in a different group).
-        var sensorType = SensorType.Unknown;
-        // Every sub's per-CFA-colour sky, taken off the calibrated raw frame this loop already holds,
+        var firstRaw = await matched[0].Frame.Frame.LoadFullAsync(pooled: true, cancellationToken);
+        var sensorType = firstRaw.ImageMeta.SensorType;
+        // Every sub's per-CFA-colour sky, taken off the calibrated raw frame this pass already holds,
         // for the drizzle sky reference below. Cheap beside the warp, and the only pass that sees
         // every frame before integration.
         var cfaSkies = new List<Normalizer.CfaNormalizationStats>(matched.Count);
@@ -884,77 +884,86 @@ public static class SessionRegistrar
         // source instead (see WarpedSubSource). Not writing it takes such a session's disk cost from
         // subs x canvas bytes to nothing, and that is not a marginal saving: the 861-sub ASI294MC eta
         // Car session needs ~120 GB of scratch and died mid-warp on a full disk in the 2026-09-17 bake.
-        var useDrizzle = false;
-        for (var i = 0; i < matched.Count; i++)
+        var probe = IntegrationProbe.Snapshot(
+            frameCount: matched.Count,
+            frameWidth: refW,
+            frameHeight: refH,
+            channelCount: 3,
+            canvasWidth: canvasW,
+            canvasHeight: canvasH,
+            stagingDir: sessionScratch,
+            sensorType: sensorType,
+            inOnePlace: BadPixelAccumulator.InOnePlace(transforms, refW, refH));
+        var useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
+        // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
+        // rather than discovered at the frame that fills the disk: the 861-sub session above
+        // spent forty minutes to fail at warped_0572, and the requirement was knowable from
+        // the sub count and the canvas before any of it.
+        if (!useDrizzle && ScratchShortfall(
+                sessionScratch, matched.Count, canvasW, canvasH, WarpedChannelCount(sensorType)) is { } shortfall)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (f, transform) = matched[i];
-            var raw = await f.Frame.LoadFullAsync(cancellationToken);
-            if (i == 0)
+            firstRaw.Release();
+            logger?.LogWarning(
+                "  [{Session}] needs {Need:F1} GB of warped scratch for {Subs} subs on a {W}x{H} canvas and " +
+                "{Free:F1} GB is free on {Drive} -- skipped. Point --scratch-root at a bigger disk.",
+                session.Id, shortfall.NeedBytes / (double)(1L << 30), matched.Count, canvasW, canvasH,
+                shortfall.FreeBytes / (double)(1L << 30), shortfall.Drive);
+            await DatasetSkipStore.RecordAsync(skipStorePath, new DatasetSkipStore.SkippedSession(
+                SessionId: session.Id,
+                Reason: "scratch-space-insufficient",
+                Survivors: survivors.Length,
+                Registered: matched.Count,
+                SkippedTooFewStars: registerLoop.SkippedTooFewStars,
+                SkippedNoQuadFit: registerLoop.Skipped - registerLoop.SkippedTooFewStars,
+                ReferenceFile: Path.GetFileName(reference.Frame.Path),
+                ReferenceStars: registerLoop.ReferenceStarCount,
+                ReferenceQuads: registerLoop.ReferenceQuadCount,
+                Census: spread), logger, cancellationToken);
+            return null;
+        }
+
+        var atOnce = StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        using (Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, canvasH, canvasW))
+        {
+            await foreach (var (sub, sky) in SideBySide.SelectAsync([.. Enumerable.Range(0, matched.Count)], atOnce, WarpSubAsync, cancellationToken))
             {
-                sensorType = raw.ImageMeta.SensorType;
-                var probe = IntegrationProbe.Snapshot(
-                    frameCount: matched.Count,
-                    frameWidth: refW,
-                    frameHeight: refH,
-                    channelCount: 3,
-                    canvasWidth: canvasW,
-                    canvasHeight: canvasH,
-                    stagingDir: sessionScratch,
-                    sensorType: sensorType,
-                    inOnePlace: BadPixelAccumulator.InOnePlace(transforms, refW, refH));
-                useDrizzle = TryDrizzle(probe, calibrator, logger, session.Id, drizzleMinFrames);
-                // Only the staged path writes, so only it has to fit. Asked BEFORE the first warp
-                // rather than discovered at the frame that fills the disk: the 861-sub session above
-                // spent forty minutes to fail at warped_0572, and the requirement was knowable from
-                // the sub count and the canvas before any of it.
-                if (!useDrizzle && ScratchShortfall(
-                        sessionScratch, matched.Count, canvasW, canvasH, WarpedChannelCount(sensorType)) is { } shortfall)
+                subs.Add(sub);
+                if (sky is { } level)
                 {
-                    logger?.LogWarning(
-                        "  [{Session}] needs {Need:F1} GB of warped scratch for {Subs} subs on a {W}x{H} canvas and " +
-                        "{Free:F1} GB is free on {Drive} -- skipped. Point --scratch-root at a bigger disk.",
-                        session.Id, shortfall.NeedBytes / (double)(1L << 30), matched.Count, canvasW, canvasH,
-                        shortfall.FreeBytes / (double)(1L << 30), shortfall.Drive);
-                    await DatasetSkipStore.RecordAsync(skipStorePath, new DatasetSkipStore.SkippedSession(
-                        SessionId: session.Id,
-                        Reason: "scratch-space-insufficient",
-                        Survivors: survivors.Length,
-                        Registered: matched.Count,
-                        SkippedTooFewStars: registerLoop.SkippedTooFewStars,
-                        SkippedNoQuadFit: registerLoop.Skipped - registerLoop.SkippedTooFewStars,
-                        ReferenceFile: Path.GetFileName(reference.Frame.Path),
-                        ReferenceStars: registerLoop.ReferenceStarCount,
-                        ReferenceQuads: registerLoop.ReferenceQuadCount,
-                        Census: spread), logger, cancellationToken);
-                    return null;
+                    cfaSkies.Add(level);
                 }
             }
+        }
+
+        // It looks at nothing that another sub's writes.
+        async Task<(RegisteredSub Sub, Normalizer.CfaNormalizationStats? Sky)> WarpSubAsync(int i, CancellationToken token)
+        {
+            var (f, transform) = matched[i];
+            var raw = i == 0 ? firstRaw : await f.Frame.LoadFullAsync(pooled: true, token);
             var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
-            if (calibrated.IsCfaMosaic)
-            {
-                cfaSkies.Add(Normalizer.ComputeCfaStats(calibrated));
-            }
+            var sky = calibrated.IsCfaMosaic ? Normalizer.ComputeCfaStats(calibrated) : null;
+            var toCanvas = transform * canvasShift;
             if (useDrizzle)
             {
-                // The composition WarpToCanvasAsync would have returned, which is the only part of it
-                // a drizzled session needs; kept in lockstep with that method's own `shifted`.
-                subs.Add(new RegisteredSub(f.Frame, null, transform * canvasShift, f.Metrics));
-                continue;
+                // Its place is all of the warp that a drizzled session needs.
+                calibrated.Release();
+                return (new RegisteredSub(f.Frame, null, toCanvas, f.Metrics), sky);
             }
-            // The shared debayer + warp step (FrameRegistration.WarpToCanvasAsync) -- the same
-            // three lines StackingPipeline's producer runs, so the two paths cannot drift here.
+            // The shared debayer + warp step (FrameRegistration.AdoptOntoCanvasAsync) -- the same
+            // few lines StackingPipeline's producer runs, so the two paths cannot drift here.
             //
             // No colour alignment here, stated rather than left out (#1993): the stacker places red and blue on green per
             // frame from the offsets its measure pass reads, and this pass measures none, so a dataset master keeps the
             // colours exactly where the lens put them. Passing the stacker's offsets would change what every training master
             // looks like, which is for the dataset's owner to decide, not a side effect of the stacker's option.
-            var (warped, shifted) = await FrameRegistration.WarpToCanvasAsync(
-                calibrated, transform, canvasShift, debayerAlgorithm, canvasW, canvasH, warpInterpolation, ChannelShifts.None, badPixelMask, cancellationToken);
+            var warped = await FrameRegistration.AdoptOntoCanvasAsync(
+                calibrated, toCanvas, debayerAlgorithm, canvasW, canvasH, warpInterpolation, ChannelShifts.None, badPixelMask, token);
             var warpedPath = Path.Combine(sessionScratch, $"warped_{i:D4}.fits");
             warped.WriteToFitsFile(warpedPath);
-            subs.Add(new RegisteredSub(f.Frame, warpedPath, shifted, f.Metrics));
+            warped.Release();
+            return (new RegisteredSub(f.Frame, warpedPath, toCanvas, f.Metrics), sky);
         }
+
         var subsList = subs.MoveToImmutable();
         // Charged in CANVAS pixels, not source pixels: the warp writes a canvas-sized scratch FITS per
         // sub, and the canvas is larger than the frame by the session's whole dither excursion, so
@@ -966,7 +975,7 @@ public static class SessionRegistrar
 
         // 7. Integrate the session master from the scratch warped subs. Reuses the stacker's
         //    rejector selection + streaming float16-staged integrator (bounded RAM regardless
-        //    of sub count). The producer re-reads each warped FITS one at a time.
+        //    of sub count). The producer re-reads each warped FITS as it is asked for.
         //
         //    ApplyNormalization is OFF (unlike a display stack): the dataset master must be a
         //    plain linear combine on the SAME scale as the warped subs. The tiler (#40) runs both
@@ -1208,7 +1217,7 @@ public static class SessionRegistrar
 
             var scratch = Path.Combine(sessionScratch, scratchName);
             var job = new IntegrationJob(
-                WarpedFrames: token => WarpedProducer(pick, token),
+                WarpedFrameAt: (i, token) => WarpedFrameAsync(pick[i], token),
                 ExpectedFrameCount: pick.Length,
                 Options: new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(pick.Length), ApplyNormalization: false)
                 {
@@ -1258,7 +1267,7 @@ public static class SessionRegistrar
                 }
 
                 var job = new IntegrationJob(
-                    WarpedFrames: token => WarpedProducer(union, token),
+                    WarpedFrameAt: (i, token) => WarpedFrameAsync(union[i], token),
                     ExpectedFrameCount: union.Length,
                     Options: new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(union.Length), ApplyNormalization: false)
                     {
@@ -1286,19 +1295,11 @@ public static class SessionRegistrar
             return results;
         }
 
-        async IAsyncEnumerable<Image> WarpedProducer(
-            ImmutableArray<int> pick, [EnumeratorCancellation] CancellationToken token)
-        {
-            foreach (var i in pick)
-            {
-                token.ThrowIfCancellationRequested();
-                // Only the float16 StagedStrategy consumes this producer, and only a staged session
-                // materialises its subs, so this reads the scratch FITS every time; it goes through
-                // the shared source anyway rather than opening the path itself, so there is one
-                // definition of what a warped sub is.
-                yield return await warpedSubs.LoadAsync(subsList[i], token);
-            }
-        }
+        // Only the float16 StagedStrategy asks for these, and only a staged session
+        // materialises its subs, so this reads the scratch FITS every time; it goes through
+        // the shared source anyway rather than opening the path itself, so there is one
+        // definition of what a warped sub is.
+        async Task<Image> WarpedFrameAsync(int i, CancellationToken token) => await warpedSubs.LoadAsync(subsList[i], token);
 
         // Drizzle forward-projects the RAW CFA itself, so it cannot consume the warped scratch
         // FITS (those are debayered, which is the whole thing being avoided). That costs one extra

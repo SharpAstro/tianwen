@@ -207,10 +207,10 @@ public class TilePipelinedStrategyTests
         {
             rawSources.Add(new RawLightSource(path, transform));
         }
-        // TilePipelinedStrategy ignores WarpedFrames -- it loads from
-        // RawLightSources directly. Supply an empty producer.
+        // TilePipelinedStrategy never asks WarpedFrameAt -- it loads from
+        // RawLightSources directly.
         return new IntegrationJob(
-            WarpedFrames: _ => EmptyAsyncEnumerable<Image>(),
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("it warps its strips itself"),
             ExpectedFrameCount: rawSources.Count,
             Options: opts,
             StagingDir: Path.GetTempPath(),
@@ -220,12 +220,6 @@ public class TilePipelinedStrategyTests
             DebayerAlgorithm: DebayerAlgorithm.BilinearMono,
             CanvasWidth: canvasW,
             CanvasHeight: canvasH);
-    }
-
-    private static async System.Collections.Generic.IAsyncEnumerable<T> EmptyAsyncEnumerable<T>()
-    {
-        await Task.CompletedTask;
-        yield break;
     }
 
     private static List<(string Path, Matrix3x2 Transform)> WriteMonoFitsFrames(

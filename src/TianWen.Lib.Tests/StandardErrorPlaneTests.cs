@@ -400,7 +400,7 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
             images.Add(new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta()));
         }
         var job = new IntegrationJob(
-            WarpedFrames: _ => Enumerate(images),
+            WarpedFrameAt: (i, _) => System.Threading.Tasks.Task.FromResult(images[i]),
             ExpectedFrameCount: images.Count,
             Options: new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: false),
             StagingDir: System.IO.Path.GetTempPath(),
@@ -424,15 +424,6 @@ public class StandardErrorPlaneTests(ITestOutputHelper output)
             var ratio = Math.Sqrt(errorSquares / planeSquares);
             output.WriteLine($"two-pass channel {c}: the master's error over the plane, RMS over RMS {ratio:F3}");
             ratio.ShouldBe(1.0, 0.04, $"channel {c}");
-        }
-
-        static async IAsyncEnumerable<Image> Enumerate(List<Image> frames)
-        {
-            await System.Threading.Tasks.Task.CompletedTask;
-            foreach (var f in frames)
-            {
-                yield return f;
-            }
         }
     }
 

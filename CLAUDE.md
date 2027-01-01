@@ -318,7 +318,7 @@ the planetary stacker.
 - **Never take a whole-frame statistic over a CFA mosaic.** A NaN in a rejection column disables rejection
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
-  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
+  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`AdoptOntoCanvasAsync(knownBad:)`, #453).
   A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
 - **A light that its brightest stars do not place is tried again with more of them and stacked where it shares a third of its picture with the reference; every place is held against
   all of its stars** (`FrameRegistration.MoreQuadStars`, `LeastInCommon`, `IsBorneOut`, `Confirm`; #1543).
@@ -348,7 +348,8 @@ the planetary stacker.
   never by one median over it (#2815).
 - **Several lights are measured at once, and what they say is added up in the lights' own order** (`StackingPipeline.MeasureLightAsync`, `SideBySide`): what reads one
   light looks at no other and writes nothing shared. A drizzle prepares its frames the same way (`DrizzleStrategy`): what one frame says for all of them is taken in the
-  loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own.
+  loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own. A stack that is not drizzled asks for its
+  frames by number, several at once (`IntegrationJob.WarpedFrameAt`), and owns and releases each; which of them the memory took is no part of the picture (`StagedStrategy`).
 - **Whoever adds a drizzle up, the sums are the processor's to the bit** (`IDrizzleAdder`; the card's is `TianWen.Compute`): a formula both use is written once, in `DrizzleMath.cs`, with
   `product(a, b)` for every product that something is added to, and no division or root; the device (`StackingOptions.Device`) is in no step's key. A sum over a frame's sky is eight
   partial sums in one order (`PlaneSamples.Sum`).
