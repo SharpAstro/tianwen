@@ -146,12 +146,6 @@ public sealed class ViewerController(
     /// <summary>True while an AI enhance pass is in flight; used by the render loop's redraw gate.</summary>
     public bool IsEnhancePending => _enhanceTask is { IsCompleted: false };
 
-    /// <summary>
-    /// Whether an enhance, or the read that turns one off, has ended and no frame has put its picture on show yet. Each asks for its redraw itself, but one that
-    /// ends while a frame is being drawn has that cleared with the frame's own (<see cref="ViewerState.NeedsRedraw"/>).
-    /// </summary>
-    public bool EnhanceWantsFrame => _enhanceTask is { IsCompleted: true } || _preEnhanceRead is { IsCompleted: true };
-
     // The stacked view's Derive: the derived sharpening's gains for the master on show, seeded into the wavelet sliders (#1159).
     private readonly WaveletDerivation _derivation = new WaveletDerivation();
 
@@ -282,6 +276,17 @@ public sealed class ViewerController(
     /// </summary>
     public bool IsLoadPending => _loadTask is not null;
 
+    /// <summary>
+    /// True when a file waits for a frame: one is asked for (<see cref="ViewerState.RequestedFilePath"/>, which nothing but <see cref="HandleFileRequest"/> picks up, as
+    /// a frame begins), or a load has ended and what it read is to come on show. A host's redraw question asks this, never <see cref="IsLoadPending"/>: while a
+    /// file is read nothing on the window changes, and the two hosts drew it at the display's rate all the while (2027-01-01).
+    /// </summary>
+    public bool FileWantsFrame => _loadTask is { } load ? load.IsCompleted || RequestOvertakesTheLoad : state.RequestedFilePath is not null;
+
+    // Another file is asked for than the one that is being read, and that load has not been told to stop yet.
+    private bool RequestOvertakesTheLoad => state.RequestedFilePath is { } requested && _loadCts is { IsCancellationRequested: false }
+        && !string.Equals(requested, _loadingPath, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The end of the load that is under way, whose picture a frame has yet to put on show. For tests.</summary>
     internal Task LoadEnded => _loadTask ?? Task.CompletedTask;
 
@@ -326,12 +331,10 @@ public sealed class ViewerController(
         // for the same in-flight file is left alone to finish.
         if (_loadTask is not null)
         {
-            // Capture the in-flight load's CTS so we cancel exactly that instance (not whatever _loadCts
-            // may later point at). The render thread sets _loadTask + _loadCts together, so they pair up.
-            if (_loadCts is { } loadCts
-                && !string.Equals(requestedPath, _loadingPath, StringComparison.OrdinalIgnoreCase))
+            // The render thread sets _loadTask + _loadCts together, so they pair up, and this cancels exactly the in-flight load.
+            if (RequestOvertakesTheLoad)
             {
-                loadCts.Cancel();
+                _loadCts?.Cancel();
             }
             return;
         }

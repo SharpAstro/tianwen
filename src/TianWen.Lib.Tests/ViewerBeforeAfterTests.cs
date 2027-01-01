@@ -373,41 +373,129 @@ public sealed class ViewerBeforeAfterTests
         return e2e;
     }
 
-    /// <summary>
-    /// A read asks for its own redraw, but one that ends while a frame is being drawn has that cleared with the frame's. An idle window draws no other frame by
-    /// itself, so it is asked for until somebody has looked at what was read.
-    /// </summary>
-    [Theory(Timeout = 120_000)]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AReadThatEndsWhileAFrameIsDrawnStillGetsAFrameOfItsOwn(bool enhanceOff)
+    /// <summary>A channel chosen and taken back again before the original's pixels were read for it: the card still shows what it has, and the read leaves no pixels behind.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AChannelTakenBackBeforeItsPixelsWereReadLeavesNothingBehind()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var e2e = Start(1f, starsApart: false);
-        await OpenAsync(e2e, Write(e2e, "plain"), ct);
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        var original = e2e.Controller.Document.ShouldNotBeNull();
         await EnhanceAsync(e2e, ct);
-        e2e.Host.WantsFrame().ShouldBeFalse("premise: nothing else asks for a frame");
-        Func<bool> ended = enhanceOff ? () => e2e.Controller.EnhanceWantsFrame : () => e2e.Viewer.ReadWantsFrame;
+        e2e.Key(InputKey.A);
+        await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
+        await original.PlanesGoing;
+        var reads = original.PlaneReloads;
 
-        e2e.Key(enhanceOff ? InputKey.E : InputKey.A);
+        await original.ReloadGate.WaitAsync(ct);
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Blue, true);
         e2e.Frame();
-        while (!ended())
-        {
-            await Task.Delay(10, ct);
-        }
-        e2e.State.NeedsRedraw = false; // what the end of a frame does
+        Divider(e2e).ShouldBeNull("that channel's pixels are not here yet");
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Composite, true);
+        e2e.Frame();
+        Divider(e2e).ShouldNotBeNull("the card still has the colours");
+        e2e.State.StatusMessage.ShouldBeNull("nobody waits for pixels");
 
-        e2e.Host.WantsFrame().ShouldBeTrue("what was read is on no frame yet");
+        original.ReloadGate.Release();
+        await e2e.PumpUntilAsync(() => original is { PinCount: 0, ResidentPlaneBytes: 0 } && original.PlaneReloads == reads + 1, "the original to go back to its file", ct);
+    }
+
+    // ---- a window that draws only when it is asked to
+
+    /// <summary>
+    /// What is read or worked out beside the frames asks for a redraw as it ends. One that ended while a frame was being drawn had that cleared with the frame's own, and
+    /// under a moving mouse the next frame repainted the readout alone: the picture from before came on show when the mouse left the picture.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WhatAnotherThreadAsksForWhileAFrameIsDrawnGetsAWholeFrameOfItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        await OpenAsync(e2e, Write(e2e, "plain"), ct);
+        var area = e2e.Viewer.ImageArea;
+        var (x, y) = (area.X + (area.Width / 2f), area.Y + (area.Height / 2f));
+        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        Settle(e2e);
+        // No await from here on: every frame and every move is on the one thread, as in the program.
+        MoveAndBegin(x + 4f).ShouldBeFalse("premise: a move over the picture repaints the readout alone");
+
+        // Still within that frame.
+        var other = new Thread(() => e2e.State.NeedsRedraw = true);
+        other.Start();
+        other.Join();
+        e2e.Host.AfterFrame();
+
+        e2e.Host.WantsFrame().ShouldBeTrue("that frame may have been drawn without it");
+        MoveAndBegin(x + 8f).ShouldBeTrue("nobody has said what changed");
+        e2e.Host.AfterFrame();
+        e2e.Host.WantsFrame().ShouldBeFalse("once");
+
+        // Whether the frame that begins with the mouse there repaints the whole window.
+        bool MoveAndBegin(float to)
+        {
+            e2e.Host.HandlePointer(new InputEvent.MouseMove(to, y));
+            e2e.Host.BeforeFrame();
+            return !e2e.Viewer.TryTakeFrameDamage([]);
+        }
+    }
+
+    /// <summary>Each picture comes on show by itself, and for no more frames than there is something new to see: the file is picked up in one and shown in the next, an enhance
+    /// reports its progress, and each half comes with the frame that finds its pixels.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task EachPictureComesOnShowWithoutAMoveOfTheMouse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        var path = Write(e2e, "balanced");
+        e2e.Host.HandleDropFile(path);
+        await ShowsAsync(() => e2e.IsShowing(path) && !e2e.State.NeedsTextureUpdate, "the file", most: 4);
+
+        e2e.Key(InputKey.E);
+        await ShowsAsync(() => e2e.State is { IsEnhanced: true, IsEnhancing: false, NeedsTextureUpdate: false }, "the enhanced picture", most: 12);
+        e2e.Key(InputKey.A);
+        await ShowsAsync(() => Divider(e2e) is not null, "the two halves", most: 4);
+        e2e.Key(InputKey.A);
+        e2e.Key(InputKey.E);
+        await ShowsAsync(() => e2e.State is { IsEnhanced: false, NeedsTextureUpdate: false }, "the original", most: 4);
+
+        async Task ShowsAsync(Func<bool> shown, string what, int most)
+            => (await e2e.PumpWhenAskedAsync(shown, what, ct)).ShouldBeLessThanOrEqualTo(most, $"frames until {what} is on show");
+    }
+
+    /// <summary>Nothing on the window changes while a file is read, so nothing is drawn: it was, at the display's rate. Another file that is asked for meanwhile is not kept waiting.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AWindowIsQuietWhileAFileIsRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(1f);
+        var (slow, next) = (Write(e2e, "balanced"), Write(e2e, "plain", "other.fits"));
+        await OpenAsync(e2e, slow, ct);
+        var held = e2e.Controller.Document.ShouldNotBeNull();
+        await OpenAsync(e2e, next, ct);
+        held.LetPlanesGo();
+        await held.PlanesGoing;
+        await held.ReloadGate.WaitAsync(ct);
+
+        e2e.Host.HandleDropFile(slow);
+        e2e.Host.WantsFrame().ShouldBeTrue("a file is asked for, and a frame picks that up");
+        Settle(e2e);
+        e2e.Controller.IsLoadPending.ShouldBeTrue("it is still being read");
+
+        e2e.Host.HandleDropFile(next);
+        await e2e.PumpWhenAskedAsync(() => e2e.Controller is { IsLoadPending: false } && e2e.IsShowing(next) && !e2e.State.NeedsTextureUpdate, "the file asked for last", ct);
+        held.ReloadGate.Release();
+    }
+
+    // Frames until none is asked for any more, where a window that is asked for one after the other never gets.
+    private static void Settle(ViewerE2E e2e)
+    {
         e2e.Frame();
-        ended().ShouldBeFalse("and then there is nothing left to look at");
-        if (enhanceOff)
+        for (var frames = 1; e2e.Host.WantsFrame(); frames++)
         {
-            e2e.State.IsEnhanced.ShouldBeFalse();
+            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
+            e2e.Frame();
         }
-        else
-        {
-            Divider(e2e).ShouldNotBeNull();
-        }
+        e2e.Viewer.TryTakeFrameDamage([]);
     }
 
     private static async Task OpenAsync(ViewerE2E e2e, string path, CancellationToken ct)

@@ -585,6 +585,35 @@ public sealed class WorkbenchE2ETests : IDisposable
         }
     }
 
+    /// <summary>
+    /// A comparison is two pictures in order, and the second is asked for once the first is on the card. The frame that puts it there asks for no other, so with both
+    /// pictures in memory and their stars known the second waited for the next move of the mouse.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task BothHalvesOfAComparisonComeOnShowWithoutAMoveOfTheMouse()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (folder, _) = await ProjectAsync("idle-comparison", refusedStep: false);
+        (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 1 }, ct)).Refusal.ShouldBeNull();
+        var steps = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
+        await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 1, ct);
+        // Held, so that the cache gives them back as they are: measured.
+        var seen = new List<AstroImageDocument?>();
+        foreach (var (view, file) in new[] { ("View:Original", steps[0].Output), ("View:Result", steps[1].Output) })
+        {
+            e2e.Click(e2e.Region(view));
+            await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, file) && !e2e.Controller.IsMeasuringPicture && !e2e.ViewerState.NeedsTextureUpdate, view, ct);
+            seen.Add(e2e.Controller.Document);
+        }
+
+        e2e.Click(e2e.Region("View:Comparison"));
+        await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "both halves", ct);
+
+        seen.ShouldAllBe(static each => each != null);
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
@@ -601,7 +630,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await SelectAsync(e2e, 1, ct);
 
         e2e.Click(e2e.Region("View:Comparison"));
-        await e2e.PumpUntilAsync(() => e2e.Actions.ComparisonRefusal is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the refusal", ct);
+        await e2e.PumpWhenAskedAsync(() => e2e.Actions.ComparisonRefusal is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the refusal", ct);
 
         e2e.Viewer.Split.IsOn.ShouldBeFalse("no before pixels, so no split");
         Normalise(e2e.PanelText()).ShouldContain("The result is shown alone. Not enough memory to show the picture from before.", Case.Sensitive, "said in words");

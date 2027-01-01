@@ -135,6 +135,41 @@ internal sealed class ViewerE2E : IAsyncDisposable
     internal void Frame()
     {
         _ = Host.WantsFrame();
+        Draw();
+    }
+
+    /// <summary>
+    /// Runs the loop as the program does, with a frame only where the redraw question asks for one, until <paramref name="done"/> holds: what would come on
+    /// show with the next move of the mouse alone is waited for in vain. Waits as long as the test's own <c>Timeout</c> allows (its token).
+    /// </summary>
+    /// <returns>How many frames were drawn.</returns>
+    internal async Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+    {
+        var frames = 0;
+        while (!done())
+        {
+            if (Host.WantsFrame())
+            {
+                frames++;
+                Draw();
+            }
+
+            try
+            {
+                // On time, where a Task.Delay of 5 ms lasts a whole tick of Windows' timer, 15.6 ms.
+                await HighResolutionWait.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"no frame was asked for that brought {what}; last status: '{State.StatusMessage}'");
+            }
+        }
+
+        return frames;
+    }
+
+    private void Draw()
+    {
         Host.BeforeFrame();
         _renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 255));
         Viewer.Render(Controller.Source, State);
@@ -437,7 +472,16 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
         public override bool TryRetainImageTexturesAsBefore() => Card.TryRetainAsBefore();
 
-        public override bool TryUploadBeforeImageChannel(ReadOnlySpan<float> data, int slot, int width, int height) => Card.TryUploadBefore(data, slot, width, height);
+        public override bool TryUploadBeforeImageChannel(ReadOnlySpan<float> data, int slot, int width, int height)
+        {
+            if (Split.BeforeDocument is { ReadsItsPlanesBack: true, PinCount: 0 })
+            {
+                // A race that is lost once in a while, so it is looked at, not waited for.
+                throw new InvalidOperationException("the picture from before is uploaded from planes that nobody holds: they can go to their file meanwhile");
+            }
+
+            return Card.TryUploadBefore(data, slot, width, height);
+        }
 
         public override void ReleaseBeforeImageTextures() => Card.ReleaseBefore();
 

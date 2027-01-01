@@ -125,6 +125,41 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     internal void Frame()
     {
         _ = Host.WantsFrame();
+        Draw();
+    }
+
+    /// <summary>
+    /// Runs the loop as the program does, with a frame only where the redraw question asks for one, until <paramref name="done"/> holds: what would come on
+    /// show with the next move of the mouse alone is waited for in vain. Waits as long as the test's own <c>Timeout</c> allows (its token).
+    /// </summary>
+    /// <returns>How many frames were drawn.</returns>
+    internal async Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+    {
+        var frames = 0;
+        while (!done())
+        {
+            if (Host.WantsFrame())
+            {
+                frames++;
+                Draw();
+            }
+
+            try
+            {
+                // On time, where a Task.Delay of 5 ms lasts a whole tick of Windows' timer, 15.6 ms.
+                await HighResolutionWait.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"no frame was asked for that brought {what}; the screen wants {Actions.Wanted()}, the viewer holds '{Controller.Document?.FilePath}'");
+            }
+        }
+
+        return frames;
+    }
+
+    private void Draw()
+    {
         Host.BeforeFrame();
         _renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 255));
         Host.Paint();

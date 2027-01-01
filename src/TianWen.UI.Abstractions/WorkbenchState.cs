@@ -357,8 +357,12 @@ public sealed class WorkbenchState
         }
     }
 
-    /// <summary>The window needs a frame.</summary>
-    public bool NeedsRedraw { get; set; } = true;
+    /// <summary>The window needs a frame. The clear after a frame leaves a raise that landed on another thread while that frame was drawn (a job's progress, a
+    /// project read; <see cref="RedrawFlag"/>).</summary>
+    public bool NeedsRedraw { get => Redraw.IsRaised; set => Redraw.Set(value); }
+
+    /// <summary>The flag behind <see cref="NeedsRedraw"/>, which the host's <see cref="FrameDemand"/> begins and clears with each frame.</summary>
+    internal RedrawFlag Redraw { get; } = new RedrawFlag(raised: true);
 
     /// <summary>Set when the selected step's command line was last put on the clipboard; cleared by choosing a step.</summary>
     public bool CommandCopied { get; set; }

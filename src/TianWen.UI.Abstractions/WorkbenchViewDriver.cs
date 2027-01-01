@@ -63,6 +63,15 @@ internal sealed class WorkbenchViewDriver<TSurface>(
         }
     }
 
+    /// <summary>
+    /// True when <see cref="Advance"/> has the next step of a comparison to take: its input is on the card, so the result can be asked for, or the viewer has said
+    /// that it cannot compare.
+    /// </summary>
+    /// <remarks>The upload that ends the first step is a frame's own work and asks for no other frame, so an idle window took the second step with the next move of
+    /// the mouse, or when the input's stars had been counted.</remarks>
+    public bool WantsFrame => _stage != 0 && ViewerIdle && _shown is { } shown && Equals(actions.Wanted(), shown)
+        && (viewer.BeforeRefusal is not null || (_stage == 1 && shown.File is not null));
+
     // Loaded, uploaded and nothing asked for: the pixels on show are the ones last requested.
     private bool ViewerIdle => viewerState.RequestedFilePath is null && !controller.IsLoadPending && !controller.TextureUploadWantsFrame;
 

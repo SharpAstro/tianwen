@@ -37,6 +37,7 @@ public sealed class WorkbenchHost<TSurface>
     private readonly SignalBus _bus;
     private readonly ILogger _logger;
     private readonly CancellationToken _appToken;
+    private readonly FrameDemand _frames;
     private float _width;
     private float _height;
 
@@ -52,6 +53,7 @@ public sealed class WorkbenchHost<TSurface>
         _bus = bus;
         _logger = logger;
         _appToken = appToken;
+        _frames = new FrameDemand(viewer.RequestFullFrameDamage, state.Redraw, viewerState.Redraw);
         State = state;
         Actions = actions;
 
@@ -168,6 +170,8 @@ public sealed class WorkbenchHost<TSurface>
     /// </summary>
     public void BeforeFrame()
     {
+        _frames.Begin();
+
         _tracker.ProcessCompletions(_logger);
         Actions.TryAdoptStatus();
         _controller.HandleFileRequest(_appToken);
@@ -186,17 +190,7 @@ public sealed class WorkbenchHost<TSurface>
 
     /// <summary>Whether this iteration of the loop should draw a frame. Every step with a side effect is evaluated before any is combined.</summary>
     public bool WantsFrame()
-    {
-        var skyMoved = _viewer.TakeSkyRedrawRequest();
-        var tooltipDue = Router.TooltipNeedsFrame;
-        if (tooltipDue)
-        {
-            _viewer.RequestFullFrameDamage();
-        }
-
-        return skyMoved || tooltipDue || State.NeedsRedraw || _viewerState.NeedsRedraw || _controller.TextureUploadWantsFrame
-            || _viewerState.RequestedFilePath is not null || _controller.IsLoadPending || _viewer.ReadWantsFrame;
-    }
+        => _frames.IsWanted(Router.TooltipNeedsFrame || _controller.FileWantsFrame || _controller.TextureUploadWantsFrame || _views.WantsFrame);
 
     /// <summary>Paints the screen and the viewer in its canvas.</summary>
     public void Paint() => Screen.Render(State, Actions, _viewerState, _controller.Source, _width, _height);
@@ -208,8 +202,7 @@ public sealed class WorkbenchHost<TSurface>
     public void AfterFrame()
     {
         _bus.ProcessPending();
-        State.NeedsRedraw = false;
-        _viewerState.NeedsRedraw = false;
+        _frames.End();
         Router.AfterPaint();
         _controller.ReleaseCompletedTasks();
     }

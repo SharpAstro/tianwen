@@ -1233,8 +1233,14 @@ public sealed class ViewerState
     /// </summary>
     public void NotifySourceReplaced() => SourceGeneration++;
 
-    /// <summary>Set to true when the UI needs to be redrawn. Cleared after each render.</summary>
-    public bool NeedsRedraw { get; set; } = true;
+    /// <summary>
+    /// Set to true when the UI needs to be redrawn. Cleared after each render, but for a raise that landed on another thread while that frame was drawn (a
+    /// picture's pixels read, an enhance done), which an idle window would otherwise show with the next move of the mouse (<see cref="RedrawFlag"/>).
+    /// </summary>
+    public bool NeedsRedraw { get => Redraw.IsRaised; set => Redraw.Set(value); }
+
+    /// <summary>The flag behind <see cref="NeedsRedraw"/>, which the host's <see cref="FrameDemand"/> begins and clears with each frame.</summary>
+    internal RedrawFlag Redraw { get; } = new RedrawFlag(raised: true);
 
     /// <summary>
     /// A copy of everything that decides how the IMAGE looks, with the window taken out of it: no

@@ -39,12 +39,6 @@ namespace TianWen.UI.Abstractions
         internal string? BeforeRefusal { get; private set; }
 
         /// <summary>
-        /// Whether pixels that were read beside the frames are here and no frame has looked at them yet. A read asks for its redraw itself, but one that ends while
-        /// a frame is being drawn has that cleared with the frame's own (<see cref="ViewerState.NeedsRedraw"/>), and a window that is idle then draws no other.
-        /// </summary>
-        public bool ReadWantsFrame => _beforeReader.HasEnded;
-
-        /// <summary>
         /// How the textures a draw samples are laid out: the picture's on show, or, for the split's left half, those in the before slots. The two
         /// differ where an enhance made three colours of a raw mosaic.
         /// </summary>
@@ -115,12 +109,8 @@ namespace TianWen.UI.Abstractions
         {
             if (!Split.IsOn || Split.Mode is not SplitCompare.BeforePixels || Split.BeforeDocument is not { } before)
             {
-                // Nobody waits for a read that is still under way. The planetary comparisons fill the same slots and empty them themselves.
-                if (_beforeReader.LetGo() && state.StatusMessage == ReadingPixels)
-                {
-                    state.StatusMessage = null;
-                }
-
+                StopReading(state);
+                // The planetary comparisons fill the same slots and empty them themselves.
                 if (_before is { } shown && ReferenceEquals(shown.Picture, Split.BeforeDocument))
                 {
                     FreeBeforeTextures();
@@ -130,7 +120,8 @@ namespace TianWen.UI.Abstractions
 
             if (BeforeIsOnTheCard(state))
             {
-                _beforeReader.LetGo();
+                // Another channel was chosen and taken back before its pixels were read.
+                StopReading(state);
                 return;
             }
 
@@ -148,7 +139,7 @@ namespace TianWen.UI.Abstractions
 
             // Somebody asked to see it, so the card is asked for the memory, not guessed at: it says no where it has none left.
             var uploaded = TryUploadAsBefore(before, state);
-            _beforeReader.LetGo();
+            StopReading(state);
             before.LetPlanesGo();
             if (!uploaded)
             {
@@ -157,7 +148,12 @@ namespace TianWen.UI.Abstractions
             }
 
             BeforeRefusal = null;
-            if (state.StatusMessage == ReadingPixels)
+        }
+
+        // Nobody waits for the pixels any more: they go, or as soon as a read that is still under way has ended, and so does the word that they are being read.
+        private void StopReading(ViewerState state)
+        {
+            if (_beforeReader.LetGo() && state.StatusMessage == ReadingPixels)
             {
                 state.StatusMessage = null;
             }
@@ -202,7 +198,9 @@ namespace TianWen.UI.Abstractions
             var planes = PlanesShown(picture, state.ChannelView);
             if (_before is { } held && PlanesShown(held.Picture, held.View).Length > planes.Length)
             {
-                FreeBeforeTextures(); // what is not written over would stay on the card unseen
+                // What is not written over would stay on the card unseen. The textures alone go: the planes about to be uploaded are held by their read,
+                // and let go of they could be given back to their file before they were copied.
+                ReleaseBeforeImageTextures();
             }
 
             _before = null;
@@ -273,9 +271,6 @@ namespace TianWen.UI.Abstractions
         private sealed class PlaneReader
         {
             private (AstroImageDocument Document, Task<PlanesPin> Read)? _current;
-
-            /// <summary>Whether a read has ended, well or not, that no frame has looked at yet.</summary>
-            public bool HasEnded => _current is { Read.IsCompleted: true };
 
             /// <summary>Whether this document's planes are here, and stay until <see cref="LetGo"/>.</summary>
             public bool Holds(AstroImageDocument document) => Of(document) is { IsCompletedSuccessfully: true };

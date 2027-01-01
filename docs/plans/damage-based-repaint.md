@@ -424,6 +424,36 @@ frame` lines in its file log over a few seconds next to the GPU engine counter f
 once a second where it shows one ("A clock tick paints the clock" above). A count above that is a cause to name, never a cost to accept:
 log which term of the host's redraw question is true, as here, and the answer is usually one flag nothing clears.
 
+### One rule for the viewer's two windows (2027-01-01)
+
+The owner read the redraw question of the workbench's host while a picture's before / after was being repaired (`before-after-slider.md`) and asked what each
+of its lines was for. Four faults were in them, in `tianwen-fits` as in `tianwen-edit`:
+
+- **A window was drawn at the display's rate for as long as a file was read.** The question asked whether a load is under way, and nothing on the window changes
+  then but the one line that says so. It asks `ViewerController.FileWantsFrame` now: a file is asked for and nobody has picked that up, or a load has ended and
+  what it read is to come on show.
+- **A wish raised while a frame was drawn went with that frame.** `ViewerState.NeedsRedraw` and `WorkbenchState.NeedsRedraw` were the last two plain booleans; they
+  are a `RedrawFlag` as the GUI's are. An original's pixels that were read back in the middle of a frame came on show with the next move of the mouse.
+- **Under a moving mouse a frame is narrowed to the readout, and what arrived in that moment was drawn inside that rectangle alone.** Nobody has described what
+  another thread has done, so its frame repaints everything (`RedrawFlag.BeginDraw` says that one asked), and so does a frame that something waited for.
+- **The second picture of a comparison waited for the next move of the mouse in the workbench.** The frame that puts the first on the card asks for no other.
+  `WorkbenchViewDriver.WantsFrame` says that the second can be asked for.
+
+And two that cost a frame now and then: a sky map that is not on screen asked for one (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which
+it has not got.
+
+**The rule is `FrameDemand`'s**, for both hosts: a host says what waits for a frame, and nothing else. A frame that something waited for, or that another thread asked
+for, repaints everything; one that the thread of the window asked for itself is as narrow as the input made it.
+
+**What keeps it:** `FrameDemandTests`, and the two harnesses' loop that draws only when it is asked to (`PumpWhenAskedAsync`), which the older one
+(`PumpUntilAsync`) does not show: it draws whatever the question answers, so none of the four could fail a test.
+`ViewerBeforeAfterTests.EachPictureComesOnShowWithoutAMoveOfTheMouse` also holds how many frames that takes.
+
+**Open: all three windows on the loop's schedule** (#FOLLOWUP). The GUI tells `SdlEventLoop` each of its causes, with the rectangle it changes or none, and the loop
+draws a frame narrowed only where every cause since the last one gave a rectangle (below). That is the same rule, kept by the library for every app on it. The
+viewer and the workbench still keep their own list of rectangles (`ImageRendererBase.Damage.cs`, `TryTakeFrameDamage`, and the lines in both `Program.cs` that
+hand it to the renderer), which goes once both state their causes as the GUI does.
+
 **The caret is the loop's** (#2723, SharpAstro/.github#13). Since #2723 `SdlEventLoop` owns the caret: `tianwen-gui` hands it the window's
 settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
 (`CaretRestsAfter`), and then owes no frame. The host's own blink (a per-tab `CaretPhase`, a phase compared in the redraw check, a timed

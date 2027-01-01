@@ -196,7 +196,7 @@ public class ViewerControllerTests
         state.NeedsTextureUpdate.ShouldBeFalse("so it has nothing to upload");
         state.SourceGeneration.ShouldBe(generation);
         announced.ShouldBe(["a.fits"]);
-        controller.IsLoadPending.ShouldBeTrue("another frame is wanted");
+        controller.FileWantsFrame.ShouldBeTrue("another frame is wanted");
 
         controller.ReleaseCompletedTasks();
         controller.HandleFileRequest(ct);
@@ -206,6 +206,7 @@ public class ViewerControllerTests
         state.NeedsTextureUpdate.ShouldBeTrue();
         announced.ShouldBe(["a.fits", "b.fits"]);
         controller.IsLoadPending.ShouldBeFalse();
+        controller.FileWantsFrame.ShouldBeFalse();
     }
 
     /// <summary>A program that ends before the next frame shows nothing more, and waits for the load.</summary>
