@@ -358,6 +358,32 @@ public sealed class ViewerDustTests : IDisposable
         (string, string) Labels() => e2e.Viewer.Split.HalfLabels(DisplayControls.FromState(e2e.State));
     }
 
+    /// <summary>A raw frame has no lanes on either half whatever the dial says, so neither label names them; a stacked picture shown again has them named.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task OverARawFrameNoLabelNamesTheLanes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var stacked = Write(e2e.Folder);
+        await OpenAsync(e2e, stacked, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        await DarkenAsync(e2e, 1f, ct);
+        Labels().ShouldBe(("Pinned", "Live: +Dust lanes 100%"), "premise");
+
+        var mono = DustInARenderTests.Linear(1);
+        await OpenAsync(e2e, Write(e2e.Folder, new Image([mono.GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f, mono.ImageMeta with { SensorType = SensorType.RGGB }), "raw.fits"), ct);
+        e2e.Settle();
+        e2e.Viewer.Split.IsOn.ShouldBeTrue("premise");
+        Labels().ShouldBe(("Pinned", "Live (same)"));
+
+        await OpenAsync(e2e, stacked, ct);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned", "Live: +Dust lanes 100%"));
+
+        (string, string) Labels() => e2e.Viewer.Split.HalfLabels(DisplayControls.FromState(e2e.State));
+    }
+
     // What the pinned half is drawn with (SplitCompareController.ComparisonRendition).
     private static StretchUniforms Pinned(ViewerE2E e2e) => e2e.Viewer.Split.Pinned.ShouldNotBeNull().Stretch;
 
@@ -397,17 +423,18 @@ public sealed class ViewerDustTests : IDisposable
     [InlineData("one colour", null)]
     [InlineData("raw frame", "needs a stacked picture, not a single raw frame")]
     [InlineData("one channel of three", "needs all channels on show")]
+    [InlineData("one colour under a red view", null)]
     public async Task WhereItCanDoNothingTheDialSaysWhy(string kind, string? reason)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        var picture = DustInARenderTests.Linear(kind is "one colour" or "raw frame" ? 1 : 3);
+        var picture = DustInARenderTests.Linear(kind is "one colour" or "raw frame" or "one colour under a red view" ? 1 : 3);
         if (kind is "raw frame")
         {
             picture = new Image([picture.GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f, picture.ImageMeta with { SensorType = SensorType.RGGB });
         }
         var document = await OpenAsync(e2e, Write(e2e.Folder, picture), ct);
-        if (kind is "one channel of three")
+        if (kind is "one channel of three" or "one colour under a red view")
         {
             (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Red, true);
         }

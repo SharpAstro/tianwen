@@ -183,7 +183,7 @@ namespace TianWen.UI.Abstractions
                 applyColorCalibration: exportState.ColorCalibrationEnabled);
             viewer.CurvesMidpoint = stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground);
             // Kept apart from what the document found last: the window may be changing its stretch meanwhile.
-            viewer.Dust = await document.FindDustAsync(DisplayRendition.FromState(stretch, exportState).Stretch, starless: split is not null, cancellationToken).ConfigureAwait(false);
+            viewer.Dust = await document.FindDustAsync(DisplayRendition.FromState(stretch, exportState, image.ChannelCount).Stretch, starless: split is not null, cancellationToken).ConfigureAwait(false);
 
             viewer.Render(document, exportState);
 

@@ -897,7 +897,7 @@ public sealed class ViewerController(
         AstroImageDocument saveDoc, ViewerState state, StretchMode shownMode, bool starSplitShown)
         => new(RenditionMetadata.Software,
             Path.GetFileName(saveDoc.FilePath) is { Length: > 0 } source ? source : null,
-            RenditionMetadata.Json(state, shownMode, saveDoc.IsEnhanceResult, starSplitShown, rawFrame: !saveDoc.CanDarkenDust));
+            RenditionMetadata.Json(state, shownMode, saveDoc.IsEnhanceResult, starSplitShown, rawFrame: !saveDoc.CanDarkenDust, channelCount: saveDoc.UnstretchedImage.ChannelCount));
 
     /// <summary>The rendition <paramref name="saveDoc"/> is drawn with under <paramref name="state"/>, through the one producer
     /// of its uniforms (<c>ComputeStretchUniforms</c>), so the save and the name it suggests agree on the stretch shown.</summary>
@@ -906,7 +906,7 @@ public sealed class ViewerController(
             state.StretchMode, state.StretchParameters,
             bgNeutralizationStrength: state.BackgroundNeutralizationStrength,
             manualWhiteBalance: state.ManualWhiteBalance,
-            applyColorCalibration: state.ColorCalibrationEnabled), state);
+            applyColorCalibration: state.ColorCalibrationEnabled), state, saveDoc.UnstretchedImage.ChannelCount);
 
     /// <summary>The star split composed into the picture: the split composes only in the composite view, as on screen; a
     /// single channel shows the recombined frame.</summary>
@@ -920,7 +920,7 @@ public sealed class ViewerController(
     internal static string SuggestedDisplayedFileName(AstroImageDocument saveDoc, ViewerState state, string stem)
         => stem + RenditionFileName.Suffix(state, DisplayedRendition(saveDoc, state).Stretch.ShownMode,
             enhanced: saveDoc.IsEnhanceResult, starSplitShown: ShownStarSplit(saveDoc, state) is not null,
-            rawFrame: !saveDoc.CanDarkenDust);
+            rawFrame: !saveDoc.CanDarkenDust, channelCount: saveDoc.UnstretchedImage.ChannelCount);
 
     /// <summary>
     /// <paramref name="path"/> with a <c>.png</c> extension, for when the writer fell back to PNG

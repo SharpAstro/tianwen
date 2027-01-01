@@ -490,7 +490,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
         //
         // The rendition's stretch fields are written and never read: mode 2 returns before any of the
         // image path runs. Passing the live one anyway costs nothing and keeps this a plain call.
-        WriteImageUniforms(CurrentPreviewSource, state, DisplayRendition.FromState(default, state), wcs,
+        WriteImageUniforms(CurrentPreviewSource, state, DisplayRendition.FromState(default, state, CurrentPreviewSource?.ChannelCount ?? 0), wcs,
             RenditionSlot.Live, TexturesOf(before: false, state),
             uboSlotOverride: VkFitsImagePipeline.UboSlotPaneGrid,
             gridModeOverride: 2);

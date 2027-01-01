@@ -80,16 +80,7 @@ public readonly record struct DisplayControls(
         ScreenedStars.DefaultAmount,
         StarSplit.StarSaturation);
 
-    public static DisplayControls FromState(ViewerState state)
-    {
-        var controls = AsSet(state);
-        return state.ChannelView is ChannelView.Composite ? controls : controls.OfOneColour();
-    }
-
-    /// <summary>These controls as one colour of the picture by itself is drawn with them: without dust lanes, as the rendition has it. A pin taken in colour is read through this too.</summary>
-    public DisplayControls OfOneColour() => this with { DustAmount = 0f };
-
-    private static DisplayControls AsSet(ViewerState state) => new DisplayControls(
+    public static DisplayControls FromState(ViewerState state) => new DisplayControls(
         state.StretchMode,
         state.StretchParameters,
         state.CurvesBoost,
@@ -111,6 +102,9 @@ public readonly record struct DisplayControls(
         state.StarMethod,
         state.StarAmount,
         state.StarSaturation);
+
+    /// <summary>These controls over a picture that is drawn without dust lanes, a raw frame, a video or one colour by itself: naming none.</summary>
+    public DisplayControls WithoutDust() => this with { DustAmount = 0f };
 
     /// <summary>One user-facing control, in the order a label names them.</summary>
     private enum Slot

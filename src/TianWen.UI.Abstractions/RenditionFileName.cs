@@ -30,7 +30,8 @@ public static class RenditionFileName
     /// <param name="starSplitShown">Whether a star split is composed into the picture: the document holds one and the
     /// composite view is on show.</param>
     /// <param name="rawFrame">Whether the document is a raw mosaic, in which no dust lanes are drawn whatever the dial says (<see cref="AstroImageDocument.CanDarkenDust"/>).</param>
-    public static string Suffix(ViewerState state, StretchMode shownMode, bool enhanced, bool starSplitShown, bool rawFrame = false)
+    /// <param name="channelCount">The picture's channels: one colour of more than one by itself is drawn without dust lanes.</param>
+    public static string Suffix(ViewerState state, StretchMode shownMode, bool enhanced, bool starSplitShown, bool rawFrame = false, int channelCount = 3)
     {
         var sb = new StringBuilder();
         if (enhanced)
@@ -131,7 +132,7 @@ public static class RenditionFileName
         {
             Add(sb, "sat", state.FinishSaturation);
         }
-        if (!rawFrame && state.ChannelView is ChannelView.Composite && !Same(state.DustAmount, 0))
+        if (!rawFrame && !state.ChannelView.ShowsOneColourOf(channelCount) && !Same(state.DustAmount, 0))
         {
             Add(sb, "dust", state.DustAmount);
         }

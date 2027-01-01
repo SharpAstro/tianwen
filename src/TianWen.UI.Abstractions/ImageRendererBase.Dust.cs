@@ -46,12 +46,12 @@ namespace TianWen.UI.Abstractions
                 InvalidateCachedImageLayer();
             }
 
-            KeepDustMaps(_dustOnShow, !Split.IsOn ? null : _preparedBefore is { } compared ? compared.Dust : Split.ComparisonRendition(DisplayRendition.FromState(_preparedStretch, state)).Stretch.Dust);
+            KeepDustMaps(_dustOnShow, !Split.IsOn ? null : _preparedBefore is { } compared ? compared.Dust : Split.ComparisonRendition(DisplayRendition.FromState(_preparedStretch, state, _source?.ChannelCount ?? 0)).Stretch.Dust);
             LookForDust(lacking, state);
 
             StretchUniforms WithDust(AstroImageDocument picture, in StretchUniforms stretch, bool starless)
             {
-                var drawn = DisplayRendition.FromState(stretch, state).Stretch;
+                var drawn = DisplayRendition.FromState(stretch, state, picture.UnstretchedImage.ChannelCount).Stretch;
                 if (!(drawn.DustAmount > 0f))
                 {
                     return stretch;
@@ -68,14 +68,15 @@ namespace TianWen.UI.Abstractions
             // The pin holds the stretch the half is drawn with, never the map it was taken with: that is of the picture that was on show then, if it had been found at all.
             void PreparePinned()
             {
-                Split.OneColourOnShow = state.ChannelView is not ChannelView.Composite;
+                var oneColour = shown is not null && state.ChannelView.ShowsOneColourOf(shown.UnstretchedImage.ChannelCount);
+                Split.NoDustOnShow = shown is not { CanDarkenDust: true } || oneColour;
                 if (!Split.IsOn || Split.Mode is not SplitCompare.PinnedSettings || Split.Pinned is not { } pinned)
                 {
                     _pinnedDust = null;
                     return;
                 }
 
-                if (!(pinned.Stretch.DustAmount > 0f) || shown is not { CanDarkenDust: true } || state.ChannelView is not ChannelView.Composite)
+                if (!(pinned.Stretch.DustAmount > 0f) || shown is null || Split.NoDustOnShow)
                 {
                     _pinnedDust = null;
                     Split.HoldPinnedDust(null);

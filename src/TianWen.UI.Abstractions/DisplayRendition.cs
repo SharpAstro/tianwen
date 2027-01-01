@@ -78,14 +78,14 @@ namespace TianWen.UI.Abstractions
         /// saturation, dust lanes) and the Background popover's reduce travel INSIDE the stretch, as the headless render carries it, so every path that renders a
         /// rendition, the GPU, the CPU save and the split's pinned half, applies the same finish.
         /// </summary>
-        public static DisplayRendition FromState(StretchUniforms stretch, ViewerState state)
+        public static DisplayRendition FromState(StretchUniforms stretch, ViewerState state, int channelCount)
             => new DisplayRendition(stretch with
                 {
                     FinishContrast = state.FinishContrast,
                     FinishSaturation = state.FinishSaturation,
                     BackgroundSky = state.BackgroundSky,
                     // Dark structures are found in all colours together, so one channel by itself is shown without.
-                    DustAmount = state.ChannelView is ChannelView.Composite ? state.DustAmount : 0f,
+                    DustAmount = state.ChannelView.ShowsOneColourOf(channelCount) ? 0f : state.DustAmount,
                 },
                 state.CurvesBoost, state.HdrAmount, state.HdrKnee, state.CurvesMode, state.CurveData)
             {
