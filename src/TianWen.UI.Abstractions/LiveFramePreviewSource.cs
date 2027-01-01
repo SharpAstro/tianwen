@@ -122,7 +122,7 @@ namespace TianWen.UI.Abstractions
             // A view over the planes, which it neither copies nor owns: [0, 1] Float32, so the histogram
             // bins it at the unit scale.
             var view = new Image(_planes, BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: _meta);
-            return StretchSolver.CollectChannelHistograms(view, _statsStride);
+            return StretchSolver.CollectFrameHistograms(view, _statsStride);
         }
 
         /// <inheritdoc/>
@@ -341,7 +341,9 @@ namespace TianWen.UI.Abstractions
                 // raw frame they were peak-relative whatever the planes were divided by.
                 var normalised = new Image(_planes, BitDepth.Float32, maxValue: image.MaxValue * inv,
                     minValue: image.MinValue * inv, pedestal: image.Pedestal * inv, imageMeta: meta);
-                _stats = StretchSolver.CollectPerChannelStats(normalised, channelCount, stride);
+                //
+                // But a document's empty border is no sky, and a frame off a camera has none: what its sensor read as zero counts.
+                _stats = StretchSolver.CollectFrameStats(normalised, channelCount, stride);
 
                 // The histograms the overlay draws (H) are NOT taken here: they are taken over the planes
                 // on first read (ChannelStatistics), at this same stride, and dropping them is what makes

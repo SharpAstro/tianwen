@@ -71,7 +71,7 @@ namespace TianWen.Hosting.Api
         {
             var (channelCount, width, height) = image.Shape;
 
-            var stats = StretchSolver.CollectPerChannelStats(image, channelCount);
+            var stats = StretchSolver.CollectFrameStats(image, channelCount);
 
             // Resolved exactly as the live pane resolves a live frame (LiveFramePreviewSource), so a remote
             // preview is the picture the operator sees locally: a live frame carries no calibration, so colour

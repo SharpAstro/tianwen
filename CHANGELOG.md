@@ -213,6 +213,11 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**The empty border of a picture is no longer taken for sky.** The panels of a mosaic do not fill the rectangle they are joined in, and a stack of moved photos has an
+empty border. The automatic stretch counted those pixels as the darkest sky there is: with a quarter of a mosaic empty its sky was drawn with two thirds of its contrast, and
+with more than half empty everything came out white. Now the viewer, `image render` and the small pictures measure the picture alone, and so does the noise estimate that
+NoiseXTerminator's strength goes by. An ordinary stack looks as it did.
+
 **No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
 from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
 lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
