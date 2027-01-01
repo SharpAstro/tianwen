@@ -280,6 +280,10 @@ both halves, the statistics and `On`: `AstroImageDocument`, `MasterPreviewRender
 (`ReadForaxxLooks`), and every writer of a file awaits it first. Guards: `ForaxxLookTests` (against the four steps, pixel by pixel),
 `ViewerForaxxTests` (when it is read), `GpuStretchPipelineTests.GpuMatchesCpuForTheWholeForaxxLook`.
 
+The lines apart have a darkest value of their own, which the stretch takes off, while the sky that Boost turns about was measured above the drawn
+picture's. The look carries the difference (`StretchUniforms.SkyShift`), which `ComputePostStretchBackground` adds, so no caller does. A raw Bayer sub
+is one plane in the viewer: `ReadForaxxLookAsync` demosaics it for the read alone.
+
 **"Normalize" goes by the picture's own units** (`Image.PredictPostStretchMaxScale`). It read a histogram's top bin as a part of 65535 and
 divided by the picture's peak once more, so for a picture in a camera's units it found nothing to bring up and did nothing.
 

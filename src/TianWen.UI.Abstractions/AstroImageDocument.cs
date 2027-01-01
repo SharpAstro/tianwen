@@ -586,7 +586,10 @@ public sealed class AstroImageDocument : IPreviewSource
     internal bool LacksForaxxLook(StretchMode mode, bool applyColorCalibration = true)
         => Resolved(mode, applyColorCalibration) is StretchMode.Foraxx && Basis.LacksForaxxLook();
 
-    private bool LacksForaxxLook() => UnstretchedImage.ChannelCount >= 3 && (_foraxx is not { } read || read.Balance != BalanceOfItsStars);
+    private bool LacksForaxxLook() => (UnstretchedImage.ChannelCount >= 3 || IsRawMosaic) && (_foraxx is not { } read || read.Balance != BalanceOfItsStars);
+
+    // A raw Bayer frame, one plane here: its colours are made where it is drawn.
+    private bool IsRawMosaic => UnstretchedImage is { ChannelCount: 1, ImageMeta.SensorType: SensorType.RGGB };
 
     /// <summary>
     /// Reads what the Foraxx palette has to know of this picture (<see cref="ForaxxLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
@@ -605,7 +608,11 @@ public sealed class AstroImageDocument : IPreviewSource
         try
         {
             await of.ReadPixelsAsync(async picture =>
-                of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance), cancellationToken).ConfigureAwait(false);
+            {
+                // The lines are told apart in colours, which a raw mosaic has once it is demosaiced: for this read alone, as the white balance's is.
+                var colours = of.IsRawMosaic ? await picture.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken).ConfigureAwait(false) : picture;
+                of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken, picture.MinValue).ConfigureAwait(false), balance);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

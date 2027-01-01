@@ -100,6 +100,66 @@ public class ForaxxLookTests(ITestOutputHelper output)
         largest.ShouldBeLessThan(0.5, "of a level");
     }
 
+    /// <summary>
+    /// Boost turns about the sky that is drawn and darkens it. The lines apart have a darkest value of their own, which the stretch takes off, and the sky it turns
+    /// about was measured above the mixed picture's: the level lay below the drawn sky, and Boost lifted the sky.
+    /// </summary>
+    [Fact]
+    public async Task BoostDoesNotLiftTheSky()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var document = await AstroImageDocument.AdoptImageAsync(await LinearAsync(Osc(isBalanced: true)), cancellationToken: ct);
+        await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        var stretch = document.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
+
+        var pivot = stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground);
+        var drawn = Drawn(document.UnstretchedImage, stretch);
+
+        // The corner away from both nebulae.
+        var sky = new float[80 * 80];
+        for (var y = 0; y < 80; y++)
+        {
+            for (var x = 0; x < 80; x++)
+            {
+                var at = ((y * Size) + Size - 80 + x) * 4;
+                sky[(y * 80) + x] = ((0.2126f * drawn[at]) + (0.7152f * drawn[at + 1]) + (0.0722f * drawn[at + 2])) / 65535f;
+            }
+        }
+        Array.Sort(sky);
+        var median = sky[sky.Length / 2];
+        output.WriteLine($"the sky is drawn at {median:F4}, Boost turns about {pivot:F4}");
+
+        stretch.Lines.IsNone.ShouldBeFalse("premise: the lines are apart");
+        pivot.ShouldBe(median, 0.005f);
+        Image.ApplyBoost(median, 0.5f, pivot).ShouldBeLessThanOrEqualTo(median);
+    }
+
+    /// <summary>A raw sub is one plane in the viewer, whose colours are made where it is drawn: it gets the whole look too.</summary>
+    [Fact]
+    public async Task ARawBayerSubGetsTheWholeLook()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var colour = await LinearAsync(Osc(isBalanced: true));
+        var mosaic = new float[Size, Size];
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                mosaic[y, x] = colour[(y & 1) + (x & 1), y, x];
+            }
+        }
+        var document = await AstroImageDocument.AdoptImageAsync(
+            new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, colour.ImageMeta with { SensorType = SensorType.RGGB }).WithObservedRange(), cancellationToken: ct);
+        document.UnstretchedImage.ChannelCount.ShouldBe(1, "premise: a mosaic");
+        document.LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue();
+
+        await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        var stretch = document.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
+
+        document.LacksForaxxLook(StretchMode.Foraxx).ShouldBeFalse();
+        (stretch.IsForaxx, stretch.Lines.IsNone, stretch.Oxygen.IsNone).ShouldBe((true, false, false));
+    }
+
     private static double Glow(int x, int y, double atX, double atY, double wide) => Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2 * wide * wide));
 
     private static StretchUniforms Stretch(Image of, ChannelStretchStats[] stats, StretchMode mode, (float R, float G, float B)? balance, double background = 0.15)
