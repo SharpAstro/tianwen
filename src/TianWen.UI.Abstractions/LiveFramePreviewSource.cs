@@ -17,7 +17,7 @@ namespace TianWen.UI.Abstractions
     ///   region and star passes are skipped entirely. A full 61 MP scan per frame on the render thread is
     ///   what previously dragged the live session to ~1 fps. The per-channel medians, MADs and histograms
     ///   themselves come from the SAME collectors a document uses
-    ///   (<see cref="StretchSolver.CollectPerChannelStats"/> / <see cref="StretchSolver.CollectChannelHistograms"/>),
+    ///   (<see cref="StretchSolver.CollectFrameStats"/> / <see cref="StretchSolver.CollectFrameHistograms"/>),
     ///   so what a channel IS -- three colours for a Bayer mosaic, one per plane otherwise -- is decided
     ///   in one place for both.</item>
     ///   <item><b>Freeze.</b> <see cref="AcceptFrame"/> takes a <c>freezeStats</c> flag; while set, the cached
@@ -97,7 +97,7 @@ namespace TianWen.UI.Abstractions
         /// <inheritdoc/>
         /// <remarks>
         /// <para>Three for a Bayer mosaic, one per plane otherwise -- the channel rule lives in
-        /// <see cref="StretchSolver.CollectChannelHistograms"/> and nowhere else. These used to be empty,
+        /// <see cref="StretchSolver.CollectFrameHistograms"/> and nowhere else. These used to be empty,
         /// which made <c>UploadHistogramData</c> a no-op and left the histogram key (<c>H</c>) dead in the GUI's live session
         /// and guider previews: a chromeless host draws no toolbar, but the histogram overlay is gated on
         /// <see cref="ViewerState.ShowHistogram"/> alone, so there was nothing to draw rather than

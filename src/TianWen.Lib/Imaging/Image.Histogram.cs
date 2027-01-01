@@ -103,8 +103,7 @@ public partial class Image
             histogram, pedestralAdjustValue, sumFirst: true, secondHistogram: default, secondPedestal: 0f);
         if (canvas is { } empty)
         {
-            var zeros = ZerosOf(empty, channel);
-            LeaveOut(zeros, histogram, pedestralAdjustValue, threshold);
+            var zeros = LeaveOut(ZerosOf(empty, channel), histogram, pedestralAdjustValue, threshold);
             hist_total -= zeros;
             // Each was counted as a nought less the pedestal.
             total_value += zeros * (double)pedestralAdjustValue;
@@ -738,13 +737,15 @@ public partial class Image
         return zeros;
     }
 
-    // Takes the zeros of the canvas out of the one bin that a zero falls in.
-    private static void LeaveOut(long zeros, Span<uint> histogram, float pedestal, uint threshold)
+    // Takes the zeros of the canvas out of the one bin that a zero falls in, and says how many it took: none where a zero lies beyond the bins, for there the walk counted none.
+    private static long LeaveOut(long zeros, Span<uint> histogram, float pedestal, uint threshold)
     {
-        if (zeros > 0 && -pedestal < threshold)
+        if (zeros == 0 || -pedestal >= threshold)
         {
-            histogram[Bin(-pedestal, (int)threshold - 1, (int)threshold - 1)] -= (uint)zeros;
+            return 0;
         }
+        histogram[Bin(-pedestal, (int)threshold - 1, (int)threshold - 1)] -= (uint)zeros;
+        return zeros;
     }
 
     // The median and the MAD of a filled histogram, in bin units.
@@ -889,8 +890,7 @@ public partial class Image
                 : Traverse(channel, ignoreBlack: false, pixelStride, cfa, scaleFactor, threshold,
                     bins, MinValue * scaleFactor, sumFirst: false, secondHistogram: default, secondPedestal: 0f).Total;
             var zeros = canvas is { } empty ? ZerosOf(empty, channel) : 0L;
-            LeaveOut(zeros, bins, MinValue * scaleFactor, threshold);
-            total -= zeros;
+            total -= LeaveOut(zeros, bins, MinValue * scaleFactor, threshold);
             var (median, mad) = MedianAndMad(bins, total, threshold);
             var refined = RefineStretchStats(channel, pixelStride, cfa, inBands, scaleFactor, median, mad, total, zeros);
             return StretchStatsScaledToUnit(refined.Median, refined.Mad, rescaledMaxValue, refined.BinWidth);
@@ -956,6 +956,7 @@ public partial class Image
                 Traverse(channel, ignoreBlack: false, pixelStride, cfa, fineScale, fineThreshold,
                     bins, finePedestal, sumFirst: false, secondHistogram: default, secondPedestal: 0f);
             }
+            // The count stays the coarse one: it has those zeros out already, and what lies above this window in.
             LeaveOut(zerosOfTheCanvas, bins, finePedestal, fineThreshold);
             var (fineMedian, fineMad) = MedianAndMad(bins, total, fineThreshold);
             var refinedMedian = lo + (fineMedian / RefineZoom);
@@ -1006,9 +1007,8 @@ public partial class Image
             var (total_value, hist_total, stretchTotal, _) = TraverseInBands(channel, ignoreBlack: false, pixelStride, cfa, scaleFactor, threshold,
                 histogram, pedestal: 0f, sumFirst: true, stretchBins, secondPedestal: MinValue * scaleFactor);
             var zeros = canvas is { } empty ? ZerosOf(empty, channel) : 0L;
-            LeaveOut(zeros, histogram, pedestal: 0f, threshold);
-            LeaveOut(zeros, stretchBins, MinValue * scaleFactor, threshold);
-            (hist_total, stretchTotal) = (hist_total - zeros, stretchTotal - zeros);
+            hist_total -= LeaveOut(zeros, histogram, pedestal: 0f, threshold);
+            stretchTotal -= LeaveOut(zeros, stretchBins, MinValue * scaleFactor, threshold);
 
             // Statistics(channel), field for field: the count behind the mean started at 1.
             var (median, mad) = MedianAndMad(histogram, hist_total, threshold);

@@ -39,6 +39,7 @@ public class EmptyCanvasStatsTests
         // What an opened document takes, and the histogram that a display draws.
         var (stretch, histograms) = StretchSolver.CollectStats(onCanvas);
         ShouldBeTheSame(stretch, expected);
+        StretchSolver.CollectChannelHistograms(onCanvas).Select(static colour => (int)colour.Total).ShouldBe([Side * Side, Side * Side, Side * Side]);
         for (var c = 0; c < 3; c++)
         {
             var (shown, alone) = (histograms[c], bare.Statistics(c));
@@ -58,12 +59,14 @@ public class EmptyCanvasStatsTests
     }
 
     [Theory]
-    [InlineData(4e-4f)]
-    [InlineData(4e-5f)]
-    public void AndWhereTheSkyLiesAboutNought(float grain)
+    [InlineData(4e-4f, -0.010f)]
+    [InlineData(4e-5f, -0.010f)]
+    [InlineData(4e-4f, -1.5f)]      // so far below nought that the canvas lies beyond the last bin over the pedestal, where nothing is counted and so nothing may be taken out
+    [InlineData(4e-5f, -1.5f)]
+    public void AndWhereTheSkyLiesAboutNoughtOrBelow(float grain, float lift)
     {
-        // A levelled picture has pixels below nought. The canvas then lies in the midst of them and not under them all, and the pedestal is the picture's own, so the numbers are the same to the last bit.
-        var (bare, onCanvas) = (Picture(grain, margin: 0, lift: -0.010f), Picture(grain, margin: 31, lift: -0.010f));
+        // A levelled picture has pixels below nought. The canvas then lies in the midst of them, or over them, and not under them all, and the pedestal is the picture's own, so the numbers are the same to the last bit.
+        var (bare, onCanvas) = (Picture(grain, margin: 0, lift: lift), Picture(grain, margin: 31, lift: lift));
         bare.MinValue.ShouldBeLessThan(0f);
         onCanvas.EstimateNoiseProfile().ToArray().ShouldBe(bare.EstimateNoiseProfile().ToArray());
 
