@@ -286,6 +286,10 @@ solves the stretch of a palette owes both halves, the statistics and `On`: `Astr
 with the load, or beside its frames (`ReadPaletteLooks`), and every writer of a file awaits it first. Guards: `PaletteLookTests` (against the
 four steps, pixel by pixel), `ViewerPaletteTests` (when it is read), `GpuStretchPipelineTests.GpuMatchesCpuForAPalettesWholeLook`.
 
+The lines apart have a darkest value of their own, which the stretch takes off, while the sky that Boost turns about was measured above the drawn
+picture's. The look carries the difference (`StretchUniforms.SkyShift`), which `ComputePostStretchBackground` adds, so no caller does. A raw Bayer sub
+is one plane in the viewer: `ReadPaletteLookAsync` demosaics it for the read alone.
+
 **A palette is chosen from small pictures of the one on show** (ADR-19 there; `PalettePreviews`, drawn beside the frames, and `PaletteTiles`, the
 tiles that the viewer's popover and the workbench's palette step share). The small ones are drawn by the same pixel kernel with the same
 numbers as the picture, so each is what the picture will be, but for the dust lanes, which have to be looked for under each stretch. The popover

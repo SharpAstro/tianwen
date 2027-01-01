@@ -21,8 +21,10 @@ internal sealed class PaletteLook
     private readonly PictureBlocks _blocks;
     private Drawn? _last;
 
-    private PaletteLook(LinesTakenApart lines, ChannelStretchStats[] stats, PictureBlocks blocks, string words, string? leftMixed = null)
-        => (Lines, Stats, _blocks, Words, LeftMixed) = (lines, stats, blocks, words, leftMixed);
+    private readonly (float R, float G, float B) _skyShift;
+
+    private PaletteLook(LinesTakenApart lines, ChannelStretchStats[] stats, PictureBlocks blocks, string words, float zero, string? leftMixed = null)
+        => (Lines, Stats, _blocks, Words, LeftMixed, _skyShift) = (lines, stats, blocks, words, leftMixed, (zero - stats[0].Pedestal, zero - stats[1].Pedestal, zero - stats[2].Pedestal));
 
     /// <summary>What takes the lines apart; none where that is not known.</summary>
     public LinesTakenApart Lines { get; }
@@ -42,12 +44,15 @@ internal sealed class PaletteLook
     /// <param name="picture">A linear picture of three colours, in the units and with the pedestal the stretch will find it in.</param>
     /// <param name="meta">What is known of it: its camera, its filter and the balance measured on its stars, which says how strongly its colours stand beside each other.</param>
     /// <param name="cancellationToken">Cancels the wait for the curves of cameras and filters.</param>
-    public static async ValueTask<PaletteLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default)
+    /// <param name="darkest">The value that whoever draws the picture measures its sky above: the picture's own darkest, unless <paramref name="picture"/> was
+    /// made from the one that is drawn, as a raw mosaic's colours are.</param>
+    public static async ValueTask<PaletteLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default, float? darkest = null)
     {
+        var zero = picture.AsPedestal(darkest ?? picture.MinValue);
         var (leak, why) = await LineLeak.OfAsync(meta, picture.ChannelCount, cancellationToken);
         if (leak is not { } curves)
         {
-            return new PaletteLook(default, StretchSolver.CollectPerChannelStats(picture, PictureBlocks.Colours), new PictureBlocks(picture), $"lines left as they are: {why}", why);
+            return new PaletteLook(default, StretchSolver.CollectPerChannelStats(picture, PictureBlocks.Colours), new PictureBlocks(picture), $"lines left as they are: {why}", zero, why);
         }
 
         var taken = curves.NoMoreThanIn(picture);
@@ -71,7 +76,7 @@ internal sealed class PaletteLook
             Array2DPool<float>.Return(plane);
         }
 
-        return new PaletteLook(lines, stats, blocks, taken.Words);
+        return new PaletteLook(lines, stats, blocks, taken.Words, zero);
     }
 
     /// <summary>
@@ -97,7 +102,7 @@ internal sealed class PaletteLook
         var curve = Image.MidtonesToMatch(drawn, Image.Hydrogen, Image.OneOxygen, strength: 1) is { } lift
             ? new OxygenCurve(((float)drawn.Sky(1), (float)drawn.Sky(2)), ((float)(Image.GentleStart * drawn.Noise(1)), (float)(Image.GentleStart * drawn.Noise(2))), (float)lift.Midtones)
             : default;
-        return stretch with { Lines = Lines, Oxygen = curve };
+        return stretch with { Lines = Lines, Oxygen = curve, SkyShift = _skyShift };
     }
 
     private sealed record Drawn(StretchUniforms Stretch, StretchUniforms Look);

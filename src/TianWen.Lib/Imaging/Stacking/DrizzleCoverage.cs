@@ -104,38 +104,80 @@ internal static class DrizzleCoverage
         return new DrizzleFeed((float)thin / judged, (float)Math.Sqrt(squares / judged));
     }
 
+    /// <summary>
+    /// Whether <paramref name="frames"/> give every cell about <paramref name="place"/> some light of each colour. How little does not matter, for the cell then shows what its nearest photosite saw. One frame does it, but where its
+    /// photosites land on the very middle of cells, as the reference's own do: then red and blue reach one cell in four.
+    /// </summary>
+    /// <param name="place">A place on the drizzle's canvas.</param>
+    /// <param name="frames">Where the photosites of each frame that shows something there land.</param>
+    /// <param name="pixfrac">A drop's side, in photosites.</param>
+    public static bool ReachesEveryCell(Vector2 place, IReadOnlyList<Matrix3x2> frames, float pixfrac)
+    {
+        var (cell, reached) = (new Vector2(MathF.Round(place.X), MathF.Round(place.Y)), 0);
+        Span<Drop> drops = stackalloc Drop[4];
+        for (var k = 0; k < frames.Count && reached < 0b1111; k++)
+        {
+            if (!Matrix3x2.Invert(frames[k], out var back))
+            {
+                continue;
+            }
+            for (var i = 0; i < 4; i++)
+            {
+                reached |= DropsIn(cell + new Vector2(i % 2, i / 2), frames[k], back, pixfrac * 0.5f, drops) > 0 ? 1 << i : 0;
+            }
+        }
+        return reached == 0b1111;
+    }
+
+    /// <summary>What a red photosite of a frame gives a cell.</summary>
+    /// <param name="Column">The photosite.</param>
+    /// <param name="Row">The photosite.</param>
+    /// <param name="Area">How much of its drop lies in the cell, in photosites.</param>
+    /// <param name="BesideTheMiddle">Where the drop's middle lands, from the cell's.</param>
+    private readonly record struct Drop(int Column, int Row, float Area, Vector2 BesideTheMiddle);
+
+    // The red photosites of one frame that give a cell something, four at most, wherever its sensor ends; how many they are.
+    private static int DropsIn(Vector2 cell, in Matrix3x2 onCanvas, in Matrix3x2 back, float halfDrop, Span<Drop> drops)
+    {
+        // Red stands in every second column and row, so one of the four of them about a place is the nearest.
+        var at = Vector2.Transform(cell, back);
+        var (column, row, count) = ((int)MathF.Floor(at.X * 0.5f), (int)MathF.Floor(at.Y * 0.5f), 0);
+        for (var k = 0; k < 4; k++)
+        {
+            var photosite = (Column: 2 * (column + (k % 2)), Row: 2 * (row + (k / 2)));
+            var lands = Vector2.Transform(new Vector2(photosite.Column, photosite.Row), onCanvas);
+            var (across, down) = (Covered(lands.X, cell.X), Covered(lands.Y, cell.Y));
+            if (across > 0f && down > 0f)
+            {
+                drops[count++] = new Drop(photosite.Column, photosite.Row, across * down, lands - cell);
+            }
+        }
+        return count;
+
+        float Covered(float drop, float middle) => MathF.Min(drop + halfDrop, middle + 0.5f) - MathF.Max(drop - halfDrop, middle - 0.5f);
+    }
+
     /// <summary>Whether <paramref name="cell"/> hangs on one photosite, and how far beside its middle its light comes from. <paramref name="given"/> is only memory to work in.</summary>
     private static (bool IsThin, float OffMiddle) Judge(Vector2 cell, List<(Matrix3x2 OnCanvas, Matrix3x2 Back)> frames, int width, int height, float halfDrop, Dictionary<(int, int), float> given)
     {
         given.Clear();
         var (all, mostOfOne, from) = (0f, 0f, Vector2.Zero);
+        Span<Drop> drops = stackalloc Drop[4];
         foreach (var (onCanvas, back) in frames)
         {
-            // Red stands in every second column and row, so one of the four of them about a place is the nearest.
-            var at = Vector2.Transform(cell, back);
-            var (column, row) = ((int)MathF.Floor(at.X * 0.5f), (int)MathF.Floor(at.Y * 0.5f));
-            for (var k = 0; k < 4; k++)
+            foreach (ref readonly var drop in drops[..DropsIn(cell, onCanvas, back, halfDrop, drops)])
             {
-                var photosite = (Column: 2 * (column + (k % 2)), Row: 2 * (row + (k / 2)));
-                if ((uint)photosite.Column >= (uint)width || (uint)photosite.Row >= (uint)height)
+                if ((uint)drop.Column >= (uint)width || (uint)drop.Row >= (uint)height)
                 {
                     continue;
                 }
-                var lands = Vector2.Transform(new Vector2(photosite.Column, photosite.Row), onCanvas);
-                var (across, down) = (Covered(lands.X, cell.X), Covered(lands.Y, cell.Y));
-                if (across <= 0f || down <= 0f)
-                {
-                    continue;
-                }
-                ref var its = ref CollectionsMarshal.GetValueRefOrAddDefault(given, photosite, out _);
-                its += across * down;
-                all += across * down;
-                from += across * down * (lands - cell);
+                ref var its = ref CollectionsMarshal.GetValueRefOrAddDefault(given, (drop.Column, drop.Row), out _);
+                its += drop.Area;
+                all += drop.Area;
+                from += drop.Area * drop.BesideTheMiddle;
                 mostOfOne = MathF.Max(mostOfOne, its);
             }
         }
         return (all - mostOfOne < LeastBeside, all > 0f ? (from / all).Length() : 1f);
-
-        float Covered(float drop, float middle) => MathF.Min(drop + halfDrop, middle + 0.5f) - MathF.Max(drop - halfDrop, middle - 0.5f);
     }
 }

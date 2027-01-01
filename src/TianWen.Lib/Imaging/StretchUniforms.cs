@@ -171,6 +171,12 @@ public readonly record struct StretchUniforms(
     internal DustRow DustOn(int y, ScratchMemory<float>? scratch) => scratch is not null && Dust is { } dust ? dust.Row(y, DustAmount, scratch.AsSpan()) : default;
 
     /// <summary>
+    /// What is added to a sky measured above the picture's own darkest value to measure it above <see cref="Pedestal"/>. None but where the statistics are of another
+    /// picture than the sky was measured on (<see cref="PaletteLook"/>: the lines apart have a darkest value of their own).
+    /// </summary>
+    public (float R, float G, float B) SkyShift { get; init; }
+
+    /// <summary>
     /// Computes the post-stretch background level by stretching the measured
     /// background values through <see cref="Image.StretchValue"/>; the same pipeline as the GLSL shader.
     /// </summary>
@@ -200,9 +206,9 @@ public readonly record struct StretchUniforms(
         // the render applies (neutralisation, then white balance, then the curve), via the one
         // definition of it. The measured background is already pedestal-subtracted and unit-scaled,
         // which is why this enters after the pedestal rather than at StretchChannelCpu.
-        var r = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 0), 0, this);
-        var g = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 1), 1, this);
-        var b = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 2), 2, this);
+        var r = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 0) + SkyShift.R, 0, this);
+        var g = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 1) + SkyShift.G, 1, this);
+        var b = Image.StretchNormalisedCpu(GetChannelBg(perChannelBackground, 2) + SkyShift.B, 2, this);
 
         var Y = LumaWeights.R * r + LumaWeights.G * g + LumaWeights.B * b;
         return Math.Clamp(Y, 0.01f, 0.99f);

@@ -1,7 +1,8 @@
 # Plan: detect an obstruction from the frames themselves, in stacking
 
-Status: **RESEARCHED, MEASURED ON TWO REAL OBSTRUCTIONS AND A CLOUD-OUT, NOT STARTED.** Backlog
-`#48` (issue #307).
+Status: **RESEARCHED, MEASURED ON FOUR REAL OBSTRUCTIONS AND FIVE CLOUDED NIGHTS, NOT STARTED.** Backlog
+`#48` (issues #307, #711, #2014). A test that tells the two apart on lights that the cloud judge leaves out is
+measured and not built: "One light less another", below.
 The gap and the design below are established against the code. The thresholds were deliberately
 unset, because the machine that did the research has no archive attached (`D:` lives on the
 desktop); the desktop has since measured the first of them against a session with a KNOWN
@@ -291,6 +292,39 @@ obstruction is cell-level and frame-relative (a bounded darker region, stars bar
 **A method note worth keeping: the first contact sheet showed pure noise and no stars in any frame,
 which read as evidence.** It was decimating, taking every 5th pixel, and a 2 to 3 px star falls
 between samples. Downsample a frame by block MAXIMUM when the question involves point sources.
+
+### One light less another tells a bar from a cloud (2027-01-01)
+
+What the cloud judge calls cloud is a sky more patchy than the night's clearest. A power line makes it patchy too, and so
+does a roof, so lights with either are left out as clouded (#2014). That they are left out is right, and the word is wrong.
+
+**The test.** One light less another of the same field, taken 10 to 60 minutes before or after it, as medians of 64 px
+tiles of one green phase. The scene, the flat's leftovers and the gradient cancel, which the cell map of a single frame
+could not do. A quadratic surface is fitted to what is left, and tiles more than 4 robust sigmas off it are left out of
+the fit. Two numbers come of that: the share of the picture that was left out, and how far the rest still differs, as a
+share of the light's patchiness.
+
+| Night | What it is | Lights that are called cloud | Share left out | The rest differs by |
+|---|---|---|---|---|
+| Orion, 2022-12-03 | something straight and out of focus, such as a power line, creeps in from the left edge | 14 (none marked by the owner) | 14 to 26 % | 0.02 to 0.16 |
+| Leo Triplet, 2022-03-26 | a dark bar crosses the whole frame in a quarter of an hour | 7 (all marked) | 5 to 30 % | 0.04 to 0.08 |
+| Sculptor, 2026-09-12 | cloud | 33 (30 marked) | 0 to 3 % | 0.24 to 1.14 |
+| Virgo, 2026-05-14 | cloud, 30 s lights | 65 (35 marked) | 0 to 8 % | 0.49 to 1.24 |
+| Orion, 2024-12-05 | cloud | 3 | 0 to 3 % | 0.76 to 1.01 |
+
+With lines at 5 % left out and 0.2 for the rest, 20 of the 21 covered lights read as covered, and none of the 101 clouded
+ones.
+
+- **Where it stops working.** Eagle and Omega, 2026-05-14: a roof climbs into the frame until it covers most of it. For six
+  minutes, while it hides up to a sixth of the frame, eight lights in a row read as covered. After that the fit bends round
+  the roof and leaves nothing out, so only 11 of the 94 lights that are called cloud read as covered. A run that begins as
+  covered would have to stay covered.
+- **The remedy stays a drop.** Orion's night stacked with its 14 covered lights, each place's own sky level taken off
+  (`LocalSky`, `FrameDrift`) and `SkyClip` at work, has a slanted strip along the left edge, about 400 px wide and up to
+  2.5 % darker than the sky beside it. It shows in the demosaiced stacks and in the drizzled one alike. Without the 14 lights
+  it is gone. In the bar itself about 10 % of the light is missing, and the stars show through it.
+- **A slow bar is no sign of something in the camera.** The one on Orion moves 0.2 px a second although the stars stand
+  still, because it lies nearly along their daily motion.
 
 ### Can the existing gate see any of this? Measured, by running its own arithmetic
 

@@ -32,6 +32,9 @@ public partial class Image
         return leak.From(ScanBackgroundRegion(new float[ChannelCount]).PerChannel);
     }
 
+    /// <summary><paramref name="value"/>, in this picture's units, as a stretch's statistics hold a pedestal (<see cref="ChannelStretchStats.Pedestal"/>).</summary>
+    internal float AsPedestal(float value) => IsUnitScaledFloat ? value : value / MaxValue;
+
     /// <summary>This picture with its lines taken apart by <paramref name="lines"/>.</summary>
     private Image WithLinesApart(LinesTakenApart lines)
     {

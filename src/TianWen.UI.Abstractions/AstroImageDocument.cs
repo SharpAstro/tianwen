@@ -586,7 +586,10 @@ public sealed class AstroImageDocument : IPreviewSource
     internal bool LacksPaletteLook(StretchMode mode, bool applyColorCalibration = true)
         => PaletteUnder(mode, applyColorCalibration) is not null && Basis.LacksPaletteLook();
 
-    private bool LacksPaletteLook() => UnstretchedImage.ChannelCount >= 3 && (_paletteLook is not { } read || read.Balance != BalanceOfItsStars);
+    private bool LacksPaletteLook() => (UnstretchedImage.ChannelCount >= 3 || IsRawMosaic) && (_paletteLook is not { } read || read.Balance != BalanceOfItsStars);
+
+    // A raw Bayer frame, one plane here: its colours are made where it is drawn.
+    private bool IsRawMosaic => UnstretchedImage is { ChannelCount: 1, ImageMeta.SensorType: SensorType.RGGB };
 
     /// <summary>The palette for two lines that this picture is shown in under <paramref name="mode"/>, or none. Under Auto it is the one the picture asks for itself (<see cref="ImageMeta.Colours"/>).</summary>
     internal LinePalette? PaletteUnder(StretchMode mode, bool applyColorCalibration = true) => Resolved(mode, applyColorCalibration).Palette;
@@ -620,7 +623,11 @@ public sealed class AstroImageDocument : IPreviewSource
         try
         {
             await of.ReadPixelsAsync(async picture =>
-                of._paletteLook = new LookRead(await PaletteLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance), cancellationToken).ConfigureAwait(false);
+            {
+                // The lines are told apart in colours, which a raw mosaic has once it is demosaiced: for this read alone, as the white balance's is.
+                var colours = of.IsRawMosaic ? await picture.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken).ConfigureAwait(false) : picture;
+                of._paletteLook = new LookRead(await PaletteLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken, picture.MinValue).ConfigureAwait(false), balance);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

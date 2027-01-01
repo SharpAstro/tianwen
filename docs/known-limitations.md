@@ -1268,6 +1268,9 @@ for there it has to be darker than the darker side beside it.
 The stacks that demosaic their frames then had single pixels too dark round each of those places: where only the negative lobes of the clamped kernel still found a pixel, the
 warp wrote a zero. That was so round every pixel without data, dew or not, and is fixed with it (`stacking-render-pipeline.md`, "A place without data stays one under the sharp kernel").
 
+It asked for two lights that show the sky behind a droplet, and of the seventeen lights that a stack of this night takes by itself (fourteen have a dark bar at their left edge and are left out, #2014) one
+alone looks elsewhere: thirteen of the thirty-seven stayed, as black rings. One is enough since 2027-01-01. The sky there has the grain of one light.
+
 What it does not find: something that lies on the sensor in every light while the sky hardly moves. No light says what is behind it.
 
 ### A `--manifest` stack's output manifest re-listed the whole group, not the frames it stacked (FIXED 2026-09-13)
