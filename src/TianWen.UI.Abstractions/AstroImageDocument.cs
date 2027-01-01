@@ -218,7 +218,7 @@ public sealed class AstroImageDocument : IPreviewSource
     /// <summary>
     /// Runs <paramref name="read"/> over the pixels beside the frames and leaves them as it found them: those that were read back from the file for it go there again, unless somebody else is at them by then.
     /// </summary>
-    private async Task ReadPixelsAsync(Func<Image, Task> read, CancellationToken cancellationToken)
+    internal async Task ReadPixelsAsync(Func<Image, Task> read, CancellationToken cancellationToken)
     {
         var wereAway = ResidentPlaneBytes == 0;
         using (await EnsurePlanesAsync(cancellationToken).ConfigureAwait(false))
@@ -590,24 +590,6 @@ public sealed class AstroImageDocument : IPreviewSource
 
     /// <summary>Why a palette shows this picture with its lines as the camera mixed them, in a sentence; null where they were taken apart, or nobody has looked yet.</summary>
     internal string? LinesLeftMixed => Basis._paletteLook?.Look?.LeftMixed is { } why ? $"The lines of this picture stay as the camera mixed them: {why}." : null;
-
-    /// <summary>
-    /// This picture, or <paramref name="part"/> of it, made small by the means of blocks, on its own scale, so that what stretches the one stretches the other. Off the
-    /// thread that draws: it reads every pixel once.
-    /// </summary>
-    /// <param name="longSide">What the longer side has at most, in pixels.</param>
-    internal async Task<Image> MadeSmallAsync(int longSide, PixelRect? part, CancellationToken cancellationToken)
-    {
-        Image? small = null;
-        await ReadPixelsAsync(picture =>
-        {
-            var factor = Math.Max(1, (Math.Max(part?.Width ?? picture.Width, part?.Height ?? picture.Height) + longSide - 1) / longSide);
-            var whole = picture.Downsample(factor);
-            small = part is { } on ? whole.Crop(new PixelRect(on.X / factor, on.Y / factor, Math.Max(1, on.Width / factor), Math.Max(1, on.Height / factor))) : whole;
-            return Task.CompletedTask;
-        }, cancellationToken).ConfigureAwait(false);
-        return small ?? throw new InvalidOperationException("the picture was not read");
-    }
 
     /// <summary>
     /// Reads what a palette for two lines has to know of this picture (<see cref="PaletteLook"/>), where it is shown in that under <paramref name="mode"/> and it is not

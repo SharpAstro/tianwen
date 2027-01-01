@@ -62,7 +62,7 @@ internal static class PaletteTiles
         var name = palette?.Name ?? NoPalette;
         var theme = GuiTheme.Palette;
         var look = isChosen ? GuiTheme.Chosen : new ControlLook(theme.PanelBg, GuiTheme.Hover(theme.PanelBg), theme.BodyText);
-        var slot = picture is null && palette is { } colours ? Sample(colours) : Layout.Builder.Fill(key: PictureKey(palette)).WStar().HStar();
+        var slot = picture is null ? Sample(palette?.Mix ?? default) : Layout.Builder.Fill(key: PictureKey(palette)).WStar().HStar();
         return Layout.Builder.VStack(
                 slot.WFixed(width).HFixed(height).Bg(theme.ContentBg),
                 Layout.Builder.Text(name, fontSize, look.Ink, TextAlign.Center, trim: TextTrim.End).WFixed(width))
@@ -76,16 +76,16 @@ internal static class PaletteTiles
 
     /// <summary>
     /// The colours of a palette where there is no picture to show them in: from a pixel of hydrogen alone on the left, over one of as much of both, to one of oxygen
-    /// alone.
+    /// alone. A camera sees hydrogen in red and oxygen in green and blue, so in no palette they are those of the <c>default</c> mix.
     /// </summary>
-    private static Layout.Node Sample(LinePalette palette)
+    private static Layout.Node Sample(LineMix mix)
     {
         var boxes = new Layout.Node[SampleBoxes];
         for (var i = 0; i < SampleBoxes; i++)
         {
             var oxygen = (float)i / (SampleBoxes - 1);
             var (r, g, b) = (1f - oxygen, oxygen, oxygen);
-            Image.LayPalette(ref r, ref g, ref b, palette.Mix);
+            Image.LayPalette(ref r, ref g, ref b, mix);
             boxes[i] = Layout.Builder.Spacer().Stretch().Bg(RGBAColor32.FromFloat(r, g, b, 1f));
         }
 

@@ -14,15 +14,14 @@ namespace TianWen.UI.Abstractions
         /// <summary>Reads what the palette lacks, one picture after the other: of the one on show first, then of the one it is compared with.</summary>
         private void ReadPaletteLooks(AstroImageDocument? shown, ViewerState state)
         {
-            if (_paletteRead is { IsCompleted: false })
+            // The popover of the palettes reads the same, for the picture on show (PreparePalettePreviews).
+            if (_paletteRead is { IsCompleted: false } || _palettesDrawn is { IsCompleted: false })
             {
                 return;
             }
 
             _paletteRead = null;
-            // While they are chosen from, the picture is shown in every palette, whichever is on.
-            var asked = state.PalettePopover.IsOpen ? LinePalette.Foraxx.Mode : state.StretchMode;
-            var lacking = shown?.LacksPaletteLook(asked, state.ColorCalibrationEnabled) is true ? shown
+            var lacking = shown?.LacksPaletteLook(state.StretchMode, state.ColorCalibrationEnabled) is true ? shown
                 : Compared is { } before && BeforeIsShownIn(before, shown, state) is var (mode, balanced) && before.LacksPaletteLook(mode, balanced) ? before
                 : null;
             if (lacking is null)

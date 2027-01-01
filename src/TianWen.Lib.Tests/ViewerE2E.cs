@@ -482,6 +482,20 @@ internal sealed class ViewerE2E : IAsyncDisposable
         /// <summary>What the picture was last stretched with, and what a split last stretched the one from before with.</summary>
         internal (StretchUniforms Picture, StretchUniforms Before) Stretches => (_pictureStretch, _beforeStretch);
 
+        /// <summary>The small pictures that were drawn (<see cref="DrawRaster"/>), by what each is of, and where it was drawn last.</summary>
+        internal System.Collections.Generic.Dictionary<string, RectF32> Rasters { get; } = [];
+
+        public override void DrawRaster(string key, ThumbnailRaster raster, RectF32 rect)
+        {
+            Rasters[key] = rect;
+            if (PaintsPicture)
+            {
+                var surface = Renderer.Surface;
+                CardStandIn.Show(surface, new RectInt(new PointInt(surface.Width, surface.Height), new PointInt(0, 0)), raster.Rgba, raster.Width, raster.Height,
+                    ObjectPictureCache<ObjectPicture, object>.Fit(rect, raster.Width, raster.Height));
+            }
+        }
+
         /// <summary>The graphics card: what the viewer uploaded and has not freed.</summary>
         internal CardStandIn Card { get; } = new();
 

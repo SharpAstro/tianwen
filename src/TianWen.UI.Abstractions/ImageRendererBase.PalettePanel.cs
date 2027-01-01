@@ -45,15 +45,14 @@ partial class ImageRendererBase<TSurface>
             return;
         }
 
-        // What a palette has to know of the picture comes first (ReadPaletteLooks), or they would be drawn twice.
-        if (document is null || !PalettePreviews.CanShow(document) || _palettesDrawn is { IsCompleted: false } || document.LacksPaletteLook(LinePalette.Foraxx.Mode, state.ColorCalibrationEnabled))
+        // What a palette has to know of the picture may be on its way already (ReadPaletteLooks).
+        if (document is null || !PalettePreviews.CanShow(document) || _palettesDrawn is { IsCompleted: false } || _paletteRead is { IsCompleted: false })
         {
             return;
         }
 
-        var shown = PalettePreviews.Shown.Now(document, state);
         var last = _palettePreviews;
-        if (last?.Of == shown)
+        if (last?.Of == PalettePreviews.Shown.Now(document, state))
         {
             return;
         }
@@ -62,11 +61,11 @@ partial class ImageRendererBase<TSurface>
         {
             try
             {
-                _palettePreviews = await PalettePreviews.DrawAsync(shown, last).ConfigureAwait(false);
+                _palettePreviews = await PalettePreviews.DrawAsync(document, state, last).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                _palettePreviews = PalettePreviews.None(shown);
+                _palettePreviews = PalettePreviews.None(PalettePreviews.Shown.Now(document, state));
                 state.StatusMessage = $"The small pictures of the palettes could not be drawn: {StatusText.FromException(ex)}";
             }
             state.NeedsRedraw = true;
