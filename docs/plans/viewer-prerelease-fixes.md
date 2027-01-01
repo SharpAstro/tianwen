@@ -1406,7 +1406,10 @@ bounds the RADIUS and anything deeper keeps its core as NaN, which is the honest
 (#2573) that is its first half: then the hole is gone over until each pixel is the mean of the eight round
 it, the filled ones among them (`AHoleGoesOnAsTheSkyRoundItAndNotAsItsGrain`). Left at the passes, a hole 18
 pixels wide on a drawn slope was off by up to 7 pixels' worth of the slope, and its streaks were as strong
-as the grain round it, in every colour others; now it follows the slope, with a hundredth of the grain. And
+as the grain round it, in every colour others; now it follows the slope, with a hundredth of the grain. That
+costs little where holes are small: 34 ms for a drawn frame of 3024 x 3025 x 3 with 320 holes of up to 3
+pixels and a burnt-out core of 50, where the passes alone took 28 (best of seven, win-arm64). A gap of 1,000
+by 1,000 pixels, of which the 32 nearest its rim are filled, takes 1.9 s instead of 0.7. And
 `AstroImageDocument.InteriorHolesFilled` reports the count, because the fill is the one step here that
 invents a number and a viewer that does that silently is one you cannot trust a measurement from.
 
