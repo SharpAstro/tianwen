@@ -180,7 +180,7 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
         _flows.Clear();
         PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : null);
 
-        // A move over the picture repaints the strip's numbers, and nothing at all where no picture is on show.
+        // A move over the picture repaints the strip's numbers, and the viewer's info panel's where `I` opened it; nothing at all where no picture is on show.
         _viewer.HostReadout = onPages || !ShowsPixel(actions) ? default(RectF32) : ArrangedFills.RectOf(arranged, PixelStripKey);
         if (onPages)
         {
