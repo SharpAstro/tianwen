@@ -465,7 +465,7 @@ internal static class DrizzleKernel
     /// where the frame lies turned: 64 rows of a frame 3008 px wide become 222 at 3 degrees and 2,172 at 45, and until 2026-12-30 every strip went through all of
     /// them, 3.5 and 34 times its photosites.</para>
     /// <para><b>One colour at a time</b>, for each has planes of its own: the order in which a cell gets its contributions is still the frame's. A row of a mosaic holds two colours, and a clipped
-    /// deposit reaches into nine planes for each, eighteen places in memory that move on together: more than a processor follows, and more than its own cache holds.</para>
+    /// deposit reaches into eleven planes for each, twenty-two places in memory that move on together: more than a processor follows, and more than its own cache holds.</para>
     /// <para><b>And as many photosites at once as the processor has lanes</b> where their drops lie side by side (<see cref="DepositLanes"/>), which is nearly everywhere in a frame that lies
     /// straight on the canvas, or upside down as after a meridian flip.</para>
     /// </remarks>
