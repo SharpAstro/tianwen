@@ -43,13 +43,13 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
         => Feed(moves.Chunk(2).Select(static move => Matrix3x2.CreateTranslation(move[0], move[1]))).OffMiddle.ShouldBe((float)Math.Sqrt(squares / 4), 1e-4f);
 
     /// <summary>
-    /// Not only how far a night is dithered counts, but how often: of 5 frames a third of the nights feeds the cells evenly enough to be drizzled unasked, and nearly all do of 20. Frames that lie on
+    /// Not only how far a night is dithered counts, but how often: of 5 frames three in four nights feed the cells evenly enough to be drizzled unasked, and nearly all do of 10. Frames that lie on
     /// each other but for a twentieth of a pixel give half of their cells light from both sides alike, and next to none of it.
     /// </summary>
     [Theory]
-    [InlineData(5, 3f, 20, 45)]
-    [InlineData(10, 3f, 68, 92)]
-    [InlineData(20, 3f, 94, 100)]
+    [InlineData(5, 3f, 58, 88)]
+    [InlineData(10, 3f, 92, 100)]
+    [InlineData(20, 3f, 98, 100)]
     [InlineData(20, 0.05f, 0, 0)]
     public void ANightNeedsFramesInManyPlaces(int frames, float dither, int least, int most)
     {
@@ -64,7 +64,8 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The drizzle itself: its stars are off by a seventh to a tenth of what is asked beforehand, be the night one of many places or of few, so the question is the right one. Against a drizzle of
+    /// The drizzle itself: its stars are off by a twentieth to a tenth of what is asked beforehand, be the night one of many places or of few, so the question is the right one, also since each cell's light is put
+    /// back to its middle (<see cref="DrizzlePlaces"/>), before which it was a tenth to a seventh. Against a drizzle of
     /// frames on a raster of a sixteenth of a cell, for a drop makes a star wider and that is no fault.
     /// </summary>
     [Fact]
@@ -88,7 +89,7 @@ public class DrizzleCoverageTests(ITestOutputHelper output)
 
         nights.Min(static night => night.Off).ShouldBeLessThan(0.15f);
         nights.Max(static night => night.Off).ShouldBeGreaterThan(0.35f);
-        nights.ShouldAllBe(static night => night.Error > 0.09 * night.Off && night.Error < 0.18 * night.Off);
+        nights.ShouldAllBe(static night => night.Error > 0.035 * night.Off && night.Error < 0.1 * night.Off);
 
         async Task<Image> StackAsync(IEnumerable<Vector2> moves)
         {

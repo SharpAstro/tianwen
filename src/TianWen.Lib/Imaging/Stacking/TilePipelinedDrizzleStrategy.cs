@@ -323,6 +323,10 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
             ? 1f
             : sourceMaxValue > 0f ? 1f / sourceMaxValue : 1f;
         var standardErrorPlanes = clip is null ? null : Image.CreateChannelData(3, canvasH, canvasW);
+        // Each strip is divided by its weight as it is done, and every cell's light put back to the cell's middle (DrizzlePlaces), which asks for the row beneath: a strip's last one is finished
+        // with the next strip.
+        long coveredCells = 0;
+        CellMiddles[] middles = [new(canvasW), new(canvasW), new(canvasW)];
 
         for (var stripY0 = 0; stripY0 < canvasH; stripY0 += StripHeight)
         {
@@ -358,6 +362,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
             var momentsRect = new PixelRect(0, stripY0 - haloTop, canvasW, stripH + haloTop + haloBottom);
             var stripMoments = clip is null ? null : new DrizzleMoments(3, momentsRect.Height, canvasW, rowOffset: haloTop);
             var stripScatter = clip is null ? null : new DrizzleScatter(3, stripH, canvasW);
+            var stripPlaces = new DrizzlePlaces(3, stripH, canvasW);
             // Room for what the frames but the one that is deposited gave each cell and its neighbours, for few frames.
             var stripOthers = clip is { WithNeighbours: true } ? stripMoments?.Others() : null;
             for (var pass = 0; pass < (clip is null ? 1 : 2); pass++)
@@ -400,7 +405,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, badPixelMask, hasBadPixelMask, shifts, atContrast[f]);
+                            sourceRect, badPixelMask, hasBadPixelMask, shifts, atContrast[f], stripPlaces);
                     }
                     else if (pass == 0)
                     {
@@ -423,7 +428,7 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                             stripFlux, stripWeight,
                             xStart: 0, xEnd: canvasW,
                             yStart: stripY0, yEnd: stripY0 + stripH,
-                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts, stripOthers, atContrast[f]);
+                            sourceRect, leftOut[f] ?? badPixelMask, hasBadPixelMask || leftOut[f] is not null, stripScatter, shifts, stripOthers, atContrast[f], stripPlaces);
                         rejectedDeposits += rejected;
                         totalDeposits += total;
                     }
@@ -441,8 +446,13 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                 stripMoments?.FillEmpty(stripFlux, stripWeight, blocked, stripY0);
             }
 
-            // The strip's standard error, from its kept sums before they are copied (and later divided).
+            // The strip's standard error, from its kept sums before they are divided.
             var stripStandardError = stripScatter?.StandardError(stripWeight, invMax);
+            // Same post-processing as DrizzleStrategy via the shared helpers, strip by strip: flux / weight, NaN where
+            // uncovered. invMax mirrors DrizzleStrategy: normalised samples already sit near [0, 1] (median ~=
+            // normalizationTarget), so dividing by sourceMaxValue too would double-scale; only the
+            // disabled-normalisation fallback needs it.
+            coveredCells += DrizzleKernel.FinaliseDivide(stripFlux, stripWeight, invMax, stripH, canvasW);
 
             // Copy strip-local accumulators into the canvas-sized master
             // and coverage planes. Row-wise memcpy via BlockCopy: faster
@@ -469,21 +479,28 @@ public sealed class TilePipelinedDrizzleStrategy : IIntegrationStrategy
                     }
                 }
             }
+            Parallel.For(0, 3, c =>
+            {
+                for (var dy = 0; dy < stripH; dy++)
+                {
+                    middles[c].Next(masterFlux[c], stripY0 + dy, DrizzlePlaces.Row(stripWeight[c], dy), DrizzlePlaces.Row(stripPlaces.Across[c], dy), DrizzlePlaces.Row(stripPlaces.Down[c], dy));
+                }
+            });
 
             stripIdx++;
             job.Progress?.Report(new IntegrationProgress(IntegrationPhase.Integrating, stripIdx, stripsTotal, swStrat.Elapsed));
         }
 
-        // ---------------- Finalise: flux/weight, NaN where uncovered ----------------
-        // Same post-processing as DrizzleStrategy via the shared helper.
+        // ---------------- Finalise ----------------
         // Master and coverage map carry the FITS contract DrizzleStrategy
         // established (master in [0, 1], coverage as the rejection-map
         // sidecar, uncovered cells reported as "rejections" for the
-        // existing writer gate). invMax mirrors DrizzleStrategy: normalised samples already sit
-        // near [0, 1] (median ~= normalizationTarget), so dividing by sourceMaxValue too would
-        // double-scale; only the disabled-normalisation fallback needs it.
+        // existing writer gate).
         var totalCells = (long)canvasH * canvasW * 3;
-        var coveredCells = DrizzleKernel.FinaliseDivide(masterFlux, masterWeight, invMax, canvasH, canvasW);
+        for (var c = 0; c < 3; c++)
+        {
+            middles[c].End(masterFlux[c], canvasH);
+        }
         // Every frame is this master's, so it is given back what all their skies come to.
         if (levelledBy.Length > 0)
         {

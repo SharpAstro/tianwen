@@ -26,7 +26,8 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     private const int Colours = 3;
 
     // Numbers for each cell of the canvas, as Shaders/drizzle.glsl has them: a colour's follow each other, then the next colour's, then the next cell's.
-    private const int SumsPerColour = 3, GuidePerColour = 2, KeptPerColour = 5;
+    // The places have memory of their own: together with what is kept they would be 4.8 GB in one piece for a canvas of 61 megapixels, and many cards give out no more than 4.
+    private const int SumsPerColour = 3, GuidePerColour = 2, KeptPerColour = 5, PlacesPerColour = DrizzlePlaces.PlanesPerChannel;
 
     /// <summary>How many frames may be under way: one that the card computes, one that waits for it and one that is being copied.</summary>
     private const int Turns = 3;
@@ -51,7 +52,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     private sealed class Target
     {
         public required DrizzleClip? Clip;
-        public Card.Memory Sums, Guide, Kept;
+        public Card.Memory Sums, Guide, Kept, Places;
         public DrizzleMoments? Moments;
         public long LeftOut, Judged;
     }
@@ -70,7 +71,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         ulong bytes = 2 * plane;
         foreach (var clip in clips)
         {
-            bytes += plane * Colours * (KeptPerColour + (clip is null ? 0ul : SumsPerColour + GuidePerColour));
+            bytes += plane * Colours * (KeptPerColour + PlacesPerColour + (clip is null ? 0ul : SumsPerColour + GuidePerColour));
         }
         return (bytes, plane * Colours * KeptPerColour);
     }
@@ -95,6 +96,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
             foreach (var target in _targets)
             {
                 Cleared(ref target.Kept, KeptPerColour);
+                Cleared(ref target.Places, PlacesPerColour);
                 if (target.Clip is not null)
                 {
                     Cleared(ref target.Sums, SumsPerColour);
@@ -209,7 +211,8 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
                 var words = new ShareWords
                 {
                     Raw = _frame.Address + rawFrom, Sky = _frame.Address + skyFrom, Bad = _frame.Address + badFrom + (badBytes * (ulong)i),
-                    Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Counts = _counts.Address + ((ulong)at * 2 * sizeof(uint)),
+                    Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Places = target.Places.Address,
+                    Counts = _counts.Address + ((ulong)at * 2 * sizeof(uint)),
                     LowSigma = clip.LowSigma, HighSigma = clip.HighSigma, MinOthers = clip.MinOtherWeight, SlopeScale = clip.SlopeScale,
                     HasBad = leftOut is null ? 0 : 1,
                 };
@@ -342,7 +345,9 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
             var (flux, weight) = (Planes(), Planes());
             var scatter = done.Clip is null ? null : new DrizzleScatter(Colours, _height, _width);
             Fetch(done.Kept, KeptPerColour, scatter is null ? [flux, weight, null, null, null] : [flux, weight, scatter.AreaSquares, scatter.CentredSums, scatter.CentredSquares]);
-            return new DrizzlePlanes(flux, weight, done.Moments, scatter, done.LeftOut, done.Judged);
+            var places = new DrizzlePlaces(Colours, _height, _width);
+            Fetch(done.Places, PlacesPerColour, [places.Across, places.Down]);
+            return new DrizzlePlanes(flux, weight, done.Moments, scatter, places, done.LeftOut, done.Judged);
         }
         catch (VkException ex)
         {
@@ -494,6 +499,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
             Free(ref target.Sums);
             Free(ref target.Guide);
             Free(ref target.Kept);
+            Free(ref target.Places);
         }
         var counts = _counts;
         Free(ref counts);
@@ -540,7 +546,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     [StructLayout(LayoutKind.Sequential)]
     private struct ShareWords
     {
-        public ulong Frame, Raw, Sky, Bad, Sums, Guide, Kept, Counts;
+        public ulong Frame, Raw, Sky, Bad, Sums, Guide, Kept, Places, Counts;
         public float LowSigma, HighSigma, MinOthers, SlopeScale;
         public int FirstColumn, FirstRow, HasBad;
     }

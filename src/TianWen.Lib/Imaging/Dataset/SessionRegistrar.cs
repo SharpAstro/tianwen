@@ -1256,14 +1256,15 @@ public static class SessionRegistrar
         }
 
         // Runs a drizzle plan as few fused integrations as memory allows (DrizzleStrategy.RunSubsetsAsync),
-        // each streaming only the frames its targets use. A target holds nine canvas planes of three channels, or
-        // thirteen of few frames, so a 13 MP canvas costs about 1.5 GB each or 2.1,
-        // and the nine of a flipped session fit a quarter of the 64 GB machine this bake runs on in one run;
-        // a smaller machine gets several runs instead of an out-of-memory.
+        // each streaming only the frames its targets use. A target holds eleven canvas planes of three channels, or
+        // fifteen of few frames, so a 13 MP canvas costs about 1.7 GB each or 2.3.
+        // The nine of a flipped session fit a quarter of the 64 GB machine this bake runs on in one run only
+        // where none is of few frames (about 21 GB otherwise);
+        // past that, and on a smaller machine, there are several runs instead of an out-of-memory.
         async Task<Dictionary<string, (ImmutableArray<int> Pick, IntegrationResult Result)>> FusedDrizzleAsync(
             List<(string Name, ImmutableArray<int> Pick)> plan)
         {
-            // Flux and weight, what the clip judges by and the standard error's (DrizzleStrategy.Evaluate counts the same); the target of the fewest subs takes most.
+            // Flux and weight, what the clip judges by, the standard error's and the places' (DrizzleStrategy.Evaluate counts the same); the target of the fewest subs takes most.
             var perTarget = (long)DrizzleStrategy.PlanesPerChannel(plan.Min(static target => target.Pick.Length)) * 3 * canvasW * canvasH * sizeof(float);
             var budget = Math.Max(perTarget, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 4);
             var perRun = (int)Math.Max(1, budget / perTarget);
