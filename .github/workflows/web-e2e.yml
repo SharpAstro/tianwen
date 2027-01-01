@@ -1,0 +1,61 @@
+name: Browser tests (web)
+
+# Every browser test of the web build, against the page as it is served: compiled, trimmed, with its star tiles, under
+# /tianwen/. A PR only COMPILES these tests (dotnet.yml) and the deploy runs the four that say whether the site may be
+# served (pages.yml). The rest ran on a developer's machine or not at all, which is how a test that pressed the atlas too
+# early could fail now and then for months with nobody the wiser (#3076).
+#
+# Started by hand, on any branch that has this file. It can read the code and nothing else: nothing is deployed.
+#   gh workflow run web-e2e.yml --ref <branch>
+#   gh workflow run web-e2e.yml --ref <branch> -f filter='FullyQualifiedName~Orrery'
+
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: 'Only these tests (a dotnet test --filter). Empty runs them all.'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 1
+
+jobs:
+  browser-tests:
+    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: false
+      # The set and the cache of pages.yml, whose page this builds.
+      - name: Fetch required LFS objects
+        uses: ./.github/actions/lfs-pull
+        with:
+          include: '*.lz,*.ttf,*.bin.gz'
+          cache-prefix: lfs-build
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the site, as the deploy does
+        uses: ./.github/actions/publish-web
+        with:
+          comet-fetches: '0'
+      # The probes are instruments that skip themselves unless asked for, so they are left out here.
+      - name: Browser tests
+        uses: ./.github/actions/web-browser-tests
+        with:
+          filter: ${{ inputs.filter || 'FullyQualifiedName!~Probe' }}
+          minimum: ${{ inputs.filter && '1' || '50' }}
+      - name: Upload the tests' captures and results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-browser-tests
+          path: web-test-results/
+          if-no-files-found: ignore
+          retention-days: 7

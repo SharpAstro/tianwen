@@ -14,7 +14,7 @@
     concatenated members decode back to the identical input before writing anything.
 
     Not part of the solution; not packed; not shipped. See tools/bake-tycho2/README.md, the
-    "Bake Tycho-2 members" step in .github/workflows/pages.yml, and docs/plans/web-tycho2.md.
+    "Bake Tycho-2 members" step in .github/actions/publish-web/action.yml, and docs/plans/web-tycho2.md.
     Sibling of bake-comets.
   -->
 

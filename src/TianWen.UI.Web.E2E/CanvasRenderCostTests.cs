@@ -1,8 +1,6 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -33,7 +31,6 @@ namespace TianWen.UI.Web.E2E;
 public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutputHelper output)
 {
     private const float BootTimeout = 120_000;
-    private static readonly Regex ActiveClass = new(@"\bactive\b");
 
     /// <summary>
     /// Prints what a test actually measured, not just whether it stayed inside its bound. Every
@@ -136,13 +133,7 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
     private async Task<IPage> WarmSkyAtlasAsync()
     {
         var page = await fixture.WarmPageAsync();
-        await page.Locator("[data-view=sky]").ClickAsync();
-        await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
-        // Wait out the Tycho-2 atlas load, which DELIBERATELY ignores canvas input while it runs. A test
-        // that drives a gesture during it measures nothing: the moves are dropped, the view never moves,
-        // and nothing repaints. Invisible on a Lightweight dev build (no atlas, so no busy phase) and
-        // certain against the deployed site, where the 28 MB fetch outlasts the boot wait above.
-        await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.TurnToAsync(page, BootTimeout);
         // Let any in-flight repaint land so the before-stats are a settled baseline.
         await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => r()))");
         return page;

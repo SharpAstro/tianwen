@@ -25,6 +25,29 @@ Unlike `TianWen.UI.Web` itself, which is in the solution: this project needs a b
 dev server, so it must **not** be picked up by a solution-wide `dotnet test`. Its package versions
 are central, in `Directory.Packages.props`, like every project's. Run it explicitly.
 
+## Where it runs
+
+| When | What runs |
+|---|---|
+| A pull request | Nothing: the tests are only compiled (`dotnet.yml`) |
+| The deploy (`pages.yml`) | The four that say whether the site may be served: `DeployedAtlasSmokeTests`, `RuntimeDeathIsSaidTests` |
+| By hand, on any branch (`web-e2e.yml`) | All of them but the probes, against the page as it is served |
+
+```bash
+gh workflow run web-e2e.yml --ref <branch>                                          # all of them
+gh workflow run web-e2e.yml --ref <branch> -f filter='FullyQualifiedName~Orrery'    # some
+```
+
+It builds the page with the deploy's own steps (`.github/actions/publish-web`) and deploys nothing. A test that skips itself
+fails the run, for what it checks was not checked. The captures and the TRX are the run's `web-browser-tests` artifact.
+
+## Pressing the atlas
+
+A test that presses, drags or zooms the sky atlas opens it through `AtlasPage`. While the star tiles load, the page drops
+every press on purpose and shows "Loading star catalog..."; a press in that time is lost, and the test waits for something
+that never comes. A dev server has no star tiles and so hides the mistake, which then fails now and then on a published page
+(#3076).
+
 ## Running
 
 ```bash
@@ -38,6 +61,15 @@ TIANWEN_WEB_BASEURL=http://localhost:5099 TIANWEN_E2E_CHANNEL=msedge dotnet test
 
 If `TIANWEN_WEB_BASEURL` is **not** set, the fixture starts its own `dotnet run` on port 5188 and
 tears it down afterwards (the self-contained path).
+
+To run them against a published page, serve it as GitHub Pages does, under `/tianwen/` and with its 404 page. The
+`github-pages` artifact of a `pages.yml` run is such a page, so nothing has to be compiled here:
+
+```bash
+gh run download <run id> -n github-pages -D site && mkdir site/wwwroot && tar -xf site/artifact.tar -C site/wwwroot
+python tools/serve-site.py site/wwwroot --port 8650
+TIANWEN_WEB_SMOKE=1 TIANWEN_WEB_BASEURL=http://127.0.0.1:8650/tianwen/ dotnet test src/TianWen.UI.Web.E2E
+```
 
 ### Probes
 
