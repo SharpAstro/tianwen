@@ -127,8 +127,11 @@ namespace TianWen.UI.Abstractions
             return floats;
         }
 
-        /// <summary>The Bright Star Catalogue ends here; it is closed and gets no new numbers.</summary>
-        internal const int LastHrNumber = 9110;
+        /// <summary>
+        /// The last number an HR index has room for, and not the 9110 the printed catalogue ends with: SIMBAD knows a
+        /// star past it (HR 9602).
+        /// </summary>
+        private const int LastHrNumber = 9999;
 
         /// <summary>
         /// The full HR (Bright Star) catalog as star instances (~9k stars, the naked-eye sky); 
