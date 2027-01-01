@@ -314,7 +314,7 @@ namespace TianWen.UI.Abstractions
                 enabled));
         }
 
-        private (bool Compares, string? Reason) CompareState => Split.ButtonState(HasBeforeImageTextures, _cropActive);
+        private (bool Compares, string? Reason) CompareState => Split.ButtonState(Split.HasBefore, _cropActive);
 
         /// <summary>Resolves a button's label and the width it needs. The one place a button width is
         /// computed.</summary>

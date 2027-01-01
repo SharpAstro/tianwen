@@ -271,14 +271,14 @@ public sealed class WorkbenchState
         set => Volatile.Write(ref _masterRefusal, value);
     }
 
-    private int _comparisonDeclined;
+    private string? _comparisonRefusal;
 
-    /// <summary>True when the viewer declined to keep the before pixels (memory pressure) so the comparison on show is the result alone;
-    /// the panel says so in words. Cleared when the screen asks for another picture.</summary>
-    public bool ComparisonDeclined
+    /// <summary>Why the viewer cannot show the comparison asked for (no room on the card for the picture from before, a file that cannot be read), so
+    /// the result stands alone; the panel says it. Null where nothing stands against it. Cleared when the screen asks for another picture.</summary>
+    public string? ComparisonRefusal
     {
-        get => Volatile.Read(ref _comparisonDeclined) != 0;
-        set => Volatile.Write(ref _comparisonDeclined, value ? 1 : 0);
+        get => Volatile.Read(ref _comparisonRefusal);
+        set => Volatile.Write(ref _comparisonRefusal, value);
     }
 
     private int _isProcessingMaster;
@@ -357,8 +357,12 @@ public sealed class WorkbenchState
         }
     }
 
-    /// <summary>The window needs a frame.</summary>
-    public bool NeedsRedraw { get; set; } = true;
+    /// <summary>The window needs a frame. The clear after a frame leaves a raise that landed on another thread while that frame was drawn (a job's progress, a
+    /// project read; <see cref="RedrawFlag"/>).</summary>
+    public bool NeedsRedraw { get => Redraw.IsRaised; set => Redraw.Set(value); }
+
+    /// <summary>The flag behind <see cref="NeedsRedraw"/>, which the host's <see cref="FrameDemand"/> begins and clears with each frame.</summary>
+    internal RedrawFlag Redraw { get; } = new RedrawFlag(raised: true);
 
     /// <summary>Set when the selected step's command line was last put on the clipboard; cleared by choosing a step.</summary>
     public bool CommandCopied { get; set; }

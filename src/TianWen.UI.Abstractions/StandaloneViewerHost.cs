@@ -36,6 +36,7 @@ public sealed class StandaloneViewerHost<TSurface>
     private readonly ILogger _logger;
     private readonly IExternal? _external;
     private readonly CancellationToken _appToken;
+    private readonly FrameDemand _frames;
 
     /// <param name="external">Where the Best stack panel's telescope is remembered; null keeps it for the run only (a test).</param>
     public StandaloneViewerHost(ImageRendererBase<TSurface> viewer, ViewerState state, ViewerController controller,
@@ -49,6 +50,7 @@ public sealed class StandaloneViewerHost<TSurface>
         _logger = logger;
         _external = external;
         _appToken = appToken;
+        _frames = new FrameDemand(viewer.RequestFullFrameDamage, state.Redraw);
 
         if (external is not null)
         {
@@ -103,7 +105,7 @@ public sealed class StandaloneViewerHost<TSurface>
 
             var reverse = button == MouseButton.Right;
             if (!ViewerActions.HandleToolbarAction(viewerState, controller.Source, action, reverse,
-                    split: viewer.Split, hasBeforePixels: viewer.HasBeforeImageTextures,
+                    split: viewer.Split, hasBeforePixels: viewer.Split.HasBefore,
                     hasCrop: viewer.HasDisplayCrop))
             {
                 controller.HandleToolbarAction(action, reverse, appToken);
@@ -204,10 +206,12 @@ public sealed class StandaloneViewerHost<TSurface>
     /// command buffer had already recorded against them (the cached-layer pre-pass), and the GPU faulted on
     /// submit -- the LiveKernelEvent 141 that took the Store viewer down on 2026-08-27, "VkImageView was
     /// destroyed" under the validation layer. So every step that can replace <c>controller.Source</c> runs
-    /// here, and the upload itself runs in PrepareFrame.
+    /// here, a load that has ended included, and the upload itself runs in PrepareFrame.
     /// </remarks>
     public void BeforeFrame()
     {
+        _frames.Begin();
+
         // Retire finished background work (the file dialog, a plate solve) and log anything that faulted.
         // Deliberately NOT gated on tracker.HasPending in WantsFrame: that would spin the render loop for
         // the whole of a multi-second solve on a GPU we want quiet. Each guarded operation flags a redraw in
@@ -238,14 +242,14 @@ public sealed class StandaloneViewerHost<TSurface>
         // A frame that swaps its document repaints everything, whatever narrowing a mouse move in the same
         // tick may have declared: stale pixels from the previous document are the one failure the damage
         // tracking must never produce.
-        if (_controller.TextureUploadWantsFrame)
+        if (UploadWantsFrame)
         {
             _viewer.RequestFullFrameDamage();
         }
 
         // A frame asked for only to turn the spinner repaints the spinner's rect, but something else may have changed since the ask
         // (an enhance's progress lands from the pool, or a step above swapped the document): then it repaints everything.
-        if (_motionOnlyFrame && (_state.NeedsRedraw || _controller.TextureUploadWantsFrame))
+        if (_motionOnlyFrame && (_state.NeedsRedraw || UploadWantsFrame))
         {
             _viewer.RequestFullFrameDamage();
         }
@@ -293,6 +297,8 @@ public sealed class StandaloneViewerHost<TSurface>
         return true;
     }
 
+    private bool UploadWantsFrame => _viewer.UploadWantsFrame(_controller.Source, _state);
+
     /// <summary>Whether this iteration of the loop should draw a frame.</summary>
     /// <remarks>
     /// Every step with a side effect is EVALUATED before anything is combined, so none may sit on the right
@@ -315,19 +321,13 @@ public sealed class StandaloneViewerHost<TSurface>
         var playback = _controller.TickPlayback();
         var blinked = _controller.TickBlink();
         var skyMoved = _viewer.TakeSkyRedrawRequest();
-        // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices; its frame is
-        // whole-surface, like every frame the router asks for, since the box can land anywhere.
+        // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices; its box can land anywhere.
         var tooltipDue = Router.TooltipNeedsFrame;
-        if (tooltipDue)
-        {
-            _viewer.RequestFullFrameDamage();
-        }
-        var wanted = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
-            || _controller.StarMarksWantFrame
-            || _state.NeedsRedraw || _controller.TextureUploadWantsFrame || _state.RequestedFilePath is not null
-            || _controller.IsLoadPending || _state.PendingMark is { Rename.IsCompleted: true };
+        var owed = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
+            || _controller.StarMarksWantFrame || _controller.FileWantsFrame || UploadWantsFrame
+            || _state.PendingMark is { Rename.IsCompleted: true };
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.
-        return wanted || MotionFrameDue();
+        return _frames.IsWanted(owed) || MotionFrameDue();
     }
 
     /// <summary>
@@ -340,7 +340,7 @@ public sealed class StandaloneViewerHost<TSurface>
     public void AfterFrame()
     {
         _bus.ProcessPending();
-        _state.NeedsRedraw = false;
+        _frames.End();
         // The router's after-paint step, which this host never ran: a field that left the screen keeps the
         // keyboard without it, a focusOnOpen is never answered and a tooltip never expires. After the flag is
         // cleared, so a frame the step asks for (a tooltip that went with its region) is not lost.

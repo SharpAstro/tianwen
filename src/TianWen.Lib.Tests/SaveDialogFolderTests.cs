@@ -124,6 +124,7 @@ public class SaveDialogFolderTests : IDisposable
         while (controller.IsLoadPending)
         {
             await Task.Delay(10, TestContext.Current.CancellationToken);
+            controller.HandleFileRequest(CancellationToken.None);
         }
         controller.Document.ShouldNotBeNull();
 

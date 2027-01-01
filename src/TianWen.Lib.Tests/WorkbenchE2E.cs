@@ -9,6 +9,7 @@ using DIR.Lib;
 using SharpAstro.Raster;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Shouldly;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging.Workbench;
@@ -37,14 +38,14 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         Clock = new FakeTimeProviderWrapper();
         // The recent-projects list is kept in AppData: a test that gives none gets a folder of its own, taken away with the harness.
         External = external ?? new FakeExternal(Substitute.For<Xunit.ITestOutputHelper>(), Clock, _ownFolders.Create("workbench-e2e-"));
-        _renderer = new RgbaImageRenderer(width, height);
+        _renderer = new ClipRecordingRenderer(width, height);
         Bus = new SignalBus();
         ViewerState = new ViewerState();
         Tracker = new BackgroundTaskTracker();
         FileDialog = Substitute.For<IFileDialogs>();
         Controller = new ViewerController(ViewerState, new DocumentCache(), FileDialog, Substitute.For<IPlateSolverFactory>(),
             Clock, Tracker, NullLogger<ViewerController>.Instance, external: null);
-        Viewer = new RetainingSurface(_renderer, Bus) { DpiScale = dpiScale };
+        Viewer = new ViewerE2E.Surface(_renderer, Bus) { DpiScale = dpiScale };
         // The app draws with its bundled face, not the machine's: the marks, the widths and the ellipsis points of a capture are
         // then the app's own (the test host bundles it under TestFonts, as the apps do under Fonts).
         var face = AppFace.Text;
@@ -105,7 +106,7 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
 
     internal ViewerController Controller { get; }
 
-    internal RetainingSurface Viewer { get; }
+    internal ViewerE2E.Surface Viewer { get; }
 
     internal BackgroundTaskTracker Tracker { get; }
 
@@ -125,6 +126,52 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     internal void Frame()
     {
         _ = Host.WantsFrame();
+        Draw();
+    }
+
+    /// <summary>
+    /// Runs the loop as the program does, with a frame only where the redraw question asks for one, until <paramref name="done"/> holds: what would come on
+    /// show with the next move of the mouse alone is waited for in vain. Waits as long as the test's own <c>Timeout</c> allows (its token).
+    /// </summary>
+    /// <returns>How many frames were drawn.</returns>
+    internal async Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+    {
+        var frames = 0;
+        while (!done())
+        {
+            if (Host.WantsFrame())
+            {
+                frames++;
+                Draw();
+            }
+
+            try
+            {
+                // On time, where a Task.Delay of 5 ms lasts a whole tick of Windows' timer, 15.6 ms.
+                await HighResolutionWait.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"no frame was asked for that brought {what}; the screen wants {Actions.Wanted()}, the viewer holds '{Controller.Document?.FilePath}'");
+            }
+        }
+
+        return frames;
+    }
+
+    /// <summary>Frames until none is asked for any more. Fails where each asks for the next, which a window does that is left alone and never rests.</summary>
+    internal void Settle()
+    {
+        Frame();
+        for (var frames = 1; Host.WantsFrame(); frames++)
+        {
+            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
+            Draw();
+        }
+    }
+
+    private void Draw()
+    {
         Host.BeforeFrame();
         _renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 255));
         Host.Paint();
@@ -224,85 +271,6 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw new TimeoutException($"gave up waiting for {what}");
-            }
-        }
-    }
-
-    /// <summary>A viewer that keeps what a before-pixels request asks it to, as the GPU viewer does, and counts the retentions.</summary>
-    internal sealed class RetainingSurface(RgbaImageRenderer renderer, SignalBus bus) : ViewerE2E.Surface(renderer, bus)
-    {
-        private bool _retained;
-
-        /// <summary>How often the viewer was asked to keep the pixels on show as the before half.</summary>
-        internal int Retentions { get; private set; }
-
-        public override bool HasBeforeImageTextures => _retained;
-
-        // The default reads the machine-wide GC memory load, so a run of many classes on a loaded machine declines the
-        // retention and the comparison never starts; this surface always keeps, as ViewerSplitTests pins it too.
-        protected override bool ShouldSkipBeforePixelCache(long bytes) => Declines;
-
-        /// <summary>True to play a machine short of memory: the viewer then declines to keep the before pixels.</summary>
-        internal bool Declines { get; set; }
-
-        public override bool TryRetainImageTexturesAsBefore()
-        {
-            _retained = true;
-            Retentions++;
-            return true;
-        }
-
-        public override void ReleaseBeforeImageTextures() => _retained = false;
-
-        /// <summary>True to paint the picture on the canvas (<see cref="RenderImageQuad"/>), for a capture to be looked at.</summary>
-        internal bool PaintsPicture { get; set; }
-
-        /// <summary>
-        /// Paints the picture as the shader would show it, so a capture of the canvas has the picture on it: the source's pixels
-        /// stretched on the CPU with the rendition's own uniforms (<see cref="TianWen.Lib.Imaging.Image.RenderStretchedRgba"/>,
-        /// the shader's CPU twin), each pixel filled as a block over the quad, inside the clip the viewer pushed. The base surface
-        /// draws nothing here, which left every workbench capture's canvas empty. A one-channel (CFA) source shows grey, undebayered.
-        /// Off unless <see cref="PaintsPicture"/>: a block per pixel on every frame is a capture's cost, not every test's.
-        /// </summary>
-        protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
-            in DisplayRendition rendition, TianWen.Lib.Astrometry.WCS? wcs,
-            float left, float top, float right, float bottom, uint projW, uint projH,
-            RenditionSlot slot, bool sampleBeforeChannels)
-        {
-            if (!PaintsPicture || source is null || source.Width <= 0 || source.Height <= 0 || source.ChannelCount <= 0 || right <= left || bottom <= top)
-            {
-                return;
-            }
-
-            var (width, height) = (source.Width, source.Height);
-            var channels = new float[Math.Min(source.ChannelCount, 3)][,];
-            for (var c = 0; c < channels.Length; c++)
-            {
-                var data = source.GetChannelData(c);
-                var plane = new float[height, width];
-                for (var y = 0; y < height; y++)
-                {
-                    for (var x = 0; x < width; x++)
-                    {
-                        plane[y, x] = data[(y * width) + x];
-                    }
-                }
-
-                channels[c] = plane;
-            }
-
-            var image = new TianWen.Lib.Imaging.Image(channels, TianWen.Lib.Imaging.BitDepth.Float32, 1f, 0f, 0f, default);
-            var rgba = new byte[width * height * 4];
-            image.RenderStretchedRgba(rendition.Stretch, rgba, rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveSpan,
-                hdrAmount: rendition.HdrAmount, hdrKnee: rendition.HdrKnee);
-            var (cellW, cellH) = ((right - left) / width, (bottom - top) / height);
-            for (var y = 0; y < height; y++)
-            {
-                for (var x = 0; x < width; x++)
-                {
-                    var i = ((y * width) + x) * 4;
-                    FillRect(left + (x * cellW), top + (y * cellH), MathF.Ceiling(cellW), MathF.Ceiling(cellH), new RGBAColor32(rgba[i], rgba[i + 1], rgba[i + 2], 0xff));
-                }
             }
         }
     }

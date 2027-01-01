@@ -406,9 +406,10 @@ picture with a size. With no picture on show (the workbench's Home, a project on
 upload, so the flag stood set and every frame asked for the next. The FITS viewer's host asked the same flag the same way, and the
 workbench's view driver waited on it ("the pixels on show are the ones last requested"), so a step with no picture never let it settle.
 
-**The rule.** A redraw question asks `ViewerController.TextureUploadWantsFrame` (the upload is owed AND there is a picture to upload),
-never the flag alone. Setting the flag stays free everywhere: it asks for an upload, and the upload happens when there is something to
-upload. Both hosts (`WorkbenchHost`, `StandaloneViewerHost`) and `WorkbenchViewDriver` ask the controller now.
+**The rule.** A redraw question asks `ImageRendererBase.UploadWantsFrame` (the upload is owed AND there is a picture to upload AND its pixels are
+here: since 2027-01-01, before which it was `ViewerController.TextureUploadWantsFrame`), never the flag alone. Setting the flag stays free
+everywhere: it asks for an upload, and the upload happens when there is something to upload. Both hosts (`WorkbenchHost`,
+`StandaloneViewerHost`) ask the viewer; `WorkbenchViewDriver`, for which an owed upload is work that is not done, asks `ViewerController.IsUploadOwed`.
 
 **After**, the same five idle seconds: **0 frames and 0.0 % of the 3D engine**, on Home and with a project open on a step with no
 picture.
@@ -423,6 +424,41 @@ picture.
 frame` lines in its file log over a few seconds next to the GPU engine counter for its pid. An idle window draws nothing, or its clock
 once a second where it shows one ("A clock tick paints the clock" above). A count above that is a cause to name, never a cost to accept:
 log which term of the host's redraw question is true, as here, and the answer is usually one flag nothing clears.
+
+### One rule for the viewer's two windows (2027-01-01)
+
+The owner read the redraw question of the workbench's host while a picture's before / after was being repaired (`before-after-slider.md`) and asked what each
+of its lines was for. Four faults were in them, in `tianwen-fits` as in `tianwen-edit`:
+
+- **A window was drawn at the display's rate for as long as a file was read.** The question asked whether a load is under way, and nothing on the window changes
+  then but the one line that says so. It asks `ViewerController.FileWantsFrame` now: a file is asked for and nobody has picked that up, or a load has ended and
+  what it read is to come on show.
+- **A wish raised while a frame was drawn went with that frame.** `ViewerState.NeedsRedraw` and `WorkbenchState.NeedsRedraw` were the last two plain booleans; they
+  are a `RedrawFlag` as the GUI's are. An original's pixels that were read back in the middle of a frame came on show with the next move of the mouse.
+- **Under a moving mouse a frame is narrowed to the readout, and what arrived in that moment was drawn inside that rectangle alone.** Nobody has described what
+  another thread has done, so its frame repaints everything (`RedrawFlag.BeginDraw` says that one asked), and so does a frame that something waited for.
+- **The second picture of a comparison waited for the next move of the mouse in the workbench.** The frame that puts the first on the card asks for no other.
+  `WorkbenchViewDriver.WantsFrame` says that the second can be asked for.
+
+Looked for next, by the owner's word that "the goal is to only really paint when we have to":
+
+- **A move over the picture repainted the status bar on every pixel crossed**, which has not shown the values under the pointer since they moved into the info
+  panel. With the panel closed that was a frame in which nothing changes. The move repaints the one place that shows them (`ImageRendererBase.Readout`) and asks for
+  no frame where that is not on show.
+- **In the workbench the same move repainted the whole window**: the viewer knew nothing of the strip at the foot of it that has the values there. `WorkbenchScreen`
+  names it as it paints (`HostReadout`), and an empty place while the log or the files are on show.
+- **While the pixels of the picture on show were read back** for another of its channels, which a big picture needs that gave them up once the card had them, the upload
+  was owed all the while and asked for a frame after every frame. The viewer, which reads them, says whether they are here (`UploadWantsFrame`).
+- A sky map that is not on screen asked for frames (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which it has not got.
+
+**The rule is `FrameDemand`'s**, for both hosts: a host says what waits for a frame, and nothing else. A frame that something waited for, or that another thread asked
+for, repaints everything; one that the thread of the window asked for itself is as narrow as the input made it.
+
+**What keeps it:** `FrameDemandTests`, `ViewerFrameDamageTests`, `WorkbenchE2ETests.AMoveOverThePictureRepaintsThePixelStripAlone`, and the two harnesses' loop that draws only when it is asked to (`PumpWhenAskedAsync`), which the older one
+(`PumpUntilAsync`) does not show: it draws whatever the question answers, so none of the four could fail a test.
+`ViewerBeforeAfterTests.EachPictureComesOnShowWithoutAMoveOfTheMouse` also holds how many frames that takes.
+
+Both hosts stating their causes to the event loop, as the GUI does, is the step after this one: "The schedule moved into the loop (#2838)", at its end.
 
 **The caret is the loop's** (#2723, SharpAstro/.github#13). Since #2723 `SdlEventLoop` owns the caret: `tianwen-gui` hands it the window's
 settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
@@ -476,3 +512,8 @@ pilot's windows use it too. The sections above name the types as they were then;
     give the stated colour, which the clear colour need not be.
 - **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
   narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.
+
+**Open: the viewer's two windows on the same schedule** (#3073). `tianwen-fits` and `tianwen-edit` share one rule since 2027-01-01 (`FrameDemand`, above), but still
+keep their own list of rectangles (`ImageRendererBase.Damage.cs`, `TryTakeFrameDamage`, and the lines in both `Program.cs` that hand it to the renderer) and ask
+themselves at every refresh whether to draw. Once both state each cause to the loop, with the rectangle it changes or none, that list goes, and an idle window waits
+for an event.

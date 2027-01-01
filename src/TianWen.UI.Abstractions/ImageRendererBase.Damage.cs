@@ -34,6 +34,30 @@ namespace TianWen.UI.Abstractions
             _narrowedThisEvent = true;
         }
 
+        /// <summary>
+        /// Where the host shows the values under the pointer, in the surface's pixels: for a host with a place of its own for them (the workbench's pixel strip), which
+        /// says so as it paints, and says an empty one where that place shows no values (the workbench: on its pages and in the Log and Files views). A canvas that
+        /// draws no picture for another reason still names its place, and a move over it repaints that place with the values of the picture the viewer was last
+        /// given. Null for a host that has none: the info panel has them.
+        /// </summary>
+        public RectF32? HostReadout { get; set; }
+
+        // Declares the places a move over the picture changes: the host's own, and the info panel's list of values, each where it is on show. False where
+        // neither is, and where the host hands over an empty place.
+        private bool DamageReadouts(ViewerState state)
+        {
+            if (HostReadout is { } none && (none.Width <= 0f || none.Height <= 0f))
+            {
+                return false;
+            }
+
+            var host = HostReadout ?? default;
+            var panel = state.ShowInfoPanel ? _layout.InfoPanel : default;
+            RequestDamage(host);
+            RequestDamage(panel);
+            return host is { Width: > 0f, Height: > 0f } || panel is { Width: > 0f, Height: > 0f };
+        }
+
         /// <summary>Declares that an unknown region changed, so the whole surface must be repainted.</summary>
         public void RequestFullFrameDamage() => _fullDamage = true;
 

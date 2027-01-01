@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DIR.Lib;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpAstro.Ser;
 using Shouldly;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Imaging;
@@ -164,31 +165,122 @@ public class ViewerControllerTests
         state.IsPlateSolving.ShouldBeFalse();
     }
 
-    // --- ReleaseCompletedTasks ---
+    // --- What was loaded comes on show between two frames ---
 
+    /// <summary>
+    /// A load that ends while a frame is being drawn leaves that frame alone. The frame had the picture before it in hand, uploaded that and cleared the
+    /// flag that asks for an upload, so the loaded one never reached the card: in the workbench, whose files are in the cache, a comparison showed the
+    /// result on both sides.
+    /// </summary>
     [Fact]
-    public async Task ReleaseCompletedTasks_ClearsFinishedTaskReferences()
+    public async Task WhatWasLoadedComesOnShowAtTheStartOfTheNextFrameAndNoSooner()
     {
+        var ct = TestContext.Current.CancellationToken;
         var (controller, state, cache, _, _) = CreateSut();
-
-        // The load must be GENUINELY in flight when the first assertion runs, so the cache is gated on
-        // a TaskCompletionSource the test completes rather than an already-finished Task.FromResult.
-        // With a completed task the load can finish between HandleFileRequest and the assertion, and
-        // IsLoadPending is then legitimately false -- which is exactly how this failed on the arm64 CI
-        // leg while passing everywhere else. Same shape as ShutdownAsync_AwaitsRunningTasks below.
-        var load = new TaskCompletionSource<AstroImageDocument?>();
-        cache.GetOrLoadAsync(Arg.Any<string>(), Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>())
-            .Returns(load.Task);
-
-        state.RequestedFilePath = "/test/image.fits";
-        controller.HandleFileRequest(CancellationToken.None);
-        controller.IsLoadPending.ShouldBeTrue("the load cannot have completed: nothing has resolved it yet");
-
-        load.SetResult(null);
+        cache.GetOrLoadAsync("a.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(_ => FlatDocumentAsync("a.fits", ct));
+        cache.GetOrLoadAsync("b.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(_ => FlatDocumentAsync("b.fits", ct));
+        var announced = new List<string>();
+        controller.FileLoaded += announced.Add;
+        state.RequestedFilePath = "a.fits";
+        controller.HandleFileRequest(ct);
         await WaitForLoadAsync(controller);
+        var first = controller.Document.ShouldNotBeNull();
+
+        state.RequestedFilePath = "b.fits";
+        controller.HandleFileRequest(ct);
+        state.NeedsTextureUpdate = false; // the first one is uploaded
+        var generation = state.SourceGeneration;
+        await controller.LoadEnded;
+
+        controller.Source.ShouldBeSameAs(first, "the frame that is being drawn keeps the picture it began with");
+        state.NeedsTextureUpdate.ShouldBeFalse("so it has nothing to upload");
+        state.SourceGeneration.ShouldBe(generation);
+        announced.ShouldBe(["a.fits"]);
+        controller.FileWantsFrame.ShouldBeTrue("another frame is wanted");
 
         controller.ReleaseCompletedTasks();
+        controller.HandleFileRequest(ct);
+
+        controller.Source.ShouldNotBeSameAs(first);
+        controller.Document.ShouldNotBeNull().FilePath.ShouldBe("b.fits");
+        state.NeedsTextureUpdate.ShouldBeTrue();
+        announced.ShouldBe(["a.fits", "b.fits"]);
         controller.IsLoadPending.ShouldBeFalse();
+        controller.FileWantsFrame.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A window is quiet while a file is read, and wants one frame when another is asked for meanwhile: that frame tells the load to stop, and the next one that is wanted
+    /// is the one that starts the file asked for last.
+    /// </summary>
+    [Fact]
+    public async Task AFileAskedForWhileAnotherIsReadWantsTheFrameThatStopsTheOther()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (controller, state, cache, _, _) = CreateSut();
+        cache.GetOrLoadAsync("slow.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await Task.Delay(System.Threading.Timeout.InfiniteTimeSpan, call.Arg<CancellationToken>());
+            return null;
+        });
+        cache.GetOrLoadAsync("next.fits", Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(_ => FlatDocumentAsync("next.fits", ct));
+        state.RequestedFilePath = "slow.fits";
+        controller.HandleFileRequest(ct);
+        controller.FileWantsFrame.ShouldBeFalse("nothing to draw while it is read");
+
+        state.RequestedFilePath = "next.fits";
+        controller.FileWantsFrame.ShouldBeTrue("the one that is read is no longer wanted");
+        controller.HandleFileRequest(ct);
+        controller.FileWantsFrame.ShouldBe(controller.LoadEnded.IsCompleted, "it was told so once");
+        await controller.LoadEnded;
+        controller.FileWantsFrame.ShouldBeTrue("the slot is free");
+
+        controller.ReleaseCompletedTasks();
+        controller.HandleFileRequest(ct);
+        await WaitForLoadAsync(controller);
+        controller.Document.ShouldNotBeNull().FilePath.ShouldBe("next.fits");
+    }
+
+    /// <summary>A program that ends before the next frame shows nothing more, and waits for the load.</summary>
+    [Fact]
+    public async Task WhatWasLoadedDoesNotComeOnShowAfterTheEnd()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (controller, state, cache, _, _) = CreateSut();
+        cache.GetOrLoadAsync(Arg.Any<string>(), Arg.Any<DebayerAlgorithm>(), Arg.Any<CancellationToken>()).Returns(_ => FlatDocumentAsync("a.fits", ct));
+        state.RequestedFilePath = "a.fits";
+        controller.HandleFileRequest(ct);
+        await controller.LoadEnded;
+
+        await controller.ShutdownAsync();
+
+        controller.Document.ShouldBeNull();
+        controller.IsLoadPending.ShouldBeFalse();
+    }
+
+    /// <summary>A capture that was read and never came on show is closed with the program: nothing else would let go of its file.</summary>
+    [Fact]
+    public async Task ACaptureThatNeverCameOnShowIsClosedAtTheEnd()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var folders = new TempFolders();
+        var path = Path.Combine(folders.Create("never-shown").FullName, "never-shown.ser");
+        using (var writer = new SerWriter(path, 16, 16, SerColorId.Mono, 8, "", "", ""))
+        {
+            writer.AppendFrame(new byte[16 * 16], new DateTimeOffset(2026, 10, 7, 21, 14, 3, TimeSpan.Zero));
+        }
+        var (controller, state, _, _, _) = CreateSut();
+        state.RequestedFilePath = path;
+        controller.HandleFileRequest(ct);
+        await controller.LoadEnded;
+        Should.Throw<IOException>(() => OpenAlone(path), "premise: what was read holds the file");
+
+        await controller.ShutdownAsync();
+
+        Should.NotThrow(() => OpenAlone(path));
+        controller.Source.ShouldBeNull();
+
+        static void OpenAlone(string path) => new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
     }
 
     // --- ShutdownAsync ---
@@ -548,7 +640,7 @@ public class ViewerControllerTests
     }
 
     /// <summary>
-    /// Polls until the controller's load task completes, up to a timeout.
+    /// Begins frames, as the host does, until what the controller loads is on show, up to a timeout.
     /// </summary>
     private static async Task WaitForLoadAsync(ViewerController controller, int timeoutMs = StallBoundMs)
     {
@@ -556,6 +648,7 @@ public class ViewerControllerTests
         while (controller.IsLoadPending && Environment.TickCount64 < deadline)
         {
             await Task.Delay(10);
+            controller.HandleFileRequest(CancellationToken.None);
         }
     }
 }

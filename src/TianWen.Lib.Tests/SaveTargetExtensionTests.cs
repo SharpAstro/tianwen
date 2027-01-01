@@ -122,6 +122,7 @@ public class SaveTargetExtensionTests
             while (controller.IsLoadPending && Environment.TickCount64 < deadline)
             {
                 await Task.Delay(10, TestContext.Current.CancellationToken);
+                controller.HandleFileRequest(CancellationToken.None);
             }
 
             controller.Document.ShouldNotBeNull();

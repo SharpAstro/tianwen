@@ -517,7 +517,7 @@ namespace TianWen.UI.Abstractions
                     }
                     else
                     {
-                        Split.Toggle(HasBeforeImageTextures, _cropActive);
+                        Split.Toggle(Split.HasBefore, _cropActive);
                     }
                     state.NeedsRedraw = true;
                     return true;
@@ -826,11 +826,7 @@ namespace TianWen.UI.Abstractions
         {
             if (state.BackgroundNeutralizationEnabled)
             {
-                if (_document is { } loaded)
-                {
-                    loaded.BackgroundNeutralization = null;
-                }
-                state.BackgroundNeutralizationEnabled = false;
+                LeaveBackgroundAsItIs(state);
                 state.NeedsRedraw = true;
                 return;
             }
@@ -910,7 +906,7 @@ namespace TianWen.UI.Abstractions
             }
 
             ViewerActions.HandleToolbarAction(state, _source, action,
-                split: Split, hasBeforePixels: HasBeforeImageTextures, hasCrop: HasDisplayCrop);
+                split: Split, hasBeforePixels: Split.HasBefore, hasCrop: HasDisplayCrop);
             if (action is ToolbarAction.ColorCalibrate)
             {
                 TryStartColorCalibration(state);
@@ -1000,7 +996,7 @@ namespace TianWen.UI.Abstractions
 
             // Set by any branch below that repaints something OTHER than the pixel readout. Every one of
             // them asks for a frame and FALLS THROUGH to the narrowing at the end of this method, which
-            // declares the readout's two rects and nothing else -- so without this the narrow region
+            // declares the readout's rect and nothing else -- so without this the narrow region
             // silently replaces the repaint they asked for. Tracked rather than inferred from
             // NeedsRedraw, which an earlier event in the same frame may already have set.
             var hoverRepaint = false;
@@ -1105,14 +1101,13 @@ namespace TianWen.UI.Abstractions
                 return false;
             }
 
-            // The most frequent redraw in the whole app, and the cheapest to bound: a readout is
-            // shown in exactly two places, so nothing else needs repainting. The info panel is not
-            // optional here even though it looks secondary -- it lists the per-channel pixel values,
-            // so omitting it would leave them frozen at whatever the pointer last touched while the
-            // status bar beside them kept updating.
+            // The most frequent redraw in the whole app, and the cheapest to bound: the values under the pointer
+            // are shown in one place (Readout), so nothing else needs repainting. Where that place is not on show,
+            // the info panel closed, the move has changed nothing that anybody sees, and there is no frame to draw.
+            // The status bar had them once and was repainted on every pixel crossed for long after they had left it.
             //
             // ONLY when the readout is the one thing this move changed. The hover branches above ask
-            // for a repaint of chrome that is neither of these two rects -- a toolbar tooltip, a
+            // for a repaint of chrome that is not in that rect -- a toolbar tooltip, a
             // file-list row, an open menu -- and then fall through to here, so narrowing over the top
             // of one drops it: the tooltip's own pixels are left behind, and because damage is tracked
             // per swapchain image they are left behind in SOME images and not others, which reads as a
@@ -1123,10 +1118,9 @@ namespace TianWen.UI.Abstractions
             // across the image -- which is the case the whole mechanism was measured for.
             if (!hoverRepaint)
             {
-                RequestDamage(_layout.StatusBar);
-                if (state.ShowInfoPanel)
+                if (!DamageReadouts(state))
                 {
-                    RequestDamage(_layout.InfoPanel);
+                    return false;
                 }
             }
 

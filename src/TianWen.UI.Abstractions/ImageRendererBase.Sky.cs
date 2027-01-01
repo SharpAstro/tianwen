@@ -184,11 +184,12 @@ namespace TianWen.UI.Abstractions
         /// <remarks>
         /// The map keeps its own redraw flag and the viewer keeps its own, and a host that gates on
         /// only one of them renders a frozen sky under a live image. Reading it CLEARS it, the same
-        /// contract the viewer's own flag has with its frame loop.
+        /// contract the viewer's own flag has with its frame loop. A map that is not on screen owes no
+        /// frame: what it asked for stays asked, and is answered once it is drawn again.
         /// </remarks>
         public bool TakeSkyRedrawRequest()
         {
-            if (SkyBackdrop is not { State.NeedsRedraw: true } tab)
+            if (PaintedSkyBackdrop is not { State.NeedsRedraw: true } tab)
             {
                 return false;
             }

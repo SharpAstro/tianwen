@@ -265,6 +265,46 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
+        /// A map that is not on screen asks the window for no frame: its flag starts raised, and what it loads for itself can land after it was
+        /// put away. What it asked for meanwhile is answered once it is drawn again.
+        /// </summary>
+        [Fact]
+        public async Task AMapThatIsNotOnScreenAsksForNoFrame()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            using var renderer = new RgbaImageRenderer(WindowW, WindowH);
+            var viewer = new SkyButtonViewer(renderer);
+            AttachSky(viewer, renderer);
+            var when = new DateTimeOffset(2026, 6, 21, 0, 0, 0, TimeSpan.Zero);
+            viewer.SkyTimeProvider = new FakeTimeProviderWrapper(when);
+            viewer.SkyPlannerState = new PlannerState
+            {
+                ObjectDb = new FakeCelestialObjectDB(),
+                SiteLatitude = 48.0,
+                SiteLongitude = 11.0,
+                SiteTimeZone = TimeSpan.Zero,
+                PlanningDate = when,
+            };
+            var map = viewer.SkyBackdrop.ShouldNotBeNull();
+            map.State.ViewDrivenExternally = true;
+            var document = await DocumentAsync(Solved(), ct);
+            var state = NewState();
+            map.State.NeedsRedraw = true;
+
+            viewer.Render(document, state);
+            viewer.TakeSkyRedrawRequest().ShouldBeFalse("nobody sees it");
+
+            ViewerActions.ToggleSkyBackdrop(state);
+            viewer.Render(document, state);
+            viewer.TakeSkyRedrawRequest().ShouldBeTrue("what it asked for is answered now");
+
+            map.State.NeedsRedraw = true;
+            ViewerActions.ToggleSkyBackdrop(state);
+            viewer.Render(document, state);
+            viewer.TakeSkyRedrawRequest().ShouldBeFalse("put away again");
+        }
+
+        /// <summary>
         /// The key is deliberately not one the sky's own layer palette claims. The palette is up
         /// exactly when the backdrop is, so a key it also owns would be swallowed at the one moment the
         /// user wants to switch the sky back off -- which is why G, A, H, C, B, S, O, D, E, M and V are
