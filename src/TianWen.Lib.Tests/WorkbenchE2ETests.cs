@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
@@ -546,6 +547,9 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.OpenProjectAsync(folder, ct);
         await SelectAsync(e2e, 0, ct);
 
+        // Held, so that the cache gives back the very documents that were looked at. An input that is opened anew for a comparison is on show for a
+        // frame or two, too short for its stars to be found, and its sky is then read with them in it: a difference nobody sees, but these pixels would.
+        var seen = new List<AstroImageDocument?>();
         var (input, inputQuad) = await LookAsync("View:Original", master);
         var (output, outputQuad) = await LookAsync("View:Result", step.Output);
         var (halves, _) = await LookAsync("View:Comparison", step.Output);
@@ -576,6 +580,7 @@ public sealed class WorkbenchE2ETests : IDisposable
             e2e.Viewer.PaintsPicture = true;
             e2e.Frame();
             e2e.Viewer.PaintsPicture = false;
+            seen.Add(e2e.Controller.Document);
             return ([.. e2e.Renderer.Surface.Pixels], e2e.Viewer.Quads.Picture);
         }
     }

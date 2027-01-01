@@ -163,8 +163,7 @@ but its *after* was never persisted -- reopening A yields
 A-from-disk, which IS the before. So there is nothing to compare and the split is correctly off,
 rather than half-restored against a plate that no longer exists.
 
-**The free is deferred to the render thread, never done where the swap is noticed.** The load
-completes on a thread-pool thread (`ViewerController`'s `Task.Run`), and a `VkImage` may still be
+**The free is deferred to the render thread, never done where the swap is noticed.** A `VkImage` may still be
 referenced by an in-flight command buffer. There is a precedent to follow exactly rather than
 reinvent: `StashForDispose` queues replaced sources and `ReleaseCompletedTasks` disposes them
 post-frame on the UI thread behind a `StillInUse` guard. The before-set joins that drain.
@@ -179,7 +178,8 @@ precisely the peak that matters.
 ## The workbench compares pictures of other kinds and sizes
 
 *Before / after* in `tianwen-edit` is the same split over two files, a step's input and its result (`WorkbenchViewDriver`): the input is opened, the
-split is turned on, and the result's upload then moves the input's textures aside. Two things happen there that no enhance does:
+split is turned on, and the result's upload then moves the input's textures aside. That counts on the input having been uploaded, which a file from
+the cache was not where it came on show in the middle of a frame (`../architecture/viewer-gpu-lifetime.md`): the left half was then the result as well. Two things happen there that no enhance does:
 
 - **A linear input beside a stretched output.** Each half is then shown as the viewer opens that picture by itself
   (`ViewerActions.StretchModeOnOpen`): the input with its automatic stretch, the output as it is. Under the output's setting, none, the

@@ -204,7 +204,7 @@ public sealed class StandaloneViewerHost<TSurface>
     /// command buffer had already recorded against them (the cached-layer pre-pass), and the GPU faulted on
     /// submit -- the LiveKernelEvent 141 that took the Store viewer down on 2026-08-27, "VkImageView was
     /// destroyed" under the validation layer. So every step that can replace <c>controller.Source</c> runs
-    /// here, and the upload itself runs in PrepareFrame.
+    /// here, a load that has ended included, and the upload itself runs in PrepareFrame.
     /// </remarks>
     public void BeforeFrame()
     {

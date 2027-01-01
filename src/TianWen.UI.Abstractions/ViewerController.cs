@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.PlateSolve;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging.Grading;
@@ -35,7 +36,7 @@ public sealed class ViewerController(
     ILogger<ViewerController> logger,
     TianWen.Lib.Devices.IExternal? external = null)
 {
-    private Task? _loadTask;
+    private Task<LoadedFile?>? _loadTask;
     private Task? _starDetectionTask;
     private Task<AstroImageDocument?>? _enhanceTask;
 
@@ -264,16 +265,19 @@ public sealed class ViewerController(
     internal AstroImageDocument? ShownDocument => Source is LiveStackPreviewSource { Document: { } shown } ? shown : Document;
 
     /// <summary>
-    /// Fires with the loaded filename after a document is successfully opened.
-    /// Subscribers must be thread-safe (fires on a background thread).
+    /// Fires with the loaded filename after a document is successfully opened, as it comes on show: between two frames, on the
+    /// frame's thread.
     /// </summary>
     public event Action<string>? FileLoaded;
 
     /// <summary>
-    /// True when a file-load task is in flight.
+    /// True while a file is being loaded, and until what was loaded comes on show at the start of the next frame.
     /// Used by the render loop to gate <c>CheckNeedsRedraw</c>.
     /// </summary>
-    public bool IsLoadPending => _loadTask is { IsCompleted: false };
+    public bool IsLoadPending => _loadTask is not null;
+
+    /// <summary>The end of the load that is under way, whose picture a frame has yet to put on show. For tests.</summary>
+    internal Task LoadEnded => _loadTask ?? Task.CompletedTask;
 
     /// <summary>
     /// True when the next frame would upload the picture's texture: the upload is owed (<see cref="ViewerState.NeedsTextureUpdate"/>) and
@@ -297,12 +301,14 @@ public sealed class ViewerController(
     public bool IsCropScanPending => _cropTask is not null;
 
     /// <summary>
-    /// Checks <see cref="ViewerState.RequestedFilePath"/> and, if set, starts loading
-    /// on a background thread. Only one load runs at a time.
-    /// Must be called every frame from OnRender.
+    /// Puts on show what a load that has ended since the last frame read, then checks <see cref="ViewerState.RequestedFilePath"/> and, if set,
+    /// starts loading on a background thread. Only one load runs at a time.
+    /// Must be called every frame, before anything of it is drawn.
     /// </summary>
     public void HandleFileRequest(CancellationToken appToken)
     {
+        ShowWhatWasLoaded();
+
         if (state.RequestedFilePath is not { } requestedPath)
         {
             return;
@@ -312,7 +318,7 @@ public sealed class ViewerController(
         // load so it abandons its (now-pointless) open + decode + stats and frees the slot promptly;
         // the newest RequestedFilePath is then started on a later frame (latest-wins). A repeat request
         // for the same in-flight file is left alone to finish.
-        if (_loadTask is { IsCompleted: false })
+        if (_loadTask is not null)
         {
             // Capture the in-flight load's CTS so we cancel exactly that instance (not whatever _loadCts
             // may later point at). The render thread sets _loadTask + _loadCts together, so they pair up.
@@ -353,274 +359,325 @@ public sealed class ViewerController(
         _loadTask = Task.Run(async () =>
         {
             await leavingSave;
-            var previousRaw = _rawSource;
-            var previousLive = _liveSource;
+            return isSer
+                ? await LoadSequenceAsync(requestedPath, loadToken)
+                : await LoadDocumentAsync(requestedPath, debayerAlgorithm, loadToken, appToken);
+        }, appToken);
+    }
 
-            // SER planetary video: a multi-frame sequence handled by SerPreviewSource, NOT the document
-            // file loader. Stats are computed once from frame 0; the viewer auto-switches to playback mode.
-            if (isSer)
-            {
-                try
-                {
-                    var serSource = await SerPreviewSource.OpenAsync(requestedPath, timeProvider, loadToken);
-                    // The live rolling-window stack over the SAME file (its own SER reader). Constructed
-                    // here, off the render thread; it stacks lazily once the user toggles to the stacked
-                    // view. A failure to open it is non-fatal -- raw playback still works.
-                    LiveStackPreviewSource? liveSource = null;
-                    try { liveSource = LiveStackPreviewSource.Open(requestedPath, timeProvider); liveSource.Capture = serSource.Capture; }
-                    catch (Exception ex) { logger.LogWarning(ex, "Failed to open live-stack source for {FilePath}", requestedPath); }
+    /// <summary>
+    /// What a load read, until the next frame begins: how it comes on show, and the readers it opened, which are closed where it never does.
+    /// </summary>
+    private sealed record LoadedFile(Action Show, params IDisposable?[] Opened);
 
-                    if (loadToken.IsCancellationRequested)
-                    {
-                        // Superseded between OpenAsync returning and here -- drop the just-opened readers
-                        // and leave the previous Source untouched (the newer request loads next frame).
-                        serSource.Dispose();
-                        liveSource?.Dispose();
-                        return;
-                    }
-                    var wasSequence = state.IsSequence;
-                    Document = null;
-                    _rawSource = serSource;
-                    _liveSource = liveSource;
-                    state.SequencePath = requestedPath;
-                    (state.MasterPlanet, state.MasterPath) = (null, null);
-                    // The limb a derivation fitted belongs to the capture it was fitted on (#1201).
-                    state.ForgetDerivation(switchOff: false);
-                    // Stamped at ADOPTION, never at request: a superseded or failed load must not
-                    // invalidate a comparison that is still valid for what is on screen.
-                    state.NotifySourceReplaced();
-                    state.ShowStacked = false; // a fresh file starts on the raw view (its stack has no master yet)
-                    state.ShowAuto = false; // and its Auto stack, if it gets one, is its own (the render thread drops another capture's)
-                    // What the last capture was taken of and through is not this one's (A4, #1391): its planet and filter go back to the
-                    // panel's Auto, read from this capture, its telescope is no longer one set on it (#817), and the Auto view's identity
-                    // is read again.
-                    (state.PlanetaryBody, state.PlanetaryFilterNm, state.AutoIdentity) = (null, null, null);
-                    state.AutoFrames = null;
-                    state.PlanetaryTelescopeSetHere = false;
-                    // And the camera it names, which a telescope the panel is set to is remembered for.
-                    state.SequenceCamera = PlanetaryIdentification.CameraOf(requestedPath);
-                    state.IsSequence = true;
-                    // A capture that says which telescope took it (a TianWen recording's header, #1179) shows it in the panel, as the
-                    // Auto stack will read it; one that says none leaves the panel's own.
-                    if (PlanetaryCaptureName.Telescope(serSource.Telescope) is { ApertureMm: { } apertureMm } telescope)
-                    {
-                        state.PlanetaryApertureMm = apertureMm;
-                        if (telescope.Design is not OpticalDesign.Unknown)
-                        {
-                            state.PlanetaryDesign = telescope.Design;
-                        }
-                    }
-                    state.FrameCount = serSource.FrameCount;
-                    state.FrameIndex = 0;
-                    state.IsPlaying = serSource.FrameCount > 1;
-                    // Default to a comfortable review rate, NOT the file's native capture rate: planetary
-                    // lucky-imaging runs at hundreds of fps (unviewable as playback, and it would race
-                    // through the whole memory-mapped file, ballooning the working set). Cap at 30; the
-                    // user raises it with Up / the transport. Native fps is still available via the file.
-                    state.PlaybackFps = serSource.FramesPerSecond is { } fps and > 0 ? Math.Clamp((float)fps, 1f, 30f) : 30f;
-                    // Nominal capture rate, shown in the transport as info (often hundreds of fps for
-                    // planetary lucky-imaging -- unviewable, hence the display cap above).
-                    state.SourceFps = serSource.FramesPerSecond is { } srcFps and > 0 ? (float)srcFps : null;
-                    // Planetary SER is a bright disk on a near-black sky. The deep-sky MTF auto-stretch
-                    // (Unlinked/Linked/Luma map the median to ~0.25) over-amplifies that dark background
-                    // into colour speckle and blows the disk to white -- stable on some frames, runaway
-                    // on others (exactly the "first frame ok, others broken" report). Match the standalone
-                    // SER viewer instead: show the linear [0,1] frame (StretchMode.None); FillUnitFloat has
-                    // already normalised the raw samples by the SER bit depth. Only reset the mode when
-                    // entering sequence mode, so the user's pick is preserved while scrubbing SER->SER.
-                    // And STF turns on the planetary stretch, the one planetary stack's preview renders with, never the deep-sky
-                    // default the last frame left (#1440): a SER is a planet's, the Moon's or the Sun's.
-                    if (!wasSequence)
-                    {
-                        state.StretchMode = StretchMode.None;
-                        state.StretchModeBeforeLinear = StretchMode.Planetary;
-                    }
-                    state.HistogramLogScale = state.StretchMode is StretchMode.None;
-                    state.NeedsTextureUpdate = true;
-                    state.CursorImagePosition = null;
-                    state.CursorPixelInfo = null;
-                    state.StatusMessage = null;
-                    FileLoaded?.Invoke(Path.GetFileName(requestedPath));
-                }
-                catch (OperationCanceledException) { logger.LogDebug("SER open cancelled (superseded or shutdown)"); }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Failed to open SER file: {FilePath}", requestedPath);
-                    state.StatusMessage = $"Failed to open: {Path.GetFileName(requestedPath)}";
-                }
+    /// <summary>The second half of a load: what it read comes on show.</summary>
+    /// <remarks>
+    /// Here, between two frames, and never on the load's own thread. A picture that came on show while a frame was being drawn had that frame upload
+    /// the picture before it and take the upload for done, so its own never reached the card. In the workbench, whose files are in the cache, a
+    /// comparison showed the result on both sides of its divider that way (2027-01-01).
+    /// </remarks>
+    private void ShowWhatWasLoaded()
+    {
+        if (_loadTask is not { IsCompleted: true } ended)
+        {
+            return;
+        }
 
-                StashForDispose(previousRaw, previousLive);
-                return;
-            }
+        _loadTask = null;
+        if (ended.IsCompletedSuccessfully)
+        {
+            ended.Result?.Show();
+        }
+        else if (ended.Exception is { } failed)
+        {
+            logger.LogWarning(failed, "Failed to open {FilePath}", _loadingPath);
+            state.StatusMessage = $"Failed to open {Path.GetFileName(_loadingPath)}: {StatusText.FromException(failed.GetBaseException())}";
+        }
+    }
 
-            AstroImageDocument? newDoc = null;
-            // Kept so the not-opened branch below can say WHY rather than just that it did not open.
-            Exception? loadError = null;
-            try
-            {
-                var opened = await documentCache.GetOrLoadAsync(requestedPath, debayerAlgorithm, loadToken);
-                if (opened is not null)
-                {
-                    // One met again may have given its planes back to its file. They are read here, on the load's own thread, so the swap
-                    // below has them at once: until an upload, the picture before it would be drawn by this one's statistics.
-                    opened.ComesOnShow();
-                    (await opened.EnsurePlanesAsync(loadToken)).Dispose();
-                }
-                newDoc = opened;
-            }
-            catch (OperationCanceledException)
-            {
-                logger.LogDebug("Image load cancelled (superseded or shutdown): {FilePath}", requestedPath);
-                return;
-            }
-            catch (Exception ex)
-            {
-                // This ran with only the cancellation filter, and a loader that threw instead of
-                // returning false therefore VANISHED: the lambda is inside a Task.Run, so the
-                // exception became an unobserved task fault. No document, no log, no status message --
-                // clicking the file simply did nothing, which is harder to diagnose than a crash.
-                // Recorded rather than rethrown, so the branch that already reports a failed open
-                // handles this too and gets the reason to show.
-                loadError = ex;
-            }
-
-            // What the file was last shown with (#1814), read here on the load's own thread so the restore below is part of the
-            // swap and nothing paints the defaults first. A held run reads none (the anchor's display is the run's), and a planet's
-            // master or a pre-stretched file is not a deep-sky display.
-            ViewerDisplayRecord? remembered = null;
-            if (newDoc is not null && RemembersFile(newDoc) && PlanetaryCaptureName.Named(newDoc.UnstretchedImage.ImageMeta.ObjectName) is null
-                && !state.CarryDisplayAcrossFrames)
-            {
-                remembered = await LoadRememberedDisplayAsync(requestedPath, loadToken);
-            }
-
-            // The balance the file states, or one measured on an earlier visit, against the white chosen for it, before anything is drawn with it.
-            if (newDoc is not null)
-            {
-                await newDoc.ChangeWhiteAsync(remembered is null ? state.CalibrationWhite : remembered.CalibrationWhite, loadToken);
-            }
+    // SER planetary video: a multi-frame sequence handled by SerPreviewSource, NOT the document
+    // file loader. Stats are computed once from frame 0; the viewer auto-switches to playback mode.
+    // Null where a newer request or the end of the program has overtaken it.
+    private async Task<LoadedFile?> LoadSequenceAsync(string requestedPath, CancellationToken loadToken)
+    {
+        try
+        {
+            var serSource = await SerPreviewSource.OpenAsync(requestedPath, timeProvider, loadToken);
+            // The live rolling-window stack over the SAME file (its own SER reader). Constructed
+            // here, off the render thread; it stacks lazily once the user toggles to the stacked
+            // view. A failure to open it is non-fatal -- raw playback still works.
+            LiveStackPreviewSource? liveSource = null;
+            try { liveSource = LiveStackPreviewSource.Open(requestedPath, timeProvider); liveSource.Capture = serSource.Capture; }
+            catch (Exception ex) { logger.LogWarning(ex, "Failed to open live-stack source for {FilePath}", requestedPath); }
 
             if (loadToken.IsCancellationRequested)
             {
-                // Superseded after the load completed; don't clobber the newer selection.
-                return;
+                // Superseded between OpenAsync returning and here -- drop the just-opened readers
+                // and leave the previous Source untouched (the newer request loads next frame).
+                serSource.Dispose();
+                liveSource?.Dispose();
+                return null;
             }
 
-            if (newDoc is not null)
+            // Read from the capture's files, so here and not on the frame's thread.
+            var camera = PlanetaryIdentification.CameraOf(requestedPath);
+            return new LoadedFile(() => ShowSequence(requestedPath, serSource, liveSource, camera), serSource, liveSource);
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogDebug("SER open cancelled (superseded or shutdown)");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to open SER file: {FilePath}", requestedPath);
+            return new LoadedFile(() => state.StatusMessage = $"Failed to open: {Path.GetFileName(requestedPath)}");
+        }
+    }
+
+    private void ShowSequence(string requestedPath, SerPreviewSource serSource, LiveStackPreviewSource? liveSource, string? camera)
+    {
+        StashForDispose(_rawSource, _liveSource);
+        var wasSequence = state.IsSequence;
+        Document = null;
+        _rawSource = serSource;
+        _liveSource = liveSource;
+        state.SequencePath = requestedPath;
+        (state.MasterPlanet, state.MasterPath) = (null, null);
+        // The limb a derivation fitted belongs to the capture it was fitted on (#1201).
+        state.ForgetDerivation(switchOff: false);
+        // Stamped at ADOPTION, never at request: a superseded or failed load must not
+        // invalidate a comparison that is still valid for what is on screen.
+        state.NotifySourceReplaced();
+        state.ShowStacked = false; // a fresh file starts on the raw view (its stack has no master yet)
+        state.ShowAuto = false; // and its Auto stack, if it gets one, is its own (the render thread drops another capture's)
+        // What the last capture was taken of and through is not this one's (A4, #1391): its planet and filter go back to the
+        // panel's Auto, read from this capture, its telescope is no longer one set on it (#817), and the Auto view's identity
+        // is read again.
+        (state.PlanetaryBody, state.PlanetaryFilterNm, state.AutoIdentity) = (null, null, null);
+        state.AutoFrames = null;
+        state.PlanetaryTelescopeSetHere = false;
+        // And the camera it names, which a telescope the panel is set to is remembered for.
+        state.SequenceCamera = camera;
+        state.IsSequence = true;
+        // A capture that says which telescope took it (a TianWen recording's header, #1179) shows it in the panel, as the
+        // Auto stack will read it; one that says none leaves the panel's own.
+        if (PlanetaryCaptureName.Telescope(serSource.Telescope) is { ApertureMm: { } apertureMm } telescope)
+        {
+            state.PlanetaryApertureMm = apertureMm;
+            if (telescope.Design is not OpticalDesign.Unknown)
             {
-                // A planetary master opened as a file gets the sharpening layer the stacked view has (#1314): the same source, over its one
-                // master, so the dials, Derive, its stops and the colour look have one path. It opens with its sharpening off, as the
-                // file holds it (it may be a sharpened master already).
-                var masterPlanet = PlanetaryCaptureName.Named(newDoc.UnstretchedImage.ImageMeta.ObjectName);
-                LiveStackPreviewSource? masterLayer = null;
-                if (masterPlanet is not null)
-                {
-                    try
-                    {
-                        using var pin = await newDoc.EnsurePlanesAsync(loadToken);
-                        masterLayer = new LiveStackPreviewSource(new FixedMaster(newDoc.UnstretchedImage.Clone()), requestedPath, timeProvider, logger);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "Failed to give the planetary master {FilePath} its sharpening layer", requestedPath);
-                    }
-                }
-
-                Document = newDoc;
-                LogStretchBasis("opened", newDoc);
-                _rawSource = newDoc;
-                _liveSource = masterLayer;
-                state.SequencePath = null;
-                (state.MasterPlanet, state.MasterPath) = masterLayer is null ? (null, null) : (masterPlanet, requestedPath);
-                if (masterLayer is not null)
-                {
-                    // The limb and the stops a derivation read belong to the master they were read on (#1201, #1314).
-                    state.ForgetDerivation(switchOff: true);
-                }
-
-                // A crop is a property of the FRAME it was scanned against, not of the viewer, so a
-                // new document starts uncropped -- neither field carried a document identity to check
-                // itself against, so an ordinary file switch (no Enhance involved at all) silently kept
-                // showing the PREVIOUS file's rectangle whenever the new one happened to share its
-                // dimensions, e.g. two exports of one stacked session.
-                state.DisplayCrop = null;
-                _rememberedCrop = null;
-
-                state.NotifySourceReplaced();
-                state.ShowStacked = false; // stacking is a sequence-only mode
-                state.ShowAuto = false;
-                state.IsSequence = false;
-                state.IsPlaying = false;
-                state.FrameCount = 1;
-                state.FrameIndex = 0;
-                state.SourceFps = null;
-                StashForDispose(previousRaw, previousLive);
-                state.NeedsTextureUpdate = true;
-                state.CursorImagePosition = null;
-                state.CursorPixelInfo = null;
-                state.StatusMessage = null;
-
-                // The selection named an object in the frame that just went away, so it goes with the
-                // cursor readout above and for the same reason. Cleared HERE rather than on every
-                // source replacement: an enhance replaces the document too and its sky is the same
-                // one, so a selection made before it is still about the object on screen.
-                state.SelectedObject = null;
-                state.SelectedStar = null;
-
-                state.StretchMode = ViewerActions.StretchModeOnOpen(newDoc, state.StretchMode);
-                // Nor does STF turn on the planetary stretch a SER or a planet's master left, for a frame that is not a planet's (#1440).
-                if (!ViewerActions.IsPlanetsFrame(newDoc) && state.StretchModeBeforeLinear is StretchMode.Planetary)
-                {
-                    state.StretchModeBeforeLinear = ViewerActions.DefaultStretchMode;
-                }
-                state.HistogramLogScale = state.StretchMode is StretchMode.None;
-
-                // The file's remembered display goes on over the defaults just set (#1814).
-                _displayPath = null;
-                _displayAtOpen = null;
-                _displayRemembered = false;
-                _displaySaveOwed = false;
-                if (masterLayer is null && RemembersFile(newDoc))
-                {
-                    if (remembered is not null)
-                    {
-                        _displayRemembered = true;
-                        ViewerDisplayMemory.Apply(remembered, state);
-                        state.DisplayCrop = ViewerState.ResolveDisplayCrop(remembered.DisplayCrop,
-                            newDoc.UnstretchedImage.Width, newDoc.UnstretchedImage.Height);
-                        _rememberedCrop = state.DisplayCrop;
-                        state.HistogramLogScale = state.StretchMode is StretchMode.None;
-                    }
-
-                    _displayPath = requestedPath;
-                    _displayAtOpen = ViewerDisplayMemory.Capture(state);
-                }
-
-                if (newDoc.Findings.Wcs is { } wcs)
-                {
-                    logger.LogInformation("WCS: HasCD={HasCDMatrix}, Approx={IsApproximate}, Scale={PixelScale:F2}\"/px, RA={CenterRA:F4}h, Dec={CenterDec:F4}°",
-                        wcs.HasCDMatrix, wcs.IsApproximate, wcs.PixelScaleArcsec, wcs.CenterRA, wcs.CenterDec);
-                }
-
-                FileLoaded?.Invoke(Path.GetFileName(requestedPath));
-
-                // Kick off star detection in the background; the stars it finds grade the frame (LightGrading).
-                StartStarDetection(newDoc, appToken, grade: true);
+                state.PlanetaryDesign = telescope.Design;
             }
-            else if (loadError is not null)
+        }
+        state.FrameCount = serSource.FrameCount;
+        state.FrameIndex = 0;
+        state.IsPlaying = serSource.FrameCount > 1;
+        // Default to a comfortable review rate, NOT the file's native capture rate: planetary
+        // lucky-imaging runs at hundreds of fps (unviewable as playback, and it would race
+        // through the whole memory-mapped file, ballooning the working set). Cap at 30; the
+        // user raises it with Up / the transport. Native fps is still available via the file.
+        state.PlaybackFps = serSource.FramesPerSecond is { } fps and > 0 ? Math.Clamp((float)fps, 1f, 30f) : 30f;
+        // Nominal capture rate, shown in the transport as info (often hundreds of fps for
+        // planetary lucky-imaging -- unviewable, hence the display cap above).
+        state.SourceFps = serSource.FramesPerSecond is { } srcFps and > 0 ? (float)srcFps : null;
+        // Planetary SER is a bright disk on a near-black sky. The deep-sky MTF auto-stretch
+        // (Unlinked/Linked/Luma map the median to ~0.25) over-amplifies that dark background
+        // into colour speckle and blows the disk to white -- stable on some frames, runaway
+        // on others (exactly the "first frame ok, others broken" report). Match the standalone
+        // SER viewer instead: show the linear [0,1] frame (StretchMode.None); FillUnitFloat has
+        // already normalised the raw samples by the SER bit depth. Only reset the mode when
+        // entering sequence mode, so the user's pick is preserved while scrubbing SER->SER.
+        // And STF turns on the planetary stretch, the one planetary stack's preview renders with, never the deep-sky
+        // default the last frame left (#1440): a SER is a planet's, the Moon's or the Sun's.
+        if (!wasSequence)
+        {
+            state.StretchMode = StretchMode.None;
+            state.StretchModeBeforeLinear = StretchMode.Planetary;
+        }
+        state.HistogramLogScale = state.StretchMode is StretchMode.None;
+        state.NeedsTextureUpdate = true;
+        state.CursorImagePosition = null;
+        state.CursorPixelInfo = null;
+        state.StatusMessage = null;
+        FileLoaded?.Invoke(Path.GetFileName(requestedPath));
+    }
+
+    // Any other file, a still. Null where a newer request or the end of the program has overtaken it.
+    private async Task<LoadedFile?> LoadDocumentAsync(string requestedPath, DebayerAlgorithm debayerAlgorithm, CancellationToken loadToken, CancellationToken appToken)
+    {
+        AstroImageDocument? newDoc = null;
+        // Kept so the not-opened branch below can say WHY rather than just that it did not open.
+        Exception? loadError = null;
+        try
+        {
+            var opened = await documentCache.GetOrLoadAsync(requestedPath, debayerAlgorithm, loadToken);
+            if (opened is not null)
             {
-                logger.LogWarning(loadError, "Failed to open image file: {FilePath}", requestedPath);
-                // Through StatusText, so a parser's exception message cannot put raw bytes or a
-                // multi-line dump in the status bar.
-                state.StatusMessage =
-                    $"Failed to open {Path.GetFileName(requestedPath)}: {StatusText.FromException(loadError)}";
+                // One met again may have given its planes back to its file. They are read here, on the load's own thread, so the swap
+                // below has them at once: until an upload, the picture before it would be drawn by this one's statistics.
+                opened.ComesOnShow();
+                (await opened.EnsurePlanesAsync(loadToken)).Dispose();
             }
-            else
+            newDoc = opened;
+        }
+        catch (OperationCanceledException)
+        {
+            logger.LogDebug("Image load cancelled (superseded or shutdown): {FilePath}", requestedPath);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // This ran with only the cancellation filter, and a loader that threw instead of
+            // returning false therefore VANISHED: the lambda is inside a Task.Run, so the
+            // exception became an unobserved task fault. No document, no log, no status message --
+            // clicking the file simply did nothing, which is harder to diagnose than a crash.
+            // Recorded rather than rethrown, so the branch that already reports a failed open
+            // handles this too and gets the reason to show.
+            loadError = ex;
+        }
+
+        // What the file was last shown with (#1814), read here on the load's own thread so the restore below is part of the
+        // swap and nothing paints the defaults first. A held run reads none (the anchor's display is the run's), and a planet's
+        // master or a pre-stretched file is not a deep-sky display.
+        ViewerDisplayRecord? remembered = null;
+        if (newDoc is not null && RemembersFile(newDoc) && PlanetaryCaptureName.Named(newDoc.UnstretchedImage.ImageMeta.ObjectName) is null
+            && !state.CarryDisplayAcrossFrames)
+        {
+            remembered = await LoadRememberedDisplayAsync(requestedPath, loadToken);
+        }
+
+        // The balance the file states, or one measured on an earlier visit, against the white chosen for it, before anything is drawn with it.
+        if (newDoc is not null)
+        {
+            await newDoc.ChangeWhiteAsync(remembered is null ? state.CalibrationWhite : remembered.CalibrationWhite, loadToken);
+        }
+
+        if (loadToken.IsCancellationRequested)
+        {
+            // Superseded after the load completed; don't clobber the newer selection.
+            return null;
+        }
+
+        if (newDoc is null)
+        {
+            if (loadError is null)
             {
                 logger.LogWarning("Failed to open image file: {FilePath}", requestedPath);
-                state.StatusMessage = $"Failed to open: {Path.GetFileName(requestedPath)}";
+                return new LoadedFile(() => state.StatusMessage = $"Failed to open: {Path.GetFileName(requestedPath)}");
             }
-        }, appToken);
+
+            logger.LogWarning(loadError, "Failed to open image file: {FilePath}", requestedPath);
+            // Through StatusText, so a parser's exception message cannot put raw bytes or a
+            // multi-line dump in the status bar.
+            var why = StatusText.FromException(loadError);
+            return new LoadedFile(() => state.StatusMessage = $"Failed to open {Path.GetFileName(requestedPath)}: {why}");
+        }
+
+        // A planetary master opened as a file gets the sharpening layer the stacked view has (#1314): the same source, over its one
+        // master, so the dials, Derive, its stops and the colour look have one path. It opens with its sharpening off, as the
+        // file holds it (it may be a sharpened master already).
+        var masterPlanet = PlanetaryCaptureName.Named(newDoc.UnstretchedImage.ImageMeta.ObjectName);
+        LiveStackPreviewSource? masterLayer = null;
+        if (masterPlanet is not null)
+        {
+            try
+            {
+                using var pin = await newDoc.EnsurePlanesAsync(loadToken);
+                masterLayer = new LiveStackPreviewSource(new FixedMaster(newDoc.UnstretchedImage.Clone()), requestedPath, timeProvider, logger);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to give the planetary master {FilePath} its sharpening layer", requestedPath);
+            }
+        }
+
+        return new LoadedFile(() => ShowDocument(requestedPath, newDoc, masterPlanet, masterLayer, remembered, appToken), masterLayer);
+    }
+
+    private void ShowDocument(string requestedPath, AstroImageDocument newDoc, CatalogIndex? masterPlanet, LiveStackPreviewSource? masterLayer,
+        ViewerDisplayRecord? remembered, CancellationToken appToken)
+    {
+        StashForDispose(_rawSource, _liveSource);
+        Document = newDoc;
+        LogStretchBasis("opened", newDoc);
+        _rawSource = newDoc;
+        _liveSource = masterLayer;
+        state.SequencePath = null;
+        (state.MasterPlanet, state.MasterPath) = masterLayer is null ? (null, null) : (masterPlanet, requestedPath);
+        if (masterLayer is not null)
+        {
+            // The limb and the stops a derivation read belong to the master they were read on (#1201, #1314).
+            state.ForgetDerivation(switchOff: true);
+        }
+
+        // A crop is a property of the FRAME it was scanned against, not of the viewer, so a
+        // new document starts uncropped -- neither field carried a document identity to check
+        // itself against, so an ordinary file switch (no Enhance involved at all) silently kept
+        // showing the PREVIOUS file's rectangle whenever the new one happened to share its
+        // dimensions, e.g. two exports of one stacked session.
+        state.DisplayCrop = null;
+        _rememberedCrop = null;
+
+        state.NotifySourceReplaced();
+        state.ShowStacked = false; // stacking is a sequence-only mode
+        state.ShowAuto = false;
+        state.IsSequence = false;
+        state.IsPlaying = false;
+        state.FrameCount = 1;
+        state.FrameIndex = 0;
+        state.SourceFps = null;
+        state.NeedsTextureUpdate = true;
+        state.CursorImagePosition = null;
+        state.CursorPixelInfo = null;
+        state.StatusMessage = null;
+
+        // The selection named an object in the frame that just went away, so it goes with the
+        // cursor readout above and for the same reason. Cleared HERE rather than on every
+        // source replacement: an enhance replaces the document too and its sky is the same
+        // one, so a selection made before it is still about the object on screen.
+        state.SelectedObject = null;
+        state.SelectedStar = null;
+
+        state.StretchMode = ViewerActions.StretchModeOnOpen(newDoc, state.StretchMode);
+        // Nor does STF turn on the planetary stretch a SER or a planet's master left, for a frame that is not a planet's (#1440).
+        if (!ViewerActions.IsPlanetsFrame(newDoc) && state.StretchModeBeforeLinear is StretchMode.Planetary)
+        {
+            state.StretchModeBeforeLinear = ViewerActions.DefaultStretchMode;
+        }
+        state.HistogramLogScale = state.StretchMode is StretchMode.None;
+
+        // The file's remembered display goes on over the defaults just set (#1814).
+        _displayPath = null;
+        _displayAtOpen = null;
+        _displayRemembered = false;
+        _displaySaveOwed = false;
+        if (masterLayer is null && RemembersFile(newDoc))
+        {
+            if (remembered is not null)
+            {
+                _displayRemembered = true;
+                ViewerDisplayMemory.Apply(remembered, state);
+                state.DisplayCrop = ViewerState.ResolveDisplayCrop(remembered.DisplayCrop,
+                    newDoc.UnstretchedImage.Width, newDoc.UnstretchedImage.Height);
+                _rememberedCrop = state.DisplayCrop;
+                state.HistogramLogScale = state.StretchMode is StretchMode.None;
+            }
+
+            _displayPath = requestedPath;
+            _displayAtOpen = ViewerDisplayMemory.Capture(state);
+        }
+
+        if (newDoc.Findings.Wcs is { } wcs)
+        {
+            logger.LogInformation("WCS: HasCD={HasCDMatrix}, Approx={IsApproximate}, Scale={PixelScale:F2}\"/px, RA={CenterRA:F4}h, Dec={CenterDec:F4}°",
+                wcs.HasCDMatrix, wcs.IsApproximate, wcs.PixelScaleArcsec, wcs.CenterRA, wcs.CenterDec);
+        }
+
+        FileLoaded?.Invoke(Path.GetFileName(requestedPath));
+
+        // Kick off star detection in the background; the stars it finds grade the frame (LightGrading).
+        StartStarDetection(newDoc, appToken, grade: true);
     }
 
     /// <summary>
@@ -2580,7 +2637,6 @@ public sealed class ViewerController(
     /// </summary>
     public void ReleaseCompletedTasks()
     {
-        if (_loadTask is { IsCompleted: true }) _loadTask = null;
         if (_starDetectionTask is { IsCompleted: true }) _starDetectionTask = null;
 
         DrainHandedOver();
@@ -2589,12 +2645,9 @@ public sealed class ViewerController(
         // release a memory-mapped SER reader while a background decode (SerPreviewSource) or window stack
         // (LiveStackPreviewSource) is still reading it (use-after-free); leave those for a later frame --
         // their in-flight work runs to completion (sub-ms) and clears almost at once.
-        // A source that is the raw or live source NOW is still on show (a SER load that failed or was cancelled handed over the
-        // source it did not replace; anything that re-installs a source later is covered the same way): it leaves the list
-        // undisposed, and whoever replaces it next hands it over afresh. This reads _rawSource / _liveSource
-        // on the frame thread, where the frame thread's own writes are ordered; the load wrote them on the pool thread
-        // before it handed anything over, and the queue's Enqueue (pool) and TryDequeue (frame) order those writes before
-        // this read (#2747).
+        // A source that is the raw or live source NOW is still on show (something put it back after it was handed over): it leaves
+        // the list undisposed, and whoever replaces it next hands it over afresh. This reads _rawSource / _liveSource on the frame
+        // thread, the only one that writes them (#2747).
         for (var i = _pendingDispose.Count - 1; i >= 0; i--)
         {
             var stale = _pendingDispose[i];
@@ -2821,9 +2874,18 @@ public sealed class ViewerController(
         // assign a fresh Source after we already disposed the previous one, leaking the new reader.
         _loadCts?.Cancel();
 
-        if (_loadTask is not null)
+        if (_loadTask is { } loading)
         {
-            try { await _loadTask; } catch (OperationCanceledException) { logger.LogDebug("Load task cancelled during shutdown"); }
+            _loadTask = null;
+            try
+            {
+                // Nobody will look at what it read any more, so the readers it opened are closed here.
+                foreach (var opened in (await loading)?.Opened ?? [])
+                {
+                    opened?.Dispose();
+                }
+            }
+            catch (OperationCanceledException) { logger.LogDebug("Load task cancelled during shutdown"); }
         }
         // Everything the tracker holds, in one await. It already swallows and logs, so a failed
         // background operation cannot take the shutdown down with it.

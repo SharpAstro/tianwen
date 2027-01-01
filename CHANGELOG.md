@@ -230,7 +230,8 @@ viewer and the workbench alike. A master keeps the balance that is written in it
 **Before / after shows the picture as it was** (#833). In the viewer the left half was drawn by the settings of the picture that replaced it: after an enhance a
 picture balanced on its stars stood there green, a single photo of a colour camera red on black, one whose channels were switched meanwhile showed the channels from
 before, and with little memory free both halves showed the enhanced picture and nothing said so. Each half is drawn by itself now, and every dial moves both. In the
-workbench a linear input beside its stretched output was black, and a turned picture was pulled into the other's shape.
+workbench a linear input beside its stretched output was black, a turned picture was pulled into the other's shape, and often both halves were the
+output: a file that was still in memory could come on show in the middle of a frame, and that frame then kept the picture before it on the canvas.
 
 **The viewer holds a picture fewer times.** Counted in whole pictures, an enhanced one whose stars were taken apart was held seven times, in memory and on the
 graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.

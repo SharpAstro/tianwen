@@ -533,7 +533,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
 
 - The Enhance popover's half is chosen by `ViewerState.EnhancesAsPlanet`. `LiveFramePreviewSource` (per exposure) and
   `LiveStackPreviewSource` (video rate) are not interchangeable.
-- **GPU lifetime:** never call `UploadDocumentTextures` outside `PrepareFrame`; never destroy a bound Vulkan object
+- **GPU lifetime:** the picture on show changes between two frames only, a finished load's too (`ViewerController.HandleFileRequest`); never call
+  `UploadDocumentTextures` outside `PrepareFrame`; never destroy a bound Vulkan object
   (`VulkanContext.DeferDestroy`). Run under `SDLVK_VALIDATION=1 SDLVK_SYNC_VALIDATION=1` when touching this.
 - **Each half of a before / after is its picture as the viewer shows that one by itself**: its own statistics, balance, texture layout and grid (`PrepareBeforeStretch`, `TexturesOf`),
   under shared dials. A test draws what was uploaded (`CardStandIn`), never the source on show (`before-after-slider.md`).
