@@ -67,7 +67,7 @@ public class ViewerPalettePopoverTests
         e2e.Frame();
         var button = e2e.ToolbarButton(ToolbarAction.StretchLink);
         var tiles = Offered.Select(palette => Tile(e2e, palette)).ToArray();
-        tiles.ShouldAllBe(tile => tile.Y >= button.Y + button.Height && tile.Y + tile.Height <= e2e.Viewer.Height && tile.X >= 0f && tile.X + tile.Width <= e2e.Viewer.Width, "under the button, whole");
+        tiles.ShouldAllBe(tile => tile.Y >= button.Y + button.Height && tile.Y + tile.Height <= e2e.Renderer.Surface.Height && tile.X >= 0f && tile.X + tile.Width <= e2e.Renderer.Surface.Width, "under the button, whole");
         tiles.Select(static tile => (MathF.Round(tile.Width), MathF.Round(tile.Height))).Distinct().Count().ShouldBe(1, "all of one size");
 
         e2e.Key(InputKey.Escape);
@@ -127,7 +127,7 @@ public class ViewerPalettePopoverTests
         await using var e2e = await OpenedAsync(dpiScale);
         var previews = await WithThePicturesAsync(e2e);
 
-        foreach (var palette in Offered.Reverse())
+        foreach (var palette in Offered.AsEnumerable().Reverse())
         {
             e2e.Click(Tile(e2e, palette));
             e2e.Settle();
@@ -229,7 +229,7 @@ public class ViewerPalettePopoverTests
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
         var raw = Path.Combine(e2e.Folder, "raw.fits");
-        new Image([new float[64, 64]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { Instrument = "ZWO ASI533MC Pro", SensorType = SensorType.RGGB, TargetRA = double.NaN, TargetDec = double.NaN }).WriteToFitsFile(raw);
+        OneColour(new ImageMeta { Instrument = "ZWO ASI533MC Pro", SensorType = SensorType.RGGB, TargetRA = double.NaN, TargetDec = double.NaN }).WriteToFitsFile(raw);
         await e2e.OpenAsync(raw, ct);
         OpenTheMenu(e2e).ShouldContain("Two-line palettes...", "premise: a raw photo is a colour picture too");
         e2e.Key(InputKey.Escape);
@@ -246,6 +246,17 @@ public class ViewerPalettePopoverTests
         e2e.State.StretchMode.ShouldBe(StretchMode.OrangeAzure);
     }
 
+    private static Image OneColour(ImageMeta meta)
+    {
+        var plane = new float[64, 64];
+        for (var i = 0; i < plane.Length; i++)
+        {
+            plane[i / 64, i % 64] = 0.1f + (0.001f * (i % 7));
+        }
+
+        return new Image([plane], BitDepth.Float32, 1f, 0f, 0f, meta);
+    }
+
     /// <summary>A picture of one colour has nothing to mix, so it is not offered.</summary>
     [Fact(Timeout = 120_000)]
     public async Task APictureOfOneColourIsNotOfferedThem()
@@ -253,7 +264,7 @@ public class ViewerPalettePopoverTests
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
         var mono = Path.Combine(e2e.Folder, "mono.fits");
-        new Image([new float[64, 64]], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { Instrument = "mono", SensorType = SensorType.Monochrome, TargetRA = double.NaN, TargetDec = double.NaN }).WriteToFitsFile(mono);
+        OneColour(new ImageMeta { Instrument = "mono", SensorType = SensorType.Monochrome, TargetRA = double.NaN, TargetDec = double.NaN }).WriteToFitsFile(mono);
         await e2e.OpenAsync(mono, ct);
 
         OpenTheMenu(e2e).ShouldBe(["Auto", "Linked", "Unlinked", "Luma", "Planetary"]);

@@ -85,7 +85,8 @@ partial class ImageRendererBase<TSurface>
         };
         if (document?.LinesLeftMixed is { } why)
         {
-            rows.Add(FormRowLayout.Paragraph(why, small, ViewerTheme.Palette.DimText));
+            // A sentence is as long as it is, so it is told how wide it may be: as the pictures above it.
+            rows.Add(FormRowLayout.Paragraph(why, small, ViewerTheme.Palette.DimText).WStar(1f, max: PaletteColumns * PaletteTileWidth));
         }
 
         // The Tone popover's frame: a one-unit ring round the padded body, which swallows a press anywhere on it, and scrolls where the window is shorter than it.

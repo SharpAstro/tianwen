@@ -18,7 +18,7 @@ public sealed partial class WorkbenchActions
 
     /// <summary>The selected palette step's input in <paramref name="palette"/>, small; null where there is none, or not yet.</summary>
     internal ThumbnailRaster? PalettePictureOf(LinePalette? palette)
-        => palette is { } one && LinePalette.All.IndexOf(one) is var at && at < _palettePictures.Length ? _palettePictures[at] : null;
+        => palette is { } one && LinePalette.All.IndexOf(one) is var at && at < _palettePictures.Length ? _palettePictures[at] : null as ThumbnailRaster?;
 
     /// <summary>Between frames: has the small pictures read where a palette step was selected, or its input is another file now, and lets go of them where none is.</summary>
     internal void PreparePalettePictures()

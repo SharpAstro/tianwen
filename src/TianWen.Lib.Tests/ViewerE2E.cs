@@ -492,7 +492,7 @@ internal sealed class ViewerE2E : IAsyncDisposable
             {
                 var surface = Renderer.Surface;
                 CardStandIn.Show(surface, new RectInt(new PointInt(surface.Width, surface.Height), new PointInt(0, 0)), raster.Rgba, raster.Width, raster.Height,
-                    ObjectPictureCache<ObjectPicture, object>.Fit(rect, raster.Width, raster.Height));
+                    ObjectPictureCache<object, object>.Fit(rect, raster.Width, raster.Height));
             }
         }
 

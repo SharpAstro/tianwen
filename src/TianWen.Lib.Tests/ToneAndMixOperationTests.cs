@@ -155,7 +155,8 @@ public sealed class ToneAndMixOperationTests : IDisposable
         (g / scale).ShouldBe((inGreen * 0.6f) + ((1f - inGreen) * 0.4f), 1e-4f, "and green with the palette's own share, Foraxx's by how much of both is there");
         wcs.ShouldNotBeNull().CRPix1.ShouldBe(30, 1e-9);
         image.ShouldNotBeNull().ImageMeta.Colours.ShouldBe(PictureColours.Auto);
-        said.ShouldContain(line => line.Contains(palette.Words));
+        var words = palette.Words;
+        said.ShouldContain(line => line.Contains(words));
         LinePalette.Foraxx.Words.ShouldContain("thecoldestnights.com", Case.Sensitive, "its author asks to be credited");
         said.ShouldNotContain(static line => line.Contains("lets more through"), "this filter passes the two lines only");
     }

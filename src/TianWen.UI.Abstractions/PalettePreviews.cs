@@ -52,7 +52,7 @@ internal sealed class PalettePreviews
 
     /// <summary>The small picture that is shown for <paramref name="palette"/>, or for none.</summary>
     public ThumbnailRaster? For(LinePalette? palette)
-        => palette is not { } one ? Plain : LinePalette.All.IndexOf(one) is var at && at < InPalettes.Length ? InPalettes[at] : null;
+        => palette is not { } one ? Plain : LinePalette.All.IndexOf(one) is var at && at < InPalettes.Length ? InPalettes[at] : null as ThumbnailRaster?;
 
     /// <summary>Whether a document's pixels hold three colours each. A raw mosaic's lie in different pixels and are put together on the graphics card.</summary>
     public static bool CanShow(AstroImageDocument document) => document.UnstretchedImage.ChannelCount >= 3;
