@@ -225,7 +225,13 @@ public sealed class ViewerController(
     private static PlanetaryStackStage? StageOf(BatchView batch)
         => Volatile.Read(ref batch.Stage) is >= 0 and var stage ? (PlanetaryStackStage)stage : null;
 
-    private static bool WantsFrame(BatchView batch) => batch.Note is not null || batch.Task is { IsCompleted: true };
+    private bool WantsFrame(BatchView batch) => NoteIsDue(batch) || batch.Task is { IsCompleted: true };
+
+    // Whether a finished run's note can be said. Once its view is on screen and uploaded (#1314 part 2): the upload clears the status line. And once its layer has settled:
+    // the view's dials swapped in as it came on show ask its master sharpened again, and that master's upload, a tick or many later,
+    // cleared a note said before it (a loaded Windows runner waited three minutes for one, #2090). Until then it is no reason for a frame: with another view on show that is for ever.
+    private bool NoteIsDue(BatchView batch) => batch.Note is { } note && !state.NeedsTextureUpdate && BatchLayerOnShow is { IsSettled: true }
+        && string.Equals(batch.Capture, note.Path, StringComparison.OrdinalIgnoreCase);
 
     // The raw source: the document (still) or the SerPreviewSource (SER). The playback driver -- the
     // SequencePlayer advances THIS even while the live stacked view is shown, so the playhead keeps moving and
@@ -1720,11 +1726,7 @@ public sealed class ViewerController(
     public bool TickAutoStack(CancellationToken appToken = default)
     {
         var changed = false;
-        // Said once its view is on screen and uploaded (#1314 part 2): the upload clears the status line. And once its layer has settled:
-        // the view's dials swapped in as it came on show ask its master sharpened again, and that master's upload, a tick or many later,
-        // cleared a note said before it (a loaded Windows runner waited three minutes for one, #2090).
-        if (_auto.Note is { } note && !state.NeedsTextureUpdate && BatchLayerOnShow is { IsSettled: true }
-            && string.Equals(_auto.Capture, note.Path, StringComparison.OrdinalIgnoreCase))
+        if (NoteIsDue(_auto) && _auto.Note is { } note)
         {
             _auto.Note = null;
             state.StatusMessage = note.Message;
@@ -2390,11 +2392,11 @@ public sealed class ViewerController(
         // Have the loop tick on while a frame is due by the clock or a stack/sharpen is in flight: its result is
         // published by TryPublishMaster on a later tick, but the render loop only ticks on input or a
         // timeout -- without this, a re-sharpen kicked by a slider drag would not be displayed until the
-        // next mouse event (the "doesn't live adjust while paused" symptom). IsBusy self-clears on publish,
+        // next mouse event (the "doesn't live adjust while paused" symptom). It is settled once its result is published,
         // so this asks for the ~task duration, then the loop idles again. Only the chosen view's layer counts: an Auto run
         // still building has no master to publish, and its progress is asked for at the idle pace (AutoStackWantsFrame, #1875).
         _playbackGoesOn |= readoutPending || (!autoUp && (state.IsPlaying || _player.SeekPending))
-            || (!autoUp && state.ShowStacked && _liveSource is { IsBusy: true }) || batch?.Layer is { IsBusy: true };
+            || (!autoUp && state.ShowStacked && _liveSource is { IsSettled: false }) || batch?.Layer is { IsSettled: false };
 
         // A raw advance still warrants a redraw while stacked (the transport playhead moved), just not a
         // texture re-upload.
@@ -2507,7 +2509,7 @@ public sealed class ViewerController(
         var published = peer.TryPublishMaster();
         peer.RequestFollow(ReferenceEquals(peer, live) ? state.FrameIndex : 0);
         state.NeedsRedraw |= published; // the renderer re-uploads the other stack into its before slots from its new generation
-        _playbackGoesOn |= peer.IsBusy;
+        _playbackGoesOn |= !peer.IsSettled;
         return published;
     }
 
@@ -2659,7 +2661,7 @@ public sealed class ViewerController(
             state.NeedsTextureUpdate = true;
         }
         _masterLayerWasOnShow = onShow;
-        _playbackGoesOn = layer.IsBusy;
+        _playbackGoesOn = !layer.IsSettled; // not only while it runs: what has come of it is fetched in here
         return published;
     }
 

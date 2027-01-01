@@ -529,6 +529,8 @@ rectangles that the viewer kept beside the loop's is gone, and with it the lines
   worked out, a blink. So a file that a later launch hands over (`PumpInstanceGate`) can be seen a quarter of a second late.
 - **Found on the way**, each in both windows unless it says otherwise:
   - While a stack or a sharpening of a capture was being worked out, `ViewerController.TickPlayback` answered "draw": whole frames at the display's rate, in which nothing changed. It answers that for a change now.
+  - The note of a finished automatic stack is said once its view is on show and settled, and asked for frames until then: with another view on show, for ever
+    (`ViewerController.AutoStackWantsFrame`). It asks once it can be said.
   - What a signal asked for after a frame was lost: the flags were cleared after the signals had been handed out (`AfterFrame`).
   - In `tianwen-fits` nobody asked the sky map's layer palette whether it was fading. It stayed bright until something else was drawn.
   - In the GUI's viewer tab nobody took the viewer's list of rectangles, which grew with every move of the mouse. There is none now; what the tab draws is as it was, since its loop is not
@@ -536,4 +538,5 @@ rectangles that the viewer kept beside the loop's is gone, and with it the lines
 - **The way out.** The loop that waits for the last work of a closing window (`ShutdownDrain`) asks a question of its own, so both programs set the interval back to zero before it.
 - **Tests.** `LoopStandIn` is the loop without a window: the library's own `FrameSchedule` decides what a frame repaints, and both harnesses draw through it. A frame that repaints a part leaves the rest
   as it was, so **every test of a harness that asks whether a frame is owed also checks that the window shows what it would if all of it were repainted**, and names the pixels where it does
-  not. `ViewerLoopTests` holds the idle time and the palette, `FrameDemandTests` the rule itself and that both programs hand their loop over.
+  not. `ViewerLoopTests` holds the idle time, the palette and what keeps the display's pace (a seek, each stack of a capture, a planet's master, a blink), `FrameDemandTests` the rule itself and
+  that both programs hand their loop over.

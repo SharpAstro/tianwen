@@ -541,7 +541,7 @@ public sealed class ViewerBeforeAfterTests
         e2e.Key(InputKey.A);
         await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
 
-        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer);
+        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer, () => e2e.State.NeedsRedraw = true);
     }
 
     /// <summary>Each picture comes on show by itself, and for no more frames than there is something new to see: the file is picked up in one and shown in the next, an enhance

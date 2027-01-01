@@ -63,6 +63,7 @@ public class InfoPanelSerPlaybackTests
         while (ser.StatisticsFrame != shown)
         {
             e2e.Controller.TickPlayback();
+            e2e.Controller.HasToBeAsked.ShouldBe(ser.ReadoutPending, "nobody reports that it is measured, so the loop has to look");
             await Task.Delay(5, ct);
         }
         ser.ReadoutPending.ShouldBeFalse();

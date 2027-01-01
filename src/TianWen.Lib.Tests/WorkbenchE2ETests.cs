@@ -612,7 +612,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "both halves", ct);
 
         seen.ShouldAllBe(static each => each != null);
-        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer);
+        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer, () => e2e.State.NeedsRedraw = true);
     }
 
     /// <summary>The values under the pointer are in the strip at the foot of the window and nowhere else. Every pixel the pointer crossed repainted the whole window.</summary>

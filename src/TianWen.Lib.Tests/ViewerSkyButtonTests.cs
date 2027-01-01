@@ -302,6 +302,9 @@ namespace TianWen.Lib.Tests
             map.State.ShowLayerPalette = true;
             map.State.LayerPalette.NoteEngaged();
             viewer.SkyPaletteMovesIn.ShouldNotBeNull("it waits to fade").ShouldBeGreaterThan(TimeSpan.Zero);
+            map.State.ShowLayerPalette = false;
+            viewer.SkyPaletteMovesIn.ShouldBeNull("nobody sees it fade once it is closed");
+            map.State.ShowLayerPalette = true;
 
             map.State.NeedsRedraw = true;
             ViewerActions.ToggleSkyBackdrop(state);

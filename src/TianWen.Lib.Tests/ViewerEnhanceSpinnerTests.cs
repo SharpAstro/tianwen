@@ -24,7 +24,7 @@ namespace TianWen.Lib.Tests;
 [Collection("Viewer")]
 public class ViewerEnhanceSpinnerTests
 {
-    private static async Task<ViewerE2E> RunningWithThePopoverOpenAsync(float dpiScale, bool popoverOpen = true)
+    private static async Task<ViewerE2E> RunningWithThePopoverOpenAsync(float dpiScale, bool popoverOpen = true, bool running = true)
     {
         var ct = TestContext.Current.CancellationToken;
         var e2e = ViewerE2E.Start(dpiScale);
@@ -35,7 +35,7 @@ public class ViewerEnhanceSpinnerTests
         {
             e2e.State.EnhancePopover.Open();
         }
-        e2e.State.IsEnhancing = true;
+        e2e.State.IsEnhancing = running;
         e2e.State.EnhanceProgressPct = 42f;
 
         // Frames until the host wants none: the popover's first frame asks for one more (its pointer claim settles), then it is
@@ -167,6 +167,26 @@ public class ViewerEnhanceSpinnerTests
         e2e.Viewer.Ui.IsMoving.ShouldBeFalse("the toolbar's percentage is text, not a spinner");
         e2e.Clock.Advance(TimeSpan.FromSeconds(1));
         e2e.Loop.Ask().ShouldBeFalse("an enhance with its popover shut costs no frames of its own");
+    }
+
+    /// <summary>
+    /// With no enhance running nothing spins in the popover. So what moves lies elsewhere, a switch's knob, and nobody has said where: its frame repaints everything, and not
+    /// the button that would spin.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task WhatMovesWhileNoEnhanceRunsIsNotTheSpinner(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale, running: false);
+        e2e.Viewer.EnhanceRunRectForTest.ShouldNotBeNull("the button that would spin is on show");
+        e2e.Loop.Ask().ShouldBeFalse("and nothing moves");
+
+        e2e.Viewer.Ui.NoteMoving();
+
+        e2e.Loop.Ask().ShouldBeTrue("something moves now");
+        e2e.Loop.Draw();
+        e2e.Loop.Repainted.ShouldBeEmpty("the whole window");
     }
 
     private static (float X, float Y) StopCentre(ImageRendererBase<RgbaImage> viewer)
