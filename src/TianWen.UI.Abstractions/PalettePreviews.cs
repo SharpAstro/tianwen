@@ -32,12 +32,17 @@ internal sealed class PalettePreviews
         /// <summary>What <paramref name="document"/> is shown with under <paramref name="state"/>. In no palette it is the stretch that is on, or the default where that lays one.</summary>
         public static Shown Now(AstroImageDocument document, ViewerState state)
         {
-            return new Shown(document, In(LinePalette.Foraxx.Mode), In(state.StretchModeOn.Palette is null ? state.StretchModeOn : ViewerActions.DefaultStretchMode), PartOnShow(document, state));
+            var plain = state.StretchModeOn.Palette is null ? state.StretchModeOn : ViewerActions.DefaultStretchMode;
+            return new Shown(document, In(LinePalette.Foraxx.Mode), In(plain), PartOnShow(document, state));
 
-            // Dark structures are looked for in the whole picture under each stretch (DustMap), which is too long for a preview.
-            DisplayRendition In(StretchMode mode) => DisplayRendition.FromState(document.ComputeStretchUniforms(mode, state.StretchParameters,
-                bgNeutralizationStrength: state.BackgroundNeutralizationStrength, manualWhiteBalance: state.ManualWhiteBalance, applyColorCalibration: state.ColorCalibrationEnabled), state) is var shown
-                ? shown with { Stretch = shown.Stretch with { DustAmount = 0f } } : default;
+            DisplayRendition In(StretchMode mode)
+            {
+                var shown = DisplayRendition.FromState(document.ComputeStretchUniforms(mode, state.StretchParameters, bgNeutralizationStrength: state.BackgroundNeutralizationStrength,
+                    manualWhiteBalance: state.ManualWhiteBalance, applyColorCalibration: state.ColorCalibrationEnabled), state);
+
+                // Dark structures are looked for in the whole picture under each stretch (DustMap), which is too long for a preview.
+                return shown with { Stretch = shown.Stretch with { DustAmount = 0f } };
+            }
         }
     }
 

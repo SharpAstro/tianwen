@@ -20,7 +20,7 @@ public enum LinePalette
     /// <summary>Hydrogen red, oxygen teal: green and blue are both the oxygen. What most people call HOO.</summary>
     RedTeal,
 
-    /// <summary>Hydrogen orange, oxygen azure: a little of the hydrogen goes into green and less into blue, so neither line has a colour of its own alone.</summary>
+    /// <summary>Hydrogen orange, oxygen azure: a little of the hydrogen goes into green, and less into blue. The palette pickers' natural mix, without their sulphur.</summary>
     OrangeAzure,
 
     /// <summary>Hydrogen gold, oxygen blue: three parts in four of green are the hydrogen. The colours of a Hubble palette, with no sulphur in it.</summary>
@@ -81,7 +81,7 @@ public static class LinePaletteExtensions
         public string Words => palette switch
         {
             LinePalette.RedTeal => "hydrogen red, oxygen teal (HOO)",
-            LinePalette.OrangeAzure => "hydrogen orange, oxygen azure: a little of each line in every colour",
+            LinePalette.OrangeAzure => "hydrogen orange, oxygen azure: softer colours, a natural look",
             LinePalette.GoldBlue => "hydrogen gold, oxygen blue: the colours of a Hubble palette, with no sulphur in it",
             _ => "hydrogen red, oxygen teal, gold where both are strong (the formula of thecoldestnights.com)",
         };

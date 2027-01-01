@@ -77,11 +77,12 @@ partial class ImageRendererBase<TSurface>
         var small = BaseFontSize * 0.85f;
         var document = _document;
         var hasPictures = document is not null && PalettePreviews.CanShow(document);
+        var onShow = VisibleImageRegion(state);
         var rows = new List<Layout.Node>
         {
             Layout.Builder.Text(PalettesHeading, small, ViewerTheme.Palette.DimText, trim: TextTrim.End).WStar(),
             PaletteTiles.Build([null, .. LinePalette.All], state.StretchMode.Palette, chosen => ChoosePalette(state, chosen), palette => hasPictures ? _palettePreviews?.For(palette) is not null : null,
-                ImageHeight > 0 ? (float)ImageWidth / ImageHeight : 1.5f, PaletteTileWidth, PaletteColumns, small),
+                onShow.Height > 0 ? (float)onShow.Width / onShow.Height : 1.5f, PaletteTileWidth, PaletteColumns, small),
         };
         if (document?.LinesLeftMixed is { } why)
         {

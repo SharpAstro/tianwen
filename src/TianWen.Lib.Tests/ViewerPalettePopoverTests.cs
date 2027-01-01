@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -75,45 +76,33 @@ public class ViewerPalettePopoverTests
         e2e.ExitRequests.ShouldBe(0);
     }
 
-    /// <summary>Each small picture is what the picture itself is shown as once its palette is chosen: its lines taken apart and its oxygen lifted, as they are then.</summary>
+    /// <summary>
+    /// Each small picture is the picture made small and drawn with the numbers that it is drawn with itself once its palette is chosen: with its lines taken apart and its
+    /// oxygen lifted, as they are then.
+    /// </summary>
     [Fact(Timeout = 120_000)]
     public async Task EachTileShowsThePictureAsItIsInThatPalette()
     {
         await using var e2e = await OpenedAsync();
         var previews = await WithThePicturesAsync(e2e);
         var document = e2e.Controller.Document.ShouldNotBeNull();
-        var shown = Offered.Select(palette =>
+        var half = document.UnstretchedImage.Downsample(2);
+
+        var others = new List<byte[]>();
+        foreach (var palette in Offered)
         {
             ViewerActions.ChooseStretchLink(e2e.State, palette?.Mode ?? StretchMode.Auto);
             e2e.Frame();
-            return MadeSmall(document.UnstretchedImage, e2e.Viewer.Stretches.Picture, document);
-        }).ToArray();
+            var stretch = e2e.Viewer.Stretches.Picture;
+            var expected = new byte[half.Width * half.Height * 4];
+            half.RenderStretchedRgba(stretch, expected, curvesMidpoint: stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground));
 
-        for (var i = 0; i < Offered.Length; i++)
-        {
-            var small = previews.For(Offered[i]).ShouldNotBeNull();
+            var small = previews.For(palette).ShouldNotBeNull();
             (small.Width, small.Height).ShouldBe((320, 320));
-            var apart = shown.Select(picture => Apart(small.Rgba, picture)).ToArray();
-            apart[i].ShouldBeLessThan(2.5, $"{Offered[i]}: made small before it is drawn or after, its grain apart");
-            apart.Where((_, other) => other != i).Min().ShouldBeGreaterThan(2 * apart[i], $"{Offered[i]}: and none of the others: {string.Join(", ", apart.Select(static d => d.ToString("F2")))}");
+            Apart(small.Rgba, expected).ShouldBe(0, $"{palette}: as the picture is drawn in it");
+            others.Select(other => Apart(small.Rgba, other)).ShouldAllBe(apart => apart > 0.1, $"{palette}: and as none of those before it");
+            others.Add(small.Rgba);
         }
-    }
-
-    // The whole picture drawn, and made small afterwards.
-    private static byte[] MadeSmall(Image picture, StretchUniforms stretch, AstroImageDocument document)
-    {
-        var (width, height) = (picture.Width, picture.Height);
-        var whole = new byte[width * height * 4];
-        picture.RenderStretchedRgba(stretch, whole, curvesMidpoint: stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground));
-        var small = new byte[width / 2 * (height / 2) * 4];
-        for (var at = 0; at < small.Length; at++)
-        {
-            var (x, y) = ((at / 4) % (width / 2), at / 4 / (width / 2));
-            var from = (((2 * y * width) + (2 * x)) * 4) + (at % 4);
-            small[at] = (byte)((whole[from] + whole[from + 4] + whole[from + (4 * width)] + whole[from + (4 * width) + 4] + 2) / 4);
-        }
-
-        return small;
     }
 
     private static double Apart(byte[] one, byte[] other) => one.Zip(other, static (a, b) => Math.Abs(a - b)).Average();

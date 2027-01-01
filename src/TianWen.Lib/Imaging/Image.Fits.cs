@@ -226,7 +226,7 @@ public partial class Image
     {
         image = null;
         wcs = null;
-        if (!FitsReader.TryOpen(fileName, out var reader))
+        if (!TryOpenPlain(fileName, out var reader, out var bitDepth))
         {
             return false;
         }
@@ -234,20 +234,7 @@ public partial class Image
         using (reader)
         {
             var hdu = reader.Hdu;
-            if (reader.BitPix is not (8 or 16 or 32 or -32)
-                || BitDepth.FromValue(hdu.BitPix) is not { } bitDepth
-                || hdu.Axes is not { Length: 2 or 3 } axes)
-            {
-                return false;
-            }
-
-            // The layout the HDU path derives from the same axes (C order, NAXIS1 last), checked
-            // against the reader's own so the two can never be reading different shapes.
-            var (channelCount, height, width) = axes.Length == 2 ? (1, axes[0], axes[1]) : (axes[0], axes[1], axes[2]);
-            if (width != reader.Width || height != reader.Height || channelCount != reader.Planes)
-            {
-                return false;
-            }
+            var (channelCount, height, width) = (reader.Planes, reader.Height, reader.Width);
 
             // The pedestal, metadata and range exactly as TryReadFitsFile(Fits) reads them.
             var pedestal = hdu.Header.GetFloatValue("PEDESTAL", hdu.Header.GetFloatValue("AD-PED", 0f));
@@ -289,6 +276,34 @@ public partial class Image
     }
 
     /// <summary>
+    /// Opens a plain FITS file whose picture <see cref="FitsReader"/> reads as the HDU path does: samples of a type it takes, in two or three axes. False for any
+    /// other, which is the HDU path's to read.
+    /// </summary>
+    private static bool TryOpenPlain(string fileName, [NotNullWhen(true)] out FitsReader? reader, out BitDepth bitDepth)
+    {
+        bitDepth = default;
+        if (!FitsReader.TryOpen(fileName, out reader))
+        {
+            return false;
+        }
+
+        // The layout the HDU path derives from the same axes (C order, NAXIS1 last), checked
+        // against the reader's own so the two can never be reading different shapes.
+        if (reader.BitPix is 8 or 16 or 32 or -32
+            && BitDepth.FromValue(reader.Hdu.BitPix) is { } known
+            && reader.Hdu.Axes is { Length: 2 or 3 } axes
+            && (axes.Length == 2 ? (1, axes[0], axes[1]) : (axes[0], axes[1], axes[2])) == (reader.Planes, reader.Height, reader.Width))
+        {
+            bitDepth = known;
+            return true;
+        }
+
+        reader.Dispose();
+        reader = null;
+        return false;
+    }
+
+    /// <summary>
     /// The picture of a plain FITS file made small by the means of blocks (<see cref="Downsample"/>) until neither side is longer than <paramref name="longSide"/>, for a look at it
     /// where nobody needs its pixels. It reads one colour after the other through one rented plane, so it never holds the whole picture. False for a file that
     /// <see cref="TryReadThroughFitsReader"/> does not take either.
@@ -296,7 +311,7 @@ public partial class Image
     internal static bool TryReadSmall(string fileName, int longSide, [NotNullWhen(true)] out Image? small)
     {
         small = null;
-        if (!FitsReader.TryOpen(fileName, out var reader))
+        if (!TryOpenPlain(fileName, out var reader, out var bitDepth))
         {
             return false;
         }
@@ -304,11 +319,6 @@ public partial class Image
         using (reader)
         {
             var hdu = reader.Hdu;
-            if (reader.BitPix is not (8 or 16 or 32 or -32) || BitDepth.FromValue(hdu.BitPix) is not { } bitDepth || hdu.Axes is not { Length: 2 or 3 })
-            {
-                return false;
-            }
-
             var meta = ParseImageMetaFromHeader(hdu, reader.Planes);
             var factor = Math.Max(1, (Math.Max(reader.Width, reader.Height) + longSide - 1) / longSide);
             var planes = new float[reader.Planes][,];
