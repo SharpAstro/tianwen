@@ -170,6 +170,10 @@ by AHD, which washed out a quarter to four fifths of the differences between the
 more contrast than the first ones, though their stars were as bright, and where neighbouring pixels get their light from different photos, as in the core of Orion on a night of three pointings, that showed. The photos are
 compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should.
 
+**No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
+the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain; where there is none the ring stays, and
+the log says at how many places. In a mosaic, every panel that has the drop needs such a photo of its own.
+
 **A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
 The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
