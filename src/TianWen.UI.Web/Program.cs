@@ -40,10 +40,11 @@ builder.Services.AddSingleton<IExternal, BrowserExternal>();
 var baseAddress = new Uri(builder.HostEnvironment.BaseAddress);
 
 // The published app does not carry the sky's catalogues in TianWen.Lib (the EmbeddedData.Sky switch in the
-// project file): they are plain files in data/, fetched here and kept by the browser across deploys of the code.
+// project file): they are plain files in data/, fetched here and kept by the browser across deploys of the code
+// (ContentNamedFilesHandler).
 // Set before anything reads a data file. A build that still embeds them (dotnet run, untrimmed) answers from the
 // assembly first and finds no data/index.txt, so nothing is fetched.
-var httpDataFiles = new HttpDataFiles(new HttpClient { BaseAddress = baseAddress }, new Uri(baseAddress, "data/"));
+var httpDataFiles = new HttpDataFiles(new HttpClient(new ContentNamedFilesHandler()) { BaseAddress = baseAddress }, new Uri(baseAddress, "data/"));
 DataFiles.Source = DataFiles.FirstOf(DataFiles.Embedded, httpDataFiles);
 // Registered so the planner can wait for the downloads to finish before it times the catalog load.
 builder.Services.AddSingleton(httpDataFiles);

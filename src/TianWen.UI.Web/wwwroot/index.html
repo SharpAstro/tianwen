@@ -22,6 +22,20 @@
     <!-- Zero-asset favicon: the 🔭 the app is named for, as an inline SVG data URI. -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔭</text></svg>" />
     <script type="importmap"></script>
+    <!-- What the program asks for one after the other as it starts, asked for here and all at once, while the runtime
+         is still loading. Past the host's ten minutes each of them is a round trip even where nothing changed
+         (docs/plans/web-showcase.md, "What a returning visitor waits for"). AFTER the import map: a module asked for
+         before it makes a browser ignore the map, and then Blazor does not start. -->
+    <link rel="modulepreload" href="_framework/dotnet.runtime#[.{fingerprint}].js" />
+    <link rel="modulepreload" href="_framework/dotnet.native#[.{fingerprint}].js" />
+    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-canvas.js" />
+    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-text-overlay.js" />
+    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-renderer.js" />
+    <link rel="modulepreload" href="raf-pump.js" />
+    <link rel="modulepreload" href="document-keys.js" />
+    <link rel="preload" href="Fonts/DejaVuSans.ttf" as="fetch" crossorigin="anonymous" />
+    <link rel="preload" href="Fonts/NotoEmoji-Web.ttf" as="fetch" crossorigin="anonymous" />
+    <link rel="preload" href="data/index.txt" as="fetch" crossorigin="anonymous" />
 </head>
 
 <body>
@@ -288,14 +302,14 @@
 
                 // The FIRST attempt takes what the browser has, however old (force-cache): a published
                 // asset carries its content's hash in its name, so a kept copy is the right one for ever.
-                // GitHub Pages says ten minutes of everything and no header of ours can say otherwise;
-                // past them the browser asked again for each of a hundred files, and was sent many of
-                // them anew, since the host's servers do not agree on an unchanged file's ETag (10.6 MB
-                // and 3.4 s of a visit, measured 2027-01-01: docs/plans/web-showcase.md). A name without
-                // a hash (a dev server's) keeps the default. The integrity check is made of a kept copy
-                // as well, and only a RETRY goes past it, which is what clears a poisoned cache entry --
-                // the shape that explains the same URL failing repeatedly in one browser while another
-                // loads it fine, since the caches are separate.
+                // GitHub Pages says ten minutes of everything and sends no header of ours; past them the
+                // browser asked again for each of a hundred files, and was sent half of them anew, since
+                // the host's two sets of servers give an unchanged file two ETags (10.6 MB, 2027-01-01:
+                // docs/plans/web-showcase.md, "What a returning visitor waits for"). A name without a
+                // hash keeps the default. The integrity check is made of a kept copy as well, and only
+                // a RETRY goes past the cache, which is what clears a poisoned entry -- the shape that
+                // explains the same URL failing repeatedly in one browser while another loads it fine,
+                // since the caches are separate.
                 var base = integrity ? { integrity: integrity } : {};
                 if (/\.[a-z0-9]{10}\.[a-z]+$/.test(defaultUri)) base.cache = "force-cache";
                 var reload = integrity ? { integrity: integrity, cache: "reload" } : { cache: "reload" };
