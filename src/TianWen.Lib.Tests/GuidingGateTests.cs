@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Shouldly;
 using TianWen.Lib.Imaging;
@@ -54,6 +55,32 @@ public class GuidingGateTests
         var reasons = FrameQualityFilter.Filter(metrics, Sigma, guiding: guiding, panels: panels).Reasons;
 
         reasons.Index().Where(static each => each.Item != FrameRejectReason.Kept).ShouldBe([(26, FrameRejectReason.GuidingTooPoor)]);
+    }
+
+    /// <summary>
+    /// A panel of a gusty night is judged by its own gusts, not by the calm of the night beside it. Its peaks run from 0.5 to 3.5 arcsec here, and none is one to leave out; the one of 12 is. Each
+    /// panel's line is told in its own arcseconds, and a panel without guiding has none.
+    /// </summary>
+    [Fact]
+    public void AGustyPanelIsJudgedByItsOwnNight()
+    {
+        var guiding = new GuidingStats?[66];
+        for (var i = 0; i < 30; i++)
+        {
+            guiding[i] = Guided(i);
+            var peak = i == 15 ? 12f : 0.5f + (3f * i / 29f);
+            guiding[30 + i] = new GuidingStats(peak / 2f, peak / 2f, peak / 2f, peak, SampleCount: 40);
+        }
+
+        var result = FrameQualityFilter.Filter(Metrics(66), Sigma, guiding: guiding, panels: [.. Enumerable.Range(0, 66).Select(static i => i / 30)]);
+
+        result.Reasons.Index().Where(static each => each.Item != FrameRejectReason.Kept).ShouldBe([(45, FrameRejectReason.GuidingTooPoor)]);
+        var limits = result.LimitsOfPanels.ShouldNotBeNull();
+        limits[0].GuidingAbove.ShouldBeInRange(1.24f, 3f, "over the calm night's largest peak");
+        limits[1].GuidingAbove.ShouldBeInRange(3.5f, 12f);
+        limits[2].GuidingDrawn.ShouldBeFalse();
+        limits[1].InWords().ShouldEndWith(FormattableString.Invariant($" stars, guide peak over {limits[1].GuidingAbove:F2} arcsec"));
+        limits[2].InWords().ShouldEndWith(" stars");
     }
 
     /// <summary>A panel that states no guiding is not judged by it, whatever the others were guided like.</summary>

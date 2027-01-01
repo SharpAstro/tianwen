@@ -78,7 +78,11 @@ public readonly record struct FrameQualityFilterResult(
     FrameRejectReason[] Reasons,
     int KeptCount,
     bool FloorTriggered,
-    FrameGateLimits Limits);
+    FrameGateLimits Limits)
+{
+    /// <summary>Of a mosaic's frames the lines of each panel that was judged, in that panel's own numbers; null for frames of one sky, whose lines are <see cref="Limits"/>.</summary>
+    public IReadOnlyDictionary<int, FrameGateLimits>? LimitsOfPanels { get; init; }
+}
 
 /// <summary>
 /// The lines one gate pass drew over a session: a frame is dropped when its median HFD or ellipticity is
@@ -96,6 +100,13 @@ public readonly record struct FrameGateLimits(float HfdAbove, float EllipticityA
     public bool GuidingDrawn => float.IsFinite(GuidingAbove);
 
     public bool Drawn => float.IsFinite(HfdAbove);
+
+    /// <summary>The lines in words, as a log or a table of the lights says them.</summary>
+    internal string InWords()
+    {
+        var guiding = GuidingDrawn ? FormattableString.Invariant($", {(GuidingIsPeak ? "guide peak" : "guide RMS")} over {GuidingAbove:F2} arcsec") : "";
+        return FormattableString.Invariant($"HFD over {HfdAbove:F2} px, ellipticity over {EllipticityAbove:F3}, under {StarsBelow:F0} stars{guiding}");
+    }
 }
 
 /// <summary>
@@ -174,6 +185,9 @@ internal static class FrameQualityFilter
     /// </remarks>
     internal const float LeastSpreadOfACount = 0.3f;
 
+    /// <summary>For how many frames of its own all panels of a mosaic together count, where it is asked how far off the frames of one panel usually are (<see cref="SpreadOfPanel"/>).</summary>
+    internal const int AllPanelsCountFor = 20;
+
     /// <summary>
     /// Minimum input length where MAD-based thresholding is statistically
     /// meaningful. Below this we skip the filter entirely and keep all
@@ -209,8 +223,9 @@ internal static class FrameQualityFilter
     /// <param name="guiding">Each frame's own guiding (<see cref="ImageMeta.Guiding"/>, null when its cards are absent),
     /// indexed as <paramref name="metrics"/>, or empty for a caller with none. An absent entry is unknown: never rejected for guiding.</param>
     /// <param name="panels">Of a mosaic the panel that each frame shows, indexed as <paramref name="metrics"/>; empty for frames of one sky. Another part of the sky has other stars, and a panel had
-    /// a night of its own, so each number is held against the middle one of the others of its panel. How far off is usual is read off all the panels together, for five frames by themselves cannot say
-    /// it. The lines are then those of a panel whose middle is the middle of all. A panel of fewer than four frames is not judged, as a session of so few is not.</param>
+    /// a night of its own, so each number is held against the middle one of the others of its panel, and the panel's own frames say how far off is usual, with what all panels say beside it: five frames
+    /// cannot say it by themselves. Each panel then has lines of its own (<see cref="FrameQualityFilterResult.LimitsOfPanels"/>), and <see cref="FrameQualityFilterResult.Limits"/> are those of one that
+    /// is like all together. A panel of fewer than four frames is not judged, as a session of so few is not.</param>
     public static FrameQualityFilterResult Filter(ReadOnlySpan<FrameMetrics> metrics, float sigma, float maxRejectFraction = DefaultMaxRejectFraction, ReadOnlySpan<GuidingStats?> guiding = default,
         ReadOnlySpan<int> panels = default)
     {
@@ -259,11 +274,12 @@ internal static class FrameQualityFilter
         }
         // Frames that all show one panel are a session.
         ofPanels = ofPanels && AreOfSeveral(panels, indices.AsSpan(0, measurable));
+        var (hfdOf, eccOf, starsOf, guidingOf) = (new Dictionary<int, float>(), new Dictionary<int, float>(), new Dictionary<int, float>(), new Dictionary<int, float>());
         if (ofPanels)
         {
-            HoldAgainstPanels(hfds, panels, indices.AsSpan(0, measurable));
-            HoldAgainstPanels(eccs, panels, indices.AsSpan(0, measurable));
-            HoldAgainstPanels(starCounts, panels, indices.AsSpan(0, measurable));
+            hfdOf = HoldAgainstPanels(hfds, panels, indices.AsSpan(0, measurable));
+            eccOf = HoldAgainstPanels(eccs, panels, indices.AsSpan(0, measurable));
+            starsOf = HoldAgainstPanels(starCounts, panels, indices.AsSpan(0, measurable));
         }
 
         // Robust median + MAD per metric, over the measurable frames. Three metrics: HFD and
@@ -282,42 +298,74 @@ internal static class FrameQualityFilter
         for (var j = 0; j < measurable; j++) scratch[j] = starCounts[indices[j]];
         var (starMedian, starMad) = StatisticsHelper.UpperMedianAndMad(scratch);
 
-        // Per-metric reject threshold. MadToStdDev makes sigma read
-        // like a standard-deviation cutoff. HFD and ecc are right-tail
-        // (reject when metric exceeds threshold); star count is
-        // left-tail (reject when metric falls below). No spread counts
-        // as less than its least, in shares of how LONG the stars are
-        // for the ellipticity, which near round stars is no measure of it.
-        var hfdThreshold = hfdMedian + sigma * MathF.Max(MadToStdDev * hfdMad, LeastSpread * hfdMedian);
-        var eccThreshold = MathF.Max(eccMedian + sigma * MadToStdDev * eccMad, EllipticityOfLonger(eccMedian, sigma * LeastSpread));
-        var starThreshold = starMedian - sigma * MathF.Max(MadToStdDev * starMad, LeastSpreadOfACount * MathF.Sqrt(starMedian));
-
-        // The guiding line: on the peak when at least a gate's worth of lights state one, else on the total
+        // The guiding: on the peak when at least a gate's worth of lights state one, else on the total
         // RMS, one choice per session so every light is judged on the same quantity. Lights with no cards
         // (or too few samples) are unknown and take no part in the statistics or the verdict.
-        var guidingThreshold = float.NaN;
-        var guidingMedian = 0f;
+        var (guidingMedian, guidingMad) = (float.NaN, 0f);
         var guidingIsPeak = false;
         var guidingValues = new float[n];
         Array.Fill(guidingValues, float.NaN);
         if (guiding.Length == n)
         {
-            for (var pass = 0; pass < 2 && !float.IsFinite(guidingThreshold); pass++)
+            for (var pass = 0; pass < 2 && !float.IsFinite(guidingMedian); pass++)
             {
                 var usePeak = pass == 0;
                 var count = 0;
                 for (var j = 0; j < measurable; j++) guidingValues[indices[j]] = GuidingValue(guiding[indices[j]], usePeak);
-                if (ofPanels) HoldAgainstPanels(guidingValues, panels, indices.AsSpan(0, measurable));
+                if (ofPanels) guidingOf = HoldAgainstPanels(guidingValues, panels, indices.AsSpan(0, measurable));
                 for (var j = 0; j < measurable; j++)
                 {
                     if (guidingValues[indices[j]] is var x && float.IsFinite(x)) scratch[count++] = x;
                 }
                 if (count < MinFramesForFilter) continue;
-                (guidingMedian, var guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
-                guidingThreshold = guidingMedian + sigma * MathF.Max(MadToStdDev * guidingMad, LeastSpread * guidingMedian);
+                (guidingMedian, guidingMad) = StatisticsHelper.UpperMedianAndMad(scratch[..count]);
                 guidingIsPeak = usePeak;
             }
-            if (!float.IsFinite(guidingThreshold)) Array.Fill(guidingValues, float.NaN);
+            if (!float.IsFinite(guidingMedian)) Array.Fill(guidingValues, float.NaN);
+        }
+
+        // Per-metric reject threshold. MadToStdDev makes sigma read
+        // like a standard-deviation cutoff. HFD, ecc and guiding are
+        // right-tail (reject when metric exceeds threshold); star count
+        // is left-tail (reject when metric falls below). No spread counts
+        // as less than its least, in shares of how LONG the stars are
+        // for the ellipticity, which near round stars is no measure of it.
+        FrameGateLimits LinesAt(float hfd, float ecc, float stars, float guide) => new(
+            hfdMedian + sigma * MathF.Max(hfd, LeastSpread * hfdMedian),
+            MathF.Max(eccMedian + sigma * ecc, EllipticityOfLonger(eccMedian, sigma * LeastSpread)),
+            starMedian - sigma * MathF.Max(stars, LeastSpreadOfACount * MathF.Sqrt(starMedian)),
+            guidingMedian + sigma * MathF.Max(guide, LeastSpread * guidingMedian),
+            guidingIsPeak);
+
+        var (hfdSpread, eccSpread, starSpread, guidingSpread) = (MadToStdDev * hfdMad, MadToStdDev * eccMad, MadToStdDev * starMad, MadToStdDev * guidingMad);
+        var limits = LinesAt(hfdSpread, eccSpread, starSpread, guidingSpread);
+        // Of a mosaic every panel has lines of its own, for the values as they are held against each other and in the panel's own numbers.
+        Dictionary<int, FrameGateLimits>? linesOf = null, limitsOf = null;
+        if (ofPanels)
+        {
+            linesOf = [];
+            limitsOf = [];
+            var frames = indices.AsSpan(0, measurable);
+            foreach (var frame in frames)
+            {
+                var panel = panels[frame];
+                if (linesOf.ContainsKey(panel))
+                {
+                    continue;
+                }
+                var lines = linesOf[panel] = LinesAt(
+                    SpreadOfPanel(panel, hfds, hfdSpread, panels, frames, scratch),
+                    SpreadOfPanel(panel, eccs, eccSpread, panels, frames, scratch),
+                    SpreadOfPanel(panel, starCounts, starSpread, panels, frames, scratch),
+                    SpreadOfPanel(panel, guidingValues, guidingSpread, panels, frames, scratch));
+                limitsOf[panel] = lines with
+                {
+                    HfdAbove = lines.HfdAbove * hfdOf.GetValueOrDefault(panel, float.NaN),
+                    EllipticityAbove = lines.EllipticityAbove * eccOf.GetValueOrDefault(panel, float.NaN),
+                    StarsBelow = lines.StarsBelow * starsOf.GetValueOrDefault(panel, float.NaN),
+                    GuidingAbove = lines.GuidingAbove * guidingOf.GetValueOrDefault(panel, float.NaN),
+                };
+            }
         }
 
         // First pass: mark all frames that fail any metric. severity[i]
@@ -329,17 +377,18 @@ internal static class FrameQualityFilter
         for (var j = 0; j < measurable; j++)
         {
             var i = indices[j];
+            var lines = linesOf is null ? limits : linesOf[panels[i]];
             var reason = FrameRejectReason.Kept;
-            if (hfds[i] > hfdThreshold) reason |= FrameRejectReason.HfdTooBroad;
-            if (eccs[i] > eccThreshold) reason |= FrameRejectReason.EllipticityTooHigh;
-            if (starCounts[i] < starThreshold) reason |= FrameRejectReason.StarCountTooLow;
-            if (float.IsFinite(guidingValues[i]) && guidingValues[i] > guidingThreshold) reason |= FrameRejectReason.GuidingTooPoor;
+            if (hfds[i] > lines.HfdAbove) reason |= FrameRejectReason.HfdTooBroad;
+            if (eccs[i] > lines.EllipticityAbove) reason |= FrameRejectReason.EllipticityTooHigh;
+            if (starCounts[i] < lines.StarsBelow) reason |= FrameRejectReason.StarCountTooLow;
+            if (float.IsFinite(guidingValues[i]) && guidingValues[i] > lines.GuidingAbove) reason |= FrameRejectReason.GuidingTooPoor;
             reasons[i] = reason;
             if (reason != FrameRejectReason.Kept) flaggedCount++;
 
             severity[i] = MathF.Max(
-                MathF.Max(HowFarOff(hfds[i], hfdMedian, hfdThreshold), HowFarOff(eccs[i], eccMedian, eccThreshold)),
-                MathF.Max(HowFarOff(starCounts[i], starMedian, starThreshold), float.IsFinite(guidingValues[i]) ? HowFarOff(guidingValues[i], guidingMedian, guidingThreshold) : 0f));
+                MathF.Max(HowFarOff(hfds[i], hfdMedian, lines.HfdAbove), HowFarOff(eccs[i], eccMedian, lines.EllipticityAbove)),
+                MathF.Max(HowFarOff(starCounts[i], starMedian, lines.StarsBelow), float.IsFinite(guidingValues[i]) ? HowFarOff(guidingValues[i], guidingMedian, lines.GuidingAbove) : 0f));
         }
 
         // The keep floor: at most maxRejectFraction of the MEASURABLE frames may end up rejected by
@@ -381,7 +430,7 @@ internal static class FrameQualityFilter
         {
             if (reasons[i] == FrameRejectReason.Kept) keptCount++;
         }
-        return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, new FrameGateLimits(hfdThreshold, eccThreshold, starThreshold, guidingThreshold, guidingIsPeak));
+        return new FrameQualityFilterResult(reasons, keptCount, floorTriggered, limits) { LimitsOfPanels = limitsOf };
     }
 
     /// <summary>How far a value is off the middle one towards a line: 1 on it, more past it, less than nothing on the other side of the middle.</summary>
@@ -425,12 +474,13 @@ internal static class FrameQualityFilter
     /// Gives each value the size it would have if the middle one of the other frames of its panel were the middle one of all. A value that is unknown stays so, and so do all of a panel that states
     /// too few of them.
     /// </summary>
+    /// <returns>How many times as large each panel's own numbers are, the middle one of all its frames against the middle one of all panels; NaN for one that states too few.</returns>
     /// <remarks>
     /// The other frames, for one that helps to say what is usual looks more usual than it is. Of seven panels with five good frames each the gate drops 6 in 100 where each panel is judged by itself, 4
     /// or 5 where each frame is held against the middle one of all five, and 1 this way, as many as of a session of 35. A frame that is 8 times the usual spread off is found all the same, and one 5
-    /// times off in 9 of 10 mosaics (made-up numbers on a bell curve of a tenth).
+    /// times off in 8 of 10 mosaics (made-up numbers on a bell curve of a tenth).
     /// </remarks>
-    private static void HoldAgainstPanels(Span<float> values, ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
+    private static Dictionary<int, float> HoldAgainstPanels(Span<float> values, ReadOnlySpan<int> panels, ReadOnlySpan<int> frames)
     {
         var known = new List<float>(frames.Length);
         var ofPanel = new Dictionary<int, List<float>>();
@@ -446,9 +496,10 @@ internal static class FrameQualityFilter
                 known.Add(values[frame]);
             }
         }
+        var largerBy = new Dictionary<int, float>();
         if (known.Count == 0)
         {
-            return;
+            return largerBy;
         }
         known.Sort();
         foreach (var own in ofPanel.Values)
@@ -456,6 +507,10 @@ internal static class FrameQualityFilter
             own.Sort();
         }
         var middle = known[known.Count / 2];
+        foreach (var (panel, own) in ofPanel)
+        {
+            largerBy[panel] = own.Count < MinFramesForFilter ? float.NaN : own[own.Count / 2] / middle;
+        }
         foreach (var frame in frames)
         {
             var own = ofPanel[panels[frame]];
@@ -468,6 +523,7 @@ internal static class FrameQualityFilter
                 values[frame] *= middle / others;
             }
         }
+        return largerBy;
 
         // Of the values in order, one of them left out; between the two in the middle where they are an even number.
         static float MiddleOfTheOthers(List<float> sorted, float value)
@@ -477,5 +533,30 @@ internal static class FrameQualityFilter
 
             float At(int i) => sorted[i < without ? i : i + 1];
         }
+    }
+
+    /// <summary>How far off the frames of a panel usually are, of values that are held against their panels: as its own frames say, and as all panels together do, who count for as much as <see cref="AllPanelsCountFor"/> of its own.</summary>
+    /// <remarks>
+    /// <para>A few frames cannot say it, and many can: a panel's night was as restless as it was, whatever the others' nights were. Until January 2027 all panels together said it for every one. A mosaic of two nights of the archive lost
+    /// 22 of the 64 frames of the first one so, whose stars grew a tenth wider and a third fewer from its first hour to its last, since the 63 of the other night were alike to a hundredth. Stacked by itself it lost 2.</para>
+    /// <para>In made-up mosaics a panel whose frames vary by a tenth, beside one of 60 that vary by a fiftieth, lost 24 of 100 good frames so where it had 60, 35 where it had 20 and 43 where it had 5. Now it
+    /// loses 1, 3 and 13; by itself 1, 1 and 6. And of seven panels of five frames each, all alike, 1 in 100 goes, where each by itself would lose 6.</para>
+    /// </remarks>
+    private static float SpreadOfPanel(int panel, ReadOnlySpan<float> held, float ofAll, ReadOnlySpan<int> panels, ReadOnlySpan<int> frames, Span<float> scratch)
+    {
+        var count = 0;
+        foreach (var frame in frames)
+        {
+            if (panels[frame] == panel && float.IsFinite(held[frame]))
+            {
+                scratch[count++] = held[frame];
+            }
+        }
+        if (count == 0)
+        {
+            return ofAll;
+        }
+        var own = MadToStdDev * StatisticsHelper.UpperMedianAndMad(scratch[..count]).Mad;
+        return MathF.Sqrt(((count * own * own) + (AllPanelsCountFor * ofAll * ofAll)) / (count + AllPanelsCountFor));
     }
 }

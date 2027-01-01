@@ -1419,6 +1419,22 @@ the usual count told all six from the rest (by a stand-in for the count, [stacki
 it, though: on the 14 covered lights of the M42 of 2022-12-03 it is higher than on the others, and their sky's level is what leaves them out. The faintest stars come and go by the noise alone, so the spread of a count is at least
 0.3 of its square root (`LeastSpreadOfACount`). That is for small counts, where a light went for 42 stars instead of 43.
 
+**A panel of a mosaic is judged by its own night.** Its lights are held against the others of their panel, but how far off is usual was read off all panels together, since five lights cannot say it. So a panel of a restless night
+was judged by the calm of another. Of a mosaic of two nights of the archive, 64 lights of the Orion Nebula and 63 of the Horsehead, 22 of Orion's went: its stars grew a tenth wider and a third fewer from the night's first
+hour to its last, and the Horsehead's lights were alike to a hundredth. With the least spreads above it were still 8, all for their count of stars. Stacked by itself Orion loses none. Now the panel's own lights say how far
+off is usual, and all panels together beside them, which count for as much as twenty of its own (`AllPanelsCountFor`). Neither of the two panels loses a light so, and a handful of lights is still judged by what the
+others say. Good lights left out in made-up mosaics, of a panel whose lights vary by a tenth beside one of 60 that vary by a fiftieth:
+
+| lights in the restless panel | all panels said it | now | stacked by itself |
+|---|---|---|---|
+| 60 | 24 % | 1 % | 1 % |
+| 20 | 35 % | 3 % | 1 % |
+| 8 | 40 % | 5 % | 3 % |
+| 5 | 43 % | 13 % | 6 % |
+
+The bad lights are found as before: in 60 made-up mosaics of seven panels with five lights, all 60 that went soft and all 60 behind a cloud, and 8 of the 1,980 good ones go where it were 17. The stack's log names each panel's
+lines in that panel's own numbers.
+
 What the cap spares is chosen by how far off a light is, in parts of what its line allows, where it was in spreads: on a night of even widths a light an eighth too wide no longer goes before one that has lost half its stars.
 
 Tests: `FrameQualityFilterTests`, `GuidingGateTests`.

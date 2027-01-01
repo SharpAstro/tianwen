@@ -210,7 +210,7 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// Version 25 (2027-01-02, #2573): a droplet goes whether another light shows all of its sky or not, and the smallest are found as they dry (<see cref="Calibration.SensorDroplets"/>). Where that leaves a pixel without data
     /// a stack that is not drizzled says NaN too, where it said 0.
     /// Version 26 (2027-01-02): a light is not left out for stars that are less than a tenth wider than its group's usual ones, or longer (<see cref="FrameQualityFilter.LeastSpread"/>), so a steady
-    /// night's stack has more lights in it.</remarks>
+    /// night's stack has more lights in it, and a mosaic's panel is judged by its own night (<see cref="FrameQualityFilter.AllPanelsCountFor"/>).</remarks>
     public override OperationDescription Description { get; } = new(
         Id, Version: 26, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {

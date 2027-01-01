@@ -460,8 +460,8 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
     private const int Soft = 6, Clouded = 18;
 
     /// <summary>
-    /// A light of a mosaic is held against the others of its panel, by what all panels together say is usual. As one sky the clouded light passes, for a crowded panel has many stars left, and each panel
-    /// by itself loses one good light in twenty, for five cannot say what is usual.
+    /// A light of a mosaic is held against the others of its panel, by what those and all panels together say is usual. As one sky the clouded light passes, for a crowded panel has many stars left, and
+    /// each panel by itself loses one good light in twenty, for five cannot say what is usual.
     /// </summary>
     [Fact]
     public void ALightOfAMosaicIsHeldAgainstItsPanel()
@@ -502,6 +502,46 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>
+    /// A panel is judged by its own night, however even the night of the panel beside it was. Here its stars grow a third wider and two fifths fewer from its first light to its last, and none of these
+    /// lights is one to leave out. The one that went soft goes in either panel: in the even one it is a seventh wider than the others, as some good lights of the restless one are. And each panel's lines
+    /// are told in its own numbers.
+    /// </summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(20)]
+    [InlineData(8)]
+    public void APanelIsJudgedByItsOwnNight(int lights)
+    {
+        const int Even = 60;
+        var metrics = new FrameMetrics[Even + lights];
+        for (var i = 0; i < Even; i++)
+        {
+            var off = (i % 5) - 2;
+            metrics[i] = new FrameMetrics(2.4f * (1f + (0.002f * off)), 2.4f, 0.42f + (0.002f * off), 3500 + (20 * off));
+        }
+        for (var i = 0; i < lights; i++)
+        {
+            // From -1 at the panel's first light to 1 at its last.
+            var hour = (2f * i / (lights - 1)) - 1f;
+            metrics[Even + i] = new FrameMetrics(2.7f * (1f + (0.16f * hour)), 2.7f, 0.46f, (int)(1500f * (1f - (0.25f * hour))));
+        }
+        var (soft, softer) = (30, Even + (lights / 2));
+        metrics[soft] = metrics[soft] with { MedianHfd = 1.15f * metrics[soft].MedianHfd };
+        metrics[softer] = metrics[softer] with { MedianHfd = 1.8f * metrics[softer].MedianHfd };
+        int[] panels = [.. Enumerable.Range(0, metrics.Length).Select(static i => i < Even ? 4 : 9)];
+
+        var result = FrameQualityFilter.Filter(metrics, sigma: 3f, panels: panels);
+
+        result.Reasons.Index().Where(static each => each.Item != FrameRejectReason.Kept).ShouldBe([(soft, FrameRejectReason.HfdTooBroad), (softer, FrameRejectReason.HfdTooBroad)]);
+        var limits = result.LimitsOfPanels.ShouldNotBeNull();
+        limits.Keys.ShouldBe([4, 9], ignoreOrder: true);
+        metrics.Index().Where(each => IsPast(each.Item, limits[panels[each.Index]])).Select(static each => each.Index).ShouldBe([soft, softer], "the lines are in the numbers of the panel");
+
+        static bool IsPast(FrameMetrics light, FrameGateLimits lines)
+            => light.MedianHfd > lines.HfdAbove || light.MedianEllipticity > lines.EllipticityAbove || light.StarCount < lines.StarsBelow;
+    }
+
     /// <summary>A panel of three lights says nothing of what is usual, so it is kept whole, as a session of three is; a light without a star is no light in any panel.</summary>
     [Fact]
     public void APanelOfThreeLightsIsNotJudged()
@@ -526,5 +566,6 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
 
         alone.Reasons.ShouldBe(session.Reasons);
         alone.Limits.ShouldBe(session.Limits);
+        alone.LimitsOfPanels.ShouldBeNull("one sky has one set of lines");
     }
 }

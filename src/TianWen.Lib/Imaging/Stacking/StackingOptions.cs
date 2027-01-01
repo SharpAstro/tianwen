@@ -84,9 +84,9 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="QualityRejectSigma">Sigma for the post-registration frame quality filter: a frame
 /// is dropped from integration if its median HFD or ellipticity exceeds
 /// <c>median + sigma · 1.4826 · MAD</c> of the session's matched-frame distribution, or if its
-/// star count falls the same distance below. However steady the night, a spread counts as at least
-/// <see cref="FrameQualityFilter.LeastSpread"/>, so at 3 a frame goes from a tenth worse on. A keep
-/// floor caps how much one pass may reject; see
+/// star count falls the same distance below. However steady the night, the spread of a width or a
+/// length counts as at least <see cref="FrameQualityFilter.LeastSpread"/>, so at 3 a frame goes from
+/// a tenth worse on. A keep floor caps how much one pass may reject; see
 /// <see cref="FrameQualityFilter.DefaultMaxRejectFraction"/>. 0 or null runs no relative gate, but
 /// a frame with NO stars is still rejected either way, being invalid rather than an outlier.
 /// <para>Defaults to <see cref="FrameQualityFilter.DefaultSigma"/>, the SAME value the dataset
