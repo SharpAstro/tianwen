@@ -564,8 +564,9 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   (`docs/plans/web-showcase.md`).
 - **The web host paints per event**: continuous gestures coalesce through `RequestRenderCoalesced()`; a delayed step
   waits at least 1 ms and loops. `docs/plans/web-host-carve-out.md`.
-- **An idle window owes no frame, and no wish for one is lost**: a viewer's host says what waits for a frame and `FrameDemand` decides, the whole window where another thread
-  asked; a move over the picture repaints where the values under the pointer are shown (`HostReadout`), or nothing. A host asks `ImageRendererBase.UploadWantsFrame`
+- **An idle window owes no frame, and no wish for one is lost**: a viewer's host says what waits for a frame and `FrameDemand` tells the event loop, a whole one for a raised flag;
+  only what knows the one rectangle it changed says that instead (`OnlyThisChanged`: the readout of a move, the divider's strip, a spinner), and raises no flag. What ends with nobody to
+  report it is in `ViewerController.HasToBeAsked`, never a yes from `TickPlayback`. A host asks `ImageRendererBase.UploadWantsFrame`
   and `ViewerController.FileWantsFrame`, never `NeedsTextureUpdate` (`RedrawAsksTheUploadTests`) or `IsLoadPending`; a test of what comes on show by itself pumps with
   `PumpWhenAskedAsync`; measure idle with `SDLVK_FRAME_LOG=1` (`docs/plans/damage-based-repaint.md`).
 - **A word on anything but the panel or the page names what it stands on** (`GuiTheme.InkOn`, `ReadableInk`; `EveryWordIsReadOnWhatItStandsOn`), and on a

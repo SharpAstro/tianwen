@@ -53,7 +53,8 @@ public sealed class WorkbenchHost<TSurface>
         _bus = bus;
         _logger = logger;
         _appToken = appToken;
-        _frames = new FrameDemand(viewer.RequestFullFrameDamage, state.Redraw, viewerState.Redraw);
+        _frames = new FrameDemand(state.Redraw, viewerState.Redraw);
+        viewer.OnlyThisChanged = _frames.OnlyThisChanged;
         State = state;
         Actions = actions;
 
@@ -68,11 +69,7 @@ public sealed class WorkbenchHost<TSurface>
         viewer.AppToken = appToken;
         Screen = new WorkbenchScreen<TSurface>(renderer, viewer) { Bus = bus };
 
-        Router = new InputRouter(Screen.Ui, tracker, () =>
-        {
-            state.NeedsRedraw = true;
-            viewer.RequestFullFrameDamage();
-        })
+        Router = new InputRouter(Screen.Ui, tracker, _frames.RouterAsks)
         {
             Widgets = () => [Screen],
             Unhandled = evt => evt is InputEvent.MouseDown down ? HandleUnroutedPress(down) : viewer.HandleInput(evt),
@@ -114,6 +111,13 @@ public sealed class WorkbenchHost<TSurface>
     /// <summary>The router every key and press goes through.</summary>
     public InputRouter Router { get; }
 
+    /// <summary>The loop that draws the window, which is told what each frame is for (<see cref="StandaloneViewerHost{TSurface}.Loop"/>).</summary>
+    public IFrameLoop? Loop
+    {
+        get => _frames.Loop;
+        set => _frames.Loop = value;
+    }
+
     /// <summary>True while the runner is being asked, the viewer is loading a file, any background work is pending or a job's tail waits for the frame.</summary>
     public bool IsBusy => State.IsReading || _tracker.HasPending || Actions.HasTailForFrame || _controller.IsLoadPending || _viewerState.RequestedFilePath is not null;
 
@@ -138,7 +142,9 @@ public sealed class WorkbenchHost<TSurface>
                 _viewerState.MouseScreenPosition = (down.X, down.Y);
                 Router.Handle(down);
                 return true;
-            case InputEvent.MouseMove or InputEvent.MouseUp or InputEvent.Scroll:
+            case InputEvent.MouseMove move:
+                return _frames.Move(Router, move);
+            case InputEvent.MouseUp or InputEvent.Scroll:
                 return Router.Handle(evt);
             default:
                 return _viewer.HandleInput(evt);
@@ -184,15 +190,14 @@ public sealed class WorkbenchHost<TSurface>
             ViewerActions.Reprocess(_viewerState);
         }
 
-        if (UploadWantsFrame)
-        {
-            _viewer.RequestFullFrameDamage();
-        }
+        _frames.Prepared(UploadWantsFrame);
     }
 
-    /// <summary>Whether this iteration of the loop should draw a frame. Every step with a side effect is evaluated before any is combined.</summary>
+    /// <summary>Whether the loop should draw a frame that repaints everything (<see cref="StandaloneViewerHost{TSurface}.WantsFrame"/>). Every step with a side effect is evaluated
+    /// before any is combined.</summary>
     public bool WantsFrame()
-        => _frames.IsWanted(Router.TooltipNeedsFrame || _controller.FileWantsFrame || UploadWantsFrame || _views.WantsFrame);
+        => _frames.IsWanted(Router.TooltipNeedsFrame || _controller.FileWantsFrame || UploadWantsFrame || _views.WantsFrame,
+            _controller.HasToBeAsked ? TimeSpan.Zero : null);
 
     private bool UploadWantsFrame => _viewer.UploadWantsFrame(_controller.Source, _viewerState);
 
@@ -205,8 +210,9 @@ public sealed class WorkbenchHost<TSurface>
     /// <summary>The work after a frame is drawn.</summary>
     public void AfterFrame()
     {
-        _bus.ProcessPending();
+        // Before the signals (StandaloneViewerHost.AfterFrame says why).
         _frames.End();
+        _bus.ProcessPending();
         Router.AfterPaint();
         _controller.ReleaseCompletedTasks();
     }

@@ -283,6 +283,16 @@ public sealed class ViewerController(
     /// </summary>
     public bool FileWantsFrame => _loadTask is { } load ? load.IsCompleted || RequestOvertakesTheLoad : state.RequestedFilePath is not null;
 
+    /// <summary>
+    /// Whether something goes on whose next step nobody reports: a file that is read, a playback or a blink, a stack or a sharpening worked out for the picture on show.
+    /// A host's loop has to ask its redraw question at the display's pace meanwhile, and draws nothing for that. All else that goes on beside the frames raises a redraw
+    /// flag as it ends, which wakes the loop.
+    /// </summary>
+    public bool HasToBeAsked => _loadTask is not null || state.IsBlinking || _playbackGoesOn;
+
+    // What the last TickPlayback left going on: the next frame of a SER, due by the clock, a seek, a stack or a sharpening in work, the statistics of the shown frame.
+    private bool _playbackGoesOn;
+
     // Another file is asked for than the one that is being read, and that load has not been told to stop yet.
     private bool RequestOvertakesTheLoad => state.RequestedFilePath is { } requested && _loadCts is { IsCancellationRequested: false }
         && !string.Equals(requested, _loadingPath, StringComparison.OrdinalIgnoreCase);
@@ -2267,12 +2277,15 @@ public sealed class ViewerController(
     /// live rolling stack does not follow or re-stack. The loop is then asked for a frame only when a frame's content changed: a master
     /// published, the on-show layer re-sharpening after a dial change, or the Auto progress label (<see cref="AutoStackWantsFrame"/>,
     /// the one per-progress wake); never merely because a run is busy.
+    /// What is only waited for is no frame either, a stack or a sharpening in work, a seek, the statistics of a frame: the loop has to ask again soon for those
+    /// (<see cref="HasToBeAsked"/>). Each was a frame at every refresh of the display until it was there (2027-01-02).
     /// </remarks>
     public bool TickPlayback()
     {
         // The RAW source is always the playback driver -- even while the stacked view is shown -- so the
         // playhead keeps advancing and the live stack can follow it. We never bind the player to the live
         // source (it is not seekable; it follows).
+        _playbackGoesOn = false;
         var raw = _rawSource;
         if (!ReferenceEquals(raw, _playerBoundSource))
         {
@@ -2295,7 +2308,7 @@ public sealed class ViewerController(
         var autoUp = AutoHolds;
         var rawPublished = !autoUp && _player.Tick(seq, state, _playbackClock.Elapsed.TotalSeconds);
 
-        // The strip's statistics follow the shown frame once it settles: measured off-thread, taken here, and the loop kept awake meanwhile.
+        // The strip's statistics follow the shown frame once it settles: measured off-thread, taken here, and the loop asks at its pace meanwhile.
         // Only while the transport stands still: a playing SER's shown frame never settles, so polling then would keep the loop from
         // idling between frames and measure frames nobody reads.
         var readoutChanged = false;
@@ -2360,7 +2373,7 @@ public sealed class ViewerController(
         }
 
         // The other stack of the capture, while A | B compares Live with Full (#1883).
-        var peerWorking = TickPeers();
+        var peerPublished = TickPeers();
 
         // Upload whichever source is actually on screen. A raw frame advance only re-uploads when the raw
         // frame is shown; a new master always becomes the displayed image (it only publishes while stacked).
@@ -2374,17 +2387,20 @@ public sealed class ViewerController(
             state.NeedsTextureUpdate = true;
         }
 
-        // A raw advance still warrants a redraw while stacked (the transport playhead moved), just not a
-        // texture re-upload. Also keep the loop awake while a stack/sharpen is in flight: its result is
+        // Have the loop tick on while a frame is due by the clock or a stack/sharpen is in flight: its result is
         // published by TryPublishMaster on a later tick, but the render loop only ticks on input or a
         // timeout -- without this, a re-sharpen kicked by a slider drag would not be displayed until the
         // next mouse event (the "doesn't live adjust while paused" symptom). IsBusy self-clears on publish,
-        // so this briefly spins for the ~task duration, then the loop idles again. Only a layer on show counts: an Auto run
-        // still building has no master to publish, and its progress wakes the loop through AutoStackWantsFrame (#1875).
-        // Evaluated before the short-circuiting returns below, or a tick that published would leave the built-at line a master behind.
+        // so this asks for the ~task duration, then the loop idles again. Only the chosen view's layer counts: an Auto run
+        // still building has no master to publish, and its progress is asked for at the idle pace (AutoStackWantsFrame, #1875).
+        _playbackGoesOn |= readoutPending || (!autoUp && (state.IsPlaying || _player.SeekPending))
+            || (!autoUp && state.ShowStacked && _liveSource is { IsBusy: true }) || batch?.Layer is { IsBusy: true };
+
+        // A raw advance still warrants a redraw while stacked (the transport playhead moved), just not a
+        // texture re-upload.
+        // Evaluated before the short-circuiting return below, or a tick that published would leave the built-at line a master behind.
         var builtLineChanged = UpdateLiveStackBuiltLine(bestOnShow);
-        return rawPublished || masterPublished || builtLineChanged || readoutChanged || readoutPending || (!autoUp && _player.SeekPending)
-            || (!autoUp && state.ShowStacked && _liveSource is { IsBusy: true }) || batchLayer is { IsBusy: true } || peerWorking;
+        return rawPublished || masterPublished || builtLineChanged || readoutChanged || peerPublished;
     }
 
     /// <summary>
@@ -2432,7 +2448,7 @@ public sealed class ViewerController(
     internal LiveStackPreviewSource? FullPeerLayer => _auto.Layer ?? _fullFromFile;
 
     // Tells each view of its peer and drives the one that is compared: the same sharpening (SetSharpen with the dials on show, never a
-    // second path), published, and following the playhead (Live) or its one master (Full). True while the peer is working or published.
+    // second path), published, and following the playhead (Live) or its one master (Full). True when the peer has published.
     private bool TickPeers()
     {
         if (state.SequencePath is not { } capture || _liveSource is not { } live)
@@ -2473,6 +2489,7 @@ public sealed class ViewerController(
         if (peer is null)
         {
             _peerDriven = null;
+            _playbackGoesOn |= _fullRead is not null; // its file is being read
             return false;
         }
 
@@ -2490,7 +2507,8 @@ public sealed class ViewerController(
         var published = peer.TryPublishMaster();
         peer.RequestFollow(ReferenceEquals(peer, live) ? state.FrameIndex : 0);
         state.NeedsRedraw |= published; // the renderer re-uploads the other stack into its before slots from its new generation
-        return published || peer.IsBusy;
+        _playbackGoesOn |= peer.IsBusy;
+        return published;
     }
 
     // The Full master beside the SER read as a layer, once, off the render thread; null until it is in hand.
@@ -2641,7 +2659,8 @@ public sealed class ViewerController(
             state.NeedsTextureUpdate = true;
         }
         _masterLayerWasOnShow = onShow;
-        return published || layer.IsBusy;
+        _playbackGoesOn = layer.IsBusy;
+        return published;
     }
 
     /// <summary>

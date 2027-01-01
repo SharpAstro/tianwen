@@ -513,30 +513,35 @@ public sealed class ViewerBeforeAfterTests
         await OpenAsync(e2e, Write(e2e, "plain"), ct);
         var area = e2e.Viewer.ImageArea;
         var (x, y) = (area.X + (area.Width / 2f), area.Y + (area.Height / 2f));
-        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        e2e.Pointer(new InputEvent.MouseMove(x, y));
         e2e.Settle();
-        e2e.Viewer.TryTakeFrameDamage([]);
         // No await from here on: every frame and every move is on the one thread, as in the program.
-        MoveAndBegin(x + 4f).ShouldBeFalse("premise: a move over the picture repaints the readout alone");
+        e2e.Pointer(new InputEvent.MouseMove(x + 4f, y)).ShouldBeTrue();
+        e2e.Loop.Ask().ShouldBeTrue();
+        e2e.Loop.Draw(meanwhile: () => e2e.State.NeedsRedraw = true);
+        e2e.Loop.Repainted.ShouldNotBeEmpty("premise: a move over the picture repaints the readout alone");
 
-        // Still within that frame.
-        var other = new Thread(() => e2e.State.NeedsRedraw = true);
-        other.Start();
-        other.Join();
-        e2e.Host.AfterFrame();
+        e2e.Pointer(new InputEvent.MouseMove(x + 8f, y)).ShouldBeTrue();
+        e2e.Loop.Ask().ShouldBeTrue("that frame may have been drawn without it");
+        e2e.Loop.Draw();
+        e2e.Loop.Repainted.ShouldBeEmpty("nobody has said what changed");
+        e2e.Loop.Ask().ShouldBeFalse("once");
+    }
 
-        e2e.Host.WantsFrame().ShouldBeTrue("that frame may have been drawn without it");
-        MoveAndBegin(x + 8f).ShouldBeTrue("nobody has said what changed");
-        e2e.Host.AfterFrame();
-        e2e.Host.WantsFrame().ShouldBeFalse("once");
+    /// <summary>Until the redraw question came to be the loop's own, a step of the divider repainted the whole window: the router asks for a frame after every step of a drag, and nobody asked what the step had said.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task AStepOfTheDividerRepaintsTheStripItCrossed(float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start(dpi);
+        await OpenAsync(e2e, Write(e2e, "balanced"), ct);
+        await EnhanceAsync(e2e, ct);
+        e2e.Key(InputKey.A);
+        await e2e.PumpUntilAsync(() => Divider(e2e) is not null, "the divider", ct);
 
-        // Whether the frame that begins with the mouse there repaints the whole window.
-        bool MoveAndBegin(float to)
-        {
-            e2e.Host.HandlePointer(new InputEvent.MouseMove(to, y));
-            e2e.Host.BeforeFrame();
-            return !e2e.Viewer.TryTakeFrameDamage([]);
-        }
+        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer);
     }
 
     /// <summary>Each picture comes on show by itself, and for no more frames than there is something new to see: the file is picked up in one and shown in the next, an enhance
@@ -580,6 +585,7 @@ public sealed class ViewerBeforeAfterTests
         e2e.Host.WantsFrame().ShouldBeTrue("a file is asked for, and a frame picks that up");
         e2e.Settle();
         e2e.Controller.IsLoadPending.ShouldBeTrue("it is still being read");
+        e2e.Loop.LeftAloneFor.ShouldBe(TimeSpan.Zero, "which the window looks for itself");
 
         e2e.Host.HandleDropFile(next);
         await e2e.PumpWhenAskedAsync(() => e2e.Controller is { IsLoadPending: false } && e2e.IsShowing(next) && !e2e.State.NeedsTextureUpdate, "the file asked for last", ct);

@@ -103,28 +103,6 @@ public class RedrawFlagTests
         flag.IsRaised.ShouldBeTrue();
     }
 
-    // What another thread changed nobody has described, so a host that repaints only what a mouse move changed has to be told.
-    [Fact(Timeout = 10_000)]
-    public async Task AFrameIsToldOnceThatAnotherThreadAskedForIt()
-    {
-        var flag = new RedrawFlag();
-        flag.BeginDraw();
-        flag.ClearAfterFrame();
-        flag.Raise();
-        flag.BeginDraw().ShouldBeFalse("raised on the thread that draws");
-        flag.ClearAfterFrame();
-
-        await OnAnotherThreadAsync(flag.Raise);
-        flag.BeginDraw().ShouldBeTrue("raised between two frames");
-
-        await OnAnotherThreadAsync(flag.Raise);
-        flag.ClearAfterFrame();
-        flag.IsRaised.ShouldBeTrue();
-        flag.BeginDraw().ShouldBeTrue("raised while a frame was drawn: the next one's");
-        flag.ClearAfterFrame();
-        flag.BeginDraw().ShouldBeFalse("once");
-    }
-
     private static async Task OnAnotherThreadAsync(Action act)
     {
         var other = new Thread(() => act());

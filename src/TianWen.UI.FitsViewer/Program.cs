@@ -449,12 +449,12 @@ controller.FileLoaded += name =>
 
 // --- Main event loop via SdlEventLoop ---
 
-// Which repaint path each frame took; see the AppState block below for why they are counted.
+// Which repaint path each frame took; see the debug inspector's AppState below for why they are counted.
 var partialFrames = 0;
 var fullFrames = 0;
 
 // One literal for the window's clear and the image pane's own ground. They have to agree: a full frame
-// clears the window to this, a partial one does not clear at all and the pane fills its own rect, so two
+// clears the window to this, a partial one its own region and the pane fills its own rect, so two
 // values would make the letterbox change colour with the repaint path rather than with anything visible.
 var canvasBackground = new RGBAColor32(0x1a, 0x1a, 0x1a, 0xff);
 imageRenderer.CanvasBackground = canvasBackground;
@@ -513,11 +513,10 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
 
     OnDropFile = (path) => { if (path is not null) host.HandleDropFile(path); },
 
-    // TickPlayback() FIRST (and always, via || short-circuit order): the loop asks this check about once a
-    // refresh, the idle WaitEventTimeout polls included, and right before every frame (SdlVulkan.Renderer's
-    // RedrawCheckPacing), which is how SER playback stays frame-paced without busy-spinning. It decodes the next frame ahead off the render thread and returns true only when a
-    // frame should actually be shown now (or a seek is resolving); between frames it returns false so
-    // the loop idles and the GPU/disk go quiet (mirroring the standalone viewer's low-idle behaviour).
+    // The loop asks this check right before every frame, and between frames as soon as the host's last answer said
+    // (IFrameLoop.IdleCheckInterval): about once a refresh while a SER plays or a file is read, which is how the playback
+    // stays frame-paced without busy-spinning (it decodes the next frame ahead off the render thread), and four times a
+    // second while nothing goes on. True is a frame that repaints everything; a part is asked for where it changes.
     CheckNeedsRedraw = () =>
     {
         if (!firstRedrawCheckTraced)
@@ -584,9 +583,10 @@ var loop = new SdlEventLoop(sdlWindow, renderer)
     OnPostFrame = host.AfterFrame
 };
 
-// The loop's own causes for a frame (an expose, a restore, a key) reach the host, which draws such a frame whole: it narrows
-// a spinner's frames to the spinner, and must not narrow one the loop owes for something it cannot describe.
-host.LoopOwesAFrameOfItsOwn = () => loop is { RedrawPending: true, RedrawPendingForCheckAndPointerMovesAlone: false };
+// The host tells the loop what each frame is for: the one rectangle that changed, or nothing, which repaints everything. And a
+// redraw flag raised on another thread (a picture that was read, an enhance's progress) wakes the loop, which sleeps meanwhile.
+host.Loop = new SdlFrameLoop(loop, renderer);
+RedrawFlag.WakeHostOnRaise(loop.Wake);
 
 // Signal subscriptions for app-level actions
 bus.Subscribe<RequestExitSignal>(_ => loop.Stop());
@@ -610,13 +610,10 @@ bus.Subscribe<OpenUrlSignal>(sig =>
     }
 });
 
-// Damage: hand the renderer the rects this frame changed, so it preserves the previous frame and
-// repaints only those. Anything that asked for a frame without saying what moved comes back false
-// here and the whole surface is repainted, which is what the viewer always did.
-//
-// Declared BEFORE BeginFrame, because the render pass is chosen from it: by the time OnRender runs
-// the pass is already open and the decision is made.
-var frameDamage = new List<RectF32>();
+// The loop has handed the renderer the rects this frame changed by now, so it preserves the previous frame and repaints
+// only those, or nothing, and the whole surface is repainted. The host makes it the whole one over that where its own steps
+// changed something. BEFORE BeginFrame, because the render pass is chosen from it: by the time OnRender runs the pass is
+// already open and the decision is made.
 loop.OnBeforeFrame = () =>
 {
     frameAttempts++;
@@ -631,19 +628,6 @@ loop.OnBeforeFrame = () =>
     // The document may only change BETWEEN frames, before BeginFrame, and the upload itself runs in
     // PrepareFrame; the host's BeforeFrame says why (the LiveKernelEvent 141 of 2026-08-27).
     host.BeforeFrame();
-
-    frameDamage.Clear();
-    if (imageRenderer.TryTakeFrameDamage(frameDamage))
-    {
-        foreach (var r in frameDamage)
-        {
-            renderer.AddFrameDamage(r.X, r.Y, r.Width, r.Height);
-        }
-    }
-    else
-    {
-        renderer.MarkFullFrameDamage();
-    }
 };
 
 
@@ -724,6 +708,8 @@ loop.Run(cts.Token);
 // from there deadlocks) nor blocked on (the window would stop responding for the duration).
 // ShutdownDrain keeps the loop pumping instead; see its remarks for what each spelling breaks.
 cts.Cancel();
+// The drain looks for the end of the work in the redraw question, which an idle window is hardly asked.
+loop.IdleCheckInterval = TimeSpan.Zero;
 ShutdownDrain.PumpUntilComplete(loop, controller.ShutdownAsync(), sp.GetRequiredService<TianWen.Lib.Devices.ITimeProvider>().System, logger);
 instanceGate?.Dispose();
 // The GPU trio is disposed by `using var gpu` at scope end, top-down, ahead of sdlWindow's using.

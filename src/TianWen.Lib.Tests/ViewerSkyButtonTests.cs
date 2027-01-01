@@ -298,10 +298,16 @@ namespace TianWen.Lib.Tests
             viewer.Render(document, state);
             viewer.TakeSkyRedrawRequest().ShouldBeTrue("what it asked for is answered now");
 
+            // Its layer palette fades a while after it was used, and asks for the frames of that by a question of its own.
+            map.State.ShowLayerPalette = true;
+            map.State.LayerPalette.NoteEngaged();
+            viewer.SkyPaletteMovesIn.ShouldNotBeNull("it waits to fade").ShouldBeGreaterThan(TimeSpan.Zero);
+
             map.State.NeedsRedraw = true;
             ViewerActions.ToggleSkyBackdrop(state);
             viewer.Render(document, state);
             viewer.TakeSkyRedrawRequest().ShouldBeFalse("put away again");
+            viewer.SkyPaletteMovesIn.ShouldBeNull("and its palette with it");
         }
 
         /// <summary>

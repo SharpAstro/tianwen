@@ -53,6 +53,7 @@ public class InfoPanelSerPlaybackTests
         for (var i = 0; i < 5; i++)
         {
             e2e.Controller.TickPlayback().ShouldBeFalse("steady playback between frames lets the loop idle");
+            e2e.Controller.HasToBeAsked.ShouldBeTrue("but not sleep: the next one is due by the clock");
             ser.IsMeasuringReadout.ShouldBeFalse("a playing frame is not measured");
         }
 
@@ -66,6 +67,7 @@ public class InfoPanelSerPlaybackTests
         }
         ser.ReadoutPending.ShouldBeFalse();
         e2e.Controller.TickPlayback().ShouldBeFalse("the paused table is the shown frame's, so nothing is left to wake for");
+        e2e.Controller.HasToBeAsked.ShouldBeFalse();
         InfoPanelData.GetStatisticsHeading(ser, open: true).ShouldBe($"Statistics (frame {shown + 1}) [-]");
         InfoPanelData.GetStatisticsTable(ser).Rows.ShouldHaveSingleItem()[^1].ShouldBe($"{100 + (20 * shown)}");
     }

@@ -612,6 +612,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "both halves", ct);
 
         seen.ShouldAllBe(static each => each != null);
+        Looks.EachStepOfTheDividerRepaintsItsStripAlone(e2e.Loop, e2e.Pointer, e2e.Viewer);
     }
 
     /// <summary>The values under the pointer are in the strip at the foot of the window and nowhere else. Every pixel the pointer crossed repainted the whole window.</summary>
@@ -630,29 +631,46 @@ public sealed class WorkbenchE2ETests : IDisposable
         var picture = e2e.Viewer.CurrentImageRect;
         var (x, y) = (picture.X + (picture.Width * 0.5f), picture.Y + (picture.Height * 0.5f));
         // Onto the picture first: what the pointer leaves on its way is the router's to repaint.
-        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        e2e.Pointer(new InputEvent.MouseMove(x, y));
         e2e.Settle();
-        e2e.Viewer.TryTakeFrameDamage([]);
         var before = e2e.ScreenText();
 
         // No await from here on: every frame and every move is on the one thread, as in the program.
-        e2e.Host.HandlePointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeTrue();
-        e2e.Host.WantsFrame();
-        e2e.Host.BeforeFrame();
-        var damage = new List<RectF32>();
-        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the picture has not moved");
-        var strip = damage.ShouldHaveSingleItem();
+        e2e.Pointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeTrue();
+        e2e.Loop.Ask().ShouldBeTrue();
+        e2e.Loop.Draw();
+        var strip = e2e.Loop.Repainted.ShouldHaveSingleItem("the picture has not moved");
         (strip.Width, strip.Y + strip.Height).ShouldBe((1600f, 1000f), "the strip at the foot of the window");
-        e2e.Host.Paint();
-        e2e.Host.AfterFrame();
         e2e.ScreenText().ShouldNotBe(before, "premise: another pixel is named");
         string.Join(' ', e2e.TextsIn(strip)).ShouldStartWith("x ");
+        e2e.Loop.Ask().ShouldBeFalse("nothing else has changed");
 
         e2e.Click(e2e.Region("View:Log"));
         e2e.Settle();
-        e2e.Host.HandlePointer(new InputEvent.MouseMove(x, y));
+        e2e.Pointer(new InputEvent.MouseMove(x, y));
         e2e.Settle();
-        e2e.Host.HandlePointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeFalse("the log is on show, and no pixel");
+        e2e.Pointer(new InputEvent.MouseMove(x + (picture.Width * 0.1f), y)).ShouldBeFalse("the log is on show, and no pixel");
+        e2e.Loop.Ask().ShouldBeFalse();
+    }
+
+    private readonly record struct ASignal;
+
+    /// <summary>The signals that were posted in a frame are handed out after it, and what one of them asked for went with that frame's own wishes (<see cref="ViewerLoopTests"/> for the other window).</summary>
+    [Fact]
+    public async Task WhatASignalAsksForAfterAFrameGetsAFrame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await WorkbenchE2E.StartSettledAsync(1f, Runner(), Catalog(), ct);
+        e2e.Settle();
+        e2e.Loop.LeftAloneFor.ShouldBe(FrameDemand.IdleInterval);
+        e2e.Bus.Subscribe<ASignal>(_ => e2e.State.NeedsRedraw = true);
+
+        e2e.Bus.Post(new ASignal());
+        e2e.Frame();
+
+        e2e.Loop.Ask().ShouldBeTrue("what it changed is not in that frame");
+        e2e.Loop.Draw();
+        e2e.Loop.Ask().ShouldBeFalse("once");
     }
 
     private static async Task<AstroImageDocument> ShowAsync(WorkbenchE2E e2e, string view, string? file, CancellationToken ct)
@@ -682,6 +700,7 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Click(e2e.Region("View:Original"));
         e2e.Settle();
         e2e.Controller.IsLoadPending.ShouldBeTrue("premise: it is being read");
+        e2e.Loop.LeftAloneFor.ShouldBe(TimeSpan.Zero, "which the window looks for itself");
         original.ReloadGate.Release();
         await e2e.PumpWhenAskedAsync(() => ReferenceEquals(e2e.Controller.Document, original) && !e2e.ViewerState.NeedsTextureUpdate, "the original", ct);
 
