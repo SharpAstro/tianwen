@@ -1793,7 +1793,8 @@ per rule and points here.
   light: as long as two were asked for, a stack of that night kept thirteen black rings, for of the seventeen lights it takes by itself one alone looks elsewhere (2027-01-01). It has to show all of the place,
   with nothing else on it there, and what counts is the sky that most of the lights with the droplet hide: near an edge of the sensor the light that looks elsewhere hides a sky that only it reaches. For a drizzle
   one light does as well, save one whose photosites land on the very middle of cells, as the reference's own do. It has red for one cell in four, and the shadow stays
-  (`SensorPlace.IsReachedByADrizzle`, `DrizzleCoverage.ReachesEveryCell`). From there on the run's calibrator
+  (`SensorPlace.IsReachedByADrizzle`, `DrizzleCoverage.ReachesEveryCell`). A photosite of that one light which is known to be bad leaves a hole of four cells in the drizzle, as it does wherever one
+  light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`). From there on the run's calibrator
   carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark

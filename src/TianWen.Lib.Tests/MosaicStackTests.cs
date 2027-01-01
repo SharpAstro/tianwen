@@ -162,7 +162,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         result.SkipReason.ShouldBeEmpty();
         (result.FramesAttempted, result.FramesMatched).ShouldBe((32, 32));
         DrizzleStrategy.Is(result.Strategy.ShouldNotBeNull()).ShouldBeTrue();
-        log.Messages.ShouldContain(static line => line.Contains("Vela panel 2: 2026-03-20") &&line.Contains("were not moved enough") && line.Contains("their panel is one stack"));
+        log.Messages.ShouldContain(static line => line.Contains("Vela panel 2: 2026-03-20") && line.Contains("were moved too little") && line.Contains("their panel is one stack"));
         log.Messages.Count(static line => line.Contains("[strategy] picked")).ShouldBe(2);
     }
 

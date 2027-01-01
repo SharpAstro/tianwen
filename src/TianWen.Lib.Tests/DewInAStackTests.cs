@@ -160,13 +160,34 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
     private void HasTheSkyWhereDropletsLay(Image master, int lights)
     {
         var aRing = lights == OneWithout ? ARingInTheGrainOfOne : ARing;
+        var (holes, cells) = (0, 0);
+        for (var c = 0; c < master.ChannelCount; c++)
+        {
+            var plane = master.GetChannelArray(c);
+            foreach (var droplet in Droplets)
+            {
+                var (left, right, top, bottom) = Under(droplet, lights);
+                for (var row = top; row <= bottom; row++)
+                {
+                    for (var column = left; column <= right; column++)
+                    {
+                        (holes, cells) = (holes + (float.IsNaN(plane[row, column]) ? 1 : 0), cells + 1);
+                    }
+                }
+            }
+        }
+
+        // A photosite that is known to be bad gives a drizzle nothing, and where one light alone shows the sky that leaves a hole of four cells. Whoever reads a stack fills those.
+        output.WriteLine($"{holes} of {cells} cells under the droplets hold no light");
+        holes.ShouldBeLessThan(lights == OneWithout ? cells / 100 : 1);
+        master.FillInteriorHolesInPlace();
+
         for (var c = 0; c < master.ChannelCount; c++)
         {
             var plane = master.GetChannelArray(c);
             foreach (var (x, y, radius) in Droplets)
             {
-                var (first, last) = (OnTheCanvas(x, y, 0, lights), OnTheCanvas(x, y, WithDew - 1, lights));
-                var (left, right, top, bottom) = (Math.Min(first.X, last.X) - radius - 2, Math.Max(first.X, last.X) + radius + 2, Math.Min(first.Y, last.Y) - radius - 2, Math.Max(first.Y, last.Y) + radius + 2);
+                var (left, right, top, bottom) = Under((x, y, radius), lights);
                 var (under, round) = (new List<float>(), new List<float>());
                 for (var row = top - 14; row <= bottom + 14; row++)
                 {
@@ -183,6 +204,14 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
                 most.ShouldBeLessThan(aRing);
             }
         }
+    }
+
+    /// <summary>The part of the canvas that a droplet's shadow lies in, wherever the lights that show it put it.</summary>
+    private static (int Left, int Right, int Top, int Bottom) Under((int X, int Y, int Radius) droplet, int lights)
+    {
+        var (first, last) = (OnTheCanvas(droplet.X, droplet.Y, 0, lights), OnTheCanvas(droplet.X, droplet.Y, WithDew - 1, lights));
+        var margin = droplet.Radius + 2;
+        return (Math.Min(first.X, last.X) - margin, Math.Max(first.X, last.X) + margin, Math.Min(first.Y, last.Y) - margin, Math.Max(first.Y, last.Y) + margin);
     }
 
     private static float MeanOfNine(float[,] plane, int x, int y)
