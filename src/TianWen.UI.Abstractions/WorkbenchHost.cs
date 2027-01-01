@@ -176,6 +176,7 @@ public sealed class WorkbenchHost<TSurface>
 
         _tracker.ProcessCompletions(_logger);
         Actions.TryAdoptStatus();
+        Actions.PreparePalettePictures();
         _controller.HandleFileRequest(_appToken);
         _views.Advance();
 

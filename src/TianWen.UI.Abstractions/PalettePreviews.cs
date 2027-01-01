@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
@@ -105,5 +106,26 @@ internal sealed class PalettePreviews
                 rendition.Stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground), rendition.HdrAmount, rendition.HdrKnee);
             return new ThumbnailRaster(rgba, drawn.Width, drawn.Height);
         }
+    }
+
+    /// <summary>
+    /// The stretched picture of a file in each palette, small and in the order of <see cref="LinePalette.All"/>: what a workbench step that lays one on would make of its
+    /// input. None for a file that holds no three colours or cannot be read by itself (<see cref="Image.TryReadSmall"/>).
+    /// </summary>
+    public static ImmutableArray<ThumbnailRaster> OfStretched(string file)
+    {
+        if (!Image.TryReadSmall(file, LongSide, out var small) || small.ChannelCount < 3)
+        {
+            return [];
+        }
+
+        var unit = 1f / small.UnitScaleDivisor;
+        var asItIs = new StretchUniforms(StretchMode.None, 1f, default, default, default, default, default) { WhiteBalance = (unit, unit, unit) };
+        return [.. LinePalette.All.Select(palette =>
+        {
+            var rgba = new byte[small.Width * small.Height * 4];
+            small.RenderStretchedRgba(asItIs with { Palette = palette }, rgba);
+            return new ThumbnailRaster(rgba, small.Width, small.Height);
+        })];
     }
 }

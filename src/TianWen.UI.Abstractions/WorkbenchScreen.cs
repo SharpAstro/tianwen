@@ -178,7 +178,13 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
 
         // The second build's flows are never looked up (the next frame's build fills the map afresh), so say they are done with.
         _flows.Clear();
-        PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : null);
+        PaintLayout(arranged, drawFill: onHome ? (fill, rect) => DrawHomeFill(fill, rect, actions) : onPages ? null : (fill, rect) =>
+        {
+            if (PaletteTiles.TryOfPicture(fill.Key, out var tile) && actions.PalettePictureOf(tile) is { } picture)
+            {
+                _viewer.DrawRaster(PaletteTiles.PictureKey(tile), picture, rect);
+            }
+        });
 
         // A move over the picture repaints the strip's numbers, and the viewer's info panel's where `I` opened it; nothing at all where no picture is on show.
         _viewer.HostReadout = onPages || !ShowsPixel(actions) ? default(RectF32) : ArrangedFills.RectOf(arranged, PixelStripKey);
@@ -634,6 +640,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
     /// <summary>The hit of a setting's control is this followed by the setting's name (a dropdown's, by its key).</summary>
     internal const string SettingHitPrefix = "Setting:";
 
+    /// <summary>The shape of a palette's tile here. The picture is fitted into it, so a tile is the same before its picture has been read.</summary>
+    private const float PaletteTileAspect = 4f / 3f;
+    private const int PaletteTileColumns = 2;
+
     /// <summary>The hit of the selected step's on/off (not a step row's hit, which begins with Step:).</summary>
     internal const string StepSwitchHit = "StepSwitch:On";
 
@@ -671,6 +681,25 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                         Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
                         flip)
                     .WithGap(Gap).CrossCenter().WStar());
+            }
+
+            case OperationSettingKind.Choice when PaletteTiles.AreOffered(field.Choices):
+            {
+                // What a palette is called does not say what it makes of a picture, so each is shown on the step's own input.
+                var chosen = Enum.TryParse<LinePalette>(control.Value, out var on) ? on : null as LinePalette?;
+                var tiles = PaletteTiles.Build([.. LinePalette.All], chosen, Choose, one => actions.HasPalettePictures ? actions.PalettePictureOf(one) is not null : null,
+                    PaletteTileAspect, tileWidth: null, PaletteTileColumns, BaseFontSize);
+                void Choose(LinePalette? one)
+                {
+                    if (one is { } other && other != chosen)
+                    {
+                        actions.SetSetting(name, other.ToString());
+                    }
+                }
+                return Layout.Builder.VStack(
+                        Layout.Builder.Text(control.Label, BaseFontSize, palette.BodyText, trim: TextTrim.End).WStar().WithTooltip(hover),
+                        DimmedFor(waits, tiles))
+                    .WithGap(Gap * 0.5f).WStar();
             }
 
             case OperationSettingKind.Choice:

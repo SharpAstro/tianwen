@@ -766,9 +766,18 @@ public sealed partial class WorkbenchActions(
             return new WorkbenchViewOffer(null, resultNote, null, $"There is no result to compare: {Lower(resultNote)}");
         }
 
-        // The input is the nearest earlier enabled step's stored result, else the original. A step with no file of its own that
-        // makes the input (a derived step, one named by its run) leaves nothing to compare against, and says so. A step that writes
-        // no pixels hands its input on unchanged, so it is looked through.
+        var input = InputOf(image, step, out var inputNote);
+        return new WorkbenchViewOffer(resultFile, null, input, inputNote);
+    }
+
+    /// <summary>
+    /// The file a step reads, or null and why there is none. It is the nearest earlier enabled step's stored result, else the original. A step with no file of its
+    /// own that makes the input (a derived step, one named by its run) leaves nothing to read, and says so. A step that writes no pixels hands its input on
+    /// unchanged, so it is looked through.
+    /// </summary>
+    private string? InputOf(ImageReport image, StepReport step, out string? why)
+    {
+        why = null;
         for (var before = step.Index - 1; before >= 0; before--)
         {
             var earlier = StepAnswer(image.Steps[before]);
@@ -780,17 +789,20 @@ public sealed partial class WorkbenchActions(
             // A step is named by its title: the tree and the panel carry no numbers to look one up by.
             var title = TitleOf(earlier);
             var input = FileOfOwn(earlier, title, out var inputNote);
-            return input is null
-                ? new WorkbenchViewOffer(resultFile, null, null, $"Its input is {title}'s result, which has no file. {inputNote}")
-                : new WorkbenchViewOffer(resultFile, null, input, null);
+            if (input is null)
+            {
+                why = $"Its input is {title}'s result, which has no file. {inputNote}";
+            }
+
+            return input;
         }
 
-        if (state.OriginalFile is { } original)
+        if (state.OriginalFile is null)
         {
-            return new WorkbenchViewOffer(resultFile, null, original, null);
+            why = $"Its input is the original, which has no picture of its own: {Lower(state.OriginalNote)}";
         }
 
-        return new WorkbenchViewOffer(resultFile, null, null, $"Its input is the original, which has no picture of its own: {Lower(state.OriginalNote)}");
+        return state.OriginalFile;
     }
 
     private static string Lower(string? text) => string.IsNullOrEmpty(text) ? string.Empty : char.ToLowerInvariant(text[0]) + text[1..];

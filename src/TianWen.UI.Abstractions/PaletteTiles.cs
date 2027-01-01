@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using DIR.Lib;
 using SharpAstro.Raster;
 using TianWen.Lib.Imaging;
@@ -21,6 +22,9 @@ internal static class PaletteTiles
     private const string HitPrefix = "Palette:";
     private const float Gap = 6f;
 
+    /// <summary>About the width of a tile that shares its row, in design units: what its height goes by.</summary>
+    private const float SharedTileWidth = 140f;
+
     /// <summary>The boxes of a sample (<see cref="Sample"/>), from hydrogen alone to oxygen alone.</summary>
     private const int SampleBoxes = 9;
 
@@ -30,6 +34,9 @@ internal static class PaletteTiles
     /// <summary>The key a tile's small picture is drawn and kept under.</summary>
     public static string PictureKey(LinePalette? palette) => PictureKeyPrefix + (palette?.ToString() ?? "None");
 
+    /// <summary>Whether a setting's values are the palettes, by the names the settings are written with.</summary>
+    public static bool AreOffered(ImmutableArray<string> values) => values.SequenceEqual(LinePalette.All.Select(static palette => palette.ToString()));
+
     /// <summary>
     /// The tiles in rows of <paramref name="columns"/>, of one size.
     /// </summary>
@@ -38,11 +45,11 @@ internal static class PaletteTiles
     /// <param name="choose">What a press on another does.</param>
     /// <param name="picture">Whether there is a small picture for it, or null where there will never be one: a sample of the palette's colours stands there instead.</param>
     /// <param name="aspect">The width of the picture over its height.</param>
-    /// <param name="tileWidth">The width of a picture in its tile, in design units.</param>
-    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, LinePalette? chosen, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float aspect, float tileWidth, int columns, float fontSize)
+    /// <param name="tileWidth">The width of a picture in its tile, in design units; null for tiles that share the width they are given.</param>
+    public static Layout.Node Build(ReadOnlySpan<LinePalette?> offered, LinePalette? chosen, Action<LinePalette?> choose, Func<LinePalette?, bool?> picture, float aspect, float? tileWidth, int columns, float fontSize)
     {
         // A picture that is very wide or very tall is drawn fitted into a tile that is not.
-        var height = MathF.Round(tileWidth / Math.Clamp(aspect, 1f, 1.8f));
+        var height = MathF.Round((tileWidth ?? SharedTileWidth) / Math.Clamp(aspect, 1f, 1.8f));
         var rows = new List<Layout.Node>();
         for (var from = 0; from < offered.Length; from += columns)
         {
@@ -51,27 +58,32 @@ internal static class PaletteTiles
             {
                 row.Add(Tile(palette, palette == chosen, choose, picture(palette), tileWidth, height, fontSize));
             }
-            rows.Add(Layout.Builder.HStack([.. row]).WithGap(Gap));
+            rows.Add(InWidth(Layout.Builder.HStack([.. row]).WithGap(Gap)));
         }
 
-        return Layout.Builder.VStack([.. rows]).WithGap(Gap);
+        return InWidth(Layout.Builder.VStack([.. rows]).WithGap(Gap));
+
+        Layout.Node InWidth(Layout.Node node) => tileWidth is null ? node.WStar() : node;
     }
 
-    private static Layout.Node Tile(LinePalette? palette, bool isChosen, Action<LinePalette?> choose, bool? picture, float width, float height, float fontSize)
+    private static Layout.Node Tile(LinePalette? palette, bool isChosen, Action<LinePalette?> choose, bool? picture, float? width, float height, float fontSize)
     {
         var name = palette?.Name ?? NoPalette;
         var theme = GuiTheme.Palette;
         var look = isChosen ? GuiTheme.Chosen : new ControlLook(theme.PanelBg, GuiTheme.Hover(theme.PanelBg), theme.BodyText);
         var slot = picture is null ? Sample(palette?.Mix ?? default) : Layout.Builder.Fill(key: PictureKey(palette)).WStar().HStar();
-        return Layout.Builder.VStack(
-                slot.WFixed(width).HFixed(height).Bg(theme.ContentBg),
-                Layout.Builder.Text(name, fontSize, look.Ink, TextAlign.Center, trim: TextTrim.End).WFixed(width))
+        return InWidth(Layout.Builder.VStack(
+                InWidth(slot.HFixed(height).Bg(theme.ContentBg)),
+                InWidth(Layout.Builder.Text(name, fontSize, look.Ink, TextAlign.Center, trim: TextTrim.End)))
             .WithGap(Gap * 0.5f)
             .Pad(Gap * 0.75f)
             .Bg(look.Fill).BgHover(look.Lit).Radius(4f)
             .Clickable(Hit(palette), _ => choose(palette), CursorKind.Pointer)
-            .WithTooltip($"{name}: {palette?.Words ?? NoPaletteWords}")
+            .WithTooltip($"{name}: {palette?.Words ?? NoPaletteWords}"), ofTheTile: true)
             .WithEdgeOf(look);
+
+        // A tile of a stated width is as wide as its picture and its padding; the others share what they are given.
+        Layout.Node InWidth(Layout.Node node, bool ofTheTile = false) => width is not { } stated ? node.WStar() : ofTheTile ? node : node.WFixed(stated);
     }
 
     /// <summary>

@@ -289,6 +289,53 @@ public partial class Image
     }
 
     /// <summary>
+    /// The picture of a plain FITS file made small by the means of blocks (<see cref="Downsample"/>) until neither side is longer than <paramref name="longSide"/>, for a look at it
+    /// where nobody needs its pixels. It reads one colour after the other through one rented plane, so it never holds the whole picture. False for a file that
+    /// <see cref="TryReadThroughFitsReader"/> does not take either.
+    /// </summary>
+    internal static bool TryReadSmall(string fileName, int longSide, [NotNullWhen(true)] out Image? small)
+    {
+        small = null;
+        if (!FitsReader.TryOpen(fileName, out var reader))
+        {
+            return false;
+        }
+
+        using (reader)
+        {
+            var hdu = reader.Hdu;
+            if (reader.BitPix is not (8 or 16 or 32 or -32) || BitDepth.FromValue(hdu.BitPix) is not { } bitDepth || hdu.Axes is not { Length: 2 or 3 })
+            {
+                return false;
+            }
+
+            var meta = ParseImageMetaFromHeader(hdu, reader.Planes);
+            var factor = Math.Max(1, (Math.Max(reader.Width, reader.Height) + longSide - 1) / longSide);
+            var planes = new float[reader.Planes][,];
+            var (least, most) = (float.PositiveInfinity, float.NegativeInfinity);
+            var plane = Array2DPool<float>.Rent(reader.Height, reader.Width);
+            try
+            {
+                for (var c = 0; c < planes.Length; c++)
+                {
+                    reader.ReadPlane(c, MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length));
+                    var (min, max) = ResolveRange([plane], (float)hdu.MinimumValue, (float)hdu.MaximumValue, validateRange: false);
+                    (least, most) = (MathF.Min(least, min), MathF.Max(most, max));
+                    planes[c] = factor == 1 ? plane.Copy() : new Image([plane], bitDepth, max, min, 0f, meta).Downsample(factor).GetChannelArray(0);
+                }
+            }
+            finally
+            {
+                Array2DPool<float>.Return(plane);
+            }
+
+            // The range is the file's, as it is of a picture that is made small in memory: what its pixels are measured in goes by it.
+            small = new Image(planes, bitDepth, most, least, hdu.Header.GetFloatValue("PEDESTAL", hdu.Header.GetFloatValue("AD-PED", 0f)), meta);
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Reads only the FITS header for <paramref name="fileName"/>, skipping the pixel
     /// data block via <c>Fits.ReadHDUHeaderOnly</c>. Returns a header-only handle
     /// suitable for folder enumeration / frame manifests where pixel data isn't
