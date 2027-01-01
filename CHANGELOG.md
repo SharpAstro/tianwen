@@ -220,14 +220,16 @@ in its middle, and that ends on all sides, is taken for a disc. A nebula round a
 
 **How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
-emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen red, and where both are strong it
-is gold. The two lines are taken apart for it and made equally bright (see the next paragraph). That one is a look and no measurement; its formula is from
+emission lines has looked until now. `foraxx`, `redteal`, `orangeazure` and `goldblue` are palettes for a filter that passes hydrogen and oxygen. In Foraxx
+oxygen turns teal, hydrogen red, and where both are strong it is gold; the other three are named after the colours they give hydrogen and oxygen. The two lines
+are taken apart for them and made equally bright (see the next paragraph). They are looks and no measurement; Foraxx's formula is from
 [The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
 balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it
 the same way; the stacked pixels do not depend on them. **Left out, a picture through a line filter looks different from before**: its balance was measured and
 then cancelled, so a hydrogen nebula was orange. Now the balance counts, against a star like the Sun, and the nebula is red. `--colours separate` gives the old look. In the viewer
-the choice is the Stretch menu, with *Foraxx* in it, and the white is two buttons under the colour button. In the workbench the White balance step has the white,
-and *Foraxx palette* (`image foraxx`) is a step that saves its picture. Stars that `image render --stars` lays over a picture take the picture's balance now. For who
+the choice is the Stretch menu, and the white is two buttons under the colour button. **The palettes are chosen from small pictures of your own**: the menu's last
+row, *Two-line palettes...*, shows the picture in every palette side by side, and a press on one shows the picture itself in it. In the workbench the White balance step has the white,
+and *Narrowband palette* (`image palette`) is a step that saves its picture, with the same small pictures of its input to choose from. Stars that `image render --stars` lays over a picture take the picture's balance now. For who
 extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync`, `EnhanceOperation.WhiteBalanceToApplyAsync` and
 `AstroImageDocument.ComputeSpccColorCalibrationAsync` take one more argument.
 
@@ -235,9 +237,9 @@ extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync
 some of the hydrogen too, 13 and 9 % of what red sees through a 3 nm one, so a palette finds oxygen where there is none and its reds come out pale. `tianwen image
 separate-lines` takes that out of the linear picture; white stars and the sky stay as they are. It reads the shares off the camera's and the filter's curves, needs the
 colour balance measured from the stars, never takes more than the picture shows, and says what it took. `tianwen image normalize-lines` then lifts the weaker line of the
-stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
+stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image palette`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
 That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*. **With one click it is all of it**: a
-picture shown in the Foraxx colours, by `--colours foraxx`, in the viewer or as a thumbnail, looks as the four steps make it, and none of them has to be run. Where the
+picture shown in one of the palettes, by `--colours foraxx`, in the viewer or as a thumbnail, looks as the four steps make it, and none of them has to be run. Where the
 picture does not say enough to tell its lines apart, with no balance measured from its stars or behind a filter that TianWen has no curve of, they stay mixed and the
 rest is done. The workbench has a workflow with the steps one by one, *Narrowband, colour camera*, and offers it first for a night through such a filter.
 

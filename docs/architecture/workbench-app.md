@@ -674,7 +674,7 @@ when the stack runs, already in the masters folder, already applied (the lights'
 `BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds seven fixed templates, each an edit list and a fit rule, in the order the best
 fit is chosen (the first that fits): **Comet, colour camera** (stack on the comet and on the stars with `comet-stack`, finish each,
 blend the comet onto the stars), **Narrowband, colour camera** (Deep sky with `separate-lines` right after the white balance, and
-`stretch`, `normalize-lines` and `foraxx` at the end; only behind a filter that passes two emission lines and no other light, so it stands
+`stretch`, `normalize-lines` and `palette` at the end; only behind a filter that passes two emission lines and no other light, so it stands
 before Deep sky, which fits such a night too), **Deep sky, colour camera** (stack, crop, gradient, white balance, deblur, remove stars, denoise on the
 starless plate, add stars: the mockup's order), **Mono LRGB** and **Narrowband SHO** (a mono camera through at
 least two filters of the kind, each filter read by its whole name through `Filter.FromName`, never by a letter inside it; both only

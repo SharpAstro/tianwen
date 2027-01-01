@@ -267,23 +267,29 @@ a nebula's own lines fill, and one for two channels that are one plane.
 | colour + two channels that are one plane (HOO) | Unlinked | three gains cannot be measured on two planes |
 | colour, no calibration | Unlinked | each channel's background neutralises, no cast asserted |
 | mono | Linked | there is nothing to link |
-| colour + `COLOURS` / `--colours` says so | `separate` Unlinked, `foraxx` Foraxx, `measured` as the rows above | the person's choice |
+| colour + `COLOURS` / `--colours` says so | `separate` Unlinked, a palette's word that palette, `measured` as the rows above | the person's choice |
 
-**`StretchMode.Foraxx` is Unlinked and one word more**: `StretchSolver` builds the uniforms of Unlinked with `IsForaxx` set, and the
-palette mixes green and blue anew right after the stretch, before anything else touches the pixel (`foraxx` in `image.frag`,
-`Image.Foraxx` in `StretchedPixel` and in the console's renderer). `StretchUniforms.ShownMode` names what is seen, `Mode` what
-the shader's switch runs. The formula, where it is from and why it comes after the stretch: `docs/plans/narrowband-colour.md`,
-ADR-15.
+**A palette for two lines (`StretchMode.Foraxx`, `RedTeal`, `OrangeAzure`, `GoldBlue`) is Unlinked and one word more**: `StretchSolver` builds
+the uniforms of Unlinked with `Palette` set, and the palette mixes green and blue anew right after the stretch, before anything else touches
+the pixel (`linesMixed` in `image.frag`, `Image.LayPalette` in `StretchedPixel` and in the console's renderer). Each is two numbers, how much
+of the hydrogen goes into green and into blue (`LineMix`), and `LinePalette`'s extensions are the one table of them, of their stretch modes and
+of what a menu calls them. `StretchUniforms.ShownMode` names what is seen, `Mode` what the shader's switch runs. The formulas, where they are
+from and why they come after the stretch: `docs/plans/narrowband-colour.md`, ADR-15 and ADR-19.
 
-**And since 2027-01-01 the palette is laid on lines that are apart and equally bright** (ADR-18 there). `ForaxxLook` reads a picture once,
+**And since 2027-01-01 a palette is laid on lines that are apart and equally bright** (ADR-18 there). `PaletteLook` reads a picture once,
 off the thread that draws, and gives two things: statistics, which the stretch is solved from in place of the picture's own, and, for a
-solved stretch, its uniforms with the look on them (`ForaxxLook.On`). Two sets of numbers reach the pixel: `StretchUniforms.Lines`
-(`LinesTakenApart.Of`, `linesApart` in the shader) BEFORE the stretch, where three exact zeros stay zero, and `StretchUniforms.Oxygen`
-(`OxygenCurve.Of`, `oxygenLifted`) between the stretch and `foraxx`. `default` of either does nothing. Whoever solves a Foraxx stretch owes
-both halves, the statistics and `On`: `AstroImageDocument`, `MasterPreviewRenderer` and `ThumbnailRenderer` do. A document answers
-`LacksForaxxLook` until `ReadForaxxLookAsync` has run for the balance it has; the viewer runs it with the load, or beside its frames
-(`ReadForaxxLooks`), and every writer of a file awaits it first. Guards: `ForaxxLookTests` (against the four steps, pixel by pixel),
-`ViewerForaxxTests` (when it is read), `GpuStretchPipelineTests.GpuMatchesCpuForTheWholeForaxxLook`.
+solved stretch, its uniforms with the look on them (`PaletteLook.On`). It is the same for every palette. Two sets of numbers reach the pixel:
+`StretchUniforms.Lines` (`LinesTakenApart.Of`, `linesApart` in the shader) BEFORE the stretch, where three exact zeros stay zero, and
+`StretchUniforms.Oxygen` (`OxygenCurve.Of`, `oxygenLifted`) between the stretch and `linesMixed`. `default` of either does nothing. Whoever
+solves the stretch of a palette owes both halves, the statistics and `On`: `AstroImageDocument`, `MasterPreviewRenderer` and
+`ThumbnailRenderer` do. A document answers `LacksPaletteLook` until `ReadPaletteLookAsync` has run for the balance it has; the viewer runs it
+with the load, or beside its frames (`ReadPaletteLooks`), and every writer of a file awaits it first. Guards: `PaletteLookTests` (against the
+four steps, pixel by pixel), `ViewerPaletteTests` (when it is read), `GpuStretchPipelineTests.GpuMatchesCpuForAPalettesWholeLook`.
+
+**A palette is chosen from small pictures of the one on show** (ADR-19 there; `PalettePreviews`, drawn beside the frames, and `PaletteTiles`, the
+tiles that the viewer's popover and the workbench's palette step share). The small ones are drawn by the same pixel kernel with the same
+numbers as the picture, so each is what the picture will be, but for the dust lanes, which have to be looked for under each stretch. The popover
+keeps one small copy, under a megabyte, and lets go of it when it closes.
 
 **"Normalize" goes by the picture's own units** (`Image.PredictPostStretchMaxScale`). It read a histogram's top bin as a part of 65535 and
 divided by the picture's peak once more, so for a picture in a camera's units it found nothing to bring up and did nothing.

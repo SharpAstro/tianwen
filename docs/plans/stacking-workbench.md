@@ -393,7 +393,7 @@ labelled as theirs.
 - **Its test is parity**: run headless on a fixture, it leaves the same files, to the bit, as `tianwen stack --enhance` on the
   same input. A built-in workflow that drifts from the pipeline is a bug in the workflow.
 - **Narrowband, colour camera** is that with the two lines of a filter for hydrogen and oxygen taken apart after the white balance, and the
-  stretch, the lines made equally bright and the Foraxx palette at its end (built 2027-01-01;
+  stretch, the lines made equally bright and a palette at its end, Foraxx unless another is chosen (built 2027-01-01;
   [narrowband-colour.md](narrowband-colour.md), ADR-18).
 - **Mono LRGB** and **narrowband** follow from `ColourComposition.RunAsync` the same way (the palettes wait on
   [narrowband-colour.md](narrowband-colour.md) P1). **Planetary** follows from `PlanetaryBestStack` and `PlanetaryAuto`.
@@ -456,8 +456,8 @@ that name. Every non-empty Missing cell names the open issue that carries it.
 | Background | Gradient | `ClassicalBackgroundExtractor`, the GraXpert backend | `image flatten` | |
 | Colour | White balance by SPCC | `Tycho2ColorCalibration.ComputeWhiteBalance`, `Image.WithWhiteBalanceApplied`, the `ColourCalibration` record, `WhiteBalanceStep`, through `WhiteBalanceOperation` | `image white-balance` (solves it and writes a FITS, #2284); inside `stack`, `image sharpen` and `image render` (which prints the triple); `--white-balance R,G,B` hands one back | |
 | Colour | Linear fit, LRGB, combine, continuum | `ColourComposition` and its steps, `NarrowbandCombination.AddLineFrom` | `image linear-fit`, `lrgb`, `combine`, `continuum`, `luminance`, `add-line` | |
-| Colour | Saturation, SCNR, highlight compression, background reduction, dust lanes made darker, the Foraxx palette | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground`, `DarkenDust`, `WithForaxxPalette` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background`, `darken-dust`, `foraxx` | |
-| Colour | A colour camera's two lines taken apart, and made equally bright | `LineLeak`, `Image.WithLinesApart`, `WithLinesEquallyBright` | `image separate-lines`, `normalize-lines`; all of it at once wherever a picture is shown in the Foraxx palette (ADR-18) | Before `foraxx`; [narrowband-colour.md](narrowband-colour.md), ADR-16 and ADR-17 |
+| Colour | Saturation, SCNR, highlight compression, background reduction, dust lanes made darker, a palette for two lines | `Image.SaturateSignal` and `Saturate`, `SubtractiveChromaticNoise`, `CompressHighlights`, `ReduceBackground`, `DarkenDust`, `WithPalette` | `image saturate`, `scnr`, `compress-highlights`, `reduce-background`, `darken-dust`, `palette` | |
+| Colour | A colour camera's two lines taken apart, and made equally bright | `LineLeak`, `Image.WithLinesApart`, `WithLinesEquallyBright` | `image separate-lines`, `normalize-lines`; all of it at once wherever a picture is shown in a palette for two lines (ADR-18) | Before `palette`; [narrowband-colour.md](narrowband-colour.md), ADR-16 and ADR-17 |
 | Restoration | Deblur, denoise, PSF match | the enhancer roles | `image deblur`, `denoise`, `match-psf`, `sharpen` | |
 | Stars | Remove, take the giants out, add back, protect cores, fill digs | `NarrowbandCombination.SplitStarsAsync`, `GiantStarRemoval.Apply`, `ExtendedCoreMask`, `DigFill.Apply` | `image remove-stars`, `remove-giants`, `add-stars`, `protect-cores`, `fill-digs` | |
 | Tone | Stretch (MTF, GHS, asinh, star stretch) | `Image.MtfStretch`, `GeneralizedHyperbolicStretch`, `AsinhStretch`, `StarStretch` | `image render` (PNG, HDR PQ PNG or JPEG XR only) | Settled by reading the code: no verb writes a stretched FITS (#2285) |
@@ -854,8 +854,8 @@ north up; saturation, highlight compression and background reduction (#2282) are
 blend (#2283) is `image mix`, since `image blend` is the comet's. The stretch that writes a FITS (#2285) is `image stretch`. The
 SPCC white balance (#2284) is `image white-balance`, which since 2026-12-22 measures the balance of a master that states none from
 its stars, after a plate solve of its own where it needs one, so a stacked master goes through the colour workflow to its end.
-Since 2026-12-31 it does so through a filter for emission lines too, and its white is a setting; the Foraxx palette for a
-picture through such a filter is `image foraxx`, after the stretch (both #3062).
+Since 2026-12-31 it does so through a filter for emission lines too, and its white is a setting; a palette for a
+picture through such a filter is `image palette`, after the stretch (both #3062), chosen from small pictures of the step's input.
 
 ### W11 Memory, GPU and disk for many open images
 
