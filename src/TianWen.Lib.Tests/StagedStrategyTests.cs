@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -31,10 +31,10 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
     public enum Kind { Footprint, Float16 }
 
     /// <summary>The one place a test names how a strategy is built; the strong cap is the seam that forces frames down the spilled branch.</summary>
-    private static IIntegrationStrategy Make(Kind kind, int? strongCap = null, double? footprintFraction = null, bool fromDisk = false) => kind switch
+    private static IIntegrationStrategy Make(Kind kind, int? strongCap = null, double? footprintFraction = null) => kind switch
     {
-        Kind.Footprint => StagedStrategy.Footprint(null, footprintFraction ?? 0.92, strongCap, fromDisk),
-        _ => StagedStrategy.Float16(null, strongCap, fromDisk),
+        Kind.Footprint => StagedStrategy.Footprint(null, footprintFraction ?? 0.92, strongCap),
+        _ => StagedStrategy.Float16(null, strongCap),
     };
 
     private static IPixelRejector? RejectorOf(string name) => name switch
@@ -68,14 +68,28 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         return maxX < 0 ? PixelRect.Empty : new PixelRect(minX, minY, maxX - minX + 1, maxY - minY + 1);
     }
 
-    private static async IAsyncEnumerable<Image> Produce(IReadOnlyList<Image> frames, [EnumeratorCancellation] CancellationToken ct)
+    /// <summary>What a frame reads back as once it is staged, be that in memory or on the disk: itself, or each of its samples rounded to half precision.</summary>
+    private static Image ReadBack(Image image, Kind kind)
     {
-        foreach (var frame in frames)
+        if (kind is not Kind.Float16)
         {
-            ct.ThrowIfCancellationRequested();
-            yield return frame;
-            await Task.CompletedTask;
+            return image;
         }
+        var (channels, width, height) = image.Shape;
+        var planes = new float[channels][,];
+        for (var c = 0; c < channels; c++)
+        {
+            var from = image.GetChannelArray(c);
+            planes[c] = new float[height, width];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    planes[c][y, x] = (float)(Half)from[y, x];
+                }
+            }
+        }
+        return new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta);
     }
 
     private static byte[] BytesOf(Image image)
@@ -117,8 +131,8 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         a.AsSpan().SequenceEqual(e).ShouldBeTrue($"{what} differs bit for bit");
     }
 
-    /// <summary>The reference: the same frames, stats (StatsRect-aware) and drift blocks, held in memory, through the streaming integrator.</summary>
-    private static IntegrationResult Reference(IReadOnlyList<Image> images, IntegrationOptions options, PixelRect statsRect)
+    /// <summary>The reference: the same frames as they read back, with the stats (StatsRect-aware) and drift blocks of the frames as they were made, held in memory, through the streaming integrator.</summary>
+    private static IntegrationResult Reference(IReadOnlyList<Image> images, IntegrationOptions options, PixelRect statsRect, Kind kind)
     {
         var staged = new List<StagedAlignedFrame>(images.Count);
         using var drift = new FrameDrift.Reader();
@@ -127,7 +141,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
             var stats = statsRect.Width > 0 && statsRect.Height > 0
                 ? Normalizer.ComputeStats(image, statsRect)
                 : Normalizer.ComputeStats(image);
-            staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(image), image.ImageMeta, image.MaxValue, image.Pedestal,
+            staged.Add(new StagedAlignedFrame(StreamingFrameReader.InMemoryOnly(ReadBack(image, kind)), image.ImageMeta, image.MaxValue, image.Pedestal,
                 stats.PerChannelFloor, stats.PerChannelMedian)
             {
                 Sky = options.ApplyNormalization
@@ -170,85 +184,162 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public async Task RunAsyncGivesTheStreamingIntegratorsPlanesForFramesHeldInCache(Kind kind, int channels, bool normalise, string rejector, bool footprints, bool statsRect)
+    public async Task RunAsyncGivesTheStreamingIntegratorsPlanesForFramesHeldInMemory(Kind kind, int channels, bool normalise, string rejector, bool footprints, bool statsRect)
     {
         var (digest, _) = await RunAndCompareAsync(kind, channels, normalise, rejector, footprints, statsRect, strongCap: null);
-        output.WriteLine($"PLANES in-cache {kind} ch={channels} norm={normalise} rej={rejector} fp={footprints} stats={statsRect} {digest}");
+        output.WriteLine($"PLANES in-memory {kind} ch={channels} norm={normalise} rej={rejector} fp={footprints} stats={statsRect} {digest}");
     }
 
+    /// <summary>
+    /// How many of the frames stayed in memory is no part of a stack: none, some or all of them give the same planes to the bit. A half precision stack was another one for each frame that the disk took, and for
+    /// one of those it was the garbage collector's to say whether it came back rounded, from its file, or as it was made. A frame's footprint may be tighter than what it shows, as here: its file ends there,
+    /// and so does what stays in memory.
+    /// </summary>
     [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    public async Task AFootprintStagedFrameReadsBackFromItsFileLosslesslyInsideItsFootprint(int channels)
+    [InlineData(Kind.Footprint)]
+    [InlineData(Kind.Float16)]
+    public async Task HowManyFramesTheMemoryTookIsNoPartOfTheResult(Kind kind)
     {
-        // fromDisk: the spilled reader is not given the live frame, so every read goes through frame_NNNN.bin.
-        var images = IntegrationColumnKernelTests.BuildFrames(channels);
+        var images = IntegrationColumnKernelTests.BuildFrames(3);
         var options = new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: true);
-        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
-        var job = new IntegrationJob(ct => Produce(images, ct), images.Count, options, staging, PixelRect.Empty,
-            FrameFootprints: images.Select(FootprintOf).ToList());
-
-        var actual = await Make(Kind.Footprint, strongCap: 0, fromDisk: true).RunAsync(job, TestContext.Current.CancellationToken);
-        var expected = Reference(images, options, PixelRect.Empty);
-
-        ShouldBeBitEqual(actual.Master, expected.Master, "master");
-        ShouldBeBitEqual(actual.RejectionMap, expected.RejectionMap, "rejection map");
-        ShouldBeBitEqual(actual.Coverage, expected.Coverage, "coverage");
-        ShouldBeBitEqual(actual.StandardError, expected.StandardError, "standard error");
-    }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    public async Task AFloat16StagedFrameReadsBackFromItsFileAsItsHalfPrecisionRoundTrip(int channels)
-    {
-        var images = IntegrationColumnKernelTests.BuildFrames(channels);
-        var options = new IntegrationOptions(Rejector: null, ApplyNormalization: false);
-        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
-        var job = new IntegrationJob(ct => Produce(images, ct), images.Count, options, staging, PixelRect.Empty);
-
-        var actual = await Make(Kind.Float16, strongCap: 0, fromDisk: true).RunAsync(job, TestContext.Current.CancellationToken);
-
-        // The reference holds the same frames quantised to half precision, so a broken Write or Read of the file fails.
-        var quantised = new List<Image>(images.Count);
-        foreach (var image in images)
+        async Task<string> PlanesWith(int strongCap)
         {
-            var (c, w, h) = image.Shape;
-            var planes = new float[c][,];
-            for (var ch = 0; ch < c; ch++)
-            {
-                var src = image.GetChannelArray(ch);
-                var dst = new float[h, w];
-                for (var y = 0; y < h; y++)
-                {
-                    for (var x = 0; x < w; x++)
-                    {
-                        dst[y, x] = (float)(Half)src[y, x];
-                    }
-                }
-                planes[ch] = dst;
-            }
-            quantised.Add(new Image(planes, image.BitDepth, image.MaxValue, image.MinValue, image.Pedestal, image.ImageMeta));
+            var job = new IntegrationJob((i, _) => Task.FromResult(images[i]), images.Count, options, Path.Combine(_folders.Create("staged-").FullName, "staging"), PixelRect.Empty,
+                FrameFootprints: [.. images.Select(FootprintOf).Select(static f => new PixelRect(f.X + 2, f.Y + 1, f.Width - 5, f.Height - 3))]);
+            return Planes(await Make(kind, strongCap).RunAsync(job, TestContext.Current.CancellationToken));
         }
-        var expected = Reference(quantised, options, PixelRect.Empty);
 
-        ShouldBeBitEqual(actual.Master, expected.Master, "master");
-        ShouldBeBitEqual(actual.Coverage, expected.Coverage, "coverage");
+        var onTheDisk = await PlanesWith(0);
+
+        (await PlanesWith(4)).ShouldBe(onTheDisk, "four of them in memory");
+        (await PlanesWith(images.Count)).ShouldBe(onTheDisk, "all of them in memory");
     }
 
+    /// <summary>
+    /// As many frames stay in memory as the budget has room for beside the light that is under way, and the others go to the disk. In half precision a frame takes half the room, so twice as many stay.
+    /// </summary>
+    [Theory]
+    [InlineData(Kind.Footprint, 4)]
+    [InlineData(Kind.Float16, 9)]
+    public async Task AsManyFramesStayInMemoryAsTheBudgetHasRoomFor(Kind kind, int inMemory)
+    {
+        var images = IntegrationColumnKernelTests.BuildFrames(1);
+        var (_, width, height) = images[0].Shape;
+        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
+        var onTheDisk = 0;
+        var job = new IntegrationJob((i, _) =>
+        {
+            // One at a time, so that every frame before this one has its place.
+            onTheDisk = Directory.GetFiles(staging).Length;
+            return Task.FromResult(images[i]);
+        }, images.Count, new IntegrationOptions(), staging, PixelRect.Empty, CanvasWidth: width, CanvasHeight: height) { FramesAtOnce = 1 };
+        // Room for a little over four and a half frames of single precision, beside the light.
+        var frame = width * height * sizeof(float);
+        using var scope = MemoryBudget.Scope(new MemoryBudget((long)((StackingPipeline.PlanesPerLight * frame) + (4.7 * frame / FrameCache.ScaledBudgetFraction(0)))));
+
+        await Make(kind).RunAsync(job, TestContext.Current.CancellationToken);
+
+        onTheDisk.ShouldBe(images.Count - 1 - inMemory, "of the frames before the last one");
+    }
+
+    /// <summary>
+    /// Several frames are under way at once, and which of them is done first changes nothing: here the first of every four waits for the other three. Each is asked for once, and is given back once it has been
+    /// read, never before: from there on its planes are somebody else's. Frames that were asked for one by one would wait for ever, hence the deadline.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(Kind.Footprint, 0)]
+    [InlineData(Kind.Footprint, 5)]
+    [InlineData(Kind.Float16, 0)]
+    [InlineData(Kind.Float16, 5)]
+    public async Task FramesAreMadeReadySideBySideAndGivenBack(Kind kind, int strongCap)
+    {
+        const int AtOnce = 4;
+        var images = IntegrationColumnKernelTests.BuildFrames(3);
+        var options = new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: true);
+        var made = images.Select(static _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var (asked, back) = (new int[images.Count], new int[images.Count]);
+        async Task<Image> MakeAsync(int i, CancellationToken token)
+        {
+            Interlocked.Increment(ref asked[i]);
+            if (i % AtOnce == 0)
+            {
+                await Task.WhenAll(made.Skip(i + 1).Take(AtOnce - 1).Select(static each => each.Task)).WaitAsync(token);
+            }
+            var frame = Lent(images[i], () => Interlocked.Increment(ref back[i]));
+            made[i].SetResult();
+            return frame;
+        }
+        var job = new IntegrationJob(MakeAsync, images.Count, options, Path.Combine(_folders.Create("staged-").FullName, "staging"), PixelRect.Empty) { FramesAtOnce = AtOnce };
+
+        var actual = await Make(kind, strongCap).RunAsync(job, TestContext.Current.CancellationToken);
+
+        Planes(actual).ShouldBe(Planes(Reference(images, options, PixelRect.Empty, kind)));
+        asked.ShouldAllBe(static n => n == 1);
+        back.ShouldAllBe(static n => n == 3, "each of its three planes");
+    }
+
+    /// <summary>How many frames are made at once is worked out from the canvas. A job that does not state it has one at a time, however much is free, and whoever says how many gets them.</summary>
+    [Fact]
+    public void AJobThatDoesNotStateItsCanvasMakesOneFrameAtATime()
+    {
+        var job = new IntegrationJob(static (_, _) => throw new InvalidOperationException("no frame was asked for"), 8, new IntegrationOptions(), "staging", PixelRect.Empty);
+
+        job.FramesUnderWay(long.MaxValue).ShouldBe(1);
+        (job with { CanvasWidth = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(1, "half a canvas is none");
+        (job with { CanvasWidth = 100, CanvasHeight = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(Math.Min(StackingPipeline.MostLightsAtOnce, Environment.ProcessorCount));
+        (job with { FramesAtOnce = 3 }).FramesUnderWay(0).ShouldBe(3);
+    }
+
+    /// <summary>A copy of a frame whose planes are lent: once it is released they are full of not-a-number, as they might be of anything.</summary>
+    private static Image Lent(Image image, Action onReturn)
+    {
+        var channels = System.Collections.Immutable.ImmutableArray.CreateBuilder<Channel>(image.ChannelCount);
+        for (var c = 0; c < image.ChannelCount; c++)
+        {
+            var plane = image.GetChannelArray(c).Copy();
+            channels.Add(new Channel(plane, default, image.MinValue, image.MaxValue, (byte)c)
+            {
+                Buffer = new ChannelBuffer(plane, returned =>
+                {
+                    onReturn();
+                    MemoryMarshal.CreateSpan(ref returned[0, 0], returned.Length).Fill(float.NaN);
+                }),
+            });
+        }
+        return new Image(channels.MoveToImmutable(), image.BitDepth, image.Pedestal, image.ImageMeta);
+    }
+
+    /// <summary>One frame that cannot be made ends the stack with its own words, and nothing stays behind: not the folder, nor a file in it that is still open.</summary>
+    [Theory]
+    [InlineData(Kind.Footprint)]
+    [InlineData(Kind.Float16)]
+    public async Task AFrameThatFailsLeavesNothingBehind(Kind kind)
+    {
+        var images = IntegrationColumnKernelTests.BuildFrames(1);
+        var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
+        var job = new IntegrationJob((i, _) => i == 6 ? throw new IOException("the seventh is not there") : Task.FromResult(images[i]), images.Count, new IntegrationOptions(), staging, PixelRect.Empty)
+        {
+            FramesAtOnce = 4,
+        };
+
+        var failure = await Should.ThrowAsync<IOException>(async () => await Make(kind, strongCap: 0).RunAsync(job, TestContext.Current.CancellationToken));
+
+        failure.Message.ShouldBe("the seventh is not there");
+        Directory.Exists(staging).ShouldBeFalse();
+    }
 
     [Theory]
     [InlineData(Kind.Footprint, 1, true, "sigma", true)]
     [InlineData(Kind.Footprint, 3, true, "sigma", false)]
+    [InlineData(Kind.Footprint, 3, true, "sigma", true)]
     [InlineData(Kind.Footprint, 3, false, "none", true)]
     [InlineData(Kind.Float16, 1, true, "sigma", false)]
     [InlineData(Kind.Float16, 3, true, "sigma", true)]
     [InlineData(Kind.Float16, 3, false, "none", false)]
     public async Task RunAsyncGivesTheStreamingIntegratorsPlanesWhenEveryFrameIsStagedToDisk(Kind kind, int channels, bool normalise, string rejector, bool footprints)
     {
-        // A strong cap of 0 sends every frame down the spilled branch: the stager's write runs for each. The spilled reader still
-        // slices the LIVE frame from RAM while this test holds it (SetCachedImage keeps a weak reference the test's list keeps alive),
-        // so this proves the write runs and the parity holds; the read-back through the file is the fromDisk tests below.
+        // A strong cap of 0 sends every frame down the spilled branch: each is written to frame_NNNN.bin and read back from there,
+        // the footprint's to the bit, the half precision one as the same samples rounded to it, so a broken write or read fails.
         var (digest, staged) = await RunAndCompareAsync(kind, channels, normalise, rejector, footprints, statsRect: true, strongCap: 0);
         output.WriteLine($"PLANES spilled {kind} ch={channels} norm={normalise} rej={rejector} fp={footprints} {digest}");
         staged.ShouldBe(0, "RunAsync deletes its staging folder");
@@ -263,7 +354,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         var staging = Path.Combine(_folders.Create("staged-").FullName, "staging");
 
         var job = new IntegrationJob(
-            ct => Produce(images, ct),
+            (i, _) => Task.FromResult(images[i]),
             images.Count,
             options,
             staging,
@@ -271,7 +362,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
             FrameFootprints: footprints ? images.Select(FootprintOf).ToList() : null);
 
         var actual = await Make(kind, strongCap).RunAsync(job, TestContext.Current.CancellationToken);
-        var expected = Reference(images, options, rect);
+        var expected = Reference(images, options, rect, kind);
 
         ShouldBeBitEqual(actual.Master, expected.Master, "master");
         ShouldBeBitEqual(actual.RejectionMap, expected.RejectionMap, "rejection map");
@@ -396,7 +487,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         var options = new IntegrationOptions(Rejector: new SigmaClipRejector(), ApplyNormalization: true);
         var footprints = images.Select(FootprintOf).ToList();
 
-        IntegrationJob JobIn(string prefix) => new(ct => Produce(images, ct), images.Count, options,
+        IntegrationJob JobIn(string prefix) => new((i, _) => Task.FromResult(images[i]), images.Count, options,
             Path.Combine(_folders.Create(prefix).FullName, "staging"), PixelRect.Empty, FrameFootprints: footprints);
 
         var actual = await forwarder.RunAsync(JobIn("forwarder-"), TestContext.Current.CancellationToken);

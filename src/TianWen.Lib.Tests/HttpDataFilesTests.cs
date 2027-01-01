@@ -196,19 +196,44 @@ public class HttpDataFilesTests
         handler.Requests.ShouldBe([HttpDataFiles.IndexFileName]);
     }
 
+    /// <summary>The web app publishes each file under a name with its content's hash in it, and a reader asks by the name it knows.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task AFilePublishedUnderAnotherNameIsFetchedByThatOneAndReadByItsOwn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (source, handler, http) = Serve(new()
+        {
+            [HttpDataFiles.IndexFileName] = Index("NGC.gs.gz NGC.gs.3f9ac2d1ab.gz", "b.bin"),
+            ["NGC.gs.3f9ac2d1ab.gz"] = null,
+            ["b.bin"] = [2],
+        });
+        using var owned = http;
+
+        // One that fails says both names' owner and where it was listed, and the next reader asks for the same published name.
+        var failure = await Should.ThrowAsync<IOException>(async () => await source.OpenAsync("NGC.gs.gz", ct));
+        failure.Message.ShouldContain("NGC.gs.gz");
+        handler.Put("NGC.gs.3f9ac2d1ab.gz", [1]);
+
+        (await ReadAsync((await source.OpenAsync("NGC.gs.gz", ct)).ShouldNotBeNull(), ct)).ShouldBe([1]);
+        (await ReadAsync((await source.OpenAsync("b.bin", ct)).ShouldNotBeNull(), ct)).ShouldBe([2]);
+        (await source.OpenAsync("NGC.gs.3f9ac2d1ab.gz", ct)).ShouldBeNull("the published name is the folder's own affair");
+        handler.Requests.Distinct().OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["NGC.gs.3f9ac2d1ab.gz", "b.bin", HttpDataFiles.IndexFileName]);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task AnIndexLineThatIsNotAPlainNameIsLeftOut()
     {
         var ct = TestContext.Current.CancellationToken;
         var (source, handler, http) = Serve(new()
         {
-            [HttpDataFiles.IndexFileName] = Index("a.bin", "../secret.bin", "https://elsewhere.example/x.bin", "sub/b.bin"),
+            [HttpDataFiles.IndexFileName] = Index("a.bin", "../secret.bin", "https://elsewhere.example/x.bin", "sub/b.bin", "c.bin ../secret.bin"),
             ["a.bin"] = [1],
         });
         using var owned = http;
 
         (await source.OpenAsync("a.bin", ct)).ShouldNotBeNull().Dispose();
         (await source.OpenAsync("../secret.bin", ct)).ShouldBeNull();
+        (await source.OpenAsync("c.bin", ct)).ShouldBeNull();
         handler.Requests.OrderBy(n => n, StringComparer.Ordinal).ShouldBe(["a.bin", HttpDataFiles.IndexFileName]);
     }
 

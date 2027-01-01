@@ -1,7 +1,7 @@
 ﻿# Plate-solver performance: closing the gap to ASTAP
 
-Status: **PHASE A SHIPPED**; B-D planned. The correctness work was already done; everything below is
-performance only.
+Status: **A, C', D, C, F and G SHIPPED**, B obsolete, E replaced by G. It began as performance only; G
+(2026-12-31) is about which frames have a solution at all.
 
 ## The governing rule
 
@@ -378,6 +378,13 @@ proof.
 `CatalogIndex` indexes every catalog dictionary, so one differing value is a star that can never be
 looked up again and nothing would throw.
 
+**Since 2027-01-01 the decode loop is gone as well**: a record is read when its number is asked for
+(`Tycho2CrossReference`, over the file's own bytes), so the two files cost a start their reading and nothing
+more, and hold 2.3 MB where the two arrays held 3.84. What asks for a star by its HIP or HD number goes from
+the record to the star's own row without an index in between. The browser's build (`Lightweight`) embeds the
+expanded files too; it had been left out of the expansion above and decompressed both on its one thread at
+every page load ([web-showcase.md](web-showcase.md), "What a returning visitor waits for").
+
 The new largest item is `hd-hip-cross` at 121.8 ms, and note that is already the 2A snapshot's FAST
 path (read 48.8 + apply 72.0), so it is a different kind of target from a decompression that should
 never have been happening.
@@ -400,7 +407,7 @@ one a user is watching.
 **Issue:** #2249 (a frame that states no scale was refused by the catalogue solver, though the seed finds its scale
 from a hint twice wrong: the Sagittarius Triplet master, 2026-11-19, solves to 5.983 arcsec/px from `--scale 3.1`
 and was not tried at all with no scale; ASTAP then solved it, so a machine without ASTAP had no solution). Done
-2026-11-20: "The scale ladder" below, which also names what it left open (#2268, #2269).
+2026-11-20: "The scale ladder" below; replaced 2026-12-31 by the search of "G." #2269 stays open.
 
 **Measured 2026-08-31 by `QuadCatalogFeasibilityProbe` (`TIANWEN_QUAD_FEASIBILITY=1`), and it splits
 this phase in two: the matching half is dead, the SCALE half is alive and is the half this plan
@@ -556,9 +563,12 @@ that is not the true one, so `QuadScaleRecoveryTests` shifts the second field's 
 x0.80 the answer tracks the shift, at x1.25 it declines outright, and it never invents ~1.0 from
 chance agreement.
 
-#### The scale ladder: a frame that states no scale (2026-11-20)
+#### The scale ladder: a frame that states no scale (2026-11-20, REPLACED 2026-12-31)
 
-**Issues:** #2249 (done here); #2268 (wide-lens frames get no answer); #2269 (the solver's own recovery, cut to
+**Replaced by the search of ["G."](#g-where-a-frame-lies-asked-of-its-stars-alone-2026-12-31)**, which needs no place either, reads wide frames and is
+faster. `ScaleLadder`, its probe and its tests are gone; what follows is what it was and what was measured with it.
+
+**Issues:** #2249 (done here); #2268 (wide-lens frames get no answer; done by "G."); #2269 (the solver's own recovery, cut to
 equal counts).
 
 A frame with no `PIXSCALE`, no `FOCALLEN` with a pixel size and no solved matrix was refused in a few
@@ -1176,7 +1186,10 @@ pixel count as bin 2, same cost, sampling intact) rather than by binning. Wanted
 [`docs/todo/hardware-validation.md`](../todo/hardware-validation.md) -- an oversampled real frame
 (<1.5"/px) with a recorded FWHM, which is the missing evidence for both halves.
 
-### E. Positional search around the hint -- **SHIPPED**
+### E. Positional search around the hint -- **SHIPPED, and REPLACED 2026-12-31**
+
+**Replaced by the search of ["G."](#g-where-a-frame-lies-asked-of-its-stars-alone-2026-12-31)**, which looks over the whole sky where this one reached a frame's
+width. That a caller's radius is a boundary stayed; the rest of this section and the next two are its history.
 
 A hint wrong by a large fraction of a frame width is unsolvable today however generous the catalog
 query, because the seed's anchor pool is the brightest catalog stars that project INSIDE THE FRAME
@@ -1356,6 +1369,93 @@ block to about 1000 px, never the frame: a hot pixel at full scale lifts a block
 star, while a block's median drops it. Not public, a linear fit, scale bounds half to twice the nominal where the frame has one,
 no position unless the caller gives one. On frame 1 it solves blind in 23 s to the ground truth. **A shipped or downloaded
 Gaia band is the offline answer and a later option** (the owner, 2026-10-19: #1685); the pair search above is its prototype.
+
+### G. Where a frame lies, asked of its stars alone (2026-12-31)
+
+**Issues:** #2637 and #2268 (done here), #1528 (its first two parts; the third is how ASTAP reads a float master whose peak is just over 1).
+
+The owner, 2026-12-31: "we shouldnt have a single frame in the dataset of proper exposed cloudless lights that should fail our build in solver". What another program solves does not count.
+
+**What failed** (`ArchiveSolveSurvey` over the archive's open nights, our solver alone, with the program of 30 December): of up to four lights of each of 97 folders 340 of 388 had a place, of every
+tenth light 887 of 936. All the others lay in these nights:
+
+| night | camera and scale | what its lights state | had a place |
+|---|---|---|---|
+| Eta Carinae, 2023-02-24 | Uranus-C, 2.24"/px | no place, or one that is 5.8 degrees off | 0 of 16 |
+| Orion, 2021-11-28 | ASI294MC and ASI294MM, 3.58"/px | no focal length; the colour camera's no place either | 0 of 10 |
+| Orion, 2022-12-03 | QHY178M, 3.58"/px | neither | 0 of 3 |
+| Orion, 2022-12-03 | ASI533MC, 2.90"/px | a place 4.5 degrees off, and 250 mm where it is 267 | 0 of 2 |
+| Rosette, 2021-12-31 and 2022-01-09 | ASI183MM, ASI294MC and ASI294MM, 3.58"/px | no focal length; two of the cameras' no place either | 0 of 5 |
+| Carina, 2025-03-19 | ASI585MC and a 24 mm lens, 23.92"/px | one place for the whole night, from which two of its series lie 7 and 10 degrees off | 10 of 21 |
+| Orion in H-alpha, 2020-12-07 | FLI at 2,262 mm, 1.09"/px | both, and rightly | 0 of 2 |
+| Triangulum Galaxy, 2021-12-29 (first run only) | STL-6303 at 2,541 mm, 0.73"/px | both, and rightly; the catalogue has nine or ten stars in the field | 0 of 16 |
+
+**What asks now** (`StarPatternFinder`, whose remarks say how it works). Four stars are a pattern: the two farthest apart are its ruler, the other two give four numbers that no shift, turn or scale
+alters. The patterns of the frame's 60 brightest stars go into a table; the sky is walked patch by patch, and the patterns of each patch's brightest stars are looked up in it, as they are and
+mirrored. A hit lays the frame on the sky, and the other stars of that place say whether it is right: the logarithm of how unlikely so many are by chance has to beat that of the places asked about
+by 9. It is asked near the hint first, for the fewer places are asked about the fewer stars settle it, then over the whole sky; at the stated scale first, then at any.
+
+**It answers how a frame lies, never a solution.** Place, scale, turn and mirroring together are where the fit starts, one attempt in one parity with nothing left to seek, and the acceptance
+gate decides as for any other solve. So a wrong answer costs a failed solve. It is asked where the header states no place, no scale, or a place with hardly a star of the catalogue, and where the
+place that it does state leads nowhere.
+
+| drawn frames of the real sky (one star in twelve missing, 0.4 mag and 0.3 px of noise, one in eight false), nothing stated | found | a search |
+|---|---|---|
+| 1.0 degree wide | 20 of 20 | 0.8 s |
+| 1.6 degrees | 20 of 20 | 0.35 s |
+| 2.6 degrees | 20 of 20 | 0.2 s |
+| 5, 8, 12, 18, 26, 45 degrees | 20 of 20 each | 0.04 to 0.1 s |
+| 0.7 degrees | 9 of 20: the others hold too few stars of the catalogue | 1.4 s |
+| 0.7 degrees, place and scale stated | 77 of 120: of those with nine or more stars of the catalogue 72 of 72, of those with fewer 5 of 48 | 0.07 s |
+
+None of them was given a wrong place, and of 16 pictures that show no sky (stars strewn at random and in clumps) none was given any. To give up takes 0.1 to 0.3 s and about half a second of processor
+time near a place, and 1.3 to 4 s and 8 to 14 s of processor time over the whole sky (four processors, three kinds of camera, 8 to 300 stars).
+
+**Twenty photos of these nights**, by our solver alone. Told nothing at all, neither a place nor a scale, all twenty are solved, in 0.1 to 1.4 s with the finding of their stars, the Triangulum Galaxy's two
+by nine stars of the catalogue. With a place that is seven tenths of a frame or 40 degrees off, or a scale that is a fifth too large or too small, it is 80 of 80, to within three pixels of the same
+place. And 20 of 20 are answered with nothing where the caller says that the frame lies within three degrees of a place that it does not.
+
+**A second look for stars.** The two H-alpha photos of Orion were no question of where: beside so bright a nebula the first pass, which starts at 30 times the noise, found 33 and 37 stars, most of them
+the nebula's own texture. The deeper pass finds 148 and 158, of which 38 and 34 are the catalogue's. The solver had forbidden itself that pass since a pass over a polar alignment's 61 megapixels took one to two
+seconds of the 5.5 that a step has; it takes 22 ms now (`FirstPassDetectionLevelTests.TheSolverLooksDeeperWhereTheFirstPassFindsTooFewStars`).
+
+**A third, with the star remover's eyes** (`NebulaInShortLightSolveTests`). The solver's own finder holds a star against the noise of the whole frame, which a glow makes larger. `FrameStarFinder`, made
+for the star remover and the star overlay, holds it against the sky beside it, and finds 59 of the 60 stars of the catalogue in each of the two photos. Cut to an eighth and a sixteenth of their light,
+as a shorter exposure has it, they show the solver's own finder 7 to 12 stars, which say nothing, and this one still enough for a place and a scale out of nothing. It is asked last, for it takes three
+times as long and finds nothing on a drawn frame without noise:
+
+- Only those of its marks count that stand out from a ring drawn closely round them (`FindStandingOut`). Its sky is of blocks eight stars wide and does not follow the top of a glow, where each ripple of
+  the noise then counts as a star: a glow drawn without a single star gave up to 2,137. Of the marks on the two photos at an eighth of their light a third stand out (122 of 366, 111 of 294), with 30
+  of 32 and 28 of 30 stars of the catalogue among them.
+- It looks at the picture as the solve reads it, so at a binned one where the solve bins.
+- It is not asked where the solver's own finder sees fewer stars than a solve needs. Such a photo is under-exposed, and the ramp of a polar alignment is to go on to its next exposure.
+
+**A wrong place where the sky is full of stars.** The race tries every pair of stars about the place that it is told: in the Carina Nebula, from three degrees off, nine million of them in 12 to 24 s,
+for a photo whose stars alone say in a tenth of a second where it lies. So the race has a short first go now (`QuickRaceHypothesisBudget`), then the stars are asked, and only where they say nothing
+does it run to its end: 0.3 s (`AWrongPlaceAmongManyStarsIsGivenUpSoon`). Of 900 drawn frames, 0.4 to 1 degree wide and told a place up to a whole frame off, none had its place by that end alone;
+`ArchiveSolveSurvey` says of each light whether it did.
+
+**A radius says how far off the answer may lie**, and not how much of the sky there is to read. Read as the circle itself, a narrow one hid the frame's own stars and a wide one brought tens of thousands
+that the race never looks at. The catalogue is read as far as a frame at the radius's edge reaches, and never farther than one and a half times the frame's longer side
+(`ANarrowRadiusHidesNoStarOfThePhotoAndAWideOneBringsNoMoreThanTheSolveReads`).
+
+**A polar alignment gives one**, 15 degrees about the mount's word for each exposure under a second, and about the last solved place for the frames of its live loop: `docs/plans/polar-alignment.md`, "What a solve that finds
+nothing costs".
+
+**What is not asked any more.** The scale ladder and the positional search of "E.", with `LastScaleLadder` and the two flags that kept them apart. And nothing refuses a photo for want of a place:
+a stack's master, a mosaic's panels (which were laid flat), the bake's masters, a comet's reference.
+
+**What stays as it was.** The quad seed, the scale recovery and the race run first where the header states a place and a scale, so a photo that locks in the race's first go is solved as before. A caller's radius
+is a limit: nothing outside it is looked for or answered, by the quad seed and the race neither, whose answer farther from the hint than the radius is dropped. Of a circle of the sky only the patches
+about it are kept, never all round its declinations (a narrow field rented 600 to 800 MB for that), the whole sky is cut no smaller than 0.2 degrees, and a part of it no smaller than what 2.5 million
+patches hold. A solve by the stars alone neither reads nor teaches what a light path remembers (#2279).
+
+**Found on the way:** the directions of two stars a tenth of a degree apart are as long as each other to seven digits only, which tilted the ruler between them by up to 4 arc seconds. The frame was laid
+up to eleven pixels beside its stars at 0.6 arc seconds a pixel (`TenStarsAreEnoughWhereTheFrameSaysWhereItPoints`).
+
+**Open.** Whether the race's long go is still needed is the census's to say. The new search could then go first for every photo and leave one path in place of the quad seed, the recovery and the race;
+that has to be measured over the archive too. #2269 is about speed only now. A frame with fewer than nine stars of the catalogue in it has hardly a chance, and away from the Milky Way a field of
+half a degree has no more: it needs a deeper catalogue than Tycho-2 (#1685).
 
 ### The installed rung of the Gaia ladder: ASTAP's star database, read in place (2026-11-19, #1685)
 
@@ -1584,7 +1684,10 @@ The old query position sat a full plate scale from every star, so the probe pass
 displacement instead of the solve's residual and widened the tolerance to absorb it, spending most of
 the 5 arcsec radius on a bias -- which is how a close pair could hand a detection the wrong star. The
 matched set itself says which position is the star's: over the 576 matches the residual at the
-centroid is 0.68 arcsec and at `centroid + 1` it is 7.04, on both runs.
+centroid is 0.68 arcsec and at `centroid + 1` it is 7.04, on both runs. (The table's probe medians are
+smaller than that because the matcher counted what lies between two stars in right ascension a fifteenth,
+until 2026-12-31: `docs/architecture/stacking-render-pipeline.md`, "A star is matched with the catalogue by
+its distance on the sky".)
 
 ### The header hint: `OBJCTRA`/`OBJCTDEC` first, and `RA`/`DEC` is NOT the frame centre
 

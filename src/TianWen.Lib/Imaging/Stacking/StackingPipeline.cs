@@ -785,7 +785,7 @@ public sealed partial class StackingPipeline(
         // construction since grouping keys on SensorType, but the group
         // key is the source of truth for the whole group's invariants.
         // Drizzle strategies key CanRun off this in their Evaluate.
-        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, float? inOnePlace) => IntegrationProbe.Snapshot(
+        IntegrationProbe ProbeOf(int frames, int frameWidth, int frameHeight, int canvasWidth, int canvasHeight, DrizzleFeed? feed) => IntegrationProbe.Snapshot(
             frameCount: frames,
             frameWidth: frameWidth,
             frameHeight: frameHeight,
@@ -797,13 +797,13 @@ public sealed partial class StackingPipeline(
             stagingDiskKind: DiskKind.Ssd,
             interpolation: options.WarpInterpolation,
             debayer: options.StackDebayerAlg,
-            inOnePlace: inOnePlace);
+            feed: feed);
 
         // Whether the pick will be a drizzle, as far as it can be told before a light is registered: with every light of the group, a canvas of one frame's size, and
-        // frames that lie apart until they are seen not to.
+        // frames that were moved until they are seen not to have been.
         bool ADrizzleIsLikely()
         {
-            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, inOnePlace: null);
+            var probe = ProbeOf(lightList.Count, calKey.Width, calKey.Height, calKey.Width, calKey.Height, feed: null);
             return IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var likely, out _, pool: StrategyPool(options, drizzleMinFrames))
                 && DrizzleStrategy.Is(likely.Chosen.Kind);
         }
@@ -908,14 +908,20 @@ public sealed partial class StackingPipeline(
         // Each light's data digest, taken once when a manifest is in play (the offsets lookup below and the transform lookup after
         // the measure pass both join on it).
         var lightDigests = manifest is not null ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) : null;
+        // And the digest of its own data, taken as it was measured, by which this run's manifest names it.
+        var dataDigests = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var colourFromManifest = 0;
         // What is darker on each light than its darkest sky, which the registered lights together tell to be on the sensor or in the sky (SensorDroplets, #2573).
         var darkPatches = new Dictionary<string, DarkPatches>(StringComparer.OrdinalIgnoreCase);
+        // How bright each colour light shows its sky and its stars, and how much of the stars' light that is beside the others', which a drizzle's lights are brought to one contrast by
+        // (SharedContrast). By path, as the colours' offsets are.
+        var brightness = new Dictionary<string, FrameBrightness>(StringComparer.OrdinalIgnoreCase);
+        var starlight = new Dictionary<string, Vector3>(StringComparer.OrdinalIgnoreCase);
         // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
         // their own order, so that no result depends on how many are under way or on which is done first.
         var said = new Dictionary<string, LightSays>(StringComparer.OrdinalIgnoreCase);
         var measuring = new Measuring(calibration, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
-            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
+            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ReadsBrightness: !options.MeasureOnly, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
         // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
         logger.LogInformation("  measuring {Count} lights, {AtOnce} at a time", lightList.Count, lightsAtOnce);
@@ -940,6 +946,10 @@ public sealed partial class StackingPipeline(
             if (lightDigests is not null && measured.Digest is { } digest)
             {
                 lightDigests[lf.Path] = digest;
+            }
+            if (measured.DataDigest is { } dataDigest)
+            {
+                dataDigests[lf.Path] = dataDigest;
             }
             if (colourShifts is not null && demosaicedShifts is not null)
             {
@@ -977,6 +987,10 @@ public sealed partial class StackingPipeline(
                 {
                     TakeDemosaiced(lf, left);
                 }
+            }
+            if (measured.Brightness is { } shown)
+            {
+                brightness[lf.Path] = shown;
             }
             if (cloudGrades is not null && measured.Grade is { } grade)
             {
@@ -1284,6 +1298,20 @@ public sealed partial class StackingPipeline(
             RegisterLoop.SkipCause? skip = null;
             var matchedAgainst = mosaic is null ? "the reference" : "any panel of the mosaic";
             var frameMetrics = candidate.Metrics;
+            // A DERIVED plate has different pixels by construction, so it can only be matched by
+            // provenance. SRCDGST states it outright and is preferred; failing that, the exposure
+            // epoch is a join that costs nothing, because sxt preserves DATE-OBS and the manifest
+            // already records it. The uniqueness of those epochs is checked ONCE when the map is
+            // built -- a duplicated epoch would silently hand one frame another's transform, so
+            // the map is simply not offered in that case.
+            var entry = manifestByDigest is null ? null : ManifestEntryOf(
+                candidate.Frame,
+                lightDigests is not null && lightDigests.TryGetValue(candidate.Frame.Path, out var digest) ? digest : "");
+            // What the light's stars said, the reference's too, for a plate without them has none to ask: what a star remover leaves of a star passes for one, and is not one.
+            if (entry?.Starlight is [var red, var green, var blue])
+            {
+                starlight[candidate.Frame.Path] = new Vector3(red, green, blue);
+            }
             var inMosaic = mosaic?.Lights[number];
             if (inMosaic is { } laid)
             {
@@ -1314,15 +1342,6 @@ public sealed partial class StackingPipeline(
                 // matched is dropped here rather than registered on its own: the layers must agree on
                 // depth, and a frame the star layer rejected for bad stars is precisely the one that
                 // must not quietly contribute to the comet layer.
-                // A DERIVED plate has different pixels by construction, so it can only be matched by
-                // provenance. SRCDGST states it outright and is preferred; failing that, the exposure
-                // epoch is a join that costs nothing, because sxt preserves DATE-OBS and the manifest
-                // already records it. The uniqueness of those epochs is checked ONCE when the map is
-                // built -- a duplicated epoch would silently hand one frame another's transform, so
-                // the map is simply not offered in that case.
-                var entry = ManifestEntryOf(
-                    candidate.Frame,
-                    lightDigests is not null && lightDigests.TryGetValue(candidate.Frame.Path, out var digest) ? digest : "");
                 if (entry?.AsMatrix() is { } fromManifest)
                 {
                     transform = fromManifest;
@@ -1436,6 +1455,10 @@ public sealed partial class StackingPipeline(
                 Item = $"{name}: registered, {candidate.Stars.Count} stars, shift {transform.Value.M31:+0.0;-0.0} {transform.Value.M32:+0.0;-0.0} px, "
                     + $"rotation {MathF.Atan2(transform.Value.M12, transform.Value.M11) * 180f / MathF.PI:0.00} deg",
             });
+        }
+        if (manifestByDigest is null)
+        {
+            CompareStarlight(matched, brightness, referenceRaw.Width, referenceRaw.Height, starlight);
         }
         // One census, reused by the summary line here and the collapse warning below -- two
         // renderings of the same numbers is how one of them ends up stale (the registrar learned
@@ -1695,7 +1718,7 @@ public sealed partial class StackingPipeline(
                         + "--drizzle-min-frames lowers the minimum" : null;
             if (tooFew is { } drizzleReason)
             {
-                logger.LogWarning("  [skip] {Reason}; drizzle coverage would be too sparse", drizzleReason);
+                logger.LogWarning("  [skip] {Reason}", drizzleReason);
                 try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
                 return new GroupResult(slug, lightList.Count, matched.Count, Result: null, MasterFitsPath: null,
                     PreviewPngPath: null, Elapsed: groupSw.Elapsed,
@@ -1838,6 +1861,9 @@ public sealed partial class StackingPipeline(
             logger.LogInformation("  [canvas] union bbox = {W}x{H} (origin {X},{Y} {In})",
                 outWidth, outHeight, outOriginX, outOriginY, bent is null ? "in ref space" : "on the mosaic's canvas");
 
+            // What brings each light to the contrast of the others where the layer is drizzled. A plate without stars has its light's: it is that light, with its stars taken out.
+            var contrasts = ContrastsOf(lights, brightness, starlight);
+
             // One preparation for BOTH producers: load, calibrate for this layer, and take the body
             // out of the raw CFA frame (subtract it, or blank it) before anything debayers or warps.
             // Doing it on the raw mosaic is what lets one implementation serve both integration
@@ -1846,18 +1872,18 @@ public sealed partial class StackingPipeline(
             // added to either. This was two copies of the same block once, and a fix to one of them
             // was a fix to half the strategies.
             var bodyOnGrid = cometFit is { } gridFit ? CometCompose.BodyOnGrid(gridFit, reference.Meta) : default;
-            // What of each frame went for the body, in the frame's own place: a drizzle prepares several at once, and each frame once a pass.
+            // What of each frame went for the body, in the frame's own place: a strategy prepares several at once, and each frame once a pass.
             var bodyPixels = new int[lights.Count];
             var bodyAmplitudes = new float[]?[lights.Count];
             // What each frame said of itself in the first pass, for the second: a plate without stars is not the light that was measured, and says it anew.
             var saidHere = new LightSays?[lights.Count];
-            // Pooled for a taker that releases the frame once it has read it; the warp below may hand on the very frame it was given.
-            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, bool pooled, CancellationToken token)
+            // Its planes are the pool's: both takers below give the frame on to a strategy that releases it once it has read it.
+            async Task<(Image Calibrated, Matrix3x2 TransformOrig)> PrepareFrameAsync(int fi, CancellationToken token)
             {
                 var lightInfo = useStarless && lights[fi].Starless is { } sl ? sl : lights[fi].Light;
                 var transformOrig = layerTransforms[fi];
                 token.ThrowIfCancellationRequested();
-                var lightRaw = await lightInfo.LoadFullAsync(pooled, token);
+                var lightRaw = await lightInfo.LoadFullAsync(pooled: true, token);
                 // integrationCalibration, NOT calibration: under --remove-stars these frames are the
                 // starless plates, already calibrated before star removal. Calibrating again would
                 // subtract bias and dark twice and divide by the flat twice, silently.
@@ -1912,39 +1938,34 @@ public sealed partial class StackingPipeline(
                 return (calibrated, transformOrig);
             }
 
-            // Producer that loads each matched frame and warps into the BB canvas, yielding one Image
-            // at a time -- the ONE place this group's pixels are read after the measure pass. Loads
+            // Loads a matched frame and warps it into the BB canvas -- the ONE place this group's
+            // pixels are read after the measure pass. Loads
             // per frame, deliberately uncached: the register phase no longer reads pixels, so the load
             // that used to fill the pipeline-level cache is gone and per-frame totals are unchanged;
-            // the staged strategies keep their own internal FrameCache for their multi-pass needs.
-            async IAsyncEnumerable<Image> WarpedFramesProducer(
-                [EnumeratorCancellation] CancellationToken token)
+            // a strategy of several passes keeps what it needs itself, or asks for a frame again. Several are asked for at once.
+            async Task<Image> WarpedFrameAsync(int fi, CancellationToken token)
             {
-                for (var fi = 0; fi < lights.Count; fi++)
-                {
-                    var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: false, token);
-                    // The shared debayer + warp step (FrameRegistration.WarpToCanvasAsync) -- the same
-                    // three lines the dataset registrar runs, so the two paths cannot drift here.
-                    yield return await FrameRegistration.WarpToCanvasAsync(
-                        calibrated, bent?.Places[fi] ?? LightPatches.InOnePiece(calibrated.Width, calibrated.Height, transformOrig * canvasShift),
-                        options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), layerBadPixels, token);
-                }
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                // The shared debayer + warp step (FrameRegistration.AdoptOntoCanvasAsync) -- the same
+                // few lines the dataset registrar runs, so the two paths cannot drift here.
+                return await FrameRegistration.AdoptOntoCanvasAsync(
+                    calibrated, bent?.Places[fi] ?? LightPatches.InOnePiece(calibrated.Width, calibrated.Height, transformOrig * canvasShift),
+                    options.StackDebayerAlg, outWidth, outHeight, options.WarpInterpolation, DemosaicedColourShiftsOf(lights[fi].Light.Path), layerBadPixels, token);
             }
 
             // Drizzle producer: the calibrated 1-channel raw CFA frame +
             // composed source->canvas affine. NO debayer, NO warp -- DrizzleStrategy
             // forward-projects each Bayer sample onto the output grid itself.
             // Only handed over when the BayerDrizzle strategy is chosen; the strategy
-            // asks for several at once, releases each once it is added up, and ignores WarpedFrames.
+            // asks for several at once, releases each once it is added up, and never asks for a warped one.
             async Task<RawBayerFrame> RawBayerFrameAsync(int fi, CancellationToken token)
             {
-                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, pooled: true, token);
-                return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(lights[fi].Light.Path)) { Bent = bent?.Places[fi] };
+                var (calibrated, transformOrig) = await PrepareFrameAsync(fi, token);
+                return new RawBayerFrame(calibrated, transformOrig * canvasShift, ColourShiftsOf(lights[fi].Light.Path)) { Bent = bent?.Places[fi], Contrast = contrasts[fi] };
             }
 
             // Snapshot host + pick strategy.
-            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight,
-                BadPixelAccumulator.InOnePlace(bent is null ? transforms : layerTransforms, referenceRaw.Width, referenceRaw.Height));
+            var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, outWidth, outHeight, FeedOf(bent is null ? transforms : layerTransforms));
             IEnumerable<IIntegrationStrategy>? pool = StrategyPool(options, drizzleMinFrames);
             // A masked layer needs a strategy that (a) consumes the producers above and (b) normalises
             // per frame. Two kinds still fail (a); BayerDrizzle no longer fails (b) (see below) but
@@ -2011,6 +2032,14 @@ public sealed partial class StackingPipeline(
             var selection = IntegrationStrategySelector.PickForHost(
                 probe, options.NominalProbe, lights.Count, preferredStrategy, pool);
             logger.LogInformation("  [strategy] picked {Kind} -- {Notes}", selection.Chosen.Kind, selection.Notes);
+            if (selection.Chosen.Kind == preferredStrategy && DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.FeedReason(selection.Chosen.Kind, probe) is { } poorlyFed)
+            {
+                logger.LogWarning("  [drizzle] asked for, so it runs, but {Reason}", poorlyFed);
+            }
+            else if (preferredStrategy is null && cannot is not { Count: > 0 } && !DrizzleStrategy.Is(selection.Chosen.Kind) && DrizzleStrategy.FeedReason(IntegrationStrategyKind.BayerDrizzle, probe) is { } whyNot)
+            {
+                logger.LogInformation("  [drizzle] not used: {Reason}. Every light is demosaiced by itself ({Demosaic})", whyNot, options.StackDebayerAlg.DisplayName);
+            }
             if (selection.Chosen.Kind == IntegrationStrategyKind.TilePipelined)
             {
                 RefuseTilePipelinedWhereItCannotStack(key.CalibrationKey.SensorType);
@@ -2063,7 +2092,7 @@ public sealed partial class StackingPipeline(
                 // taken out, and its colours still sit where the lens put them.
                 ColourShifts: ColourShiftsOf(lights[fi].Light.Path),
                 DemosaicedColourShifts: DemosaicedColourShiftsOf(lights[fi].Light.Path))
-                { Bent = bent?.Places[fi] });
+                { Bent = bent?.Places[fi], Contrast = contrasts[fi] });
             }
 
             // Forward strategy progress into the StackingProgress channel.
@@ -2080,8 +2109,12 @@ public sealed partial class StackingPipeline(
             var isStreamingDrizzle = selection.Chosen.Kind == IntegrationStrategyKind.BayerDrizzle;
             var isTiledDrizzle = selection.Chosen.Kind == IntegrationStrategyKind.TilePipelinedDrizzle;
             var isDrizzle = isStreamingDrizzle || isTiledDrizzle;
+            if (isDrizzle)
+            {
+                SayContrasts(lights, contrasts, brightness, starlight, fromManifest: manifestByDigest is not null);
+            }
             var job = new IntegrationJob(
-                WarpedFrames: WarpedFramesProducer,
+                WarpedFrameAt: WarpedFrameAsync,
                 ExpectedFrameCount: lights.Count,
                 Options: new IntegrationOptions(Rejector: rejector),
                 StagingDir: stagingDir,
@@ -2199,7 +2232,11 @@ public sealed partial class StackingPipeline(
             var refImageDim = referenceRaw.GetImageDim();
             // The catalogue solves the master only where the run asks for that: a comet run may hold one for its
             // reference frame alone (StackingOptions.SolveMaster).
-            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
+            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress)
+            {
+                Colours = options.Colours,
+                White = options.White,
+            };
             var postStart = StageTimings.Start();
             var postResult = await postProcessor.WriteMasterAsync(
                 intResult, masterPath, searchHint, refImageDim, referenceRaw.ImageMeta, reachedRect, strategyKind,
@@ -2243,8 +2280,12 @@ public sealed partial class StackingPipeline(
             return (masterPath, postResult, blanked, intResult, canvasShift, reachedRect, strategyKind);
         }
 
-        float InOnePlaceOf(IReadOnlyList<LightPatches> places)
-            => BadPixelAccumulator.InOnePlace([.. places.Select(static place => place.Whole)], referenceRaw.Width, referenceRaw.Height);
+        // How lights that land so would feed the cells of a drizzle; null for a camera without a colour mosaic, which is never drizzled.
+        DrizzleFeed? FeedOf(IReadOnlyList<Matrix3x2> places) => calKey.SensorType == SensorType.RGGB
+            ? DrizzleCoverage.Of(places, referenceRaw.Width, referenceRaw.Height, (options.DrizzleOptions ?? new DrizzleOptions()).Pixfrac)
+            : null;
+
+        DrizzleFeed? FeedOfPart(IReadOnlyList<LightPatches> places) => FeedOf([.. places.Select(static place => place.Whole)]);
 
         // Whether a person said what combines a mosaic's lights, and it is something that can.
         bool StatesAMosaicStrategy() => options.ForcedStrategy is { } stated && !MosaicExclusions.ContainsKey(stated);
@@ -2260,7 +2301,7 @@ public sealed partial class StackingPipeline(
             var (drizzled, whyNot) = (0, "");
             foreach (var (number, _, lights, places, window) in panels)
             {
-                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, InOnePlaceOf(places));
+                var probe = ProbeOf(lights.Count, referenceRaw.Width, referenceRaw.Height, window.Width, window.Height, FeedOfPart(places));
                 if (!IntegrationStrategySelector.TryPick(options.NominalProbe ? probe.ToNominalHost() : probe, out var pick, out _, pool: pool))
                 {
                     return false;
@@ -2300,9 +2341,9 @@ public sealed partial class StackingPipeline(
         {
             var panels = matched.GroupBy(static light => light.Panel).OrderBy(static panel => panel.Key).Select(panel => PartOf(plan, panel.Key, [.. panel], whose: null)).ToArray();
             var isDrizzled = DrizzleAllPanels(plan, panels);
-            // A drizzle that was asked for is not refused for lights that lie in one place, and one that the stack chose is.
+            // A drizzle that was asked for is not refused for lights that were hardly moved, and one that the stack chose is.
             var parts = PartsThatFit(plan, panels, isDrizzled ? drizzleMinFrames : LeastOfASet, calKey.SensorType == SensorType.Monochrome ? 1 : 3,
-                isDrizzled && !StatesAMosaicStrategy() ? part => InOnePlaceOf(part.Places) : null);
+                isDrizzled && !StatesAMosaicStrategy() ? part => FeedOfPart(part.Places) is { } feed && DrizzleStrategy.IsPoorlyFed(feed) : null);
 
             var stacks = new List<(CombinedLayer Layer, MosaicJoin.Panel Panel)>(parts.Length);
             foreach (var part in parts)
@@ -2378,7 +2419,11 @@ public sealed partial class StackingPipeline(
             }
             var composite = IntegratedMaster.Composite(starMaster, planes);
             var path = Path.Combine(outputDir, $"master_{slug}_composite.fits");
-            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress);
+            var postProcessor = new MasterPostProcessor(logger, options.SolveMaster ? catalogDb : null, options.Enhance ? sharpenPipeline : null, enhanceProgress)
+            {
+                Colours = options.Colours,
+                White = options.White,
+            };
             var written = await postProcessor.WriteMasterAsync(
                 starLayer with { Master = composite }, path, searchHint, referenceRaw.GetImageDim(), referenceRaw.ImageMeta,
                 layerReachedRect, layerStrategy,
@@ -2621,12 +2666,13 @@ public sealed partial class StackingPipeline(
         {
             var writtenManifestPath = StackManifest.PathFor(masterPath);
             var digestStart = StageTimings.Start();
-            // Digest in parallel: this is a second full read of every frame (~3 GB for 135 subs) and
-            // it is pure I/O plus SHA-256, so it scales with cores rather than adding a serial tail.
+            // The measure pass took them, each while its light's file was still in memory. What it could not read is read here, a full
+            // read of the frame, in parallel.
             var digests = new string[manifestFates.Count];
             Parallel.For(0, manifestFates.Count, new ParallelOptions { CancellationToken = ct }, i =>
             {
-                digests[i] = StackManifest.DigestData(manifestFates[i].Frame.Path);
+                var path = manifestFates[i].Frame.Path;
+                digests[i] = dataDigests.TryGetValue(path, out var taken) ? taken : StackManifest.DigestData(path);
             });
             var manifestEntries = new ManifestFrame[manifestFates.Count];
             for (var i = 0; i < manifestFates.Count; i++)
@@ -2658,7 +2704,10 @@ public sealed partial class StackingPipeline(
                     colourShifts is not null && colourShifts.TryGetValue(frame.Path, out var sized)
                         ? ManifestFrame.MagnificationFrom(
                             sized, demosaicedShifts is not null && demosaicedShifts.TryGetValue(frame.Path, out var sizedDemosaiced) ? sizedDemosaiced : null)
-                        : null);
+                        : null)
+                {
+                    Starlight = starlight.TryGetValue(frame.Path, out var share) ? [share.X, share.Y, share.Z] : null,
+                };
             }
             var referenceDigest = "";
             for (var i = 0; i < manifestFates.Count; i++)
@@ -2815,10 +2864,10 @@ public sealed partial class StackingPipeline(
     /// The strategies a group's pick is made from, or null for the default ones. Two reasons to deviate from the default:
     /// <list type="number">
     ///   <item><c>--no-bayer-drizzle</c>: filter both drizzle variants out so auto-pick falls back to the standard path.</item>
-    ///   <item><c>--drizzle-min-frames N</c> (N != 60): replace the default drizzle instances with ones constructed against the
+    ///   <item><c>--drizzle-min-frames N</c> (N other than <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/>): replace the default drizzle instances with ones constructed against the
     ///   user-overridden minimum, so the auto-pick gate matches what the user asked for. Without this, it would only affect the
     ///   pre-strategy gate (which fires ONLY on <c>--strategy=BayerDrizzle/TilePipelinedDrizzle</c> without <c>--no-bayer-drizzle</c>), leaving the auto-pick path
-    ///   still using the hardcoded 60.</item>
+    ///   still using the default minimum.</item>
     /// </list>
     /// <see cref="StackingOptions.ForcedStrategy"/> wins only where this pool holds it: it then bypasses CanRun, and one the pool does not hold is
     /// ranked past. So <c>--no-bayer-drizzle</c> with <c>--strategy=BayerDrizzle</c> gets a demosaicing strategy, not a drizzle.

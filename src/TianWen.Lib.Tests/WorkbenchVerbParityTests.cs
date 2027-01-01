@@ -101,6 +101,10 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         new SaturateOperation(),
         new CompressHighlightsOperation(),
         new ReduceBackgroundOperation(),
+        new DarkenDustOperation(),
+        new SeparateLinesOperation(),
+        new NormalizeLinesOperation(),
+        new ForaxxOperation(),
         new MixOperation(),
         new WhiteBalanceOperation(),
         new StretchOperation(),
@@ -351,6 +355,10 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
         // A colour plate that states a broadband SPCC balance not yet in its pixels: white-balance puts it in, and SCNR then
         // takes the stars of the balanced colour, the only colour it runs on.
         var stated = WriteField(folder, "stars-stated", StatingABalance(Field(noiseSeed: 6), Field(noiseSeed: 7), Field(noiseSeed: 8)));
+        // The same through a filter for two lines, which is what taking them apart needs: a camera, a filter whose curve is known, a measured balance.
+        var twoLines = StatingABalance(Field(noiseSeed: 6), Field(noiseSeed: 7), Field(noiseSeed: 8));
+        var lines = WriteField(folder, "two-lines", new Image([twoLines.GetChannelArray(0), twoLines.GetChannelArray(1), twoLines.GetChannelArray(2)],
+            BitDepth.Float32, twoLines.MaxValue, twoLines.MinValue, 0f, twoLines.ImageMeta with { Filter = Filter.FromName("Optolong L-Ultimate 3nm") }));
         // The two plates of one comet stack, each saying where it sits on the reference frame: the blend puts the comet onto the stars.
         var onTheStars = WriteField(folder, "on-the-stars", Field(noiseSeed: 9) is var starField
             ? new Image([starField.GetChannelArray(0)], BitDepth.Float32, starField.MaxValue, starField.MinValue, 0f,
@@ -390,11 +398,19 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(RotateOperation.Id, new JsonObject { ["angle"] = 12.5 })),
             WorkbenchFixtures.Picture("colour-toned", stated,
                 WorkbenchFixtures.Edit(StretchOperation.Id),
+                WorkbenchFixtures.Edit(ForaxxOperation.Id),
                 WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 1.8 }),
                 WorkbenchFixtures.Edit(SaturateOperation.Id, new JsonObject { ["amount"] = 0.5, ["everywhere"] = true }),
                 WorkbenchFixtures.Edit(CompressHighlightsOperation.Id, new JsonObject { ["amount"] = 0.6, ["knee"] = 0.65 }),
                 WorkbenchFixtures.Edit(ReduceBackgroundOperation.Id, new JsonObject { ["keep"] = 0.5 }),
-                WorkbenchFixtures.Edit(ReduceBackgroundOperation.Id, new JsonObject { ["keep"] = 0.8, ["sky"] = 0.12 })),
+                WorkbenchFixtures.Edit(ReduceBackgroundOperation.Id, new JsonObject { ["keep"] = 0.8, ["sky"] = 0.12 }),
+                WorkbenchFixtures.Edit(DarkenDustOperation.Id, new JsonObject { ["amount"] = 0.7 }),
+                WorkbenchFixtures.Edit(DarkenDustOperation.Id, new JsonObject { ["amount"] = 1.5, ["widest"] = 90 })),
+            WorkbenchFixtures.Picture("lines-coloured", lines,
+                WorkbenchFixtures.Edit(SeparateLinesOperation.Id),
+                WorkbenchFixtures.Edit(StretchOperation.Id),
+                WorkbenchFixtures.Edit(NormalizeLinesOperation.Id, new JsonObject { ["strength"] = 0.8 }),
+                WorkbenchFixtures.Edit(ForaxxOperation.Id)),
             WorkbenchFixtures.Picture("red-mixed", red,
                 WorkbenchFixtures.Edit(MixOperation.Id, null, "green"),
                 WorkbenchFixtures.Edit(MixOperation.Id, new JsonObject { ["form"] = "screen", ["amount"] = 0.4 }, "blue")),
@@ -420,7 +436,9 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
             AlignOperation.Id, ContinuumOperation.Id, AddLineOperation.Id, LuminanceOperation.Id, LrgbOperation.Id, AddStarsOperation.Id,
             RemoveGiantsOperation.Id, FillDigsOperation.Id, ProtectCoresOperation.Id, WhiteBalanceOperation.Id, ScnrOperation.Id, StretchOperation.Id,
             ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, ResizeOperation.Id, RotateOperation.Id, RotateOperation.Id,
-            StretchOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
+            StretchOperation.Id, ForaxxOperation.Id, SaturateOperation.Id, SaturateOperation.Id, CompressHighlightsOperation.Id, ReduceBackgroundOperation.Id, ReduceBackgroundOperation.Id,
+            DarkenDustOperation.Id, DarkenDustOperation.Id,
+            SeparateLinesOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, ForaxxOperation.Id,
             MixOperation.Id, MixOperation.Id, BlendOperation.Id,
         ]);
     }

@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -62,6 +63,22 @@ public sealed class MemoryBudgetTests : IDisposable
         probe.AvailableRamBytes.ShouldBe(SmallBudget);
         probe.FreeRamBytes.ShouldBe(SmallBudget);
     }
+
+    /// <summary>What this program has let go of counts as used until a collection, so a plan that wants more than seems to be free has it given back first. A stated budget is an answer by itself.</summary>
+    [Fact]
+    public void APlanThatWantsMoreThanSeemsFreeHasWhatWasLetGoOfGivenBack()
+    {
+        var letGo = LetGoOfAnArray();
+
+        MemoryBudget.Unstated.FreeFor(long.MaxValue).ShouldBeGreaterThan(0);
+
+        letGo.IsAlive.ShouldBeFalse();
+        new MemoryBudget(SmallBudget).FreeFor(long.MaxValue).ShouldBe(SmallBudget);
+    }
+
+    // Large enough to lie where only a full collection looks.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference LetGoOfAnArray() => new(new float[1 << 20]);
 
     [Fact]
     public void TheFrameCachePlansToFitUnderTheBudget()

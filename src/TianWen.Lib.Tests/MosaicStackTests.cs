@@ -150,8 +150,9 @@ public class MosaicStackTests(ITestOutputHelper output)
         {
             sky.TakeDarksAndFlats(workspace.RootDir, night);
         }
-        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 5, night: first);
-        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 10, night: first);
+        // So many that they feed a drizzle evenly, wherever chance puts them.
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 12, night: first);
+        sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 16, night: first);
         sky.Take(workspace.LightsDir, "Vela panel 2", (0.68, 0.04), count: 4, night: second, dithered: false);
 
         var log = new RecordingLogger(new XunitLogger(output));
@@ -159,7 +160,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         var result = await StackAsync(workspace, sky.Catalogue, static options => options with { DrizzleOptions = new DrizzleOptions(MinFrameCount: 4), QualityRejectSigma = 0f, RejectCloud = false }, log);
 
         result.SkipReason.ShouldBeEmpty();
-        (result.FramesAttempted, result.FramesMatched).ShouldBe((19, 19));
+        (result.FramesAttempted, result.FramesMatched).ShouldBe((32, 32));
         DrizzleStrategy.Is(result.Strategy.ShouldNotBeNull()).ShouldBeTrue();
         log.Messages.ShouldContain(static line => line.Contains("Vela panel 2: 2026-03-20") &&line.Contains("were not moved enough") && line.Contains("their panel is one stack"));
         log.Messages.Count(static line => line.Contains("[strategy] picked")).ShouldBe(2);
@@ -213,7 +214,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         using var workspace = new TempStackingWorkspace();
         var sky = await DrawnSky.OfAsync(SensorType.RGGB, ct);
-        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 5);
+        sky.Take(workspace.LightsDir, "Vela panel 1", (0, 0), count: 12);
         sky.Take(workspace.LightsDir, "Vela panel 2", (0.66, 0), count: 3);
         static StackingOptions FourAtLeast(StackingOptions options) => options with { DrizzleOptions = new DrizzleOptions(MinFrameCount: 4), QualityRejectSigma = 0f };
 
@@ -225,7 +226,7 @@ public class MosaicStackTests(ITestOutputHelper output)
         var log = new RecordingLogger(new XunitLogger(output));
         var chosen = await StackAsync(workspace, sky.Catalogue, FourAtLeast, log);
 
-        chosen.FramesMatched.ShouldBe(8);
+        chosen.FramesMatched.ShouldBe(15);
         DrizzleStrategy.Is(chosen.Strategy.ShouldNotBeNull()).ShouldBeFalse();
         log.Messages.ShouldContain(static line => line.Contains("1 of 2 panels could be drizzled, and panel 2 (Vela panel 2) is not") && line.Contains("so none is"));
         log.Messages.Count(static line => line.Contains("[strategy] picked")).ShouldBe(2);
@@ -251,21 +252,30 @@ public class MosaicStackTests(ITestOutputHelper output)
         log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && line.Contains("no star catalogue"));
     }
 
-    /// <summary>Photos that do not say where they point have no plate solution either, however good the catalogue is. The log says that it was that.</summary>
-    [Fact]
-    public async Task WherePhotosDoNotSayWhereTheyPointTheLogSaysSo()
+    /// <summary>
+    /// Photos whose headers do not say where they point are laid on the sky as others are, one panel beside the other or all of one: their stars say it. Such a stack was laid flat, and its picture had no
+    /// place on the sky, so its colours were not measured by its stars either.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PhotosThatDoNotSayWhereTheyPointAreLaidOnTheSkyByTheirStars(bool mosaic)
     {
         using var workspace = new TempStackingWorkspace();
         var sky = await DrawnSky.OfAsync(SensorType.Monochrome, TestContext.Current.CancellationToken);
         sky.Take(workspace.LightsDir, "Vela", (0, 0), count: 2, saysWhere: false);
-        sky.Take(workspace.LightsDir, "Vela", (0.66, 0), count: 2, saysWhere: false);
+        sky.Take(workspace.LightsDir, "Vela", (mosaic ? 0.66 : 0, 0), count: 2, saysWhere: false);
 
         var log = new RecordingLogger(new XunitLogger(output));
-        var result = await StackAsync(workspace, sky.Catalogue, static options => options, log);
+        var result = await StackAsync(workspace, sky.Catalogue, options => options with { Mosaic = mosaic }, log);
 
         result.FramesMatched.ShouldBe(4);
-        log.Messages.ShouldContain(static line => line.Contains("does not say where it points"));
-        log.Messages.ShouldContain(static line => line.Contains("as if the sky were flat") && !line.Contains("no star catalogue"));
+        log.Messages.ShouldContain(static line => line.Contains("the frame states no place"), "premise: no header of these photos says it");
+        log.Messages.ShouldNotContain(static line => line.Contains("as if the sky were flat"));
+        Image.TryReadFitsFile(result.MasterFitsPath.ShouldNotBeNull(), out var master, out var solution).ShouldBeTrue();
+        var stars = sky.MeasuredOn(master.ShouldNotBeNull(), solution.ShouldNotBeNull());
+        stars.Length.ShouldBeGreaterThan(60);
+        stars.Select(static star => star.Off).Order().ElementAt((int)(0.95 * stars.Length)).ShouldBeLessThan(0.5);
     }
 
     /// <summary>What a mosaic cannot be stacked with is refused in words, before a photo is read.</summary>

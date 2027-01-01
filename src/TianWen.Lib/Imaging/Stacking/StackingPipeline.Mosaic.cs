@@ -280,16 +280,11 @@ public sealed partial class StackingPipeline
         return (null, canvasWidth, canvasHeight);
     }
 
-    /// <summary>The plate solution of one light; null where there is no catalogue, no hint where it points, or no match.</summary>
+    /// <summary>The plate solution of one light; null where there is no catalogue or no match.</summary>
     private async Task<WCS?> SolveLightAsync(FrameInfo light, GroupCalibration calibration, CancellationToken ct)
     {
         if (catalogDb is not { } db || !Image.TryReadFitsFile(light.Path, out var raw, out var hint))
         {
-            return null;
-        }
-        if (hint is null)
-        {
-            logger.LogInformation("  [mosaic] {Light} does not say where it points, so no plate solution is looked for", Path.GetFileName(light.Path));
             return null;
         }
         var start = Stopwatch.GetTimestamp();
@@ -417,11 +412,11 @@ public sealed partial class StackingPipeline
     /// <param name="panels">Its panels, each undivided.</param>
     /// <param name="least">From how many lights on a night and camera setting are a part of their own.</param>
     /// <param name="channels">How many colours a part's stack has.</param>
-    /// <param name="inOnePlace">
-    /// Given where the stack has chosen by itself to drizzle the mosaic: the greatest share of a part's lights that show the sky in one place. A panel one of whose parts cannot be drizzled by itself
-    /// (<see cref="DrizzleStrategy.MostInOnePlace"/>) stays one stack, for that part would refuse the whole mosaic.
+    /// <param name="isPoorlyFed">
+    /// Given where the stack has chosen by itself to drizzle the mosaic: whether a part's lights are too few, or were moved too little, to be drizzled by themselves
+    /// (<see cref="DrizzleStrategy.IsPoorlyFed"/>). A panel with such a part stays one stack, for that part would refuse the whole mosaic.
     /// </param>
-    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels, Func<MosaicPart, float>? inOnePlace)
+    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels, Func<MosaicPart, bool>? isPoorlyFed)
     {
         MosaicPart[] divided = [.. panels.SelectMany(Divided)];
         if (divided.Length > panels.Length)
@@ -446,7 +441,7 @@ public sealed partial class StackingPipeline
         MosaicPart[] Divided(MosaicPart panel)
         {
             var parts = PartsOf(plan, panel, least);
-            if (parts.Length == 1 || inOnePlace is null || parts.FirstOrDefault(part => inOnePlace(part) > DrizzleStrategy.MostInOnePlace) is not { } unmoved)
+            if (parts.Length == 1 || isPoorlyFed is null || parts.FirstOrDefault(isPoorlyFed) is not { } unmoved)
             {
                 return parts;
             }
@@ -460,13 +455,8 @@ public sealed partial class StackingPipeline
         {
             var perPixel = ((3L * channels) + 2) * sizeof(float);
             needed = (((long)plan.Width * plan.Height) + parts.Sum(static part => (long)part.Window.Width * part.Window.Height)) * perPixel;
-            free = MemoryBudget.Current.FreeBytes;
-            if (needed > free)
-            {
-                // That was so at the last collection. What was let go since, the lights just measured among it, counts as used until the next.
-                ManagedHeap.GiveBack();
-                free = MemoryBudget.Current.FreeBytes;
-            }
+            // The lights just measured are let go of, and count as used until a collection.
+            free = MemoryBudget.Current.FreeFor(needed);
             return needed <= free;
         }
     }

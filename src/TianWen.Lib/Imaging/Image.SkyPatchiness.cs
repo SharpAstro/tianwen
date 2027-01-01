@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using TianWen.Lib.Stat;
 
 namespace TianWen.Lib.Imaging;
@@ -48,45 +49,11 @@ public partial class Image
             return TianWen.Lib.Imaging.SkySurface.Unknown;
         }
 
-        // One green phase of a mosaic (its first start, which is red's row), every other pixel of a plain plane: either way a
-        // tile is read at a step of two, a quarter of its pixels, which is plenty for a median.
-        var (row0, col0) = IsCfaMosaic ? GreenPhase() : (0, 0);
-        var data = Planes[channel].Data;
         var tileCount = tilesX * tilesY;
-        var perTile = (SkyPatchinessTile / 2) * (SkyPatchinessTile / 2);
-        using var samples = ArrayPoolHelper.Rent<float>(perTile);
         using var medians = ArrayPoolHelper.Rent<double>(tileCount);
         using var us = ArrayPoolHelper.Rent<double>(tileCount);
         using var vs = ArrayPoolHelper.Rent<double>(tileCount);
-
-        var t = 0;
-        for (var ty = 0; ty < tilesY; ty++)
-        {
-            for (var tx = 0; tx < tilesX; tx++)
-            {
-                var n = 0;
-                for (var y = ty * SkyPatchinessTile + row0; y < (ty + 1) * SkyPatchinessTile; y += 2)
-                {
-                    var rowSpan = MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], width);
-                    for (var x = tx * SkyPatchinessTile + col0; x < (tx + 1) * SkyPatchinessTile; x += 2)
-                    {
-                        if (float.IsFinite(rowSpan[x]))
-                        {
-                            samples[n++] = rowSpan[x];
-                        }
-                    }
-                }
-                if (n == 0)
-                {
-                    continue;
-                }
-                medians[t] = StatisticsHelper.NthSmallest(samples.AsSpan(0, n), n / 2);
-                // Tile centres on [-0.5, 0.5] keep the normal equations well conditioned whatever the frame's size.
-                us[t] = (tx + 0.5) / tilesX - 0.5;
-                vs[t] = (ty + 0.5) / tilesY - 0.5;
-                t++;
-            }
-        }
+        var t = SkyTiles(channel, medians.AsSpan(0, tileCount), us.AsSpan(0, tileCount), vs.AsSpan(0, tileCount));
         if (t < 6)
         {
             return TianWen.Lib.Imaging.SkySurface.Unknown;
@@ -103,6 +70,83 @@ public partial class Image
         var gradient = Math.Sqrt(coefficients[1] * coefficients[1] + coefficients[2] * coefficients[2]);
         var angle = gradient > 0 ? Math.Atan2(coefficients[2], coefficients[1]) * 180.0 / Math.PI : double.NaN;
         return new SkySurface((float)coefficients[0], (float)gradient, (float)angle, patchiness);
+    }
+
+    /// <summary>
+    /// The median of each <see cref="SkyPatchinessTile"/>-pixel tile of a plane, and where its centre lies in a picture that reaches from -0.5 to 0.5 across and down. A tile without a number is left out.
+    /// </summary>
+    /// <param name="channel">The plane.</param>
+    /// <param name="medians">Takes the medians, each of a quarter of the tile's pixels.</param>
+    /// <param name="us">Takes where the centres lie across.</param>
+    /// <param name="vs">Takes where they lie down.</param>
+    /// <returns>How many tiles there are.</returns>
+    internal int SkyTiles(int channel, Span<double> medians, Span<double> us, Span<double> vs)
+    {
+        var (_, width, height) = Shape;
+        var tilesX = width / SkyPatchinessTile;
+        var tilesY = height / SkyPatchinessTile;
+
+        // One green phase of a mosaic (its first start, which is red's row), every other pixel of a plain plane: either way a
+        // tile is read at a step of two, a quarter of its pixels, which is plenty for a median.
+        var (row0, col0) = IsCfaMosaic ? GreenPhase() : (0, 0);
+        var data = Planes[channel].Data;
+        var perTile = (SkyPatchinessTile / 2) * (SkyPatchinessTile / 2);
+        using var rented = ArrayPoolHelper.Rent<float>(2 * perTile);
+        var samples = rented.AsSpan(0, perTile);
+        var scratch = rented.AsSpan(perTile, perTile);
+
+        var t = 0;
+        // Where the next tile's median is looked for first: at the last one's, within so much of it.
+        var (near, reach) = (float.NaN, float.NaN);
+        for (var ty = 0; ty < tilesY; ty++)
+        {
+            for (var tx = 0; tx < tilesX; tx++)
+            {
+                var n = 0;
+                for (var y = ty * SkyPatchinessTile + row0; y < (ty + 1) * SkyPatchinessTile; y += 2)
+                {
+                    var rowSpan = MemoryMarshal.CreateReadOnlySpan(ref data[y, 0], width).Slice(tx * SkyPatchinessTile + col0, SkyPatchinessTile - col0);
+                    var x = 0;
+                    if (Vector128.IsHardwareAccelerated)
+                    {
+                        // Eight of them at a time, up to the first eight with one that is no number.
+                        for (; x + (2 * Vector256<float>.Count) - 1 <= rowSpan.Length; x += 2 * Vector256<float>.Count)
+                        {
+                            var eight = EverySecond.Eight(ref MemoryMarshal.GetReference(rowSpan[x..]));
+                            if (eight - eight != Vector256<float>.Zero)
+                            {
+                                break;
+                            }
+                            eight.CopyTo(samples[n..]);
+                            n += Vector256<float>.Count;
+                        }
+                    }
+                    for (; x < rowSpan.Length; x += 2)
+                    {
+                        if (float.IsFinite(rowSpan[x]))
+                        {
+                            samples[n++] = rowSpan[x];
+                        }
+                    }
+                }
+                if (n == 0)
+                {
+                    continue;
+                }
+                near = StatisticsHelper.NthNear(samples[..n], n / 2, near, reach, scratch);
+                medians[t] = near;
+                if (float.IsNaN(reach))
+                {
+                    // The medians of two tiles of one sky differ by a twentieth of its noise or so, and those of a sky with a slope by more.
+                    reach = 0.2f * StatisticsHelper.MAD_TO_SD * StatisticsHelper.MadNear(samples[..n], near, float.NaN, float.NaN, new float[2 * n]);
+                }
+                // Tile centres on [-0.5, 0.5] keep the normal equations well conditioned whatever the frame's size.
+                us[t] = (tx + 0.5) / tilesX - 0.5;
+                vs[t] = (ty + 0.5) / tilesY - 0.5;
+                t++;
+            }
+        }
+        return t;
 
         (int Row, int Col) GreenPhase()
         {

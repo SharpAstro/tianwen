@@ -21,7 +21,7 @@ Snapshot taken 2026-08-29. Update the STATUS cell in place as linked plans chang
 | Stretch semantics (Linked / Unlinked / Luma / MTF) | DONE | `docs/architecture/stretch-pipeline.md`. CLAUDE.md is explicit that "Linked and Unlinked mean what they mean in PixInsight." |
 | GHS (Generalized Hyperbolic Stretch) | DONE ~90% | [ghs.md](ghs.md) -- ported from SetiAstro's PJSR `ghs_dialog_pro.py`. |
 | Background extraction (ABE/DBE) | NOT STARTED, but the plan itself is near implementation-ready | [background-extraction.md](background-extraction.md) -- PixInsight ABE/DBE, Siril, and GraXpert all cited as prior art; full interface contract, project layout and a 5-phase table already written, not just a design sketch. Scoped 2026-08-29: the Siril scripts `AutoBGE.py`/`GraXpert-AI.py`/`AutoGradientRemoval.py` (`free-astro/siril-scripts`) now resolve the sample-placement heuristic and the GraXpert-interop open question with concrete references instead of "probably yes eventually." Two corrections made: the plan's claim that `MathNet.Numerics` was already a dependency was **false** (grepped, no reference anywhere) -- picking it is a genuinely new dependency, re-weighed against a no-new-dep hand-rolled option; and SASPro's own `abe.py` (the 5th SetiAstro relationship -- see below), whose reference checkout is a sibling repo at `~/source/repos/other/setiastrosuitepro` (not inside `tianwen/`, which is why it first looked absent), is confirmed **GPL-3.0** per its own README -- same framing as Siril/GraXpert: lawful to combine under TianWen's AGPL-3.0-or-later, reimplementing from the algorithm still preferred. |
-| Narrowband colour (SHO/HOO palettes) | PARTIAL (2026-10-05): continuum subtraction, HaRGB, and the mono workflow as PixInsight steps (LinearFit, BlurX, StarX, NoiseX, LRGBCombination, ChannelCombination), each its own `image` verb; the palettes (P1) not started | [narrowband-colour.md](narrowband-colour.md) -- Siril techniques cited by name: VeraLux Alchemy, DBXtract, AstroColorMixer, NarrowbandNormalization, plus a newer "Spectral Extract" alternative to DBXtract's hardcoded crosstalk table (fits coefficients from `FilterCurveDatabase`'s own QE x CFA x filter curves instead). Scoped 2026-08-29: **P1 = Phases 1+2 only** (robust plane normalization + named-preset palette mixer, ADR-1's own decision) -- no new data dependency, ~1 day of core effort, fixes the rank-deficient-cyan-HOO complaint directly. Only Phase 4 (SPCC narrowband) is *truly* blocked, on Gaia DR3 per-star spectra (ADR-3); everything else is buildable today, just bigger in scope than P1. The single biggest remaining chunk of unbuilt PixInsight/Siril-parity work in this list, but no longer an undifferentiated "13 ADRs, NOT STARTED" -- what to build first is settled. |
+| Narrowband colour (SHO/HOO palettes) | PARTIAL (2026-10-05): continuum subtraction, HaRGB, and the mono workflow as PixInsight steps (LinearFit, BlurX, StarX, NoiseX, LRGBCombination, ChannelCombination), each its own `image` verb; since 2026-12-31 a colour camera's line filter pictures take the balance of their stars or the Foraxx palette; the palettes of mono masters (P1) not started | [narrowband-colour.md](narrowband-colour.md) -- Siril techniques cited by name: VeraLux Alchemy, DBXtract, AstroColorMixer, NarrowbandNormalization, plus a newer "Spectral Extract" alternative to DBXtract's hardcoded crosstalk table (fits coefficients from `FilterCurveDatabase`'s own QE x CFA x filter curves instead). Scoped 2026-08-29: **P1 = Phases 1+2 only** (robust plane normalization + named-preset palette mixer, ADR-1's own decision) -- no new data dependency, ~1 day of core effort, fixes the rank-deficient-cyan-HOO complaint directly. Only Phase 4 (SPCC narrowband) is *truly* blocked, on Gaia DR3 per-star spectra (ADR-3); everything else is buildable today, just bigger in scope than P1. The single biggest remaining chunk of unbuilt PixInsight/Siril-parity work in this list, but no longer an undifferentiated "13 ADRs, NOT STARTED" -- what to build first is settled. |
 
 ## AI enhancement ecosystem
 
@@ -65,14 +65,14 @@ Snapshot taken 2026-08-29. Update the STATUS cell in place as linked plans chang
    day, see background-extraction.md's "Reference review"). The path claim was wrong twice, once
    as an in-repo relative path and once as a sibling checkout; cite the GitHub URL.
 
-Two more SetiAstro/PixInsight-script-derived backlog items, both NOT STARTED, both in the same
-`docs/todo/imaging.md` section:
+Two more SetiAstro/PixInsight-script-derived items, both from the same `docs/todo/imaging.md` section:
 
 - **`DarkStructureEnhance`** (a one-sided unsharp mask that darkens dust lanes; read from source,
   `DarkStructureEnhance.js`, Carlos Sonnenstein + Oriol Lehmkuhl/PTeam). Its reuse terms have not
-  been established, so any implementation is algorithm-only from the written description, never a
-  code copy.
-- **An autostretch confidence-signal estimator**, mirroring Siril's `find_linked_midtones_balance`.
+  been established. **TianWen has the tool since 2027-01-01 by a way of its own** (`image darken-dust`),
+  which leaves no black rim round a bright nebula:
+  [ai-enhancement-next.md](ai-enhancement-next.md), "4. Dust lanes made darker". The viewer's control is open (#527).
+- **An autostretch confidence-signal estimator** (NOT STARTED), mirroring Siril's `find_linked_midtones_balance`.
   **License caution, worth repeating exactly**: the doc cites EZ_SoftStretch as prior art for one
   approach and notes its source "carries a bare copyright line with [no license grant at all] --
   do not go looking for the code." Implement from the description, never from that source.
@@ -141,10 +141,10 @@ new doc, no pointer needed beyond what already exists at each site.
 2. **Background extraction (ABE/DBE)** -- **classical extractor SHIPPED 2026-09-02** (`ClassicalBackgroundExtractor`,
    `tianwen image flatten --backend`); the GUI half (#508) and the pipeline step (#832) are open. GraXpert 4.0's Siril
    sample-free mode is compared in [background-extraction.md](background-extraction.md) "GraXpert 4.0".
-3. **Narrowband colour** -- 13 ADRs already written, the largest unbuilt chunk here.
-4. **`DarkStructureEnhance` + the autostretch confidence estimator** -- both NOT STARTED backlog
-   items; the latter carries an explicit license trap (EZ_SoftStretch: no license grant, don't look
-   at the source).
+3. **Narrowband colour** -- 15 ADRs already written, the largest unbuilt chunk here.
+4. **The autostretch confidence estimator** -- NOT STARTED; it carries an explicit license trap
+   (EZ_SoftStretch: no license grant, don't look at the source). `DarkStructureEnhance`'s counterpart is built
+   (`image darken-dust`), its control in the viewer is not.
 
 ## Maintenance rule
 

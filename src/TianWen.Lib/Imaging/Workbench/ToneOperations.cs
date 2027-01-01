@@ -5,11 +5,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using TianWen.Lib.Imaging.Stacking;
 
 namespace TianWen.Lib.Imaging.Workbench;
 
 /// <summary>
-/// What the three tone steps share (#2282): the image is read on its unit scale, as their curves take [0, 1], the step's curve runs, and
+/// What the tone steps share (#2282): the image is read on its unit scale, as their curves take [0, 1], the step's curve runs, and
 /// the result is written on the scale the image came in, its plate solution with it.
 /// </summary>
 /// <remarks>
@@ -22,25 +23,32 @@ public abstract class ToneOperation<TSettings> : Operation<TSettings> where TSet
     /// <summary>The step's curve over <paramref name="unit"/>, an image on a unit scale, with what it did in words; or false with why it cannot.</summary>
     protected abstract bool TryApply(TSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words);
 
+    /// <summary>What <see cref="TryApply"/> needs loaded before it can run; nothing for most.</summary>
+    protected virtual ValueTask ReadyAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <summary>What a person should know of <paramref name="image"/> beside this step's result, as a whole line; null where there is nothing to say.</summary>
+    protected virtual ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken) => ValueTask.FromResult<string?>(null);
+
     /// <inheritdoc/>
-    public override ValueTask<OperationOutcome> RunAsync(TSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
+    public override async ValueTask<OperationOutcome> RunAsync(TSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
         CancellationToken cancellationToken)
     {
         var input = inputs[0];
         if (!input.TryRead(out var image, out var wcs, out var refusal))
         {
-            return ValueTask.FromResult(OperationOutcome.BadInput(refusal));
+            return OperationOutcome.BadInput(refusal);
         }
 
         if (image.IsCfaMosaic)
         {
-            return ValueTask.FromResult(OperationOutcome.BadInput($"{input.Name} is a raw colour mosaic: debayer it first (image debayer)"));
+            return OperationOutcome.BadInput($"{input.Name} is a raw colour mosaic: debayer it first (image debayer)");
         }
 
         var unit = image.ScaleFloatValuesToUnit();
+        await ReadyAsync(cancellationToken);
         if (!TryApply(settings, unit, out var result, out var words))
         {
-            return ValueTask.FromResult(OperationOutcome.BadInput($"{input.Name}: {words}"));
+            return OperationOutcome.BadInput($"{input.Name}: {words}");
         }
 
         OperationOutput.Write(result.WithObservedRange().BackOnTheScaleOf(image), outputPath, wcs);
@@ -49,8 +57,12 @@ public abstract class ToneOperation<TSettings> : Operation<TSettings> where TSet
         {
             say?.Invoke("the image looks linear, and this step is made for a stretched one (image stretch)");
         }
+        if (await RemarkAsync(image, cancellationToken) is { } remark)
+        {
+            say?.Invoke(remark);
+        }
         say?.Invoke($"wrote {outputPath}");
-        return ValueTask.FromResult(OperationOutcome.Done);
+        return OperationOutcome.Done;
     }
 }
 
@@ -223,4 +235,58 @@ public sealed class ReduceBackgroundOperation : ToneOperation<ReduceBackgroundSe
         words = FormattableString.Invariant($"the sky from {sky:0.###} down to {sky * settings.Keep:0.###}");
         return true;
     }
+}
+
+/// <summary>
+/// A picture taken through a filter for hydrogen and oxygen lines, coloured by the Foraxx palette (<see cref="Image.WithForaxxPalette"/>), as
+/// <c>tianwen stack --colours foraxx</c> and the viewer's stretch menu draw it (#3062). <c>image foraxx</c> calls this.
+/// </summary>
+/// <remarks>
+/// It is a look and no measurement: green is mixed from the two lines. The palette compares the lines pixel by pixel, so it wants a picture whose
+/// colours were each stretched by itself and whose skies agree, which is what <see cref="StretchOperation"/> writes. Where the formula is from
+/// stands at <see cref="Image.Foraxx"/>.
+/// </remarks>
+public sealed class ForaxxOperation : ToneOperation<NoSettings>
+{
+    /// <summary>The operation's id.</summary>
+    public const string Id = "foraxx";
+
+    /// <inheritdoc/>
+    public override OperationDescription Description { get; } = new(
+        Id,
+        Version: 1,
+        Title: "Foraxx palette",
+        Verb: "image foraxx",
+        OperationOutputKind.Stored,
+        ExtraInputs: [],
+        Settings: [])
+    {
+        Summary = "Colours a stretched picture taken through a hydrogen and oxygen filter by the formula of thecoldestnights.com: oxygen blue, both together gold.",
+    };
+
+    /// <inheritdoc/>
+    protected override JsonTypeInfo<NoSettings> SettingsInfo => OperationSettingsJsonContext.Default.NoSettings;
+
+    /// <inheritdoc/>
+    public override ImmutableArray<string> CommandLine(NoSettings settings, IReadOnlyList<string> inputs, string output)
+        => [StepCommandLine.Program, "image", "foraxx", inputs[0], "-o", output];
+
+    /// <inheritdoc/>
+    protected override bool TryApply(NoSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words)
+    {
+        if (unit.ChannelCount < 3)
+        {
+            (result, words) = (null, "it is not colour, and the palette needs hydrogen in its red and oxygen in its green and blue");
+            return false;
+        }
+
+        (result, words) = (unit.WithForaxxPalette(), "coloured by the Foraxx palette (thecoldestnights.com): red is hydrogen, blue is oxygen, green is mixed of the two");
+        return true;
+    }
+
+    /// <inheritdoc/>
+    protected override async ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken)
+        => await MasterPreviewRenderer.NamesABroadbandFilterAsync(image.ImageMeta, image.ChannelCount, cancellationToken)
+            ? "its filter lets more through than the lines of hydrogen and oxygen, which this palette is made for"
+            : null;
 }

@@ -120,6 +120,42 @@ public class DataFileSourceTests
         source.OpenIfAtHand("mine.bin").ShouldNotBeNull().Dispose();
     }
 
+    /// <summary>A source without an answer, which notes whether it was asked before the call that started the load had returned.</summary>
+    private sealed class Unanswered : IDataFileSource
+    {
+        private readonly int _caller = Environment.CurrentManagedThreadId;
+        private volatile bool _returned;
+        private volatile bool _askedInsideTheCall;
+
+        public bool AskedInsideTheCall => _askedInsideTheCall;
+
+        public void TheCallReturned() => _returned = true;
+
+        public ValueTask<Stream?> OpenAsync(string fileName, CancellationToken cancellationToken = default)
+        {
+            _askedInsideTheCall |= !_returned && Environment.CurrentManagedThreadId == _caller;
+            throw new InvalidOperationException("no data here");
+        }
+
+        public Stream? OpenIfAtHand(string fileName) => null;
+    }
+
+    /// <summary>
+    /// The files are embedded, so nothing that the load awaits has to be waited for, and the thread that started it did all of it before the call returned: the one that starts a stack stood
+    /// still for a second, and a window's for its first overlay.
+    /// </summary>
+    [Fact]
+    public async Task StartingTheLoadDoesNotHoldUpWhoeverStartsIt()
+    {
+        var source = new Unanswered();
+
+        var loading = new CelestialObjectDB(source).InitDBAsync(cancellationToken: TestContext.Current.CancellationToken);
+        source.TheCallReturned();
+
+        await Should.ThrowAsync<InvalidOperationException>(() => loading);
+        source.AskedInsideTheCall.ShouldBeFalse();
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task TheCatalogueReadsTheSameSkyThroughASourceThatFetchesEveryFile()
     {
@@ -190,6 +226,29 @@ public class DataFileSourceTests
 
         bare.LastInitPhaseTimings.Select(p => p.Phase).ShouldContain("hd-hip-cross:skipped-lightweight");
         bare.AllObjectIndices.Count.ShouldBeLessThan(reference.AllObjectIndices.Count);
+    }
+
+    /// <summary>
+    /// Every build embeds the HIP and HD cross-references expanded. The browser's was the one left out, and unpacked them at every
+    /// load on the one thread it has; so the phase's name says which form was read, and the deploy's smoke test asks for it.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheLoadSaysWhenItHadToUnpackTheStarCrossReferences()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reference = await SharedCatalogDB.InitAsync(ct);
+        reference.LastInitPhaseTimings.Select(p => p.Phase).ShouldContain("tycho2-cross-ref-join");
+
+        var db = new CelestialObjectDB(new Without(DataFiles.Embedded, "hip_to_tyc.bin", "hd_to_tyc.bin"));
+        await db.InitDBAsync(waitForTycho2BulkLoad: true, cancellationToken: ct);
+
+        db.LastInitPhaseTimings.Select(p => p.Phase).ShouldContain("tycho2-cross-ref-join:packed");
+        db.HipStarCount.ShouldBe(reference.HipStarCount);
+        foreach (var name in (string[])["HIP 11767", "HD 48915", "HIP 120404"])
+        {
+            db.TryLookupByIndex(Index(name), out var star).ShouldBe(reference.TryLookupByIndex(Index(name), out var expected), name);
+            (star.RA, star.Dec).ShouldBe((expected.RA, expected.Dec), name);
+        }
     }
 
     [Fact(Timeout = 120_000)]

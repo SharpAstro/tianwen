@@ -372,8 +372,8 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
         var pixelScaleDeg = pixelScaleArcsec / 3600.0;
         var wcs = new WCS(targetRA, targetDec)
         {
-            CRPix1 = width / 2.0 + 1,    // 1-based FITS pixel of the projection centre
-            CRPix2 = height / 2.0 + 1,
+            CRPix1 = width / 2.0,    // where the renderer puts the target; a WCS in memory counts from 0
+            CRPix2 = height / 2.0,
             CD1_1 = -pixelScaleDeg,
             CD1_2 = 0,
             CD2_1 = 0,
@@ -381,6 +381,13 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
         };
         wcs.HasCDMatrix.ShouldBeTrue();
         output.WriteLine($"Synthetic WCS: center=({wcs.CenterRA:F4}h, {wcs.CenterDec:F3}°)  scale={pixelScaleArcsec:F3}\"/px");
+        // It stood one pixel off both ways until 2026-12-31 (5.4"), and the matching hid that: it counted only what lay between two stars in declination.
+        foreach (var star in projected)
+        {
+            var place = wcs.SkyToPixel(star.RA, star.Dec).ShouldNotBeNull();
+            place.X.ShouldBe(star.PixelX, 0.01);
+            place.Y.ShouldBe(star.PixelY, 0.01);
+        }
 
         var doc = await AstroImageDocument.AdoptImageAsync(bayerImage, DebayerAlgorithm.AHD, wcs, filePath: "synthetic.fits", cancellationToken: ct);
         doc.Findings.IsPlateSolved.ShouldBeTrue();
@@ -393,7 +400,7 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
 
         // Drive the SPCC pipeline through the document: uses BuildChannelThroughputs (IMX533 QE x
         // Sony CFA per channel) + Tycho2ColorCalibration.ComputeSpectrophotometricWhiteBalance.
-        var (matchCount, diag) = await doc.ComputeSpccColorCalibrationAsync(db, ct);
+        var (matchCount, diag) = await doc.ComputeSpccColorCalibrationAsync(db, cancellationToken: ct);
         output.WriteLine($"SPCC: matchCount={matchCount}  diag={diag}  ColorCalibration={(doc.ColorCalibration is { } cc ? $"({cc.R:F4},{cc.G:F4},{cc.B:F4})" : "null")}");
         doc.ColorCalibration.ShouldNotBeNull("SPCC should fit non-trivial WB on the synthetic Sony OSC field");
 
@@ -441,8 +448,12 @@ public class StretchTests_NewPipeline(ITestOutputHelper output)
         // photometry reads FELL relative to green (the red multiplier the fit needs went up) and the fit moved from
         // R 0.999 to R 1.067. Blue stays
         // inside its tolerance (1.115). SPCC itself is unchanged with no saturation map.
-        wb.R.ShouldBe(1.067f, 0.05f, "SPCC fit on the synthetic Sony OSC field (red)");
-        wb.B.ShouldBe(1.137f, 0.05f, "SPCC fit on the synthetic Sony OSC field (blue)");
+        //
+        // Re-baselined on 2026-12-31: this test's WCS stood one pixel off both ways (above), so the fit was over the 28
+        // stars that lay near a catalogue star in declination. With the WCS where the stars are drawn it is over 63 of 72.
+        matchCount.ShouldBeGreaterThanOrEqualTo(60, "the stars are drawn where the WCS puts the catalogue's");
+        wb.R.ShouldBe(1.038f, 0.05f, "SPCC fit on the synthetic Sony OSC field (red)");
+        wb.B.ShouldBe(1.161f, 0.05f, "SPCC fit on the synthetic Sony OSC field (blue)");
 
         // Synthesis has near-uniform bg (deterministic shot noise -> tiny MAD), default stretch
         // would saturate everything to white. Convergence finds the stretchFactor that puts the

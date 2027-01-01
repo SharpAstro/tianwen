@@ -105,6 +105,10 @@ public sealed record WhiteBalanceSettings
     /// <see cref="EnhanceSettings.WhiteBalance"/>; empty is the one the master's WB cards state, else one measured from its stars.</summary>
     public ImmutableArray<float> WhiteBalance { get; set; } = [];
 
+    /// <summary>What the balance holds to be white (<c>--white</c>); null goes by the filter (<see cref="ColourWhite.For"/>). A balance the
+    /// master states is brought to it.</summary>
+    public ColourWhite? White { get; set; }
+
     /// <summary>Go on with the colours as they are where there is no balance to apply, rather than stop with the reason
     /// (<c>--optional</c>).</summary>
     public bool Optional { get; set; }
@@ -160,6 +164,16 @@ public sealed record SaturateSettings
     public bool Everywhere { get; set; }
 }
 
+/// <summary>The settings of <see cref="NormalizeLinesOperation"/>.</summary>
+public sealed record NormalizeLinesSettings
+{
+    /// <summary>How far the other lines are brought to hydrogen's brightness (<c>--strength</c>): 1 all the way.</summary>
+    public double Strength { get; set; } = 1.0;
+
+    /// <summary>The colour that holds hydrogen, which the others are measured by (<c>--hydrogen</c>): red behind a colour camera's filter.</summary>
+    public ColourChannel Hydrogen { get; set; } = ColourChannel.Red;
+}
+
 /// <summary>The settings of <see cref="CompressHighlightsOperation"/>; the defaults are the enhance's step's.</summary>
 public sealed record CompressHighlightsSettings
 {
@@ -178,6 +192,16 @@ public sealed record ReduceBackgroundSettings
 
     /// <summary>How bright the sky is now (<c>--sky</c>); null for the brightness most pixels have.</summary>
     public double? Sky { get; set; }
+}
+
+/// <summary>The settings of <see cref="DarkenDustOperation"/>.</summary>
+public sealed record DarkenDustSettings
+{
+    /// <summary>How much deeper the dark structures get (<c>--amount</c>): 1 makes a dust lane about twice as deep.</summary>
+    public float Amount { get; set; } = 1f;
+
+    /// <summary>The widest structure that is made darker, in pixels (<c>--widest</c>), of which one a quarter as wide or less counts in full; null for a sixth of the image's shorter side.</summary>
+    public int? Widest { get; set; }
 }
 
 /// <summary>The settings of <see cref="MixOperation"/>.</summary>
@@ -354,7 +378,9 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(ResizeSettings))]
 [JsonSerializable(typeof(RotateSettings))]
 [JsonSerializable(typeof(SaturateSettings))]
+[JsonSerializable(typeof(NormalizeLinesSettings))]
 [JsonSerializable(typeof(CompressHighlightsSettings))]
+[JsonSerializable(typeof(DarkenDustSettings))]
 [JsonSerializable(typeof(ReduceBackgroundSettings))]
 [JsonSerializable(typeof(MixSettings))]
 [JsonSerializable(typeof(WhiteBalanceSettings))]

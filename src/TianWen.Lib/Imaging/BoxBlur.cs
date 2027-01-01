@@ -7,24 +7,93 @@ namespace TianWen.Lib.Imaging;
 
 /// <summary>A separable box blur, each window normalised by the pixels it covers (no padding).</summary>
 /// <remarks>
-/// A window runs along its row, or down its column, as one sum in double precision that gains a pixel in front and loses one behind. Each pixel therefore waits for the one before it, and that wait is
-/// nearly all a plain loop does. Four rows go side by side instead, and all columns of a row at once, each with the operations of the plain loop in its order: every value is the plain loop's to the bit.
+/// <para>A window runs along its row, or down its column, as one sum in double precision that gains a pixel in front and loses one behind. Each pixel therefore waits for the one before it, and that wait is
+/// nearly all a plain loop does. Four rows go side by side instead, and all columns of a row at once, each with the operations of the plain loop in its order: every value is the plain loop's to the bit.</para>
+/// <para>The three passes follow each other down the picture: a row goes through all of them as soon as the rows under it that it needs have, and of each pass only the rows that a window still covers are
+/// kept. A picture of nine megabytes went to memory and back six times, one pass after the other over all of it; now it is read once and written once.</para>
 /// </remarks>
 internal static class BoxBlur
 {
+    private const int Passes = 3, Together = 4;
+
+    /// <summary>What takes a row of the blurred picture, from the first to the last; the row is the taker's until it returns.</summary>
+    internal delegate void RowTaker(int y, ReadOnlySpan<float> row);
+
     /// <summary>Three passes of the given radius, in place; approximately Gaussian.</summary>
     /// <param name="data">The picture, row by row.</param>
     /// <param name="width">Its width.</param>
     /// <param name="height">Its height.</param>
     /// <param name="radius">How many pixels a window reaches to either side.</param>
-    /// <param name="scratch">Room for as many values as <paramref name="data"/> has.</param>
-    public static void Thrice(Span<float> data, int width, int height, int radius, Span<float> scratch)
+    public static void Thrice(Span<float> data, int width, int height, int radius) => Thrice(data, data, null, width, height, radius);
+
+    /// <summary>The same of a picture that stays as it is: each blurred row is handed to <paramref name="take"/> and kept nowhere.</summary>
+    public static void Thrice(ReadOnlySpan<float> data, int width, int height, int radius, RowTaker take) => Thrice(data, default, take, width, height, radius);
+
+    // Where the result goes into the picture itself, a row of it is written only once all rows that its windows cover have been read, and those lie below it.
+    private static void Thrice(ReadOnlySpan<float> data, Span<float> result, RowTaker? take, int width, int height, int radius)
     {
-        for (var pass = 0; pass < 3; pass++)
+        // Of a pass the rows a window covers, the next one, and the four that came last; and four of what it gives, for the next pass to take together.
+        var held = Math.Min(height + Together - 1, (2 * radius) + 5 + Together - 1) / Together * Together;
+        using var rows = ScratchMemory.Rent<float>(Passes * (held + Together) * width);
+        using var sums = ArrayPoolHelper.Rent<double>(Passes * width);
+        sums.AsSpan(0, Passes * width).Clear();
+        var passes = new Follow(rows.AsSpan(), sums.AsSpan(0, Passes * width), stackalloc int[Passes], stackalloc int[Passes], result, take, width, height, radius, held);
+        for (var y = 0; y < height; y += Together)
         {
-            Rows(data, scratch, width, height, radius);
-            Columns(scratch, data, width, height, radius);
+            passes.Take(0, data.Slice(y * width, Math.Min(Together, height - y) * width));
         }
+    }
+
+    /// <summary>The three passes on their way down the picture.</summary>
+    private readonly ref struct Follow(
+        Span<float> rows, Span<double> sums, Span<int> taken, Span<int> given, Span<float> result, RowTaker? take, int width, int height, int radius, int held)
+    {
+        private readonly Span<float> _rows = rows;
+        private readonly Span<double> _sums = sums;
+        private readonly Span<int> _taken = taken;
+        private readonly Span<int> _given = given;
+        private readonly Span<float> _result = result;
+        private readonly RowTaker? _take = take;
+        private readonly int _width = width;
+        private readonly int _height = height;
+        private readonly int _radius = radius;
+        private readonly int _held = held;
+
+        /// <summary>Hands a pass its next rows, four or what is left; it gives on every row whose window they complete.</summary>
+        public void Take(int pass, ReadOnlySpan<float> next)
+        {
+            var count = next.Length / _width;
+            var first = _taken[pass];
+            Rows(next, Held(pass, first, count), _width, count, _radius);
+            var sums = _sums.Slice(pass * _width, _width);
+            for (var y = first; y < first + count && y <= Math.Min(_radius, _height - 1); y++)
+            {
+                NextRow(sums, 0.0, default, Held(pass, y, 1), default);
+            }
+            _taken[pass] = first + count;
+            for (var y = _given[pass]; y < _height && (y + _radius + 1 < _taken[pass] || _taken[pass] == _height); y = _given[pass])
+            {
+                var covered = Math.Min(_height - 1, y + _radius) - Math.Max(0, y - _radius) + 1;
+                var place = y % Together;
+                var isLast = pass == Passes - 1;
+                var row = isLast && !_result.IsEmpty ? _result.Slice(y * _width, _width) : Given(pass, place, 1);
+                NextRow(sums, 1.0 / covered, row, y + _radius + 1 < _height ? Held(pass, y + _radius + 1, 1) : default, y - _radius >= 0 ? Held(pass, y - _radius, 1) : default);
+                _given[pass] = y + 1;
+                if (isLast)
+                {
+                    _take?.Invoke(y, row);
+                }
+                else if (place == Together - 1 || y == _height - 1)
+                {
+                    Take(pass + 1, Given(pass, 0, place + 1));
+                }
+            }
+        }
+
+        // Rows of a pass that a window still covers: each keeps its place until another takes it, and four that come together lie side by side.
+        private Span<float> Held(int pass, int y, int count) => _rows.Slice(((pass * (_held + Together)) + (y % _held)) * _width, count * _width);
+
+        private Span<float> Given(int pass, int place, int count) => _rows.Slice(((pass * (_held + Together)) + _held + place) * _width, count * _width);
     }
 
     private static void Rows(ReadOnlySpan<float> src, Span<float> dst, int width, int height, int radius)
@@ -97,27 +166,6 @@ internal static class BoxBlur
                 sum -= Wide(src[removeX]);
                 count--;
             }
-        }
-    }
-
-    private static void Columns(ReadOnlySpan<float> src, Span<float> dst, int width, int height, int radius)
-    {
-        var window = Math.Min(radius, height - 1);
-        using var rented = ArrayPoolHelper.Rent<double>(width);
-        var sums = rented.AsSpan(0, width);
-        sums.Clear();
-        var count = window + 1;
-        for (var y = 0; y <= window; y++)
-        {
-            NextRow(sums, 0.0, default, src.Slice(y * width, width), default);
-        }
-        for (var y = 0; y < height; y++)
-        {
-            var inverse = 1.0 / count;
-            var added = y + radius + 1 < height ? src.Slice((y + radius + 1) * width, width) : default;
-            var removed = y - radius >= 0 ? src.Slice((y - radius) * width, width) : default;
-            NextRow(sums, inverse, dst.Slice(y * width, width), added, removed);
-            count += (added.IsEmpty ? 0 : 1) - (removed.IsEmpty ? 0 : 1);
         }
     }
 

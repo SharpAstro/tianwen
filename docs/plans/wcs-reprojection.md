@@ -90,8 +90,8 @@ names them night by night, and the workbench's Calibrate step lists them so. The
 
 **A night of its own is a part of its own.** A stack scales each light by its own sky, which is as bright as the Moon, the exposure and the gain make it. In one stack of a dark night and a moonlit one a star comes out between
 what the two say, and where the second one was framed a little differently the picture changes its brightness along a line. So the lights of a panel are divided by night and camera setting where there are enough of them,
-as many as a drizzle needs (`--drizzle-min-frames`) or 30 for a demosaiced stack, whose clip finds a trail in one of so many. Where the stack chose the drizzle itself and one such night was not moved
-enough from light to light to be drizzled alone (`DrizzleStrategy.MostInOnePlace`), its panel stays one stack. The parts are joined like panels: brought to one brightness by their stars, each counting by how sure it is,
+as many as a drizzle needs (`--drizzle-min-frames`, 5 by default) or 30 for a demosaiced stack, whose clip finds a trail in one of so many. Where the stack chose the drizzle itself and one such night was not moved
+enough from light to light to be drizzled alone (`DrizzleStrategy.IsPoorlyFed`: too much of it would hang on one photosite, or a pixel's red and blue would come from too far beside its middle), its panel stays one stack. The parts are joined like panels: brought to one brightness by their stars, each counting by how sure it is,
 and fading out towards its own edge. On a drawn sky whose second night has the Moon, three times the starlight and six times the sky, the stars that this night alone shows come out 0.59 times as bright as the others in
 one stack, and 1.005 times as a part (`MosaicStackTests`). Smaller sets stay together, or go with the largest one. Where there is not the memory for that many stacks a panel is one stack, and the log says so.
 
@@ -152,7 +152,8 @@ One master for the mosaic with its maps, and its canvas's plate solution in the 
   panel 1" and "Vela SNR panel 2"; `mosaic` where they have nothing in common).
 - **What is left out, and said:** a light with too few stars; a light that shows its stars twice and lies on no panel; a panel of which one light is left, for a stack needs two; panels that touch none of the others and have no plate solution, or lie so far away that the
   canvas would be mostly empty (six times what the panels cover), which is what two targets in one folder look like.
-- **Without a plate solution** the panels are laid side by side as if the sky were flat, with a warning.
+- **Without a plate solution** (no star catalogue, or no match) the panels are laid side by side as if the sky were flat, with a warning. Photos that do not say where they point have one all the
+  same: their stars say it (`plate-solver-performance.md`, "G.").
 - A mosaic refuses a comet, starless lights, a split at the meridian and a manifest (`StackingOptions.MosaicRefusal`).
 
 The panels' stacks lie in memory until they are joined: 44 bytes for each of their pixels and as many for each of the canvas's, 0.4 GB for a panel of 9 megapixels and 14 GB for a mosaic of 20 that share a
@@ -203,10 +204,11 @@ combines many individually undersampled, sub-pixel-dithered frames, wants exact 
 conservation across that combination, and its "holes" (regions of partial or zero coverage) are the
 honest, correct answer when the dither pattern does not provide enough coverage at the chosen
 `pixfrac`/output scale -- not a defect to engineer away. That is precisely why the caller only picks
-drizzle when `frameCount >= DrizzleOptions.MinFrameCount` (CLAUDE.md, "Deep-Sky Stacking" section),
-falling back to AHD + sigma-clip otherwise: below that count, coverage cannot be trusted, so the
-pipeline switches to the ordinary registration-and-resample (pull-based, one continuous source per
-frame) path instead.
+drizzle when there are at least `DrizzleOptions.MinFrameCount` frames and they feed its cells well
+enough (`DrizzleStrategy.IsPoorlyFed`; [stacking-render-pipeline.md](../architecture/stacking-render-pipeline.md)):
+otherwise coverage cannot be trusted, so the pipeline switches to the ordinary registration-and-resample
+(pull-based, one continuous source per frame) path instead, which demosaics by held MHC
+(`StackingOptions.DefaultDebayer`) and sigma-clips.
 
 P0/P1 above resample a *single* already-complete source (an undistorted frame, or a finished master
 being placed onto a mosaic canvas) rather than combining many incomplete ones, so pull is correct
@@ -238,5 +240,5 @@ tools.
 - P1 depends on P0's interpolation kernel, on solved-WCS quality for every tile (not just a
   reference frame), and, for wide fields, on expanding `WCS` beyond TAN
   ([astropy-parity.md](astropy-parity.md) ranked gap 3).
-- Neither changes the existing same-target stacking path (`DrizzleStrategy`/AHD+sigma-clip); this
-  is additive, for the mosaic/wide-angle case only.
+- Neither changes the existing same-target stacking path (drizzle through `DrizzleStrategy`, else
+  held MHC and sigma-clip); this is additive, for the mosaic/wide-angle case only.

@@ -137,9 +137,11 @@ stack also leaves out a reading that only a demosaiced one needs (#3042). Every 
 **Drizzled photos are combined in less time** (#3046). Before a photo is added to the stack it is loaded and calibrated, and its brightness and its own sky are
 read. That went one photo after another, and some of it twice. Several photos are prepared at the same time now, each step is done once, and the sky, the slowest of
 them, takes about half as long to read. Every pixel comes out as before: in a stack of 80 real photos the picture, its maps and the calibration frames are the same in
-all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number.
+all 218 million values. For who extends the library: `IntegrationJob.RawBayerFrames`, a stream, is `RawBayerFrameAt` now, which loads one photo by its number, and `WarpedFrames` is `WarpedFrameAt`;
+`FrameRegistration.WarpToCanvasAsync` is `AdoptOntoCanvasAsync`, which takes the photo it is given.
 
-**Drizzled photos are added up on the graphics card** (#3047). `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
+**Drizzled photos are added up on the graphics card** (#3047), where there are 30 or more of them; fewer are added up by the processor.
+`tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
 `cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
 out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
 the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
@@ -148,9 +150,34 @@ the time, with or without a card. Against the last version a stack differs in it
 pixels, its sky and its stars found. Each of these steps goes through all of its pixels; the slowest work on many of them at once now and are four to thirty
 times as fast. A photo's memory goes on to the next photo, and the finished picture, its maps and the cropped one are written side by side while the preview is
 made. A computer with four threads measures four photos at once now, where it took one: with a graphics card it stacks 80 photos of 9 megapixels in 63 seconds
-instead of 181. Every pixel and every grade comes out as before. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
+instead of 181. Measuring a photo is twice as fast again since: whether a pixel is a bad one is counted for 64 of them at once, a middle value is looked for where a small
+sample says it lies, and what is needed again stays near the processor. Every pixel and every grade comes out as before,
+except the middle of a comet in a comet stack: a star beside it could tilt the fit that puts the middle back, and is now left out of it as meant. Making a photo ready to be added up then takes two fifths of the work it did: it is asked once how much
 of its dark it has in it, not three times, and its own sky is found in two steps instead of five, which moves the finished picture by less than a hundredth of its noise. Without
-a graphics card, each photo is added up in a third to three fifths of the time.
+a graphics card, each photo is added up in a third to three fifths of the time. What comes after the last photo no longer
+waits for one thread: the colour balance is written where the header stands and not by copying the file for each of its four
+numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest. For a master
+of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
+photos of 5.8 megapixels, and more for larger ones.
+
+**A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, where they were moved enough from one to the next; until now that took 60. Fewer were
+turned into colour one by one first, which made red a fifth too weak and blue a tenth: of one night of Eta Carinae 33, 18, 12, 8 and 6 photos all come out with the same balance now. A satellite's trail in one of
+5 photos is gone, where it used to stay whole in a stack of up to 9. An empty sky has a little more grain in red and blue, about a fifth. Photos that are too few for that or hardly moved, so that a
+pixel would get its red and blue from beside its own place, are still turned into colour one by one, and the log says why. But they keep their stars' colours now: that is done by MHC, held between the neighbours, and no longer
+by AHD, which washed out a quarter to four fifths of the differences between the stars. `--drizzle-min-frames 60 --stack-debayer AHD` brings back the old least number of photos and the old demosaic, not the old question of how far the photos were moved. A workbench project stacks again once.
+
+**The brightest part of a nebula has no grid of dots any more** (#2787). Each photo of a drizzled stack was scaled by how bright its sky was. When the sky got darker through the night the later photos went in with
+more contrast than the first ones, though their stars were as bright, and where neighbouring pixels get their light from different photos, as in the core of Orion on a night of three pointings, that showed. The photos are
+compared by the stars they share now and all go in at one contrast, and one taken under a bright sky counts less, as it should.
+
+**A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
+itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
+The released x64 programs were a seventh slower still at the first, because it used an instruction that they may not count on. One pixel in 19,000 of a colour photo comes out
+different, by a ninth of its noise, and red and blue come as near to a place without data as green does, so a workbench project stacks again once.
+Then every pixel is compared across all the photos, and what does not belong there, a satellite or a cosmic ray, is left out. That works on several pixels at once too, and takes a seventh of the
+time for 8 photos and a twelfth for 60. It leaves out the same values as before. Several photos are made ready at the same time now, as a drizzled stack does it, and the rows of the picture are combined
+without the threads waiting for one another: on a laptop 24 photos of 5.8 megapixels are ready in 7 to 10 seconds instead of 12 to 16. The combining alone, measured on 24 photos of 3 x 2 megapixels, takes about a quarter to seven tenths of the time. A stack that keeps its photos in half precision to save room (`Float16Staged`) could differ in its last digits from one time to the next, by how much memory was free;
+it comes out the same every time now.
 
 **The x64 downloads ask for a processor with SSE4.2**, as Windows 11 does; the last ones without it went out of their makers' support around 2013. The programs were made for any x64
 processor there ever was, and paid for that at every pixel. Now a stack of 80 photos without a graphics card takes a fifth less processor time, to find and measure a photo's stars takes 0.8
@@ -160,6 +187,14 @@ the instructions. The ARM downloads stay as they were.
 **A plate solution no longer waits for programs that it does not need.** Before the first solution TianWen asked every solver whether it is there, astrometry.net by starting WSL, which
 takes 5 to 7 seconds where that is asleep: of the 8.5 seconds of a `tianwen solve` 7 were that wait. Now one is asked only when its turn comes, and TianWen's own comes first.
 
+**A photo is solved whatever its header says of where it points** (#2637, #2268, #1528). TianWen's own plate solver needs neither a position nor a scale any more: the photo's
+stars alone say where on the whole sky it lies, how large it is drawn and which way round, mostly within a second. It refused a photo that states no position and found none whose position was
+off by more than about a photo's width, so such a photo was left to another program, or to none; where the sky is full of stars it tried for 12 to 24 seconds first, and now it is done in a third of one.
+A photo of a long telescope with ten stars of the catalogue in it is solved as well, where it took ten pairs of stars that agree, and so is a short exposure of a bright nebula, whose faint stars
+are looked for the way the star remover finds them. So the viewer, `tianwen solve`, *Solve & sync*, a preview and a stack have their place on the sky, and with it the colours that are measured by the
+stars; a polar alignment may start with a mount that was never synced; a mosaic of photos that do not say where they point is laid on the sky and not flat. `--search-radius` is a limit: nothing
+outside it is answered.
+
 **A mosaic is stacked in one go: `tianwen stack --mosaic`.** Put all of a mosaic's photos into one folder and it finds out by their stars which show the same panel and how the panels hang together, whatever each
 photo says it shows. One plate solution then says where every photo lies on the sky, and each is laid there bent as the sky is round and the lens draws it: with a short lens
 a panel that is only shifted and turned lies many pixels off at its far edge. The panels may be of many nights, with other exposures, gains and temperatures: every night is calibrated with the dark
@@ -167,11 +202,52 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
+from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
+lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
+there, where it was 1.5 to 3. A workbench project stacks again once.
+
 **Enhancing a large picture takes far less memory.** `tianwen stack --enhance` gave up on a mosaic of 77 megapixels on a computer with 64 GB: RC-Astro was refused the memory that
 it asked for, while TianWen held up to 31 GB, most of it pictures that it no longer needed. A picture is let go now once the last step that reads it is done, and its memory is given
 back before RC-Astro starts. Where it is still too little the message says that in plain words. And **a run whose enhancing failed now fails**: its last lines say why and name the
 command that enhances the finished stack by itself, and it ends with exit code 1. Before, only the log said so. The stack itself is written first and is whole either way. A folder
 that holds fewer than four photos of one object is told so too, where the run used to end in "0 integrated / 0 groups".
+
+**How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
+that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
+emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
+is gold. That one is a look and no measurement; its formula is from
+[The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
+balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it
+the same way; the stacked pixels do not depend on them. **Left out, a picture through a line filter looks different from before**: its balance was measured and
+then cancelled, so a hydrogen nebula was orange. Now the balance counts, against a star like the Sun, and the nebula is red. `--colours separate` gives the old look. In the viewer
+the choice is the Stretch menu, with *Foraxx* in it, and the white is two buttons under the colour button. In the workbench the White balance step has the white,
+and *Foraxx palette* (`image foraxx`) is a step that saves its picture. Stars that `image render --stars` lays over a picture take the picture's balance now. For who
+extends the library: `MasterPreviewRenderer.RenderAsync` and `StatedToApplyAsync`, `EnhanceOperation.WhiteBalanceToApplyAsync` and
+`AstroImageDocument.ComputeSpccColorCalibrationAsync` take one more argument.
+
+**Hydrogen and oxygen of a colour camera can be taken apart, and made equally bright.** Behind a filter for two emission lines a colour camera's green and blue see
+some of the hydrogen too, 13 and 9 % of what red sees through a 3 nm one, so a palette finds oxygen where there is none and its reds come out pale. `tianwen image
+separate-lines` takes that out of the linear picture; white stars and the sky stay as they are. It reads the shares off the camera's and the filter's curves, needs the
+colour balance measured from the stars, never takes more than the picture shows, and says what it took. `tianwen image normalize-lines` then lifts the weaker line of the
+stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
+That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*.
+
+**Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
+field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.
+`--amount 1` makes a lane about twice as deep, and `--widest` says up to which width a structure counts. The stars may stay in the picture, but the step is best
+between taking them off and putting them back.
+
+**A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
+giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
+redder: by about 5 % through a 3 nm filter for hydrogen and oxygen, and by about 3 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
+viewer and the workbench alike. A master keeps the balance that is written in it; stack it again, or balance it again in the viewer, for the new one.
+
+**The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
+lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
+measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is
+read against the colour that holds it, red for hydrogen and sulphur, green for oxygen III and blue for H-beta. The line is read out of a longer filter name too (`Antlia 3nm Ha`). Where the filter does not say which, the step asks.
+So a colour camera's stack through a two-line filter and one without it are a pair now. The help and the step say what the second picture has to be.
 
 **`tianwen stack` takes the night's own flat, and finished masters of other programs** (#590, #682). It chose a flat by its temperature first, so a cold flat of
 another month went before the night's own, shot with the cooler off. It goes by filter, telescope and days now, and says which file it took and how many days that lies
@@ -181,6 +257,10 @@ never divided by a flat of another known filter (#3041); they go without one, an
 **A flat belongs to the f-number it was shot at.** Between f/2.8 and f/3.2 a lens's corners differ by 1 to 3 %, so `tianwen stack` takes a flat at the lights' own f-number before a nearer one at
 another, unless it is months older. It reads the number off the folder's name first ("Panel 1 f3.2") and then off the card, for a lens is stopped down by hand and the capture program is not told.
 Where nothing says it, everything stays as it was. And flats of two folders, or of one folder shot more than 18 hours apart, are never blended into one master any more; they were where both had the same exposure.
+
+**The colour balance matches the right stars, and faster.** A stack's colours are set by its stars, whose true colours a catalogue knows. When the stars were looked for there, the distance from east
+to west counted a fifteenth, so a few of them were taken for a neighbour up to a minute of arc away. The fit had thrown nearly all of those out: on five finished stacks the balance moves by 0.0004 at
+most, and no picture looks different. The search takes a tenth of the time. A workbench project's white-balance step runs again once.
 
 **A photo is put in its place by all of its stars** (#1543). The stacker finds out how a photo lies on the others by the shapes that its 100 brightest stars
 make. Two photos that share only a third of the picture have few of those stars in common, so such a photo was often left out. It is tried again with 300 and
@@ -204,9 +284,9 @@ little brighter; on the ASI462MC they are a fifth of the noise apart. The demosa
 out. Each photo now has its two greens brought to one level first, where they are that far apart. Of the seven colour cameras tried only this one
 was; the stacks of the others come out as before.
 
-**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With any demosaic but AHD the stacker could choose the one strategy that works strip by
-strip, which only AHD can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
-`--strategy TilePipelined` with such a demosaic in one sentence before it reads a light.
+**`tianwen stack --stack-debayer VNG` stacks to the end** (#2929). With a demosaic such as VNG the stacker could choose the one strategy that works strip by
+strip, which only AHD, MHC and held MHC can, and end with an error after it had registered every light. It now passes that strategy over, and refuses
+`--strategy TilePipelined` with any other demosaic in one sentence before it reads a light.
 
 **No red tails on the stars near the edge of a wide photo** (#2916). A lens draws each colour at a slightly different size; a 24 mm lens behind a
 dual-band filter puts red nearly 3 pixels further out than green in the corners. The stacker moved red and blue as a whole and could not undo that. It now

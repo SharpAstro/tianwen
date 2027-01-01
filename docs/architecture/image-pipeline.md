@@ -269,6 +269,68 @@ Loops still spelled `[y, x]` after this pass, by site count: `Stacking/CometMode
 cost). Convert one per measured commit; the import decoders (`Image.Import.cs`) are I/O-bound and not
 worth touching.
 
+## The AHD demosaic in tiles, and the Lanczos-3 warp many pixels at a time (2026-12-31)
+
+A stack that is not drizzled (a mono camera, colour photos that hardly moved or fewer than 5 of them, one layer of a comet) turns every colour photo into a picture by AHD (since 2027-01-01 by held MHC unless AHD is asked for, `stacking.md` section Q) and lays every photo on the
+stack's grid by Lanczos-3. Both went one value at a time: the demosaic through seven planes of the frame's size that it filled one after another, the warp with twelve
+sines for each pixel of each plane. `AhdTiles` and `LanczosRow` take the same steps for as many pixels at once as the processor has lanes.
+
+3008 x 3008 px on the arm64 laptop, built here; in brackets the processor's time of all cores:
+
+| | Before | Now |
+|---|---|---|
+| AHD | 358 ms (3,453) | 27 ms (188) |
+| The warp of three planes, turned by 0.2 degrees | 368 ms (3,406) | 83 ms (422) |
+| The same, turned by half a turn | 381 ms (3,500) | 54 ms (344) |
+| The same by `Lanczos3Rooted` | 2,010 ms (6,984) | 684 ms (3,594) |
+
+**The demosaic's three savings**, none of which changes a value:
+
+- Only a photosite without green is voted on. One of green gets its red and blue from the same neighbours whichever way was asked, so both answers are one, and two of
+  them never tell the ways apart either. That leaves 18 comparisons for two pixels of 48.
+- Two photosites ask each other the same thing, so what they are to each other is worked out once and counted for both.
+- A row is kept as two halves, the photosites with green and those without, so all that stand side by side in a register are treated alike.
+
+A tile of 96 rows and 512 columns keeps the few rows round the one it is at, some hundred kilobytes that stay near the processor.
+
+**The warp's weights are looked up, and they are the very ones.** A place is a float, so past pixel 256 what it lies past a whole pixel is a multiple of 1/32768: there are
+no more answers than that. Neighbours in the row read neighbours in the photo, so one load serves four of them. A pixel that reads one without data, or that lies near
+the photo's edge, is left to `Image.Lanczos3Value`, one by one.
+
+### A loop over pixels uses no fused multiply-add
+
+`MathF.FusedMultiplyAdd` and `Vector.FusedMultiplyAdd` are one instruction only where a program may count on AVX2. A build made here finds out at run time that it may. A
+released x64 program is made for processors without it too, and calls a function for **each value**, which no timing of a build shows. On an i7-10700 that cost a seventh of the AHD
+(one photo by the whole program: 10.5 to 10.9 s of processor, and 9.1 to 9.3 where the program is made for AVX2). Under a laptop's x64 emulation it cost nearly all of it: 13.9 ns a call where
+a product and a sum take 0.29, so 1800 x 1800 px took 1,234 ms in a released program and 129 ms in a build. Written as a product and a sum it is as fast in either.
+
+1800 x 1800 px, made ahead of time for any x64 processor and run by the laptop's x64 emulation:
+
+| | Before | Now |
+|---|---|---|
+| AHD | 1,234 ms | 12 ms |
+| VNG | 51 ms | 12 ms |
+| The warp of three planes, turned by 0.2 degrees | 145 ms | 42 ms |
+| The same, turned by half a turn | 148 ms | 34 ms |
+| The same by `Lanczos3Rooted` | 965 ms | 414 ms |
+| The same, bilinear | 328 ms | 21 ms |
+
+`Vector.MultiplyAddEstimate` is the one to use where the last digit may differ by processor. What is left in a loop over pixels is the stretch's curve
+(`Image.MidtonesTransferFunction`, two for each value).
+
+### What the pictures show of it
+
+- **AHD:** the luma that decides between two ways is a plain sum now, so some ties fall the other way: 469 of a real photo's 9 million pixels differ, typically by a ninth
+  of its noise. `DebayerRegressionTests` has a new fingerprint for that reason.
+- **Beside photosites without data** red and blue go by the neighbours that have some. With one photosite in 300 without data, red lost 32,754 of 1,080,000 pixels and
+  loses 17,330 now, as many as green; round ten droplets 6,087 and 5,533.
+- **The warp:** nothing. Every kernel gives the same value to the bit.
+
+A stack that is not drizzled is another in its last digits for the first, so the step versions of the stacks and the bake's recipe went up by one.
+
+**Pinned by** `AhdTilesTests` against `AhdByTheBook`, the same steps one value at a time, at every Bayer phase, for twelve sizes and several parts of each, with and without holes;
+`LanczosRowTests` against `Image.Lanczos3Value`; `DebayerRegressionTests` for a real photo's fingerprint.
+
 ## GPU Debayer & Stretch
 
 The fragment shader handles all image processing in a single pass per pixel:
@@ -485,8 +547,16 @@ through the same one-scale routine and declare nothing new, so a file nothing li
 its peak decides. (Declaring at every read was
 tried first and dropped: the older verbs read their file themselves, so a step's file and its verb's differed by the
 card.) A rescale clears it (`ImageMeta.Rescale` with a factor other than one): after one, 1.0 is no longer the full
-scale, and the peak decides again. Stacked masters are not declared; they are written on `[0, 1]`
+scale, and the peak decides again. A stack's masters are not declared; they are written on `[0, 1]`
 (`ScaleFloatValuesToUnitCeiling`) and their peak says it.
+
+**A dataset's drizzled master declares it too (2027-01-01, #2787).** Its frames are not normalised, so the drizzle
+divides them by the first one's full scale, or by that frame's peak where it states none, and it is kept as it comes
+out: 66 of the 201 masters of the survey of 2026-12-14 (`docs/plans/star-remover-training.md`, "One [0, 1] rule") peak
+between 1 and 2. Nothing holds a peak under 2: where the first frame is hazy and has no saturated star, the frames
+that follow stand more than twice as high, and such a master was taken for counts, so no star was found in it and its star
+profiles were left out of the report. It came to light in the first small drizzled set of the tests, whose drawn stars
+are higher than their frames say; none of the 34 drizzled masters of the October 2026 bake whose headers were read peaks above 2. The strategy knows what it divided by, so `IntegratedMaster.Labelled` says it for both drizzles.
 
 **A model still takes `[0, 1]`.** GraXpert's background model and TianWen's ONNX denoiser, deconvolvers and star
 remover refuse a peak above 1.5. A declared image above 1.0 reaches one divided by its peak (`Image.ModelRangeDivisor`):

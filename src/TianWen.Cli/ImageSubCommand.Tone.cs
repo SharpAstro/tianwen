@@ -35,6 +35,27 @@ internal sealed partial class ImageSubCommand
         return cmd;
     }
 
+    // -------- tianwen image foraxx -------------------------------------
+
+    private Command BuildForaxxCommand()
+    {
+        var inputArg = new Argument<string>("input") { Description = "A FITS image stretched with each colour by itself (image stretch). A linear one is taken too, and the step says it is linear." };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_foraxx.fits." };
+        var cmd = new Command("foraxx", "Colour a picture taken through a hydrogen and oxygen filter by the Foraxx palette: oxygen blue, hydrogen red, gold where both are strong. A look, not a "
+            + "measurement. The formula is from thecoldestnights.com. To only draw a picture in it, use image render --colours foraxx.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt },
+        };
+        var foraxx = new ForaxxOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            return await RunStepAsync("foraxx", foraxx, new NoSettings(), [input], StepOutput(input, "_foraxx", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
     // -------- tianwen image compress-highlights ------------------------
 
     private Command BuildCompressHighlightsCommand()
@@ -89,6 +110,34 @@ internal sealed partial class ImageSubCommand
             var input = parseResult.Required(inputArg);
             var settings = new ReduceBackgroundSettings { Keep = parseResult.GetValue(keepOpt), Sky = parseResult.GetValue(skyOpt) };
             return await RunStepAsync("reduce-background", reduce, settings, [input], StepOutput(input, "_darksky", parseResult.GetValue(outputOpt), 1), ct);
+        });
+        return cmd;
+    }
+
+    // -------- tianwen image darken-dust --------------------------------
+
+    private Command BuildDarkenDustCommand()
+    {
+        var inputArg = new Argument<string>("input") { Description = StretchedInput };
+        var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <input>_dust.fits." };
+        var amountOpt = new Option<float>("--amount")
+        {
+            Description = $"How much deeper the dark structures get, above 0 and at most {DarkenDustOperation.MaxAmount}: 1 makes a dust lane about twice as deep, 0.5 half as much.",
+            DefaultValueFactory = static _ => new DarkenDustSettings().Amount,
+        };
+        var widestOpt = new Option<int?>("--widest") { Description = "The widest dark structure that is made darker, in pixels; one a quarter as wide or less counts in full. Default: a sixth of the image's shorter side." };
+        var cmd = new Command("darken-dust", "Make dust lanes before a nebula and dark clouds before a field of stars darker, and leave the sky beside bright things alone. It works with the stars "
+            + "in the image too, best between image remove-stars and image add-stars.")
+        {
+            Arguments = { inputArg },
+            Options = { outputOpt, amountOpt, widestOpt },
+        };
+        var darken = new DarkenDustOperation();
+        cmd.SetAction(async (parseResult, ct) =>
+        {
+            var input = parseResult.Required(inputArg);
+            var settings = new DarkenDustSettings { Amount = parseResult.GetValue(amountOpt), Widest = parseResult.GetValue(widestOpt) };
+            return await RunStepAsync("darken-dust", darken, settings, [input], StepOutput(input, "_dust", parseResult.GetValue(outputOpt), 1), ct);
         });
         return cmd;
     }

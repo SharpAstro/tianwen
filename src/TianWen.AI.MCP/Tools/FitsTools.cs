@@ -67,13 +67,13 @@ public class FitsTools
         return sb.ToString();
     }
 
-    [McpServerTool, Description("Plate-solve a FITS file via the registered IPlateSolverFactory (priority: CatalogPlateSolver, ASTAP, Astrometry.net). CatalogPlateSolver does NOT support blind solving -- supply a search hint via hintRa+hintDec. Returns the WCS solution + match counts.")]
+    [McpServerTool, Description("Plate-solve a FITS file via the registered IPlateSolverFactory (priority: CatalogPlateSolver, ASTAP, Astrometry.net). Without a hint the file's own position is tried first and then the whole sky. Returns the WCS solution + match counts.")]
     public static async Task<string> PlateSolve(
         IPlateSolverFactory factory,
         [Description("Absolute path to a FITS file.")] string path,
-        [Description("Search-origin RA hint in hours. Optional but strongly recommended.")] double? hintRa = null,
+        [Description("Search-origin RA hint in hours. Optional: a solver that knows where to look is faster.")] double? hintRa = null,
         [Description("Search-origin Dec hint in degrees. Required when hintRa is set.")] double? hintDec = null,
-        [Description("Search radius in degrees around the hint. Default 5.")] double searchRadius = 5.0,
+        [Description("Search radius in degrees around the hint; nothing outside it is answered. Default 5.")] double searchRadius = 5.0,
         [Description("Pixel scale arcsec/px. Default null = read from FITS PIXSIZE+FOCALLEN headers.")] double? pixelScale = null,
         [Description("Scale tolerance fraction passed to the solver. Default 0.03 (+/- 3%).")] float range = 0.03f,
         CancellationToken ct = default)

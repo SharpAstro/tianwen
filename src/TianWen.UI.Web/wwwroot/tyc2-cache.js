@@ -103,21 +103,42 @@ window.tyc2Cache = (function () {
             return out;
         },
 
-        // Decompressed bytes for one member, or an empty array on any miss/failure.
-        loadMember: async function (version, member, tag) {
+        // Decompressed bytes of several members as ONE array: each member's length first (little-endian
+        // int32, 0 for a miss), then their bytes, one member after the other. One transaction and one
+        // array, because what a member costs is the trip and not the 260 KB: read one at a time, each
+        // opened the database and came over as a stream, a trip a chunk. A plain Uint8Array is also
+        // nothing Blazor holds on to, so there is nothing to dispose.
+        loadMembers: async function (version, members, tags) {
+            const found = new Array(members.length).fill(null);
             try {
                 const db = await openDb();
-                const rec = await new Promise(function (resolve, reject) {
-                    const req = db.transaction(STORE, "readonly").objectStore(STORE).get(memberKey(version, member, tag));
-                    req.onsuccess = function () { resolve(req.result); };
-                    req.onerror = function () { reject(req.error); };
+                await new Promise(function (resolve, reject) {
+                    const tx = db.transaction(STORE, "readonly");
+                    const store = tx.objectStore(STORE);
+                    members.forEach(function (m, i) {
+                        const req = store.get(memberKey(version, m, tags[i]));
+                        req.onsuccess = function () { found[i] = req.result; };
+                    });
+                    tx.oncomplete = function () { resolve(); };
+                    tx.onerror = function () { reject(tx.error); };
                 });
                 db.close();
-                return rec && rec.byteLength ? new Uint8Array(rec) : new Uint8Array(0);
             } catch (e) {
                 console.warn("[tianwen-web] tyc2 member load failed:", e);
-                return new Uint8Array(0);
             }
+
+            const lengths = found.map(function (rec) { return rec && rec.byteLength ? rec.byteLength : 0; });
+            const packed = new Uint8Array(lengths.reduce(function (sum, length) { return sum + length; }, 4 * members.length));
+            const view = new DataView(packed.buffer);
+            let at = 4 * members.length;
+            lengths.forEach(function (length, i) {
+                view.setInt32(4 * i, length, true);
+                if (length > 0) {
+                    packed.set(new Uint8Array(found[i]), at);
+                    at += length;
+                }
+            });
+            return packed;
         },
 
         // Persist one member's DECOMPRESSED bytes. Best-effort and fire-and-forget from C#: a quota

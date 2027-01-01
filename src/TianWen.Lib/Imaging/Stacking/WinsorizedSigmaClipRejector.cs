@@ -16,21 +16,15 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// monotonically. On dithered subs where star pixels naturally have high
 /// per-frame variance (each frame's PSF lands on a slightly different output
 /// pixel) this tears chunks out of the bright tail -- the rejection map shows
-/// "rejection halos" centred on every star.
+/// "rejection halos" centred on every star. Winsorization, which pulls such
+/// values in to the bound for the estimate instead of removing them, is meant
+/// to widen the next threshold.
 /// </para>
 /// <para>
-/// Winsorization clamps out-of-bound values to the bound rather than removing
-/// them when computing sigma. The bound-clamped distribution has a less
-/// optimistically-tight sigma, so the subsequent iteration's threshold is
-/// wider and bright-tail values survive. The actual reject decision still
-/// operates on the original (unclamped) values against the winsorized-derived
-/// threshold, so cosmic rays and hot pixels are still caught. SetiAstro ships
-/// this as its default rejector for stacks of 10+ frames for exactly this
-/// reason.
-/// </para>
-/// <para>
-/// Cost: one extra median + MAD pass per iteration (~10% over plain sigma
-/// clip on the integrator's hot path).
+/// <b>It does not do so here: at any threshold from <see cref="LeastThatIsASigmaClip"/> sigmas on this keeps exactly what
+/// <see cref="SigmaClipRejector"/> keeps.</b> Sigma comes from the median absolute deviation, and neither the median nor that feels where the
+/// outermost values are pulled to: a bound at 1.35 sigmas lies two median deviations out, and of the values that make up the two medians none
+/// lies further. It would take a standard deviation of the pulled-in values to feel it. What it should become is open (#3055).
 /// </para>
 /// </remarks>
 /// <param name="LowSigma">Reject threshold below median. Default 3 sigma.</param>
@@ -41,6 +35,9 @@ public sealed record WinsorizedSigmaClipRejector(
     float HighSigma = 3f,
     int MaxIterations = 5) : IPixelRejector
 {
+    /// <summary>From so many sigmas on, low and high, this keeps what <see cref="SigmaClipRejector"/> keeps, to the last sample: two median deviations.</summary>
+    internal const float LeastThatIsASigmaClip = 1.35f;
+
     /// <inheritdoc/>
     public int Reject(ReadOnlySpan<float> column, Span<float> keepMask)
     {
@@ -114,10 +111,7 @@ public sealed record WinsorizedSigmaClipRejector(
             var winHigh = winMedian + HighSigma * winSigma;
 
             // 4. Apply rejection to the original (unclamped) values
-            // against the winsorized-derived threshold. This catches
-            // cosmic rays / hot pixels while being less aggressive on
-            // the bright tail than plain sigma clip would be at the
-            // same nominal kappa.
+            // against the winsorized-derived threshold.
             var changed = false;
             for (var i = 0; i < column.Length; i++)
             {

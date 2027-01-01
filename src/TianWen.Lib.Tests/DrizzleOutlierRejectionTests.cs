@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -288,23 +287,27 @@ public class DrizzleOutlierRejectionTests : IDisposable
         [(12, TilePipelinedDrizzleStrategy.StripHeight - Margin - 1), (32, TilePipelinedDrizzleStrategy.StripHeight - Margin), (52, TilePipelinedDrizzleStrategy.StripHeight - Margin + 1)];
 
     /// <summary>With <paramref name="roof"/> the lower part of three frames is dark, across the boundary, and neither strategy deposits
-    /// anything of theirs there (<see cref="SkyClip"/>).</summary>
+    /// anything of theirs there (<see cref="SkyClip"/>). Of 12 frames a cell is judged with its neighbours (<see cref="DrizzleClip.WithNeighbours"/>).</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary(bool roof)
+    [InlineData(false, 30)]
+    [InlineData(true, 30)]
+    [InlineData(false, 12)]
+    [InlineData(true, 12)]
+    public async Task TheTiledDrizzleClipsExactlyAsTheFullCanvasOneDoes_AcrossAStripBoundary(bool roof, int count)
     {
         // The tile strategy keeps each strip's moments to itself, so the slope at a strip's edge rows
-        // needs the rows beyond it: a halo row either side. Without it the two strategies read
+        // needs the rows beyond it: a halo row either side, and two where a cell is judged with its
+        // neighbours. Without it the two strategies read
         // different neighbours at the boundary, judge the same deposit differently, and stack one
         // session to two masters depending on which one the host's memory budget picked.
         var ct = TestContext.Current.CancellationToken;
         const int tallHeight = TilePipelinedDrizzleStrategy.StripHeight + 40;
-        const int count = 30;
-        var frames = BuildFrames(withTrail: true, height: tallHeight, count: count, extraStars: BoundaryStarPositions);
+        // The trail is in the last of the frames: until January 2027 it was in the 32nd of 30, so there was none.
+        List<RawBayerFrame> Frames() => BuildFrames(withTrail: true, height: tallHeight, count: count, extraStars: BoundaryStarPositions, trailFrame: count - 1);
+        var frames = Frames();
         var options = new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(count), ApplyNormalization: false);
         var photosites = 0;
-        foreach (var f in roof ? new[] { 4, 14, 24 } : [])
+        foreach (var f in roof ? new[] { count / 8, count / 2, (count * 4) / 5 } : [])
         {
             var plane = frames[f].RawCfa.GetChannelArray(0);
             for (var y = TilePipelinedDrizzleStrategy.StripHeight - 50; y < tallHeight; y++)
@@ -336,8 +339,7 @@ public class DrizzleOutlierRejectionTests : IDisposable
         full.DrizzleRejectedDeposits.ShouldBeGreaterThan(0, "the fixture's trail was clipped, so the comparison saw a clip");
         if (roof)
         {
-            var open = await new DrizzleStrategy(minFrameCount: 1).RunAsync(BuildJob(BuildFrames(withTrail: true, height: tallHeight, count: count, extraStars: BoundaryStarPositions),
-                options, CanvasSize, tallHeight + Margin * 2), ct);
+            var open = await new DrizzleStrategy(minFrameCount: 1).RunAsync(BuildJob(Frames(), options, CanvasSize, tallHeight + Margin * 2), ct);
             (open.DrizzleTotalDeposits - full.DrizzleTotalDeposits).ShouldBeGreaterThan(photosites, "nothing behind the roof is deposited, a photosite reaching more than one cell");
         }
         // The standard error too (E16c step 2): the same kept deposits and moments, strip by strip or whole.
@@ -370,7 +372,7 @@ public class DrizzleOutlierRejectionTests : IDisposable
     }
 
     private static List<RawBayerFrame> BuildFrames(
-        bool withTrail, int height = FrameSize, int count = FrameCount, (int X, int Y)[]? extraStars = null, float noiseSigma = NoiseSigma)
+        bool withTrail, int height = FrameSize, int count = FrameCount, (int X, int Y)[]? extraStars = null, float noiseSigma = NoiseSigma, int trailFrame = TrailFrame)
     {
         var frames = new List<RawBayerFrame>(count);
         var bright = extraStars is null ? StarPositions : [.. StarPositions, .. extraStars];
@@ -400,7 +402,7 @@ public class DrizzleOutlierRejectionTests : IDisposable
                         v += FaintStarAmplitude * MathF.Exp(-(rx * rx + ry * ry) / (2f * FaintStarSigma * FaintStarSigma));
                     }
 
-                    if (withTrail && f == TrailFrame && MathF.Abs(y - TrailY(x)) < 0.8f)
+                    if (withTrail && f == trailFrame && MathF.Abs(y - TrailY(x)) < 0.8f)
                     {
                         v += TrailAmplitude;
                     }
@@ -420,14 +422,8 @@ public class DrizzleOutlierRejectionTests : IDisposable
     internal static IntegrationJob BuildJob(List<RawBayerFrame> frames, IntegrationOptions options,
         int canvasWidth = CanvasSize, int canvasHeight = CanvasSize)
     {
-        static async IAsyncEnumerable<Image> EmptyWarpedFrames([EnumeratorCancellation] CancellationToken token)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
         return new IntegrationJob(
-            WarpedFrames: EmptyWarpedFrames,
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("a drizzle asks for no warped frame"),
             ExpectedFrameCount: frames.Count,
             Options: options,
             StagingDir: Path.GetTempPath(),

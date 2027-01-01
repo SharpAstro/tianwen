@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -182,7 +181,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
 
         foreach (var strategy in new IIntegrationStrategy[] { new InRamAllFramesStrategy(), StagedStrategy.Footprint(null), StagedStrategy.Float16(null), new ChunkedTwoPassStrategy() })
         {
-            var job = new IntegrationJob(token => Produce(frames, token), count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
+            var job = new IntegrationJob((i, _) => Task.FromResult(frames[i]), count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
             var reading = PixelStripes.Measure((await strategy.RunAsync(job, ct)).Master, Block);
             output.WriteLine($"  {strategy.GetType().Name}: {reading}");
             reading.Size.ShouldBeLessThan(striped.Size / 3, strategy.GetType().Name);
@@ -204,7 +203,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
 
         foreach (var strategy in new IIntegrationStrategy[] { new InRamAllFramesStrategy(), StagedStrategy.Footprint(null), StagedStrategy.Float16(null), new ChunkedTwoPassStrategy() })
         {
-            var job = new IntegrationJob(token => Produce(frames, token), frames.Count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
+            var job = new IntegrationJob((i, _) => Task.FromResult(frames[i]), frames.Count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
             var master = (await strategy.RunAsync(job, ct)).Master;
             var (without, filled, lost) = (0, 0, 0);
             for (var c = 0; c < 3; c++)
@@ -289,7 +288,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         var frames = BuildFrames(60, CloudAtTheEnd, NoiseSigma, static (p, _) => Nebula(p));
 
         var drizzled = await DrizzleAsync(frames, levels: true);
-        var demosaiced = await new InRamAllFramesStrategy().RunAsync(new IntegrationJob(token => Produce(Demosaiced(frames, token), token), frames.Count,
+        var demosaiced = await new InRamAllFramesStrategy().RunAsync(new IntegrationJob((i, token) => DemosaicAsync(frames[i], token), frames.Count,
             new IntegrationOptions(Rejector: StackingPipeline.BuildRejector(frames.Count), ApplyNormalization: false),
             _folders.Create("stripe-").FullName, PixelRect.Empty), ct);
 
@@ -380,7 +379,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         var limit = 2f * NoiseSigma / MathF.Sqrt(frames.Count);
         foreach (var strategy in new IIntegrationStrategy[] { new InRamAllFramesStrategy(), new ChunkedTwoPassStrategy() })
         {
-            var job = new IntegrationJob(token => Produce(frames, token), frames.Count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
+            var job = new IntegrationJob((i, _) => Task.FromResult(frames[i]), frames.Count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty);
             var patch = LargestPatch((await strategy.RunAsync(job, TestContext.Current.CancellationToken)).Master, plainMean);
             output.WriteLine($"{strategy.GetType().Name}: {patch:F2} counts at most, twice the master's grain being {limit:F2}");
             patch.ShouldBeLessThan(limit, strategy.GetType().Name);
@@ -515,7 +514,7 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         }
 
         async Task<Image> StackAsync(IIntegrationStrategy strategy, List<Image> frames)
-            => (await strategy.RunAsync(new IntegrationJob(token => Produce(frames, token), count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty), ct)).Master;
+            => (await strategy.RunAsync(new IntegrationJob((i, _) => Task.FromResult(frames[i]), count, options, System.IO.Path.Combine(_folders.Create("stripe-").FullName, "staging"), PixelRect.Empty), ct)).Master;
 
         void KeepsItsLight(string name, Image without, Image with, float counts)
         {
@@ -728,21 +727,18 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
     private static async Task<List<Image>> DemosaicAsync(List<RawBayerFrame> frames, CancellationToken ct)
     {
         var result = new List<Image>(frames.Count);
-        await foreach (var frame in Demosaiced(frames, ct))
+        foreach (var frame in frames)
         {
-            result.Add(frame);
+            result.Add(await DemosaicAsync(frame, ct));
         }
         return result;
     }
 
     /// <summary>Each frame as the bake prepares it where it does not drizzle: demosaiced with its own default and moved onto the canvas.</summary>
-    private static async IAsyncEnumerable<Image> Demosaiced(List<RawBayerFrame> frames, [EnumeratorCancellation] CancellationToken ct)
+    private static async Task<Image> DemosaicAsync(RawBayerFrame frame, CancellationToken ct)
     {
-        foreach (var frame in frames)
-        {
-            var colour = await frame.RawCfa.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: ct);
-            yield return await colour.WarpToReferenceGridAsync(frame.TransformToCanvas, CanvasSize, CanvasSize, WarpInterpolation.Lanczos3Clamped, ct);
-        }
+        var colour = await frame.RawCfa.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: ct);
+        return await colour.WarpToReferenceGridAsync(frame.TransformToCanvas, CanvasSize, CanvasSize, WarpInterpolation.Lanczos3Clamped, ct);
     }
 
     private static Image Stream(List<Image> frames, IntegrationOptions options, bool levels)
@@ -763,18 +759,6 @@ public class StackStripeTests(ITestOutputHelper output) : IDisposable
         }
         return StreamingIntegrator.Integrate(staged, options).Master;
     }
-
-    private static async IAsyncEnumerable<Image> Produce(List<Image> frames, [EnumeratorCancellation] CancellationToken ct)
-    {
-        foreach (var frame in frames)
-        {
-            ct.ThrowIfCancellationRequested();
-            yield return frame;
-            await Task.CompletedTask;
-        }
-    }
-
-    private static IAsyncEnumerable<Image> Produce(IAsyncEnumerable<Image> frames, CancellationToken _) => frames;
 
     private static float Gaussian(Random rng)
         => (float)(Math.Sqrt(-2.0 * Math.Log(1.0 - rng.NextDouble())) * Math.Cos(2.0 * Math.PI * rng.NextDouble()));

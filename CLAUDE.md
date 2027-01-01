@@ -216,9 +216,11 @@ Full rules: `docs/plans/plate-solver-performance.md`.
   `origin + (x + 0.5) * zoom` through `WcsAnnotationLayer.ImageToScreen` / `ScreenToImage` and nothing else.
 - **A header hint is `OBJCTRA`/`OBJCTDEC` before `RA`/`DEC`** (CRVAL first); `WCS.FromHeader` and
   `Image.Fits.ParseTargetCoords` must agree.
+- **No light that is properly exposed and free of cloud may fail our own solver**, whatever its header leaves out or states wrong (the owner's rule;
+  `ArchiveSolveSurvey` asks it of the archive): nothing refuses a frame for want of a place or a scale. A caller's `searchRadius` is a limit, never a hint, and one that
+  has seconds only gives one (`CaptureResult.SearchRadiusDeg`): a look over the whole sky that finds nothing takes 8 to 14 s of processor time.
 - A remembered parity (`SolveHintCache`) is a hypothesis budget, never a skip. The quad seed answers where the frame is,
-  never a solution; the scale ladder (`ScaleLadder`, for a frame that states no scale) answers a scale, never a
-  solution. `MinSampledFwhmPx` only un-does a bin.
+  never a solution, and so do a frame's stars alone (`StarPatternFinder`: the whole sky, any scale). `MinSampledFwhmPx` only un-does a bin.
 - **An external tool never outlives the call that started it** (`BoundedProcess.WaitForExitOrKillAsync`), and a solver is asked whether it is there only when its turn
   comes (`PlateSolverFactory`), a question that runs on when its caller stops waiting.
 
@@ -316,14 +318,15 @@ the planetary stacker.
 - **Never take a whole-frame statistic over a CFA mosaic.** A NaN in a rejection column disables rejection
   (`PixelRejection.MarkAbsent`).
 - **A bad-pixel mask judges a photosite against its same-colour neighbours** (`BadPixelDetection`); no known defect is a
-  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`WarpToCanvasAsync(knownBad:)`, #453).
+  star (`FrameRegistration.DetectAsync(knownBad:)`), and a stack that demosaics repairs it in every frame first (`AdoptOntoCanvasAsync(knownBad:)`, #453).
   A night that no dark fits reads its hot photosites off another dark of its camera, never subtracted (`BestDefectDark`). The flat recipe is in `InputSetFingerprint`.
 - **A light that its brightest stars do not place is tried again with more of them and stacked where it shares a third of its picture with the reference; every place is held against
   all of its stars** (`FrameRegistration.MoreQuadStars`, `LeastInCommon`, `IsBorneOut`, `Confirm`; #1543).
 - **A mosaic is one stack** (`--mosaic`, `StackingPipeline.Mosaic.cs`; `docs/plans/wcs-reprojection.md`): a light's place on its canvas is `LightPatches`, never one matrix; a panel is judged
   and combined by itself, all of them drizzled or none, and `MosaicJoin` alone makes them equally bright and high.
-- **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; above 0.4 a mosaic is not
-  drizzled unasked, for a masked photosite would leave a hole.
+- **Whether a night moved is how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`), never how far they spread; whether its colour lights are drizzled (from 5 on) is how
+  they would feed the cells (`DrizzleCoverage`, #2787): hardly one from one photosite alone, and red and blue from at most 0.25 px beside the middle; else held MHC (`StackingOptions.DefaultDebayer`). Of 5 to 29 a sample is judged by what the other frames gave nine cells (`DrizzleClip.WithNeighbours`).
+- **A light goes into a drizzle at the contrast that its stars show, never its sky, and counts by its noise there** (`SharedContrast`, #2787): neighbouring cells are fed by different lights.
 - **What lies on the sensor for a part of a run (dew) has no data in the lights that show it** (`SensorDroplets`, carried by `Calibrator.Covered`, #2573): every reader of a light after registration calibrates
   through that calibrator.
 - **A light loses as much of its dark's unevenness as it says it has** (`DarkWarmth`, carried by `Calibrator.Warmth`, #455), never what a header's temperature would make of it.
@@ -341,11 +344,13 @@ the planetary stacker.
   the lens draws a colour, the run's (`ColourMagnification`, #2916). It is read off all the stars together (`ColourSums`); no star is left out for what its
   red or blue says.
 - **A frame's sky comes off place by place before a clip or a drizzle's deposit, and the master is given one level back** (`FrameDrift`, `LocalSky`),
-  or neighbouring rows are means of different skies; a frame with something before its sky is left out of the whole block (`SkyClip`), never levelled and
-  kept; a stack's stripe is read block by block (`PixelStripes`), never by one median over it (#2815).
+  or neighbouring rows are means of different skies; past the place where some frames end the sky that all have together goes on (`SharedSky`); a frame with
+  something before its sky is left out of the whole block (`SkyClip`), never levelled and kept; a stack's stripe is read block by block (`PixelStripes`),
+  never by one median over it (#2815).
 - **Several lights are measured at once, and what they say is added up in the lights' own order** (`StackingPipeline.MeasureLightAsync`, `SideBySide`): what reads one
   light looks at no other and writes nothing shared. A drizzle prepares its frames the same way (`DrizzleStrategy`): what one frame says for all of them is taken in the
-  loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own.
+  loop (`LocalSky.Of`), and a photosite is put on the level as it is deposited (`IDropLevel`), never in a plane of its own. A stack that is not drizzled asks for its
+  frames by number, several at once (`IntegrationJob.WarpedFrameAt`), and owns and releases each; which of them the memory took is no part of the picture (`StagedStrategy`).
 - **Whoever adds a drizzle up, the sums are the processor's to the bit** (`IDrizzleAdder`; the card's is `TianWen.Compute`): a formula both use is written once, in `DrizzleMath.cs`, with
   `product(a, b)` for every product that something is added to, and no division or root; the device (`StackingOptions.Device`) is in no step's key. A sum over a frame's sky is eight
   partial sums in one order (`PlaneSamples.Sum`).
@@ -353,8 +358,10 @@ the planetary stacker.
   `SessionDiscovery.ScanAsync`.
 - A captured non-light says so in `IMAGETYP`; never widen a consumer's filter to admit one.
 - **Render model:** one SPCC white balance, then each plate self-stretches. An enhance solves it on the linear master
-  first and applies a broadband fit into the pixels (`ColourCalibration.Applied`, `WBAPPLD`). SPCC is broadband-only as a
-  model, not a gate. The filter-curve matcher never answers with a brand.
+  first and applies the fit into the pixels (`ColourCalibration.Applied`, `WBAPPLD`). A balance measured from the stars counts through any
+  filter; one guessed from the sky never does behind a line filter (ADR-14). The filter-curve matcher never answers with a brand.
+- **How a picture gets its colours is the person's choice and is stated on the file** (`PictureColours`, `ColourWhite`; `COLOURS`, `WBWHITE`), resolved in
+  `ResolveAuto` alone; it changes no linear pixel.
 
 ### Planetary (`TianWen.Lib.Imaging.Planetary`)
 
@@ -494,6 +501,8 @@ Full rules: `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.m
   must not share `Image` instances across tests. **Eviction is not release**; every read goes
   through `Planes`; a reload-backed frame is awaited with `AstroImageDocument.EnsurePlanesAsync` off the render thread.
 - **Every histogram goes through `Image.Traverse`**; parallel row bands through `Image.TraverseInBands` only.
+- **A loop over pixels uses no fused multiply-add** (`MathF.FusedMultiplyAdd`, `Vector.FusedMultiplyAdd`): a released x64 program calls a function for each value, which no
+  build made here shows.
 - A demosaic the viewer offers has its own branch in `image.frag`; resolve `DebayerAlgorithm.Auto` first; every gradient
   compares two samples of the same colour; a tap past the edge mirrors.
 - A driver's frame is in ADU that agree with `BitDepth` and `MaxADU`. **`Image.MaxValue` is the peak observed, not

@@ -44,7 +44,7 @@ public partial class Image
     public Task<Image> DebayerAsync(DebayerAlgorithm debayerAlgorithm, bool normalizeToUnit, ILogger? logger, CancellationToken cancellationToken = default)
     {
         // NO-OP for monochrome or full colour images
-        if (imageMeta.SensorType is SensorType.Monochrome or SensorType.Color)
+        if (!NeedsDemosaic)
         {
             return Task.FromResult(normalizeToUnit ? ScaleFloatValuesToUnit() : this);
         }
@@ -54,17 +54,20 @@ public partial class Image
         // already delegates to.
         var scale = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
 
-        return debayerAlgorithm switch
-        {
-            DebayerAlgorithm.BilinearMono => DebayerBilinearMonoAsync(scale, cancellationToken),
-            DebayerAlgorithm.VNG => DebayerVNGAsync(scale, cancellationToken),
-            DebayerAlgorithm.AHD => DebayerAHDAsync(scale, cancellationToken, logger: logger),
-            DebayerAlgorithm.MHC => DebayerMHCAsync(scale, cancellationToken),
-            DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale, cancellationToken, held: true),
-            DebayerAlgorithm.None => throw new ArgumentException("Must specify an algorithm", nameof(debayerAlgorithm)),
-            _ => throw new NotSupportedException($"Debayer algorithm {debayerAlgorithm} is not supported"),
-        };
+        return DemosaicAsync(debayerAlgorithm, scale, destination: null, logger, cancellationToken);
     }
+
+    /// <summary>Every demosaic of a whole mosaic, into planes that are given, each sample of which it writes, or into new ones.</summary>
+    private Task<Image> DemosaicAsync(DebayerAlgorithm debayerAlgorithm, float scale, float[][,]? destination, ILogger? logger, CancellationToken cancellationToken) => debayerAlgorithm switch
+    {
+        DebayerAlgorithm.BilinearMono => DebayerBilinearMonoAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.VNG => DebayerVNGAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.AHD => DebayerAHDAsync(scale, cancellationToken, destination, logger: logger),
+        DebayerAlgorithm.MHC => DebayerMHCAsync(scale, cancellationToken, destination),
+        DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale, cancellationToken, destination, held: true),
+        DebayerAlgorithm.None => throw new ArgumentException("Must specify an algorithm", nameof(debayerAlgorithm)),
+        _ => throw new NotSupportedException($"Debayer algorithm {debayerAlgorithm} is not supported"),
+    };
 
     /// <summary>
     /// Debayers into pre-allocated destination channels. Zero allocation on the output path; 
@@ -82,25 +85,24 @@ public partial class Image
     /// <summary>
     /// Debayers a sub-region of the source into pre-allocated full-canvas
     /// destination channels. Only the pixels inside <paramref name="sourceRect"/>
-    /// (plus the algorithm's halo neighbours) are touched; the rest of the
-    /// destination keeps whatever the caller put there (typically pool garbage,
-    /// harmless because downstream consumers sample inside the rect).
+    /// are written, each as the whole frame's demosaic has it; the rest of the
+    /// destination keeps whatever the caller put there (another frame's pixels, where
+    /// the caller reuses it), so a consumer must read inside the rect alone.
     /// </summary>
     /// <param name="destination">Pre-allocated full-canvas channels (3 for
     /// AHD/VNG, 1 for BilinearMono). Caller owns and reuses across calls.</param>
-    /// <param name="debayerAlgorithm">Currently <see cref="DebayerAlgorithm.AHD"/>
-    /// is the only sub-region-aware impl; other algorithms throw.</param>
-    /// <param name="sourceRect">Pixel rect in source-frame coordinates. Caller
-    /// must add halo for the algorithm (AHD needs radius+homogeneityRadius=4
-    /// pixels; warp consumers typically add 1 more for bilinear sampling) so
-    /// the pixels they care about have valid neighbours inside the rect.</param>
+    /// <param name="debayerAlgorithm">One that has a form for a part of a frame
+    /// (<see cref="HasRegionForm"/>); the others throw.</param>
+    /// <param name="sourceRect">Pixel rect in source-frame coordinates. The demosaic
+    /// needs no halo in it, for it reads the source as far as it has to; a caller that
+    /// samples between the pixels adds what its own kernel reads.</param>
     public Task<Image> DebayerRegionIntoAsync(Channel[] destination, DebayerAlgorithm debayerAlgorithm, PixelRect sourceRect, CancellationToken cancellationToken = default)
         => DebayerRegionIntoAsync(destination, debayerAlgorithm, sourceRect, logger: null, cancellationToken);
 
     /// <inheritdoc cref="DebayerRegionIntoAsync(Channel[], DebayerAlgorithm, PixelRect, CancellationToken)"/>
     /// <param name="destination">Pre-allocated full-canvas channels.</param>
-    /// <param name="debayerAlgorithm">Only AHD is sub-region aware.</param>
-    /// <param name="sourceRect">Pixel rect in source-frame coordinates, halo included.</param>
+    /// <param name="debayerAlgorithm">As for the overload without a logger.</param>
+    /// <param name="sourceRect">Pixel rect in source-frame coordinates, as for the overload without a logger.</param>
     /// <param name="logger">As for <see cref="DebayerAsync(DebayerAlgorithm, bool, ILogger, CancellationToken)"/>. The gains
     /// are cached per frame, so a frame's strips say it once, from the first one.</param>
     /// <param name="cancellationToken">Cancels the interpolation.</param>
@@ -122,10 +124,17 @@ public partial class Image
         return debayerAlgorithm switch
         {
             DebayerAlgorithm.AHD => DebayerAHDAsync(scale: 1.0f, cancellationToken, destArrays, sourceRect, logger),
+            DebayerAlgorithm.MHC => DebayerMHCAsync(scale: 1.0f, cancellationToken, destArrays, region: sourceRect),
+            DebayerAlgorithm.MHCHeld => DebayerMHCAsync(scale: 1.0f, cancellationToken, destArrays, held: true, region: sourceRect),
             _ => throw new NotSupportedException(
-                $"DebayerRegionIntoAsync currently only supports AHD on Bayer sources; {debayerAlgorithm} would need a sub-region overload of its inner loop."),
+                $"DebayerRegionIntoAsync does AHD and MHC on Bayer sources; {debayerAlgorithm} would need a sub-region overload of its inner loop."),
         };
     }
+
+    /// <summary>Whether a part of a frame can be demosaiced alone by <paramref name="debayerAlgorithm"/>, as
+    /// <see cref="DebayerRegionIntoAsync(Channel[], DebayerAlgorithm, PixelRect, CancellationToken)"/> does.</summary>
+    internal static bool HasRegionForm(DebayerAlgorithm debayerAlgorithm)
+        => debayerAlgorithm is DebayerAlgorithm.AHD or DebayerAlgorithm.MHC or DebayerAlgorithm.MHCHeld;
 
     private void CopyRectIntoDestination(float[][,] destArrays, PixelRect sourceRect)
     {
@@ -155,7 +164,7 @@ public partial class Image
         var destArrays = new float[destination.Length][,];
         for (var c = 0; c < destination.Length; c++) destArrays[c] = destination[c].Data;
 
-        if (imageMeta.SensorType is SensorType.Monochrome or SensorType.Color)
+        if (!NeedsDemosaic)
         {
             // Copy (+ normalize) into destination channels
             var scale = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
@@ -182,14 +191,18 @@ public partial class Image
 
         var s = normalizeToUnit && !IsUnitReferred ? 1.0f / UnitScaleDivisor : 1.0f;
 
-        return debayerAlgorithm switch
-        {
-            DebayerAlgorithm.BilinearMono => await DebayerBilinearMonoAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.AHD => await DebayerAHDAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.MHC => await DebayerMHCAsync(s, cancellationToken, destArrays),
-            DebayerAlgorithm.MHCHeld => await DebayerMHCAsync(s, cancellationToken, destArrays, held: true),
-            _ => throw new NotSupportedException($"DebayerIntoAsync does not support {debayerAlgorithm}"),
-        };
+        return await DemosaicAsync(debayerAlgorithm, s, destArrays, logger: null, cancellationToken);
+    }
+
+    /// <summary>Whether the samples are a mosaic still. Of any other picture <see cref="DebayerAsync(DebayerAlgorithm, bool, CancellationToken)"/> hands back the very one it was given.</summary>
+    internal bool NeedsDemosaic => imageMeta.SensorType is not (SensorType.Monochrome or SensorType.Color);
+
+    /// <summary>A mosaic's demosaic in planes of the pool, for one who releases what comes back. This picture stays as it is, and its owner's.</summary>
+    internal async Task<Image> DebayerPooledAsync(DebayerAlgorithm debayerAlgorithm, CancellationToken cancellationToken)
+    {
+        var planes = RentPlanes(debayerAlgorithm is DebayerAlgorithm.BilinearMono ? 1 : 3, Height, Width);
+        var colours = await DemosaicAsync(debayerAlgorithm, scale: 1f, planes, logger: null, cancellationToken);
+        return OfRented(planes, colours.BitDepth, colours.MaxValue, colours.MinValue, colours.Pedestal, colours.ImageMeta);
     }
 
     /// <summary>
@@ -274,9 +287,11 @@ public partial class Image
     /// the GPU shader / stretch pipeline, exactly as <see cref="DebayerAHDAsync"/> and <see cref="DebayerVNGAsync"/> do.
     /// <para>With <paramref name="held"/> (<see cref="DebayerAlgorithm.MHCHeld"/>, the shader's mode 5) each filled-in value is
     /// then kept between its same-colour neighbours (<see cref="HeldBetween"/>).</para>
+    /// <para>With a <paramref name="region"/> only its pixels are written, each as the whole frame's demosaic has it: the source is
+    /// read as far round it as the kernels go.</para>
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, bool held = false)
+    private async Task<Image> DebayerMHCAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, bool held = false, PixelRect? region = null)
     {
         var width = Width;
         var height = Height;
@@ -291,8 +306,12 @@ public partial class Image
         var rx = imageMeta.BayerOffsetX & 1;
         var ry = imageMeta.BayerOffsetY & 1;
 
+        var (left, right, top, bottom) = region is { } part
+            ? (Math.Max(0, part.X), Math.Min(width, part.X + part.Width), Math.Max(0, part.Y), Math.Min(height, part.Y + part.Height))
+            : (0, width, 0, height);
+
         var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
-        Parallel.For(0, height, parallelOptions, y =>
+        Parallel.For(top, bottom, parallelOptions, y =>
         {
             var yRed = (y & 1) == ry;
             var dR = MemoryMarshal.CreateSpan(ref dstR[y, 0], width);
@@ -305,7 +324,7 @@ public partial class Image
             // Same coefficients in the same order, so the interior is bit-identical to the mirrored
             // kernels where both are defined; it is the read that changed, from a bounds-checked
             // float[,] index behind four branches per tap to a slice bounded once per row.
-            var xEnd = 0;
+            var (xStart, xEnd) = (0, 0);
             if (y >= 2 && y < height - 2 && width >= 5)
             {
                 var m2 = MemoryMarshal.CreateReadOnlySpan(ref src[y - 2, 0], width);
@@ -313,8 +332,8 @@ public partial class Image
                 var m0 = MemoryMarshal.CreateReadOnlySpan(ref src[y, 0], width);
                 var p1 = MemoryMarshal.CreateReadOnlySpan(ref src[y + 1, 0], width);
                 var p2 = MemoryMarshal.CreateReadOnlySpan(ref src[y + 2, 0], width);
-                xEnd = width - 2;
-                for (var x = 2; x < xEnd; x++)
+                (xStart, xEnd) = (Math.Max(2, left), Math.Min(width - 2, right));
+                for (var x = xStart; x < xEnd; x++)
                 {
                     var c = m0[x];
                     var xRed = (x & 1) == rx;
@@ -370,11 +389,12 @@ public partial class Image
             }
 
             // The border (or the whole row, near the top and bottom), mirrored at the plane's edge.
-            for (var x = 0; x < width; x++)
+            for (var x = left; x < right; x++)
             {
-                if (x == 2 && xEnd > 2)
+                if (x == xStart && xEnd > xStart)
                 {
-                    x = xEnd; // skip the interior the loop above has written
+                    x = xEnd - 1; // skip the interior the loop above has written
+                    continue;
                 }
 
                 var c = src[y, x];
@@ -571,18 +591,18 @@ public partial class Image
     /// </summary>
     private const float VngNoiseFloor = 0.01f;
 
-    private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken)
+    private async Task<Image> DebayerVNGAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null)
         // The thresholds' floor on this frame's own scale, so a frame in ADU picks the directions the same frame on [0, 1] does.
-        => DebayerVNG(scale, IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor, cancellationToken);
+        => DebayerVNG(scale, IsUnitReferred ? VngNoiseFloor : VngNoiseFloor * UnitScaleDivisor, cancellationToken, destination);
 
     /// <summary>The VNG demosaic itself, which waits on nothing, with its thresholds' floor stated in this frame's own units: for
     /// <see cref="Degradation.SensorNoise"/>, which draws the grain of a stack made while that floor was nothing (#2785).</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    internal Image DebayerVNG(float scale, float noiseFloor, CancellationToken cancellationToken = default)
+    internal Image DebayerVNG(float scale, float noiseFloor, CancellationToken cancellationToken = default, float[][,]? destination = null)
     {
         var width = Width;
         var height = Height;
-        var debayered = CreateChannelData(3, height, width); // RGB output
+        var debayered = destination ?? CreateChannelData(3, height, width); // RGB output
 
         var bayerOffsetX = imageMeta.BayerOffsetX;
         var bayerOffsetY = imageMeta.BayerOffsetY;
@@ -733,17 +753,17 @@ public partial class Image
         // South
         float vS = Unsafe.Add(ref src0, idx + 2 * stride);
         float gradS = MathF.Abs(vS - center) + gVert;
-        float valS = MathF.FusedMultiplyAdd(center - vS, 0.5f, gS);
+        float valS = gS + (center - vS) * 0.5f;
 
         // West
         float vW = Unsafe.Add(ref src0, idx - 2);
         float gradW = MathF.Abs(vW - center) + gHoriz;
-        float valW = MathF.FusedMultiplyAdd(center - vW, 0.5f, gW);
+        float valW = gW + (center - vW) * 0.5f;
 
         // East
         float vE = Unsafe.Add(ref src0, idx + 2);
         float gradE = MathF.Abs(vE - center) + gHoriz;
-        float valE = MathF.FusedMultiplyAdd(center - vE, 0.5f, gE);
+        float valE = gE + (center - vE) * 0.5f;
 
         // Find minimum gradient and threshold
         float minGrad = MathF.Min(MathF.Min(gradN, gradS), MathF.Min(gradW, gradE));
@@ -784,7 +804,7 @@ public partial class Image
         float gradR = MathF.Abs(Unsafe.Add(ref src0, idx + 2) - center);
 
         float minGrad = MathF.Min(gradL, gradR);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
@@ -809,7 +829,7 @@ public partial class Image
         float gradB = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride) - center);
 
         float minGrad = MathF.Min(gradT, gradB);
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
@@ -848,7 +868,7 @@ public partial class Image
         float gradSE = MathF.Abs(Unsafe.Add(ref src0, idx + 2 * stride + 2) - center) + MathF.Abs(gS - gE);
 
         float minGrad = MathF.Min(MathF.Min(gradNW, gradNE), MathF.Min(gradSW, gradSE));
-        float threshold = MathF.FusedMultiplyAdd(minGrad, 1.5f, noiseFloor);
+        float threshold = minGrad * 1.5f + noiseFloor;
 
         float sum = 0;
         int count = 0;
@@ -862,51 +882,38 @@ public partial class Image
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private void ProcessEdgePixels(float[][,] debayered, int width, int height, int radius, int[,] bayerPattern, float scale = 1.0f, PixelRect? activeRect = null, float[,]? source = null)
+    private void ProcessEdgePixels(float[][,] debayered, int width, int height, int radius, int[,] bayerPattern, float scale = 1.0f)
     {
-        // If the caller is debayering a sub-region, restrict edge-pixel
-        // filling to the canvas-edge zone INSIDE that rect; pixels outside
-        // the rect aren't touched (caller doesn't care about them and the
-        // scratch arrays may hold pool-garbage there). Interior rects are
-        // typically a no-op (fast intersection check below).
-        var rect = activeRect ?? new PixelRect(0, 0, width, height);
-        var rx0 = Math.Max(0, rect.X);
-        var ry0 = Math.Max(0, rect.Y);
-        var rx1 = Math.Min(width, rect.X + rect.Width);
-        var ry1 = Math.Min(height, rect.Y + rect.Height);
-
-        // Top and bottom edges within rect
-        for (int y = ry0; y < ry1; y++)
+        // Top and bottom edges
+        for (int y = 0; y < height; y++)
         {
             if (y >= radius && y < height - radius) continue; // Skip interior rows
 
-            for (int x = rx0; x < rx1; x++)
+            for (int x = 0; x < width; x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
         }
 
-        // Left and right edges within rect (excluding corners already processed)
-        var sideY0 = Math.Max(ry0, radius);
-        var sideY1 = Math.Min(ry1, height - radius);
-        for (int y = sideY0; y < sideY1; y++)
+        // Left and right edges (excluding corners already processed)
+        for (int y = radius; y < height - radius; y++)
         {
-            for (int x = rx0; x < Math.Min(rx1, radius); x++)
+            for (int x = 0; x < Math.Min(width, radius); x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
-            for (int x = Math.Max(rx0, width - radius); x < rx1; x++)
+            for (int x = Math.Max(0, width - radius); x < width; x++)
             {
-                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale, source);
+                ProcessEdgePixel(debayered, x, y, width, height, bayerPattern, scale);
             }
         }
     }
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private void ProcessEdgePixel(float[][,] debayered, int x, int y, int width, int height, int[,] bayerPattern, float scale, float[,]? source)
+    private void ProcessEdgePixel(float[][,] debayered, int x, int y, int width, int height, int[,] bayerPattern, float scale)
     {
-        var src = source ?? Planes[0].Data;
+        var src = Planes[0].Data;
         int knownColor = bayerPattern[y & 1, x & 1];
         debayered[knownColor][y, x] = src[y, x] * scale;
 
@@ -914,17 +921,17 @@ public partial class Image
         {
             if (c != knownColor)
             {
-                debayered[c][y, x] = BilinearInterpolateColorFast(x, y, c, width, height, bayerPattern, src) * scale;
+                debayered[c][y, x] = BilinearInterpolateColorFast(x, y, c, width, height, bayerPattern) * scale;
             }
         }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private float BilinearInterpolateColorFast(int x, int y, int targetColor, int width, int height, int[,] bayerPattern, float[,]? source = null)
+    private float BilinearInterpolateColorFast(int x, int y, int targetColor, int width, int height, int[,] bayerPattern)
     {
         float sum = 0;
         int count = 0;
-        var srcChannel = source ?? Planes[0].Data;
+        var srcChannel = Planes[0].Data;
 
         int yMin = Math.Max(0, y - 2);
         int yMax = Math.Min(height - 1, y + 2);
@@ -1010,365 +1017,16 @@ public partial class Image
         return (gR, gB);
     }
 
-    private async Task<Image> DebayerAHDAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, PixelRect? sourceRect = null, ILogger? logger = null)
+    private Task<Image> DebayerAHDAsync(float scale, CancellationToken cancellationToken, float[][,]? destination = null, PixelRect? sourceRect = null, ILogger? logger = null)
     {
-        var width = Width;
-        var height = Height;
-        // Scratch arrays for AHD phases: pooled to avoid 6 × H×W allocations per frame
-        using var debR = Array2DPool<float>.RentScoped(height, width);
-        using var debG = Array2DPool<float>.RentScoped(height, width);
-        using var debB = Array2DPool<float>.RentScoped(height, width);
-        var debayered = new float[][,] { debR.Array, debG.Array, debB.Array };
-
-        var bayerOffsetX = imageMeta.BayerOffsetX;
-        var bayerOffsetY = imageMeta.BayerOffsetY;
-
-        var bayerPattern = imageMeta.SensorType.GetBayerPatternMatrix(bayerOffsetX, bayerOffsetY);
-
-        var pattern00 = bayerPattern[0, 0];
-        var pattern01 = bayerPattern[0, 1];
-        var pattern10 = bayerPattern[1, 0];
-        var pattern11 = bayerPattern[1, 1];
-
-        const int R = 0, G = 1, B = 2;
-        const int radius = 2;
-        const int homogeneityRadius = 2; // neighborhood radius for homogeneity comparison
-        const int totalRadius = radius + homogeneityRadius;
-
-        // Sub-region iteration bounds. sourceRect=null -> full frame (today's
-        // behaviour, byte-equivalent). sourceRect=R -> iterate only over R.
-        // Each phase consumes the previous phase's output in a halo window,
-        // so the inner phases process a slab WIDER than the rect to make sure
-        // the rect's edge pixels in the next phase have valid neighbours.
-        // Walking the dependency chain backwards from the final Phase 4
-        // outputs (which sit at rect rows):
-        //  Phase 4 reads dst at y/x ± 1 (3x3 median filter)
-        //    -> Phase 3 must cover rect grown by 1.
-        //  Phase 3 reads rgbH/V at y/x ± homogeneityRadius
-        //    -> Phase 1 must cover rect grown by (1 + homogeneityRadius).
-        //  ProcessEdgePixels must fill canvas-edge pixels INSIDE rect-grown-
-        //  by-1 so Phase 4's halo reads land on valid edge fill.
-        // Pixels inside the rect that fall in the canvas-edge zone get the
-        // standard ProcessEdgePixels treatment below.
-        var rect = sourceRect ?? new PixelRect(0, 0, width, height);
-        var rectRight = rect.X + rect.Width;
-        var rectBottom = rect.Y + rect.Height;
-        const int phase4Halo = 1;
-        var phase1Grow = phase4Halo + homogeneityRadius;
-        // Phase 1 (interior, radius=2 halo around source reads)
-        var p1Y0 = Math.Max(radius, rect.Y - phase1Grow);
-        var p1Y1 = Math.Min(height - radius, rectBottom + phase1Grow);
-        var p1X0 = Math.Max(radius, rect.X - phase1Grow);
-        var p1X1 = Math.Min(width - radius, rectRight + phase1Grow);
-        // Phase 3 (interior, totalRadius=4 halo: phase 1 result + homogeneity
-        // neighbours; grown by 1 so Phase 4's median filter reads land in
-        // valid rows)
-        var p3Y0 = Math.Max(totalRadius, rect.Y - phase4Halo);
-        var p3Y1 = Math.Min(height - totalRadius, rectBottom + phase4Halo);
-        var p3X0 = Math.Max(totalRadius, rect.X - phase4Halo);
-        var p3X1 = Math.Min(width - totalRadius, rectRight + phase4Halo);
-        // Phase 4 (whole rect; 3x3 median filter handles edges via copy-as-is)
-        var p4Y0 = Math.Max(0, rect.Y);
-        var p4Y1 = Math.Min(height, rectBottom);
-        var p4X0 = Math.Max(0, rect.X);
-        var p4X1 = Math.Min(width, rectRight);
-        // ProcessEdgePixels target: rect grown by Phase 4's halo so dst at
-        // (rect.Y - 1, *) etc. is filled with canvas-edge values where it
-        // lies in the radius zone.
-        var edgeFillRect = sourceRect is null
-            ? (PixelRect?)null
-            : new PixelRect(rect.X - phase4Halo, rect.Y - phase4Halo, rect.Width + 2 * phase4Halo, rect.Height + 2 * phase4Halo);
-
-        // Phase 1 & 2: Build horizontal and vertical full-color interpolations in parallel
-        var rgbH = destination ?? CreateChannelData(3, height, width);
-        using var vR = Array2DPool<float>.RentScoped(height, width);
-        using var vG = Array2DPool<float>.RentScoped(height, width);
-        using var vB = Array2DPool<float>.RentScoped(height, width);
-        var rgbV = new float[][,] { vR.Array, vG.Array, vB.Array };
-
-        // Equalise the CFA gains (#1991): a scratch mosaic with R and B divided by their gain to
-        // green, over every photosite phase 1 and the edge fill can read. Undone on write in phase 4.
+        var bayerPattern = imageMeta.SensorType.GetBayerPatternMatrix(imageMeta.BayerOffsetX, imageMeta.BayerOffsetY);
+        // Each colour is put level with green first (#1991), over every photosite that is read, and put back at the end.
         var (gainR, gainB) = GetCfaGains(bayerPattern, logger);
-        using var eqMosaic = Array2DPool<float>.RentScoped(height, width);
-        var srcChannel = eqMosaic.Array;
-        {
-            const int readHalo = 2;
-            var fy0 = Math.Max(0, rect.Y - phase1Grow - readHalo);
-            var fy1 = Math.Min(height, rectBottom + phase1Grow + readHalo);
-            var fx0 = Math.Max(0, rect.X - phase1Grow - readHalo);
-            var fx1 = Math.Min(width, rectRight + phase1Grow + readHalo);
-            var raw = Planes[0].Data;
-            var invR = 1f / gainR;
-            var invB = 1f / gainB;
-            for (var y = fy0; y < fy1; y++)
-            {
-                for (var x = fx0; x < fx1; x++)
-                {
-                    var k = bayerPattern[y & 1, x & 1];
-                    srcChannel[y, x] = k == R ? raw[y, x] * invR : k == B ? raw[y, x] * invB : raw[y, x];
-                }
-            }
-        }
-        var rgbH_R = rgbH[R]; var rgbH_G = rgbH[G]; var rgbH_B = rgbH[B];
-        var rgbV_R = rgbV[R]; var rgbV_G = rgbV[G]; var rgbV_B = rgbV[B];
+        var colours = destination ?? CreateChannelData(3, Height, Width);
+        // Of a strip, only its own pixels are written, each as the whole frame's demosaic has it.
+        new AhdTiles(Planes[0].Data, bayerPattern, gainR, gainB, scale, colours).Fill(sourceRect ?? new PixelRect(0, 0, Width, Height), cancellationToken);
 
-        // Parallel.For runs sync bodies directly on worker threads -- no
-        // per-row async lambda / Task.Run / ValueTask.CompletedTask overhead.
-        // Default MaxDoP = ProcessorCount; the 4x oversubscription was a
-        // holdover from per-row task scheduling and causes cache-line
-        // contention on the 9 full-image scratch arrays AHD allocates.
-        var parallelOptions = new ParallelOptions
-        {
-            CancellationToken = cancellationToken,
-        };
-
-        // Interpolate green channel using horizontal and vertical directions,
-        // then R/B guided by green. Same Unsafe.Add-via-pinned-ref trick as
-        // Phase 3 -- per-pixel reads/writes drop their bounds checks.
-        var stridePhase1 = width;
-        Parallel.For(p1Y0, p1Y1, parallelOptions, y =>
-        {
-            ref var src0 = ref srcChannel[0, 0];
-            ref var rgbH_R0 = ref rgbH_R[0, 0];
-            ref var rgbH_G0 = ref rgbH_G[0, 0];
-            ref var rgbH_B0 = ref rgbH_B[0, 0];
-            ref var rgbV_R0 = ref rgbV_R[0, 0];
-            ref var rgbV_G0 = ref rgbV_G[0, 0];
-            ref var rgbV_B0 = ref rgbV_B[0, 0];
-
-            int patternEven = (y & 1) == 0 ? pattern00 : pattern10;
-            int patternOdd = (y & 1) == 0 ? pattern01 : pattern11;
-
-            for (int x = p1X0; x < p1X1; x++)
-            {
-                int knownColor = (x & 1) == 0 ? patternEven : patternOdd;
-                int idx = y * stridePhase1 + x;
-                float rawValue = Unsafe.Add(ref src0, idx);
-
-                if (knownColor == G)
-                {
-                    // At green pixel: green is known for both directions
-                    Unsafe.Add(ref rgbH_G0, idx) = rawValue;
-                    Unsafe.Add(ref rgbV_G0, idx) = rawValue;
-
-                    // Determine which color is on horizontal vs vertical neighbors
-                    int neighborColor = (x & 1) == 0 ? patternOdd : patternEven;
-                    bool rOnHorizontal = neighborColor == R;
-
-                    // Simple bilinear average (AHD defers direction choice to homogeneity)
-                    float hAvg = (Unsafe.Add(ref src0, idx - 1) + Unsafe.Add(ref src0, idx + 1)) * 0.5f;
-                    float vAvg = (Unsafe.Add(ref src0, idx - stridePhase1) + Unsafe.Add(ref src0, idx + stridePhase1)) * 0.5f;
-
-                    float rVal = rOnHorizontal ? hAvg : vAvg;
-                    float bVal = rOnHorizontal ? vAvg : hAvg;
-                    Unsafe.Add(ref rgbH_R0, idx) = rVal;
-                    Unsafe.Add(ref rgbH_B0, idx) = bVal;
-                    Unsafe.Add(ref rgbV_R0, idx) = rVal;
-                    Unsafe.Add(ref rgbV_B0, idx) = bVal;
-                }
-                else
-                {
-                    // At R or B pixel: interpolate green directionally
-                    float center = rawValue;
-
-                    // Horizontal green interpolation (Laplacian-corrected)
-                    float gW = Unsafe.Add(ref src0, idx - 1);
-                    float gE = Unsafe.Add(ref src0, idx + 1);
-                    float greenH = (gW + gE) * 0.5f + (2 * center - Unsafe.Add(ref src0, idx - 2) - Unsafe.Add(ref src0, idx + 2)) * 0.25f;
-
-                    // Vertical green interpolation (Laplacian-corrected)
-                    float gN = Unsafe.Add(ref src0, idx - stridePhase1);
-                    float gS = Unsafe.Add(ref src0, idx + stridePhase1);
-                    float greenV = (gN + gS) * 0.5f + (2 * center - Unsafe.Add(ref src0, idx - 2 * stridePhase1) - Unsafe.Add(ref src0, idx + 2 * stridePhase1)) * 0.25f;
-
-                    Unsafe.Add(ref rgbH_G0, idx) = greenH;
-                    Unsafe.Add(ref rgbV_G0, idx) = greenV;
-
-                    // Diagonal neighbors hold the opposite color
-                    float dNW = Unsafe.Add(ref src0, idx - stridePhase1 - 1);
-                    float dNE = Unsafe.Add(ref src0, idx - stridePhase1 + 1);
-                    float dSW = Unsafe.Add(ref src0, idx + stridePhase1 - 1);
-                    float dSE = Unsafe.Add(ref src0, idx + stridePhase1 + 1);
-
-                    // Per-pixel color-difference: each diagonal pixel's green is estimated
-                    // from its 2 nearest cardinal green neighbors
-                    float cdNW = dNW - (gN + gW) * 0.5f;
-                    float cdNE = dNE - (gN + gE) * 0.5f;
-                    float cdSW = dSW - (gS + gW) * 0.5f;
-                    float cdSE = dSE - (gS + gE) * 0.5f;
-                    float cdAvg = (cdNW + cdNE + cdSW + cdSE) * 0.25f;
-
-                    // Reconstruct: opposite = green_interpolated + color_difference.
-                    // Branch on knownColor so we can use named refs instead of
-                    // rgbH[oppositeColor] (which would defeat the unchecked-access
-                    // win by going through the ref array indexer).
-                    float oppositeH = greenH + cdAvg;
-                    float oppositeV = greenV + cdAvg;
-                    if (knownColor == R)
-                    {
-                        Unsafe.Add(ref rgbH_R0, idx) = rawValue;
-                        Unsafe.Add(ref rgbV_R0, idx) = rawValue;
-                        Unsafe.Add(ref rgbH_B0, idx) = oppositeH;
-                        Unsafe.Add(ref rgbV_B0, idx) = oppositeV;
-                    }
-                    else // knownColor == B
-                    {
-                        Unsafe.Add(ref rgbH_B0, idx) = rawValue;
-                        Unsafe.Add(ref rgbV_B0, idx) = rawValue;
-                        Unsafe.Add(ref rgbH_R0, idx) = oppositeH;
-                        Unsafe.Add(ref rgbV_R0, idx) = oppositeV;
-                    }
-                }
-            }
-        });
-
-        // Phase 3: Compute homogeneity and select best direction.
-        // Hot path: ~150 reads per output pixel x 9M pixels = 1.3 G reads.
-        // float[,] indexing pays 2 bounds checks per access; we pin refs to
-        // each scratch array's (0,0) and use Unsafe.Add for raw offset reads.
-        // Per-row cost is 9 bounds-checked ref grabs paid once; per-pixel
-        // cost is 0 bounds checks. Algorithm + arithmetic order unchanged,
-        // so DebayerRegressionTests guarantees byte-identical output.
-        var dstR = debayered[R]; var dstG = debayered[G]; var dstB = debayered[B];
-        var stride = width;
-
-        Parallel.For(p3Y0, p3Y1, parallelOptions, y =>
-        {
-            ref var rgbH_R0 = ref rgbH_R[0, 0];
-            ref var rgbH_G0 = ref rgbH_G[0, 0];
-            ref var rgbH_B0 = ref rgbH_B[0, 0];
-            ref var rgbV_R0 = ref rgbV_R[0, 0];
-            ref var rgbV_G0 = ref rgbV_G[0, 0];
-            ref var rgbV_B0 = ref rgbV_B[0, 0];
-            ref var dstR0 = ref dstR[0, 0];
-            ref var dstG0 = ref dstG[0, 0];
-            ref var dstB0 = ref dstB[0, 0];
-
-            for (int x = p3X0; x < p3X1; x++)
-            {
-                int homH = 0, homV = 0;
-                var centerIdx = y * stride + x;
-
-                // Cache center RGB once; reused in the tie-break tail below.
-                float cHR = Unsafe.Add(ref rgbH_R0, centerIdx);
-                float cHG = Unsafe.Add(ref rgbH_G0, centerIdx);
-                float cHB = Unsafe.Add(ref rgbH_B0, centerIdx);
-                float lH = RgbToLuma(cHR, cHG, cHB);
-                float aH = cHR - cHG;
-                float bH = cHB - cHG;
-
-                float cVR = Unsafe.Add(ref rgbV_R0, centerIdx);
-                float cVG = Unsafe.Add(ref rgbV_G0, centerIdx);
-                float cVB = Unsafe.Add(ref rgbV_B0, centerIdx);
-                float lV = RgbToLuma(cVR, cVG, cVB);
-                float aV = cVR - cVG;
-                float bV = cVB - cVG;
-
-                for (int dy = -homogeneityRadius; dy <= homogeneityRadius; dy++)
-                {
-                    for (int dx = -homogeneityRadius; dx <= homogeneityRadius; dx++)
-                    {
-                        if (dx == 0 && dy == 0) continue;
-
-                        int neighborIdx = centerIdx + dy * stride + dx;
-
-                        // Horizontal neighbor differences
-                        float nHR = Unsafe.Add(ref rgbH_R0, neighborIdx);
-                        float nHG = Unsafe.Add(ref rgbH_G0, neighborIdx);
-                        float nHB = Unsafe.Add(ref rgbH_B0, neighborIdx);
-                        float nlH = RgbToLuma(nHR, nHG, nHB);
-                        float naH = nHR - nHG;
-                        float nbH = nHB - nHG;
-                        float diffH = MathF.Abs(lH - nlH) + MathF.Abs(aH - naH) + MathF.Abs(bH - nbH);
-
-                        // Vertical neighbor differences
-                        float nVR = Unsafe.Add(ref rgbV_R0, neighborIdx);
-                        float nVG = Unsafe.Add(ref rgbV_G0, neighborIdx);
-                        float nVB = Unsafe.Add(ref rgbV_B0, neighborIdx);
-                        float nlV = RgbToLuma(nVR, nVG, nVB);
-                        float naV = nVR - nVG;
-                        float nbV = nVB - nVG;
-                        float diffV = MathF.Abs(lV - nlV) + MathF.Abs(aV - naV) + MathF.Abs(bV - nbV);
-
-                        // Lower difference = more homogeneous
-                        if (diffH < diffV) homH++;
-                        else if (diffV < diffH) homV++;
-                    }
-                }
-
-                // Select the direction with higher homogeneity, or average if tied.
-                // Reuse cached center values instead of re-reading rgbH/V.
-                if (homH > homV)
-                {
-                    Unsafe.Add(ref dstR0, centerIdx) = cHR;
-                    Unsafe.Add(ref dstG0, centerIdx) = cHG;
-                    Unsafe.Add(ref dstB0, centerIdx) = cHB;
-                }
-                else if (homV > homH)
-                {
-                    Unsafe.Add(ref dstR0, centerIdx) = cVR;
-                    Unsafe.Add(ref dstG0, centerIdx) = cVG;
-                    Unsafe.Add(ref dstB0, centerIdx) = cVB;
-                }
-                else
-                {
-                    Unsafe.Add(ref dstR0, centerIdx) = (cHR + cVR) * 0.5f;
-                    Unsafe.Add(ref dstG0, centerIdx) = (cHG + cVG) * 0.5f;
-                    Unsafe.Add(ref dstB0, centerIdx) = (cHB + cVB) * 0.5f;
-                }
-            }
-        });
-
-        // Fill edge pixels with bilinear interpolation before artifact reduction.
-        // For sub-region calls, only process canvas-edge pixels intersecting
-        // the rect-grown-by-Phase4-halo (typically zero work for interior strips).
-        ProcessEdgePixels(debayered, width, height, totalRadius, bayerPattern, scale: 1.0f, edgeFillRect, srcChannel);
-
-        // Phase 4: Artifact reduction - 3×3 median filter on color differences (R-G) and (B-G)
-        // This smooths the abrupt H/V direction switching that causes per-pixel colour noise
-        // Reuse rgbH: it is dead after Phase 3 (saves one full 3-channel allocation)
-        var filtered = rgbH;
-        var filtR = filtered[R]; var filtG = filtered[G]; var filtB = filtered[B];
-
-        Parallel.For(p4Y0, p4Y1, parallelOptions, y =>
-        {
-            Span<float> medianBuf = stackalloc float[9];
-
-            for (int x = p4X0; x < p4X1; x++)
-            {
-                // Green channel is kept as-is
-                filtG[y, x] = dstG[y, x] * scale;
-
-                if (y >= 1 && y < height - 1 && x >= 1 && x < width - 1)
-                {
-                    // Apply median filter on color differences for R and B
-                    float gCenter = dstG[y, x];
-
-                    for (int c = 0; c < 3; c += 2) // R (0) and B (2) only
-                    {
-                        var dstC = debayered[c];
-                        int idx = 0;
-                        for (int dy = -1; dy <= 1; dy++)
-                        {
-                            for (int dx = -1; dx <= 1; dx++)
-                            {
-                                medianBuf[idx++] = dstC[y + dy, x + dx] - dstG[y + dy, x + dx];
-                            }
-                        }
-
-                        filtered[c][y, x] = (gCenter + MedianFast(medianBuf)) * (scale * (c == R ? gainR : gainB));
-                    }
-                }
-                else
-                {
-                    // Edge pixels: copy as-is
-                    filtR[y, x] = dstR[y, x] * (scale * gainR);
-                    filtB[y, x] = dstB[y, x] * (scale * gainB);
-                }
-            }
-        });
-
-        return new Image(filtered, BitDepth.Float32,
+        return Task.FromResult(new Image(colours, BitDepth.Float32,
             MaxValue * scale,
             MinValue * scale,
             pedestal * scale,
@@ -1377,16 +1035,6 @@ public partial class Image
                 SensorType = SensorType.Color,
                 BayerOffsetX = 0,
                 BayerOffsetY = 0
-            });
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static float RgbToLuma(float r, float g, float b)
-        {
-            // Hot-loop FMA form retained explicitly. Weights pulled from
-            // LumaWeighting.Rec709 (single source of truth) but written as
-            // a literal capture so the JIT folds them as constants.
-            var (wR, wG, wB) = LumaWeighting.Rec709.Weights;
-            return MathF.FusedMultiplyAdd(wR, r, MathF.FusedMultiplyAdd(wG, g, wB * b));
-        }
+            }));
     }
 }

@@ -124,6 +124,79 @@ public class TilePipelinedStrategyTests
         }
     }
 
+    [Fact]
+    public async Task ColourFramesTurnedByHalfATurn_MatchTheWholeFramePathToTheBit()
+    {
+        // One destination is demosaiced into strip by strip and frame by frame, so a pixel the warp reads outside the
+        // strip's source rect is what an earlier strip or another frame left there. Two turned lights that differ, at a
+        // fraction of a pixel, make that show: identical ones would leave the right value behind. 300 rows are two strips.
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = NewTempDir();
+        try
+        {
+            const int width = 64;
+            const int height = 300;
+            var turned = new Matrix3x2(-1f, 0f, 0f, -1f, width - 1, height - 1);
+            var sources = WriteRggbFitsFrames(tempDir, width, height,
+            [
+                Matrix3x2.Identity,
+                turned * Matrix3x2.CreateTranslation(0.4f, 0.6f),
+                turned * Matrix3x2.CreateTranslation(-6.4f, -4.4f),
+            ]);
+            var options = new IntegrationOptions(ApplyNormalization: false);
+
+            var wholeFrames = new List<Image>(sources.Count);
+            foreach (var (path, transform) in sources)
+            {
+                Image.TryReadFitsFile(path, out var raw).ShouldBeTrue();
+                var colour = await raw!.DebayerAsync(DebayerAlgorithm.AHD, cancellationToken: ct);
+                wholeFrames.Add(await colour.WarpRegionAsync(transform, new PixelRect(0, 0, width, height), width, height, ct));
+            }
+            var expected = Integrator.Integrate(wholeFrames, options).Master;
+
+            var job = BuildJob(sources, width, height, options) with { DebayerAlgorithm = DebayerAlgorithm.AHD };
+            var actual = (await new TilePipelinedStrategy().RunAsync(job, ct)).Master;
+
+            actual.ChannelCount.ShouldBe(3);
+            for (var c = 0; c < 3; c++)
+            {
+                var want = expected.GetChannelArray(c);
+                var got = actual.GetChannelArray(c);
+                for (var y = 0; y < height; y++)
+                {
+                    for (var x = 0; x < width; x++)
+                    {
+                        BitConverter.SingleToInt32Bits(got[y, x]).ShouldBe(BitConverter.SingleToInt32Bits(want[y, x]),
+                            $"channel {c} at ({x}, {y}): strips {got[y, x]}, whole frames {want[y, x]}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            CleanupTempDir(tempDir);
+        }
+    }
+
+    private static List<(string Path, Matrix3x2 Transform)> WriteRggbFitsFrames(
+        string dir, int width, int height, Matrix3x2[] transforms)
+    {
+        var sources = new List<(string, Matrix3x2)>(transforms.Length);
+        for (var i = 0; i < transforms.Length; i++)
+        {
+            var random = new Random(i + 1);
+            var mosaic = new float[height, width];
+            for (var y = 0; y < height; y++)
+                for (var x = 0; x < width; x++)
+                    mosaic[y, x] = 0.2f + (0.2f * random.NextSingle());
+            var image = new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
+            var path = Path.Combine(dir, $"rggb{i}.fits");
+            image.WriteToFitsFile(path);
+            sources.Add((path, transforms[i]));
+        }
+        return sources;
+    }
+
     private static IntegrationJob BuildJob(
         List<(string Path, Matrix3x2 Transform)> sources,
         int canvasW, int canvasH,
@@ -134,10 +207,10 @@ public class TilePipelinedStrategyTests
         {
             rawSources.Add(new RawLightSource(path, transform));
         }
-        // TilePipelinedStrategy ignores WarpedFrames -- it loads from
-        // RawLightSources directly. Supply an empty producer.
+        // TilePipelinedStrategy never asks WarpedFrameAt -- it loads from
+        // RawLightSources directly.
         return new IntegrationJob(
-            WarpedFrames: _ => EmptyAsyncEnumerable<Image>(),
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("it warps its strips itself"),
             ExpectedFrameCount: rawSources.Count,
             Options: opts,
             StagingDir: Path.GetTempPath(),
@@ -147,12 +220,6 @@ public class TilePipelinedStrategyTests
             DebayerAlgorithm: DebayerAlgorithm.BilinearMono,
             CanvasWidth: canvasW,
             CanvasHeight: canvasH);
-    }
-
-    private static async System.Collections.Generic.IAsyncEnumerable<T> EmptyAsyncEnumerable<T>()
-    {
-        await Task.CompletedTask;
-        yield break;
     }
 
     private static List<(string Path, Matrix3x2 Transform)> WriteMonoFitsFrames(

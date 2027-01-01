@@ -34,7 +34,9 @@ namespace TianWen.Lib.Imaging.Calibration;
 /// <para><b>The write is never in place.</b> New content goes to a temp file beside the original,
 /// which is then verified against the original before anything is replaced, and the replace itself
 /// keeps a backup until the result has been re-verified on disk. A crash at any point leaves either
-/// the untouched original or the original plus a recoverable backup, never a half-written frame.</para>
+/// the untouched original or the original plus a recoverable backup, never a half-written frame.
+/// The one exception is a file that the running program has just written itself
+/// (<see cref="StampOwnAsync"/>).</para>
 ///
 /// <para><b>Because the write is a replace, a frame with several names needs a decision.</b> A
 /// replace re-points one directory entry, so on a hard-linked frame it would amend one name and
@@ -337,7 +339,11 @@ public static class FitsHeaderEditor
     /// <param name="Card">The formatted 80-byte card (<see cref="StringCard"/> / <see cref="NumericCard"/>).</param>
     /// <param name="Replaceable">Values the card may REPLACE (compared trimmed, ignoring case), e.g. the
     /// placeholders <c>None</c> and <c>NoFilter</c>; any other non-blank value is kept. Null replaces nothing.</param>
-    public readonly record struct CardEdit(string Keyword, string Card, IReadOnlySet<string>? Replaceable = null);
+    public readonly record struct CardEdit(string Keyword, string Card, IReadOnlySet<string>? Replaceable = null)
+    {
+        /// <summary>The card replaces whatever its keyword holds, <see cref="Replaceable"/> or not.</summary>
+        public bool Overwrites { get; init; }
+    }
 
     /// <summary>A string-valued <see cref="CardEdit"/>.</summary>
     public static CardEdit StringCard(string keyword, string value, string comment = "", IReadOnlySet<string>? replaceable = null)
@@ -395,8 +401,8 @@ public static class FitsHeaderEditor
         foreach (var edit in edits)
         {
             var existing = CardValue(cards, edit.Keyword);
-            var replaceable = existing is { Length: > 0 } && edit.Replaceable is { } placeholders
-                && placeholders.Any(p => string.Equals(p.Trim(), existing.Trim(), StringComparison.OrdinalIgnoreCase));
+            var replaceable = edit.Overwrites || (existing is { Length: > 0 } && edit.Replaceable is { } placeholders
+                && placeholders.Any(p => string.Equals(p.Trim(), existing.Trim(), StringComparison.OrdinalIgnoreCase)));
             if (existing is { Length: > 0 } && !replaceable)
             {
                 kept.Add($"{edit.Keyword}={existing}");
@@ -410,6 +416,37 @@ public static class FitsHeaderEditor
         }
 
         return await CommitAsync(path, headerLength, cards, pending, kept.Count > 0 ? string.Join(", ", kept) : null, hardLinks, apply, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="edits"/> into the header of a file that this program has just written itself: where the header
+    /// stands if its last block has room for them, and by one rewrite (<see cref="SetCardsAsync"/>) if not. Each card replaces
+    /// the one its keyword has, or follows the last.
+    /// </summary>
+    /// <remarks>
+    /// <para>Never for a frame of somebody's archive. The copy, the comparison and the backup that every other edit makes protect a
+    /// frame that exists once, and they cost three readings and a writing of the whole file. A master that a stack wrote a
+    /// moment ago is not such a frame: it was written without any of that itself, and a run that dies here is made again.
+    /// Four cards of its colour balance, an edit each, read a mosaic of 929 MB twelve times and wrote it four times.</para>
+    /// <para>Only the bytes of the header change, and nothing cancels the one write that changes them.</para>
+    /// </remarks>
+    internal static async Task<TagResult> StampOwnAsync(string path, IReadOnlyList<CardEdit> edits, CancellationToken cancellationToken = default)
+    {
+        await using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 1 << 14, useAsync: true))
+        {
+            if (await ReadPrimaryHeaderAsync(file, cancellationToken) is not { } header)
+            {
+                return new TagResult(path, TagOutcome.Unreadable, "not a FITS primary header");
+            }
+            var rewritten = RewriteHeader(header.Cards, [.. edits.Select(static edit => (edit.Keyword, edit.Card))]);
+            if (rewritten.Length == header.Length)
+            {
+                file.Position = 0;
+                await file.WriteAsync(rewritten, CancellationToken.None);
+                return new TagResult(path, TagOutcome.Tagged);
+            }
+        }
+        return await SetCardsAsync(path, [.. edits.Select(static edit => edit with { Overwrites = true })], apply: true, cancellationToken: cancellationToken);
     }
 
     private static async Task<TagResult> SetCardAsync(

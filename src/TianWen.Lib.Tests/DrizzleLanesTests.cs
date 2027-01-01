@@ -23,22 +23,25 @@ public class DrizzleLanesTests
     private const float Drop = 0.25f;
 
     /// <summary>The lanes are asked for a frame that is only shifted, turned a little, turned as far as they go, and upside down; and for drops as large as a cell, and larger, which no longer lie side
-    /// by side.</summary>
+    /// by side. With neighbours a cell is judged by what the other frames gave nine, as in a stack of few frames.</summary>
     [Theory]
-    [InlineData("shift", 0, 0, Drop)]
-    [InlineData("rotation", 1, 0, Drop)]
-    [InlineData("tilted", 0, 1, Drop)]
-    [InlineData("flip", 1, 1, Drop)]
-    [InlineData("rotation", 0, 0, 0.5f)]
-    [InlineData("rotation", 0, 0, 0.8f)]
-    public void ManyPhotositesAtOnce_MakeTheSumsOfOneAfterTheOther(string transform, int bayerX, int bayerY, float drop)
+    [InlineData("shift", 0, 0, Drop, false)]
+    [InlineData("rotation", 1, 0, Drop, false)]
+    [InlineData("tilted", 0, 1, Drop, false)]
+    [InlineData("flip", 1, 1, Drop, false)]
+    [InlineData("rotation", 0, 0, 0.5f, false)]
+    [InlineData("rotation", 0, 0, 0.8f, false)]
+    [InlineData("tilted", 0, 0, 0.5f, true)]
+    [InlineData("flip", 1, 0, Drop, true)]
+    [InlineData("rotation", 0, 1, 0.8f, true)]
+    public void ManyPhotositesAtOnce_MakeTheSumsOfOneAfterTheOther(string transform, int bayerX, int bayerY, float drop, bool neighbours)
     {
         const int Frames = 12;
         var (cw, ch) = transform == "tilted" ? CanvasFor("rotation", Frames) : CanvasFor(transform, Frames);
         var (mask, pattern) = (Mask(), SensorType.RGGB.GetBayerPatternMatrix(bayerX, bayerY));
         var shifts = new ChannelShifts(new Vector2(0.31f, -0.22f), Vector2.Zero, new Vector2(-0.27f, 0.18f));
         // Judged from the first sample on, so that the clip has much to say on few frames.
-        var clip = new DrizzleClip(2f, 3f, MinOtherWeight: 0.5f, SlopeScale: 0.1f);
+        var clip = new DrizzleClip(2f, 3f, MinOtherWeight: 0.5f, SlopeScale: 0.1f) { WithNeighbours = neighbours };
         var (one, many) = (new Sums(ch, cw), new Sums(ch, cw));
         var (placed, placedOneByOne) = (0L, 0L);
         for (var pass = 0; pass < 2; pass++)
@@ -58,26 +61,37 @@ public class DrizzleLanesTests
 
                 void Add(Sums sums, OneByOne map)
                 {
+                    var others = pass == 1 && neighbours ? sums.Moments.Others() : null;
+                    if (others is not null)
+                    {
+                        DrizzleKernel.Deposit(Part(0, ch), others);
+                        others.TakeFrom(sums.Moments);
+                    }
                     // In parts of an awkward height, as a worker has them.
                     for (var y0 = 0; y0 < ch; y0 += 37)
                     {
-                        var part = new DrizzleKernel.Part<OntoTheLevel, OneByOne>(raw, level, map, ChannelDeltas.For(shifts, t), pattern, drop, new PixelRect(0, 0, raw.Width, raw.Height), mask, true,
-                            0, cw, 0, y0, Math.Min(ch, y0 + 37));
+                        var part = Part(y0, Math.Min(ch, y0 + 37));
                         if (pass == 0)
                         {
                             DrizzleKernel.Deposit(part, sums.Moments);
                             DrizzleKernel.Deposit(part, sums.Plain, sums.PlainWeight);
                             continue;
                         }
-                        var (left, judged) = DrizzleKernel.Deposit(part, sums.Moments, clip, sums.Flux, sums.Weight, sums.Scatter);
+                        var (left, judged) = DrizzleKernel.Deposit(part, sums.Moments, clip, sums.Flux, sums.Weight, sums.Scatter, others);
                         sums.Left += left;
                         sums.Judged += judged;
-                        DrizzleKernel.Deposit(part, sums.Moments, clip, sums.FluxAlone, sums.WeightAlone, null);
+                        DrizzleKernel.Deposit(part, sums.Moments, clip, sums.FluxAlone, sums.WeightAlone, null, others);
                     }
+
+                    DrizzleKernel.Part<OntoTheLevel, OneByOne> Part(int y0, int y1) => new(raw, level, map, ChannelDeltas.For(shifts, t), pattern, drop, new PixelRect(0, 0, raw.Width, raw.Height), mask, true,
+                        0, cw, 0, y0, y1);
                 }
             }
-            one.Moments.ComputeSlope();
-            many.Moments.ComputeSlope();
+            if (pass == 0)
+            {
+                one.Moments.MakeReady(clip);
+                many.Moments.MakeReady(clip);
+            }
         }
 
         foreach (var ((plane, name), (expected, _)) in many.All().Zip(one.All()))
@@ -85,7 +99,7 @@ public class DrizzleLanesTests
             ShouldBeBitIdentical(plane, expected, name);
         }
         (many.Left, many.Judged).ShouldBe((one.Left, one.Judged));
-        one.Left.ShouldBeGreaterThan(one.Judged / 200, "the clip has something to say");
+        one.Left.ShouldBeGreaterThan(one.Judged / 500, "the clip has something to say, also with neighbours, where it leaves out fewer");
         if (DrizzleLanes.AreThere && drop <= 0.5f)
         {
             // Against what the same deposits place one by one, seams and edges included, on any number of lanes.

@@ -15,6 +15,7 @@ public sealed partial class StackingPipeline
     /// <param name="Grades">Whether each light is graded (<see cref="LightGrading"/>).</param>
     /// <param name="ReadsColours">Whether each light's colour offsets are read.</param>
     /// <param name="ReadsDemosaiced">Whether what the stack's demosaic leaves of them is read at once: not where that waits for the pick of a strategy, nor where no colours are read.</param>
+    /// <param name="ReadsBrightness">Whether it is read how bright each light shows its sky and its stars, colour by colour (<see cref="SharedContrast"/>).</param>
     /// <param name="ManifestEntryOf">A light's entry in the manifest that drives the run, by the light and its data's digest; null where no manifest does.</param>
     private sealed record Measuring(
         GroupCalibration Calibration,
@@ -22,6 +23,7 @@ public sealed partial class StackingPipeline
         bool Grades,
         bool ReadsColours,
         bool ReadsDemosaiced,
+        bool ReadsBrightness,
         Func<FrameInfo, string, ManifestFrame?>? ManifestEntryOf);
 
     /// <summary>What one light says by itself. It keeps no picture, only what was read off it.</summary>
@@ -42,7 +44,10 @@ public sealed partial class StackingPipeline
         /// <summary>What is darker on it than its darkest sky (<see cref="SensorDroplets.PatchesOn"/>).</summary>
         public required DarkPatches Dark { get; init; }
 
-        /// <summary>Its data's digest, where a manifest drives the run.</summary>
+        /// <summary>Its data's digest, by which the manifest of this run names it; null where it could not be read.</summary>
+        public string? DataDigest { get; init; }
+
+        /// <summary>The digest that the manifest which drives the run knows it by, a plate's being its light's; null without one.</summary>
         public string? Digest { get; init; }
 
         /// <summary>Its entry in that manifest, where that holds its colour offsets: they are taken from there, and not measured.</summary>
@@ -53,6 +58,9 @@ public sealed partial class StackingPipeline
 
         /// <summary>What the stack's demosaic leaves of them; null where that is not read, or not yet.</summary>
         public DemosaicedReading? Demosaiced { get; init; }
+
+        /// <summary>How bright it shows its sky and its stars, colour by colour; null where nobody asks, or it is no mosaic.</summary>
+        public FrameBrightness? Brightness { get; init; }
 
         /// <summary>Its grade; null where nobody asks, or it has none.</summary>
         public LightGrade? Grade { get; init; }
@@ -96,8 +104,8 @@ public sealed partial class StackingPipeline
         return (int)Math.Clamp(Math.Min(processors, byMemory), 1, MostLightsAtOnce);
     }
 
-    private const int PlanesPerLight = 8;
-    private const int MostLightsAtOnce = 4;
+    internal const int PlanesPerLight = 8;
+    internal const int MostLightsAtOnce = 4;
 
     /// <summary>
     /// Loads, calibrates and reads one light: its stars, their size, what is dark on it, its votes on bad pixels, its colours' offsets and its grade. It looks at no other light and
@@ -108,6 +116,9 @@ public sealed partial class StackingPipeline
         // Its planes are the pool's and go back at the end, so the next light is read into them.
         var raw = await light.LoadFullAsync(pooled: true, cancellationToken);
         var pixels = (long)raw.Width * raw.Height;
+        // Its file still lies in the memory it was just read into: 4 ms for 18 MB. Taken at the end of the run, for the manifest, every light was read once more, from the disk where
+        // the memory does not hold them all.
+        var dataDigest = DataDigestOf(light);
         // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
         // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
         var (rawSky, rawPatchiness) = setup.Grades
@@ -137,11 +148,12 @@ public sealed partial class StackingPipeline
         ManifestFrame? offsetsFrom = null;
         if (setup.ManifestEntryOf is { } entryOf)
         {
-            digest = FrameProvenance.SourceDigestOf(light.Path);
+            digest = FrameProvenance.SourceDigestOf(light.Path, dataDigest);
             offsetsFrom = setup.ReadsColours && entryOf(light, digest) is { } entry && entry.TryGetColourShifts(out _, out _) ? entry : null;
         }
         StarList stars;
         ChannelOffsetsResult? mosaic = null;
+        FrameBrightness? brightness = null;
         using (var hidden = BadPixelDetection.Hide(calibrated, own.KnownBad))
         {
             (stars, _) = await FrameRegistration.FindStarsAsync(hidden.Image, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
@@ -150,6 +162,10 @@ public sealed partial class StackingPipeline
                 // On the frame the stars were found on, known defects read as their neighbours: a defect beside a star would
                 // otherwise pull its colour's centroid.
                 mosaic = hidden.Image.ChannelOffsets(stars);
+            }
+            if (setup.ReadsBrightness && calibrated.IsCfaMosaic)
+            {
+                brightness = hidden.Image.BrightnessOf(stars);
             }
         }
         DemosaicedReading? demosaiced = null;
@@ -178,12 +194,27 @@ public sealed partial class StackingPipeline
             Says = says,
             Votes = votes,
             Dark = dark,
+            DataDigest = dataDigest,
             Digest = digest,
             OffsetsFrom = offsetsFrom,
             Mosaic = mosaic,
             Demosaiced = demosaiced,
+            Brightness = brightness,
             Grade = grade,
         };
+    }
+
+    /// <summary>The digest of a light's data (<see cref="StackManifest.DigestData"/>); null where its file cannot be read just now, and whoever needs it asks again.</summary>
+    private static string? DataDigestOf(FrameInfo light)
+    {
+        try
+        {
+            return StackManifest.DigestData(light.ReadPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

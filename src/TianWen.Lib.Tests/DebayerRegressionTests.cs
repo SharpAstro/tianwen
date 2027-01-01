@@ -61,7 +61,9 @@ public class DebayerRegressionTests
             // correct by AHD_OnIMX533Fixture_ChannelLevelsAgreeWithMhc (same per-channel levels as MHC)
             // and by DebayerAhdGainEqualisationTests (colour ratio and centroid of undersampled sources).
             // Re-pinned again by #2053 (AHD's phase 3 and 4 made flux-neutral on a compact star), with the same level check.
-            expectedSha256: "6da14e318644d74b1c789312fef95a567c1ee561d4b59a85595251bdb00f872f");
+            // Re-pinned 2026-12-31: a direction's light is a plain sum of products and no longer a fused one, which a released x64 program
+            // calls a function for. Where both directions are equally good the last digit picks one: 469 of this photo's 9 million pixels, by a ninth of its noise.
+            expectedSha256: "eb383e9ecddb43c35a222ea055f091dec43f9ad1791575b61e9221d62206ca93");
 
     [Fact]
     public async Task AHD_OnIMX533Fixture_ChannelLevelsAgreeWithMhc()

@@ -44,6 +44,21 @@ public readonly record struct MemoryBudget(long? StatedBytes = null)
         }
     }
 
+    /// <summary>
+    /// <see cref="FreeBytes"/> for a plan that would take <paramref name="wanted"/>. What this program let go of since the last collection counts as used until the next one, so where there seems to be too
+    /// little, it is given back first (<see cref="ManagedHeap.GiveBack"/>). A stated budget is an answer by itself.
+    /// </summary>
+    public long FreeFor(long wanted)
+    {
+        var free = FreeBytes;
+        if (StatedBytes is not null || free >= wanted)
+        {
+            return free;
+        }
+        ManagedHeap.GiveBack();
+        return FreeBytes;
+    }
+
     /// <summary>Parses bytes (<c>1073741824</c>) or a size with a unit (<c>512MiB</c>, <c>8GiB</c>, <c>8GB</c>, <c>1.5g</c>).</summary>
     public static bool TryParse(string? text, out long bytes)
     {

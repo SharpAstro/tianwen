@@ -103,8 +103,9 @@ internal sealed class StackSubCommand(
         };
         var stackDebayerOpt = new Option<DebayerAlgorithm>("--stack-debayer")
         {
-            Description = "Debayer algorithm for the integration pass (colour fidelity).",
-            DefaultValueFactory = _ => DebayerAlgorithm.AHD,
+            Description = "How the two missing colours of each pixel are found where the photos of a colour camera are not drizzled: MHCHeld (the default: "
+                        + "it leaves the stars their colours), MHC, AHD (smoother; it washes the stars' colours out) or VNG.",
+            DefaultValueFactory = _ => StackingOptions.DefaultDebayer,
         };
         var warpInterpolationOpt = new Option<WarpInterpolation>("--warp-interpolation")
         {
@@ -156,7 +157,7 @@ internal sealed class StackSubCommand(
         };
         var drizzleMinFramesOpt = new Option<int>("--drizzle-min-frames")
         {
-            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}; lowering it risks NaN holes in R and B channels. Counts for every drizzle, whether the stack picks it or --strategy asks for it.",
+            Description = $"BayerDrizzle: minimum matched frames required before the strategy runs. Defaults to {DefaultDrizzle.MinFrameCount}: of fewer nothing finds a satellite trail. Raise it to have small stacks demosaiced. Counts for every drizzle, whether the stack picks it or --strategy asks for it; one that the stack picks also needs photos that were moved from one to the next.",
             DefaultValueFactory = _ => DefaultDrizzle.MinFrameCount,
         };
         var splitByPierSideOpt = new Option<bool>("--split-by-pierside")
@@ -232,6 +233,9 @@ internal sealed class StackSubCommand(
                           + "share one calibration or their colours will not match. Background neutralisation is NOT "
                           + "inherited: each plate solves its own from its own pixels.",
         };
+        var coloursOpt = PictureColoursOption.Colours(" The masters stay linear and only state the choice in their headers (COLOURS), so the "
+            + "viewer, the workbench and image render draw them the same way.");
+        var whiteOpt = PictureColoursOption.White(" An inherited balance (--inherit-wb) is brought to it.");
         var removeStarsOpt = new Option<bool>("--remove-stars")
         {
             Description = "Remove the stars from every frame AFTER registration and BEFORE integration: the comet LAYER. "
@@ -292,7 +296,7 @@ internal sealed class StackSubCommand(
 
         var noBayerDrizzleOpt = new Option<bool>("--no-bayer-drizzle")
         {
-            Description = "Opt out of drizzle auto-selection. On RGGB sensors with >= 60 matched frames the selector picks BayerDrizzle / TilePipelinedDrizzle by default (3-5x faster than the standard AHD-debayer path on big-N sessions); this flag forces the standard path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the AHD path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
+            Description = "Opt out of drizzle auto-selection. The photos of a colour camera are drizzled by default, from 5 on, wherever they were moved from one to the next (BayerDrizzle / TilePipelinedDrizzle; truer in red and blue than the demosaiced path); this flag forces the demosaiced path instead. Useful for A/B against a reference master, or to compare the two strategies' rejection (the demosaiced path rejects per output pixel, drizzle per deposited sample). It wins over a drizzle asked for with --strategy too: the pick is then made from the other strategies.",
         };
         var noColourAlignOpt = new Option<bool>("--no-colour-align")
         {
@@ -355,7 +359,7 @@ internal sealed class StackSubCommand(
         });
         var deviceOpt = new Option<string?>("--device")
         {
-            Description = "What a drizzled stack is added up on: auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
+            Description = "What a drizzled stack of 30 photos or more is added up on (a smaller one is always added up by the processor): auto (default: the best graphics card that will do, else the processor), cpu, gpu (the best card, and an error where there is none), gpu0, gpu1, or a part of a card's name. The picture is the same to the bit on each. Alone, with no data root, it lists them and says which one auto takes.",
             HelpName = "auto|cpu|gpu|gpu0|name",
             Arity = ArgumentArity.ZeroOrOne,
         };
@@ -424,7 +428,7 @@ internal sealed class StackSubCommand(
                 starRemovalModeOpt, saveCalibratedOpt, saveNormalizedOpt,
                 referenceFrameHintOpt, manifestOpt, removeStarsOpt,
                 cometOpt, cometRateOpt, cometTrackOpt, noStarLayerOpt, noCompositeOpt, cometMaskArcsecOpt,
-                inheritWbOpt,
+                inheritWbOpt, coloursOpt, whiteOpt,
                 noBayerDrizzleOpt, noColourAlignOpt, includeIntegrationsOpt, includeMaybeCloudOpt, reassignOpt, rejectOpt, keepOpt, gradeOnlyOpt, mastersOnlyOpt, noClearNightReferencesOpt, nominalHostOpt, memoryBudgetOpt, deviceOpt, verboseOpt,
                 enhanceOpt, enhanceBlendOpt, splitPlatesOpt,
                 aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt,
@@ -769,6 +773,8 @@ internal sealed class StackSubCommand(
                 CometComposite = !parseResult.GetValue(noCompositeOpt),
                 CometMaskArcsec = parseResult.GetValue(cometMaskArcsecOpt),
                 InheritedWhiteBalance = inheritedWb,
+                Colours = parseResult.GetValue(coloursOpt),
+                White = parseResult.GetValue(whiteOpt),
                 Enhance = enhanceArg,
                 EnhanceBlend = enhanceBlendArg,
                 SplitPlates = splitPlatesArg,
@@ -869,6 +875,7 @@ internal sealed class StackSubCommand(
             // A pilot job's output is a file: only then are the "pilot: progress" lines written, a person at a terminal gets none.
             var reportsToJob = consoleHost.Terminal.IsOutputRedirected;
             var jobProgress = new PilotJobProgress();
+            var stageLines = new StackStageLines(verbose);
             var progress = new TianWen.Lib.SynchronousProgress<StackingProgress>(p =>
             {
                 if (reportsToJob && StackProgressWords.Of(p) is { } jobWords && jobProgress.LineFor(jobWords) is { } jobLine)
@@ -896,16 +903,12 @@ internal sealed class StackSubCommand(
                     case StackingPhase.Scanning:
                         consoleHost.WriteScrollable("[stack] scanning...");
                         break;
-                    case StackingPhase.BuildingMasters when p.TotalItems == 0:
-                        consoleHost.WriteScrollable($"[stack] {StackProgressWords.StartLine(p.Phase, p.GroupSlug, 0)}...");
-                        break;
-                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering
-                        when p.TotalItems > 0 && (verbose || p.CompletedItems is 0 || p.CompletedItems == p.TotalItems):
+                    case StackingPhase.BuildingMasters or StackingPhase.Measuring or StackingPhase.Registering:
                         // A stage line: where the pass starts and where it ends (every frame with --verbose), in the words the
                         // processing app's strip uses, worded once by StackProgressWords.
-                        if (StackProgressWords.Of(p) is { } words)
+                        if (stageLines.LineFor(p) is { } stageLine)
                         {
-                            consoleHost.WriteScrollable($"[stack] {(p.GroupSlug.Length > 0 ? p.GroupSlug + ": " : string.Empty)}{words.Words}");
+                            consoleHost.WriteScrollable(stageLine);
                         }
                         break;
                     case StackingPhase.Integrating when p.Integration is { } integ && integ.TotalItems > 0:

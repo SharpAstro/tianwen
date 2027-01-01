@@ -515,6 +515,7 @@ public sealed class WorkbenchTreeTests : IDisposable
         await SelectAsync(e2e, 1, ct);
         e2e.ClickText("Before / after");
         await e2e.PumpUntilAsync(() => e2e.Actions.EffectiveView() is WorkbenchViewKind.Comparison, "the comparison view", ct);
+        await e2e.PumpUntilAsync(() => e2e.Viewer.Split.IsOn, "the divider", ct);
         e2e.Frame();
         var canvas = e2e.Host.Screen.CanvasRect;
         var texts = e2e.Texts();
@@ -530,6 +531,9 @@ public sealed class WorkbenchTreeTests : IDisposable
         after.Y.ShouldBeGreaterThan(canvas.Y + (canvas.Height * 0.75f), "the output tag sits at the foot too");
         (after.Y + after.Height).ShouldBeLessThanOrEqualTo(canvas.Y + canvas.Height + 0.5f);
         Same(PixelAt(e2e, before.X - 3f, before.Y + (before.Height / 2f)), GuiTheme.Palette.ContentBg).ShouldBeFalse("each tag has a backing of its own");
+        // The viewer's own "Before" and "After" beside the divider would say it twice, and on a narrow canvas the caption covered them.
+        var besideTheDivider = canvas.X + (canvas.Width / 2f) + (13f * dpi);
+        Same(PixelAt(e2e, besideTheDivider, canvas.Y + (16f * dpi)), PixelAt(e2e, besideTheDivider, canvas.Y + (2f * dpi))).ShouldBeTrue("nothing is written beside the divider");
 
         // The zoom is the words the viewer's zoom gives.
         var zoom = new ViewerState { ZoomToFit = true, Zoom = 0.224f };

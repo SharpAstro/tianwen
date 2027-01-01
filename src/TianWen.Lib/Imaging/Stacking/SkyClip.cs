@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +11,15 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// One frame's sky as it was read on a <see cref="BlockGrid"/>, <c>[channel][block]</c>: its <paramref name="Level"/> in every block, held from the
 /// neighbours of one that says nothing, and the <paramref name="Noise"/> of one pixel there, NaN in a block that was not read.
 /// </summary>
-internal sealed record SkyReading(float[][] Level, float[][] Noise);
+internal sealed record SkyReading(float[][] Level, float[][] Noise)
+{
+    /// <summary>Whether the frame has pixels in a block, <c>[channel][block]</c>; null where it has them in all. One that it has none in holds a level from the blocks beside it, which says nothing of the sky there.</summary>
+    public bool[][]? Reaches { get; init; }
+
+    /// <summary><paramref name="level"/>, this one's or another that was made of it, with NaN in the blocks that the frame has no pixels in.</summary>
+    public float[][] WhereItReaches(float[][] level)
+        => Reaches is { } reaches ? [.. level.Select((channel, c) => (float[])[.. channel.Select((v, i) => reaches[c][i] ? v : float.NaN)])] : level;
+}
 
 /// <summary>
 /// The frames a stack leaves out in one place of the picture, because their sky stands as far off the others' there as the clip lets nothing stand: a
@@ -31,7 +40,7 @@ internal sealed record SkyReading(float[][] Level, float[][] Noise);
 internal sealed class SkyClip
 {
     /// <summary>Fewer frames than this are not clipped, in a stack (<see cref="StackingPipeline.BuildRejector"/>) or in a block of it.</summary>
-    private const int LeastFrames = 5;
+    internal const int LeastFrames = 5;
 
     /// <summary>How often the line is drawn again through the frames that are left, as the clip does.</summary>
     private const int Rounds = 5;
@@ -86,6 +95,21 @@ internal sealed class SkyClip
 
     /// <summary>Whether <paramref name="frame"/> is left out at pixel (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public bool LeavesOut(int frame, int channel, int x, int y) => _leftOut[channel][_grid.BlockOf(x, y), frame];
+
+    /// <summary>Whether any frame is left out at pixel (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    public bool LeavesOut(int channel, int x, int y) => _leftOut[channel].RowWords(_grid.BlockOf(x, y)).ContainsAnyExcept(0UL);
+
+    /// <summary>
+    /// Whether any frame is left out at pixel (<paramref name="x"/>, <paramref name="y"/>) or at one of the eight round it. A photosite is left out by the pixel that its middle lies in, and the drop it
+    /// would have made reaches those beside that one too, across the block's edge.
+    /// </summary>
+    public bool LeavesOutBeside(int channel, int x, int y)
+    {
+        // A block is far wider than three pixels, so whichever it is that one of the nine lies in, one of the corners does.
+        var (left, right) = (Math.Max(0, x - 1), Math.Min(_grid.PictureWidth - 1, x + 1));
+        var (up, down) = (Math.Max(0, y - 1), Math.Min(_grid.PictureHeight - 1, y + 1));
+        return LeavesOut(channel, left, up) || LeavesOut(channel, right, up) || LeavesOut(channel, left, down) || LeavesOut(channel, right, down);
+    }
 
     /// <summary>
     /// Makes the samples NaN of the frames that are left out at (<paramref name="x"/>, <paramref name="y"/>), in the column of a pixel there. Where they

@@ -81,8 +81,8 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         // A strip is warped alone and would set its own sky and scale for the root, so the warp refuses it.
         WarpInterpolation.Lanczos3Rooted => "Lanczos3Rooted shifts whole frames, which a strip does not (#2444)",
         // Image.DebayerRegionIntoAsync: the other demosaics have no form for a part of a frame.
-        _ when sensor is not (SensorType.Monochrome or SensorType.Color) && debayer != DebayerAlgorithm.AHD
-            => $"it demosaics a strip at a time, which AHD can and {debayer} cannot (#2929)",
+        _ when sensor is not (SensorType.Monochrome or SensorType.Color) && !Image.HasRegionForm(debayer)
+            => $"it demosaics a strip at a time, which MHC and AHD can and {debayer} cannot (#2929)",
         _ => null,
     };
 
@@ -174,7 +174,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
             throw new InvalidOperationException(
                 "TilePipelinedStrategy requires job.RawLightSources + job.Calibrator. The orchestrator " +
                 "must build the raw-source list from the matched-frame transforms and pass the same " +
-                "Calibrator used by the WarpedFrames producer for the other strategies.");
+                "Calibrator that WarpedFrameAt makes the frames of the other strategies with.");
         }
 
         var sources = job.RawLightSources;
@@ -208,8 +208,9 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         //  - On cache miss in pass 2 we only redo Load + Calibrate, not the
         //    expensive AHD debayer.
         //  - Pass 2 does sub-region debayer (only the strip footprint) per
-        //    strip-frame, so the 22x-vs-VNG AHD cost only applies to ~2% of
-        //    the canvas area per call.
+        //    strip-frame, so the AHD cost (22 times VNG's when this was
+        //    written, one and a half times since 2026-12-31) only applies to
+        //    ~2% of the canvas area per call.
         // Stats are computed once per frame from a full debayer that we then
         // drop -- same wall-clock cost as today's pass 1.
         var perFrameStats = opts.ApplyNormalization ? new NormalizationStats[n] : null;
@@ -263,10 +264,10 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         var stripOpts = opts with { ApplyNormalization = false };
 
         // Pre-allocate full-canvas destination channels for sub-region debayer.
-        // The sub-region debayer fills only the strip-footprint rows + halo;
-        // the rest stays as pool garbage (harmless because WarpRegionAsync
-        // only samples inside the rect by construction). Reused across all
-        // strip-frame calls -- one alloc instead of N * stripsTotal allocs.
+        // A sub-region debayer writes the strip's source rect and nothing else; the
+        // rest keeps what an earlier strip or another frame left there, so the rect
+        // must hold every pixel the warp reads. Reused across all strip-frame calls:
+        // one alloc instead of N * stripsTotal allocs.
         var rawW = firstCalibrated.Width;
         var rawH = firstCalibrated.Height;
         var debayerDestArrays = Image.CreateChannelData(channelCount, rawH, rawW);
@@ -275,13 +276,12 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
         {
             debayerDestChannels[c] = new Channel(debayerDestArrays[c], default, 0f, 0f, (byte)c);
         }
-        // Halo for projecting the canvas-strip back to source: 2 pixels.
-        // WarpRegionAsync's SubpixelValue does 4-tap bilinear, so 1 px is the
-        // strict minimum; +1 cushions floating-point round-off + small
-        // rotation in the transform. AHD's internal halo (radius +
-        // homogeneity + 1 for Phase 4 = 5 pixels) is added inside
-        // DebayerRegionIntoAsync.
-        const int projectionHalo = 2;
+        // Halo for projecting the canvas strip back to source: how far the widest
+        // warp kernel reads. Lanczos-3 takes the six taps from floor(p) - 2 to
+        // floor(p) + 3, and the rect ends before ceil(max) + halo, so 3 covers the
+        // far side. The demosaic needs none of its own: it reads the source as far
+        // as it has to and writes the rect alone.
+        const int projectionHalo = 3;
 
         for (var stripY0 = 0; stripY0 < canvasH; stripY0 += StripHeight)
         {
@@ -314,11 +314,9 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
                 var sourceRect = CanvasGeometry.ProjectCanvasRectToSourceRect(stripRect, transform, rawW, rawH, projectionHalo + shifts.HaloPx);
 
                 // Sub-region debayer of the strip's source footprint (plus
-                // halo) into the pre-allocated full-canvas dest. Only the
-                // sourceRect rows hold valid AHD output; WarpRegionAsync
-                // samples only inside that region by construction (its
-                // bounds-check converts out-of-rect samples to NaN, which
-                // the rejector ignores).
+                // halo) into the pre-allocated full-size dest. Only sourceRect
+                // holds this frame's values: WarpRegionAsync bounds-checks against
+                // the frame, not the rect, so the halo is what keeps it inside.
                 var debayered = await calibrated.DebayerRegionIntoAsync(debayerDestChannels, debayerAlg, sourceRect, job.Logger, ct);
                 var strip = await debayered.WarpRegionAsync(transform, stripRect, canvasW, canvasH, job.WarpInterpolation, shifts, ct);
                 if (perFrameStats is not null)
@@ -387,7 +385,7 @@ public sealed class TilePipelinedStrategy : IIntegrationStrategy
     /// frame's buffer lifetime -- see there for why that rule cannot be
     /// duplicated per strategy.</para>
     /// <para>The sensor's known defects are repaired here (<paramref name="knownBad"/>, #453), as
-    /// <see cref="FrameRegistration.WarpToCanvasAsync"/> repairs them for the strategies that take warped frames. The frame
+    /// <see cref="FrameRegistration.AdoptOntoCanvasAsync(Image, LightPatches, DebayerAlgorithm, int, int, WarpInterpolation, ChannelShifts, BitMatrix[], CancellationToken)"/> repairs them for the strategies that take warped frames. The frame
     /// they were repaired from is this method's own then, and goes back.</para></summary>
     private static Image DecodeCalibrate(RawLightSource source, Calibrator calibrator, BitMatrix[]? knownBad,
         IntermediateFrameWriter? intermediates = null)

@@ -239,7 +239,8 @@ Two design points worth keeping:
 - **The stamp is an APPEND, not a card in `IntegrationFitsWriter`.** The white balance does not exist
   when the FITS is written -- SPCC is solved inside `MasterPreviewRenderer`, by which point the file is
   on disk. Appending with `FitsHeaderEditor` costs milliseconds; reordering the write around the render
-  would be a real refactor for nothing.
+  would be a real refactor for nothing. (Not so until 2026-12-31: each of the four cards copied the whole file and compared
+  it, 4 to 5 s for a master of 113 MB. `FitsHeaderEditor.StampOwnAsync` writes them where the header stands.)
 - **Only the white balance is inherited.** Background neutralisation stays per-plate, solved from a
   plate's own pixels, because grafting one plate's bg-neut onto another whose background differs
   double-corrects it into a cast -- the regression `--split-plates` already learned. The measured sky
@@ -422,7 +423,7 @@ It subsumes the cache: reusing the transforms skips measure AND register, which 
 at 44.6% + 3.8% of wall clock. But speed is the side effect. Reproducibility is the point, and
 "re-run it and get a different reference frame" is the failure it exists to prevent.
 
-Also worth pinning if the AHD path is ever used for one layer: **`StackDebayerAlg`** (AHD by default;
+Also worth pinning if a layer is ever demosaiced: **`StackDebayerAlg`** (held MHC by default since 2027-01-01, AHD before;
 registration demosaics nothing). Two layers debayered differently differ subtly in
 colour and sharpness before any intended processing touches them. Moot while both layers Bayer-drizzle,
 which the mosaic measurement above makes possible.
@@ -1369,6 +1370,9 @@ before trusting any SPCC triple). Tycho-2's own limit is why
 this needs no sample-size constant: the catalogue stars ARE the brightest detections, and once every
 one in the field is claimed no anonymous detection can find an unclaimed one. SWAN now probes to 5"
 and matches 597 one-to-one, and its observed colours track B-V (R/G 0.40 to 0.57 across the range).
+(The matcher's distances were wrong in right ascension until 2026-12-31, which moved no balance by more than
+0.001: `docs/architecture/stacking-render-pipeline.md`, "A star is matched with the catalogue by its
+distance on the sky".)
 
 **Defect 3: the observed colour range was compressed ~3-4x against the SED model, on both datasets,
 and it was the STACK, not SPCC.** With the matching right, SWAN's stars ran R/G 0.40 to 0.57 where the
@@ -1412,7 +1416,8 @@ says the same: SPCC (0.273, 1.000, 0.758) from 530 matches, star spread x1.14 in
 B/G, unchanged from the old normaliser's x1.13 / x1.10.
 
 **Continue here.** (1) Run `SpccMatchProbe` on both `-floor` composites (`TIANWEN_COMET_PROBE_ROOT`):
-the implied WB per B-V bin is the yardstick and it will still drift. (2) Fix the debayer: the
+the implied WB per B-V bin is the yardstick and it will still drift. (2) Fix the debayer (done for the second candidate, 2027-01-01:
+MHC held between its neighbours is the stack's default, `StackingOptions.DefaultDebayer`, `stacking.md` section Q; SWAN was not stacked again): the
 candidates are AHD without its phase-4 median (or the median applied only where the homogeneity map
 switched direction, which is the zipper case it exists for) and MHC with its overshoot clamped at the
 neighbourhood's range; measure both with `DebayerColourProbe` + `spread_fits.py` on the single frame

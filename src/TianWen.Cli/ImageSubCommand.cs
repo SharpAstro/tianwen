@@ -188,8 +188,13 @@ internal sealed partial class ImageSubCommand(
                 BuildResizeCommand(),
                 BuildRotateCommand(),
                 BuildSaturateCommand(),
+                // The steps of a picture through a filter for emission lines (ImageSubCommand.Lines.cs), then the palette.
+                BuildSeparateLinesCommand(),
+                BuildNormalizeLinesCommand(),
+                BuildForaxxCommand(),
                 BuildCompressHighlightsCommand(),
                 BuildReduceBackgroundCommand(),
+                BuildDarkenDustCommand(),
                 BuildMixCommand(),
                 BuildConvertCommand(),
                 // A mono colour composition's steps, one verb each (ImageSubCommand.Steps.cs), and the recipe that runs them.
@@ -294,11 +299,10 @@ internal sealed partial class ImageSubCommand(
     /// </summary>
     private Command BuildContinuumCommand()
     {
-        var lineOpt = new Option<string>("--line") { Description = "The narrowband master (Ha, OIII, SII).", Required = true };
+        var lineOpt = new Option<string>("--line") { Description = "The narrowband master (Ha, OIII, SII), or a colour camera's behind a line filter.", Required = true };
         var continuumOpt = new Option<string>("--continuum")
         {
-            Description = "The broadband master its continuum is read from (red for Ha and SII, green or blue for OIII), on the same grid "
-                + "(image align).",
+            Description = ContinuumOperation.ContinuumWanted + " Not on one grid yet: image align.",
             Required = true,
         };
         var outputOpt = new Option<string?>("--output", "-o") { Description = "Output FITS. Default: <line>_pure.fits beside the line." };
@@ -614,7 +618,7 @@ internal sealed partial class ImageSubCommand(
                 Margin = parseResult.GetValue(marginOpt),
             };
             var operation = new CropOperation(logger);
-            var resolved = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal);
+            var refused = operation.TryResolve(settings, src, OperationInput.FromFile(input), say: null, out var resolution, out var refusal) ? null : refusal;
             // Auto is set, so the resolution always carries the rule the scan ran under; a fallback rule would only
             // restate the build in CropOperation, which is what carrying it avoids.
             var rule = resolution.Rule ?? throw new InvalidOperationException("an auto crop resolves with the rule its scan ran under");
@@ -648,9 +652,9 @@ internal sealed partial class ImageSubCommand(
                 $"[autocrop] {src.Width}x{src.Height} -> {rect.Width}x{rect.Height} at ({rect.X},{rect.Y}) "
                 + $"via the {tier}{(scan.Declined ? ", one or more edges DECLINED (band never settled)" : "")}");
 
-            if (!resolved)
+            if (refused is not null)
             {
-                consoleHost.WriteError(refusal);
+                consoleHost.WriteError(refused);
                 return Task.FromResult(2);
             }
             if (parseResult.GetValue(dryRunOpt))
@@ -997,19 +1001,20 @@ internal sealed partial class ImageSubCommand(
             DefaultValueFactory = _ => 0,
         };
         // A balance the input does not state, given on the command line: the SPCC fit `image render` printed for the
-        // same file. It goes through the rule a stated one does (StatedToApplyAsync), so only a broadband fit enters the
+        // same file. It goes through the rule a stated one does (StatedToApplyAsync), and enters the
         // pixels before the enhance, as `stack --enhance` puts its own in; a frame balanced first is the only colour
         // SCNR acts on.
         var gradientOpt = GradientBackendOption.Create(" Has no effect with --no-gradient.");
         var sharpenWhiteBalanceOpt = new Option<string?>("--white-balance")
         {
-            Description = "An SPCC white balance for this input, as 'R,G,B' (the triple `image render` prints with '(SPCC)'). Put into the linear data before the enhance when the filter is broadband, as `stack --enhance` does; ignored for a line-selective filter. It wins over a balance the input states in its own WB cards, and a log line names both triples when it does.",
+            Description = "An SPCC white balance for this input, as 'R,G,B' (the triple `image render` prints with '(SPCC)'). Put into the linear data before the enhance, as `stack --enhance` does. It wins over a balance the input states in its own WB cards, and a log line names both triples when it does.",
         };
+        var sharpenWhiteOpt = PictureColoursOption.White(" The input's own balance is brought to it.");
 
         var cmd = new Command("sharpen", "The canonical AI enhance: with a star remover (RC-Astro StarXTerminator where licensed, else TianWen's own where its weights are installed), deblur, gradient, remove stars, denoise (and deconvolve) the starless plate, optional SCNR on stars, recombine; without one, whole-frame deblur, gradient correction and denoise. Every step runs only where a backend serves it; TianWen's own deblur (E3.4d) only with --ai-backend tianwen and --deconv-kernel. A linear result and the --no-recombine plates are on the input's scale; a stretched result (--dual-stretch, --stretch-mode) is on 0 to 1.")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt },
+            Options = { outputOpt, modeOpt, stellarSharpenOpt, noGradientOpt, noDeconvOpt, noDenoiseOpt, noRecombineOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, stellarBlendOpt, deconvBlendOpt, denoiseBlendOpt, denoiseVariantOpt, scnrOpt, scnrAmountOpt, dualStretchOpt, stretchStarsAmountOpt, stretchStarlessMedianOpt, starStretchModeOpt, starlessStretchModeOpt, stretchModeOpt, ghsConvergeOpt, ghsLnDOpt, ghsBOpt, ghsLpOpt, ghsHpOpt, ghsSpOpt, ghsPassesOpt, ghsStagesOpt, ghsAutoTargetValueOpt, ghsAutoTargetOpt, asinhBetaOpt, asinhBlackPointOpt, asinhLumaOpt, noReduceBgOpt, reduceBgCompressionOpt, noCompressHighlightsOpt, highlightKneeOpt, highlightAmountOpt, aiBackendOpt, deblurSharpenOpt, denoiseStrengthOpt, denoiseIterationsOpt, gradientOpt, sharpenWhiteBalanceOpt, sharpenWhiteOpt },
         };
         var deconvKernelOpts = new DeconvolutionKernelOptions();
         deconvKernelOpts.AddTo(cmd);
@@ -1233,6 +1238,7 @@ internal sealed partial class ImageSubCommand(
                 DeconvBeta = parseResult.GetValue(deconvKernelOpts.Beta),
                 DeconvResample = parseResult.GetValue(deconvKernelOpts.Resample),
                 WhiteBalance = statedWhiteBalance,
+                White = parseResult.GetValue(sharpenWhiteOpt),
             };
             // The options the run uses are the ones the operation makes of these settings: one reading of them.
             if (!EnhanceOperation.TryOptions(settings, out enhanceOptions, out var optionsRefusal))
@@ -1900,6 +1906,9 @@ internal sealed partial class ImageSubCommand(
             Description = "Use this exact white balance instead of solving one, as 'R,G,B' (e.g. 1.443,1,1.228) -- the triple the render line prints. Skips SPCC and the sky-background fallback. Use it to give an enhanced master the balance solved on the unenhanced one, rather than re-fitting against a background the enhance has already flattened. PNG / PNG-PQ only.",
         };
 
+        var coloursOpt = PictureColoursOption.Colours(" The input's own choice, stated by the stack that made it (COLOURS), is taken where the line leaves it out.");
+        var whiteOpt = PictureColoursOption.White(" A balance the input states keeps its own white where the line leaves it out. A triple given with --white-balance is taken as it is.");
+
         var starsOpt = new Option<string?>("--stars")
         {
             Description = "A LINEAR stars plate on the input's grid (image sharpen --no-recombine writes one as <output>_stars.fits), stretched by the colour asinh and screened over the render, as the viewer composes an enhanced frame's star split. The input is then the starless plate (<output>_denoised-starless.fits). PNG / PNG-PQ only.",
@@ -1942,7 +1951,7 @@ internal sealed partial class ImageSubCommand(
         };
         var stretchOpt = new Option<StretchMode?>("--stretch")
         {
-            Description = "The viewer's stretch: Auto (its default), Linked, Unlinked or Luma. Implies --viewer.",
+            Description = "The viewer's stretch: Auto (its default), Linked, Unlinked, Luma or Foraxx. Implies --viewer.",
         };
         var boostOpt = new Option<float?>("--boost")
         {
@@ -1964,7 +1973,7 @@ internal sealed partial class ImageSubCommand(
         var cmd = new Command("render", "Render a FITS file to a stretched PNG (default), HDR PQ PNG (--output-format png-pq), or float-true HDR JPEG XR (--output-format jxr).")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, saturationOpt, contrastBoostOpt, whiteBalanceOpt, starsOpt, starStretchOpt, starSaturationOpt, starMethodOpt, starAmountOpt, skyLevelOpt, viewerOpt, stretchOpt, boostOpt, curveOpt, stretchParamsOpt, enhanceOpt },
+            Options = { outputOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, saturationOpt, contrastBoostOpt, whiteBalanceOpt, starsOpt, starStretchOpt, starSaturationOpt, starMethodOpt, starAmountOpt, skyLevelOpt, coloursOpt, whiteOpt, viewerOpt, stretchOpt, boostOpt, curveOpt, stretchParamsOpt, enhanceOpt },
         };
         cmd.SetAction(async (parseResult, ct) =>
         {
@@ -2118,12 +2127,14 @@ internal sealed partial class ImageSubCommand(
                     consoleHost.WriteError("--viewer makes its star split by enhancing as the viewer does: use --enhance, not --stars.");
                     return 1;
                 }
-                return await RenderAsViewerAsync(input, dst, format, whiteBalance is not null, stretch, boost, curve, stretchParams, skyLevel,
+                return await RenderAsViewerAsync(input, dst, format, whiteBalance is not null, stretch, parseResult.GetValue(coloursOpt), parseResult.GetValue(whiteOpt),
+                    boost, curve, stretchParams, skyLevel,
                     saturation, contrastBoost, enhance, parseResult.GetValue(starStretchOpt), parseResult.GetValue(starSaturationOpt),
                     parseResult.GetValue(starMethodOpt), parseResult.GetValue(starAmountOpt), ct);
             }
             await WriteCompanionAsync(toRender, dst, format, src.ImageMeta, wcs, "render",
                 useStretchedPng: false,
+                renderer: previewRenderer.With(parseResult.GetValue(coloursOpt), parseResult.GetValue(whiteOpt)),
                 peakNits: Math.Clamp(parseResult.GetValue(pngPqPeakNitsOpt), 1f, 10000f),
                 gamutToBt2020: parseResult.GetValue(pngPqGamutOpt) == PngPqGamut.Bt2020,
                 maskedBoost: maskedBoost,
@@ -2142,7 +2153,7 @@ internal sealed partial class ImageSubCommand(
     /// (<see cref="ViewerController.WriteDisplayedRasterAsync"/>), so the PNG is the viewer's picture at those settings.
     /// </summary>
     private async Task<int> RenderAsViewerAsync(
-        string input, string dst, ImageOutputFormat format, bool hasWhiteBalance, StretchMode? stretch, float? boost, string? curve,
+        string input, string dst, ImageOutputFormat format, bool hasWhiteBalance, StretchMode? stretch, PictureColours colours, ColourWhite? white, float? boost, string? curve,
         StretchParameters? stretchParams, float skyLevel, float saturation, float contrastBoost, bool enhance, float starStretch, float starSaturation, StarStretchMethod starMethod, float starAmount,
         CancellationToken ct)
     {
@@ -2156,9 +2167,9 @@ internal sealed partial class ImageSubCommand(
             consoleHost.WriteError("--viewer takes the white balance the viewer solves; --white-balance is the master renderer's.");
             return 1;
         }
-        if (stretch is { } mode && mode is not (StretchMode.Auto or StretchMode.Linked or StretchMode.Unlinked or StretchMode.Luma))
+        if (stretch is { } mode && mode is not (StretchMode.Auto or StretchMode.Linked or StretchMode.Unlinked or StretchMode.Luma or StretchMode.Foraxx))
         {
-            consoleHost.WriteError($"--stretch must be Auto, Linked, Unlinked or Luma; got {mode}.");
+            consoleHost.WriteError($"--stretch must be Auto, Linked, Unlinked, Luma or Foraxx; got {mode}.");
             return 1;
         }
         if (boost is { } b && (!float.IsFinite(b) || b < 0f || b > 1f))
@@ -2211,6 +2222,13 @@ internal sealed partial class ImageSubCommand(
         {
             consoleHost.WriteError($"Failed to open {input} as the viewer opens it.");
             return 1;
+        }
+        state.CalibrationWhite = white;
+        await document.ChangeWhiteAsync(white, ct);
+        // The stretch IS the viewer's choice of colours; one named outright wins over --colours.
+        if (stretch is null)
+        {
+            state.StretchMode = PictureColoursOption.ViewerStretch(colours, hasBalance: document.ColorCalibration is not null, state.StretchMode);
         }
         if (enhance)
         {
@@ -2479,9 +2497,11 @@ internal sealed partial class ImageSubCommand(
         (float R, float G, float B)? whiteBalanceOverride = null,
         ScreenedStars? starScreen = null,
         float backgroundSky = 1f,
+        MasterPreviewRenderer? renderer = null,
         CancellationToken ct = default)
     {
         if (format == ImageOutputFormat.None) return;
+        var drawnBy = renderer ?? previewRenderer;
         var path = ReplaceExtension(primaryPath, ExtensionFor(format));
         switch (format)
         {
@@ -2504,13 +2524,13 @@ internal sealed partial class ImageSubCommand(
                 await WriteStretchedPngAsync(image, path, hdr10Pq: true, peakNits, gamutToBt2020, ct);
                 break;
             case ImageOutputFormat.Png:
-                await RenderPngAsync(image, sensorMeta, wcs, path, hdr10Pq: false, peakNits, gamutToBt2020, maskedBoost, whiteBalanceOverride, starScreen, backgroundSky, ct);
+                await RenderPngAsync(drawnBy, image, sensorMeta, wcs, path, hdr10Pq: false, peakNits, gamutToBt2020, maskedBoost, whiteBalanceOverride, starScreen, backgroundSky, ct);
                 break;
             case ImageOutputFormat.PngPq:
-                await RenderPngAsync(image, sensorMeta, wcs, path, hdr10Pq: true, peakNits, gamutToBt2020, maskedBoost, whiteBalanceOverride, starScreen, backgroundSky, ct);
+                await RenderPngAsync(drawnBy, image, sensorMeta, wcs, path, hdr10Pq: true, peakNits, gamutToBt2020, maskedBoost, whiteBalanceOverride, starScreen, backgroundSky, ct);
                 break;
             case ImageOutputFormat.UltraHdr:
-                await RenderUltraHdrAsync(image, sensorMeta, wcs, path, peakNits, maskedBoost, ct);
+                await RenderUltraHdrAsync(drawnBy, image, sensorMeta, wcs, path, peakNits, maskedBoost, ct);
                 break;
             case ImageOutputFormat.Exr:
                 // EXR is the unstretched linear master emitted by the 'stack' command;
@@ -2546,16 +2566,16 @@ internal sealed partial class ImageSubCommand(
     }
 
     /// <summary>
-    /// Run the shared <see cref="MasterPreviewRenderer"/> -- same path the
+    /// Run the shared <see cref="MasterPreviewRenderer"/> (<paramref name="drawnBy"/>, with the line's colours) -- same path the
     /// stack subcommand uses for its <c>master_*.png</c> -- against
     /// <paramref name="img"/>. SPCC is computed at render time and only
     /// baked into the PNG; the source FITS stays untouched.
     /// </summary>
-    private async Task RenderPngAsync(Image img, ImageMeta sensorMeta, WCS? wcs, string pngPath, bool hdr10Pq, float peakNits, bool gamutToBt2020, MaskedBoostOptions? maskedBoost, (float R, float G, float B)? whiteBalanceOverride, ScreenedStars? starScreen, float backgroundSky, CancellationToken ct)
+    private async Task RenderPngAsync(MasterPreviewRenderer drawnBy, Image img, ImageMeta sensorMeta, WCS? wcs, string pngPath, bool hdr10Pq, float peakNits, bool gamutToBt2020, MaskedBoostOptions? maskedBoost, (float R, float G, float B)? whiteBalanceOverride, ScreenedStars? starScreen, float backgroundSky, CancellationToken ct)
     {
         try
         {
-            var render = await previewRenderer.RenderAsync(img, sensorMeta, wcs, statsSource: null, pngPath,
+            var render = await drawnBy.RenderAsync(img, sensorMeta, wcs, statsSource: null, pngPath,
                 hdr10Pq: hdr10Pq, peakNits: peakNits, gamutToBt2020: gamutToBt2020,
                 maskedBoost: maskedBoost, whiteBalanceOverride: whiteBalanceOverride, starScreen: starScreen,
                 backgroundSky: backgroundSky, ct: ct);
@@ -2572,13 +2592,17 @@ internal sealed partial class ImageSubCommand(
             // MasterPostProcessor already shares one solve across the split-plate TIFFs.
             if (render.WhiteBalance is { } wb)
             {
-                // A frame whose balance is already in its pixels is rendered as it is, a supplied triple included.
-                var source = img.ImageMeta.ColourCalibration is { Applied: true } ? "already in the pixels"
+                // A frame whose balance is already in its pixels is rendered as it is, a supplied triple included, unless another white was asked for.
+                var source = img.ImageMeta.ColourCalibration is { Applied: true }
+                        ? wb is (1f, 1f, 1f) ? "already in the pixels" : "on top of the one in the pixels, for the white that was asked for"
                     : whiteBalanceOverride is not null ? "inherited"
-                    : render.Spcc is not null ? "SPCC"
+                    : render.Solved is { Source: ColourCalibrationSource.Spcc } ? "SPCC"
                     : "sky background";
+                var white = render.Solved is { Source: ColourCalibrationSource.Spcc } measured
+                    ? $", white is {measured.White.Words}{(render.Spcc is null ? ", as the image states it" : "")}"
+                    : "";
                 consoleHost.WriteScrollable(
-                    $"[render] white-balance {wb.R:F6},{wb.G:F6},{wb.B:F6} ({source})");
+                    $"[render] white-balance {wb.R:F6},{wb.G:F6},{wb.B:F6} ({source}){white}");
             }
         }
         catch (Exception ex)
@@ -2594,12 +2618,12 @@ internal sealed partial class ImageSubCommand(
     /// the gain-map JPEG (SDR base + attached highlight-recovery gain map) instead of a PNG.
     /// The source FITS is untouched; <paramref name="peakNits"/> sets the linear display headroom.
     /// </summary>
-    private async Task RenderUltraHdrAsync(Image img, ImageMeta sensorMeta, WCS? wcs, string jpgPath, float peakNits, MaskedBoostOptions? maskedBoost, CancellationToken ct)
+    private async Task RenderUltraHdrAsync(MasterPreviewRenderer drawnBy, Image img, ImageMeta sensorMeta, WCS? wcs, string jpgPath, float peakNits, MaskedBoostOptions? maskedBoost, CancellationToken ct)
     {
         try
         {
             // pngPath empty -> the renderer skips the PNG and only writes the Ultra HDR JPEG.
-            await previewRenderer.RenderAsync(img, sensorMeta, wcs, statsSource: null, outputPath: string.Empty,
+            await drawnBy.RenderAsync(img, sensorMeta, wcs, statsSource: null, outputPath: string.Empty,
                 peakNits: peakNits, maskedBoost: maskedBoost, ultraHdrPath: jpgPath, ct: ct);
             consoleHost.WriteScrollable($"[render] wrote {jpgPath} (Ultra HDR gain-map JPEG, {peakNits:F0} nits headroom)");
         }
@@ -2764,7 +2788,7 @@ internal sealed partial class ImageSubCommand(
             cicp = CicpChunk.Srgb;
         }
 
-        var png = PngWriter.EncodeRgba16(rgba, w, h, new PngWriteOptions { Cicp = cicp });
+        var png = PngWriter.EncodeRgba16(rgba, w, h, DisplayRasterExport.Png16Options(cicp));
         await File.WriteAllBytesAsync(pngPath, png, ct);
         var suffix = hdr10Pq
             ? $" (16-bit dual-stretch PNG, HDR PQ @ {peakNits:F0} nits, {(gamutToBt2020 ? "BT.2020" : "sRGB")} primaries)"

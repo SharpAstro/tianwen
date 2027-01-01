@@ -50,7 +50,7 @@ public static class IntegrationStrategySelector
 
     /// <summary>Per-candidate row: the strategy, its fit verdict, and its
     /// final ranked score (only meaningful when <see cref="StrategyFit.CanRun"/>
-    /// is true; <c>0</c> otherwise).</summary>
+    /// is true; <c>0</c> otherwise, and for one that would demosaic what a drizzle can take).</summary>
     public sealed record Candidate(
         IIntegrationStrategy Strategy,
         StrategyFit Fit,
@@ -59,8 +59,8 @@ public static class IntegrationStrategySelector
     /// <summary>
     /// Why this computer cannot run the strategy picked against the nominal host (a workbench step, #2467), or null
     /// when it can. <paramref name="stated"/> is the strategy the person said, when they said one: the refusal then
-    /// names it as theirs, not as the stack's choice. A stated strategy is not refused for frames that lie in one place
-    /// (<see cref="DrizzleStrategy.UnmovedReason"/>): that says what the stack chooses by itself, not what this computer can run.
+    /// names it as theirs, not as the stack's choice. A stated strategy is not refused for frames that hardly moved
+    /// (<see cref="DrizzleStrategy.FeedReason"/>): that says what the stack chooses by itself, not what this computer can run.
     /// </summary>
     /// <param name="selection">The pick, made against <see cref="IntegrationProbe.ToNominalHost"/>.</param>
     /// <param name="host">This computer's own probe.</param>
@@ -70,7 +70,7 @@ public static class IntegrationStrategySelector
     public static string? NominalHostRefusal(
         Selection selection, IntegrationProbe host, int frames, IntegrationStrategyKind? stated, ResourceBudget? budget = null)
     {
-        var fit = selection.Chosen.Evaluate(stated == selection.Chosen.Kind ? host with { InOnePlace = null } : host, budget ?? new ResourceBudget());
+        var fit = selection.Chosen.Evaluate(stated == selection.Chosen.Kind ? host with { Feed = null } : host, budget ?? new ResourceBudget());
         if (fit.CanRun)
         {
             return null;
@@ -201,6 +201,13 @@ public static class IntegrationStrategySelector
             return false;
         }
 
+        // A colour mosaic is drizzled wherever it can be: a demosaic has its red and blue wrong by up to a fifth (#2787), which no time that it saves makes up for, nor a computer with little memory free.
+        // What ranks the strategies then ranks the two drizzles.
+        if (survivors.Exists(static c => DrizzleStrategy.Is(c.Strategy.Kind)))
+        {
+            survivors.RemoveAll(static c => !DrizzleStrategy.Is(c.Strategy.Kind));
+        }
+
         var minMs = survivors.Min(c => c.Fit.EstimatedDuration.TotalMilliseconds);
         var maxMs = survivors.Max(c => c.Fit.EstimatedDuration.TotalMilliseconds);
         var range = Math.Max(1.0, maxMs - minMs);
@@ -265,7 +272,7 @@ public static class IntegrationStrategySelector
         var ranked = evaluated
             .Select(c =>
             {
-                if (!c.Fit.CanRun) return new Candidate(c.Strategy, c.Fit, 0);
+                if (!survivors.Contains(c)) return new Candidate(c.Strategy, c.Fit, 0);
                 var speedNorm = 1.0 - (c.Fit.EstimatedDuration.TotalMilliseconds - minMs) / range;
                 var baseScore = policy.Score(c.Strategy.FidelityScore, speedNorm);
                 var memPenalty = MemoryPressurePenalty(c.Fit.FloorRamBytes);
@@ -278,7 +285,7 @@ public static class IntegrationStrategySelector
             .ToImmutableArray();
 
         var winner = ranked
-            .Where(c => c.Fit.CanRun)
+            .Where(c => survivors.Exists(s => s.Strategy == c.Strategy))
             .OrderByDescending(c => c.Score)
             .First();
 

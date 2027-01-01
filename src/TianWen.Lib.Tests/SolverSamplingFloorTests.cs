@@ -37,8 +37,9 @@ namespace TianWen.Lib.Tests
             // 0.6"/px asks for a 3x bin (ceil(1.5 / 0.6)). The pixels are unchanged, so the stars are
             // still the ~1.75 px they were, and 3x would leave them at ~1.2 px -- aliased.
             var pretendFine = new ImageDim(0.6, image.Width, image.Height);
-            var hint = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec);
-            _ = await solver.SolveImageAsync(image, pretendFine, searchOrigin: hint, cancellationToken: ct);
+            // Twenty degrees off and said to be certain: anywhere else its stars would say what scale it has, and the last solve would be one at that.
+            var elsewhere = new Astrometry.WCS(image.ImageMeta.TargetRA, image.ImageMeta.TargetDec + 20.0);
+            (await solver.SolveImageAsync(image, pretendFine, searchOrigin: elsewhere, searchRadius: 1.0, cancellationToken: ct)).Solution.ShouldBeNull();
 
             var binning = solver.LastDetectionBinning;
             output.WriteLine($"proposed {binning.Proposed}x, used {binning.Used}x");

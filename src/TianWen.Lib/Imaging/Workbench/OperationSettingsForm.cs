@@ -43,6 +43,17 @@ public sealed record OperationSettingField(string Name, OperationSettingKind Kin
 
     /// <summary>Shown with the step rather than folded (<see cref="OperationSetting.Everyday"/>).</summary>
     public bool Everyday { get; init; }
+
+    /// <summary>What a panel shows for a choice that is left out (<see cref="OperationSetting.LeftOut"/>).</summary>
+    public string? LeftOut { get; init; }
+
+    /// <summary>What a panel calls each of <see cref="Choices"/> (<see cref="OperationSetting.ValueNames"/>); null to show it as the JSON writes it.</summary>
+    public ImmutableDictionary<string, string>? ValueNames { get; init; }
+
+    /// <summary>What a panel shows for <paramref name="value"/> of a choice, as <see cref="OperationSettingsForm.TryParse"/> takes it: an empty
+    /// one is the setting left out.</summary>
+    public string Shown(string value)
+        => value.Length == 0 ? LeftOut ?? "Automatic" : ValueNames is { } names && names.TryGetValue(value, out var called) ? called : value;
 }
 
 /// <summary>
@@ -108,6 +119,8 @@ public static class OperationSettingsForm
             {
                 Label = described?.Label,
                 Everyday = described?.Everyday ?? false,
+                LeftOut = described?.LeftOut,
+                ValueNames = described?.ValueNames,
             });
         }
 

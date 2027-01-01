@@ -199,10 +199,10 @@ public sealed class BackgroundMap
                 ParallelFor.RunBands(cellsY, (cyStart, cyEnd) =>
                 {
                     var pixels = new ReadOnlySpan<float>((void*)origin, length);
-                    using var buffer = ArrayPoolHelper.Rent<float>(3 * block * block);
+                    using var buffer = ArrayPoolHelper.Rent<float>((1 + ClipRounds.Scratch) * block * block);
                     var cellBuffer = buffer.AsSpan(0, block * block);
                     var scratch = buffer.AsSpan(block * block);
-                    // What the cell before came to: where the next one's numbers are looked for first.
+                    // What the cell before began with: where the next one's numbers are looked for first.
                     var near = (Median: float.NaN, Mad: float.NaN);
                     for (var cy = cyStart; cy < cyEnd; cy++)
                     {
@@ -302,36 +302,53 @@ public sealed class BackgroundMap
     /// and how many samples survived. Permutes <paramref name="values"/>.
     /// </summary>
     /// <remarks>
-    /// Every light of a stack has 2,200 such cells of 4,096 pixels, each clipped three to five times. A median and a deviation are looked for where the last ones lay
-    /// (<see cref="StatisticsHelper.MedianAndMadNear"/>), which says how soon they are found and never what they are, for a sixth of the time (2026-12-30).
+    /// Every light of a stack has 2,200 such cells of 4,096 pixels, each clipped two to five times. The first median is looked for where the last cell's lay
+    /// (<see cref="StatisticsHelper.MedianNear"/>), which says how soon it is found and never what it is, and the rounds are done on the few pixels they can ask for (<see cref="ClipRounds"/>).
     /// </remarks>
     /// <param name="values">The samples, all finite.</param>
     /// <param name="clipSigma">The clip's bound, in sigmas.</param>
     /// <param name="iterations">The most rounds of it.</param>
-    /// <param name="scratch">At least twice as long as <paramref name="values"/>.</param>
-    /// <param name="near">About what the clipped median and the deviation come to, NaN where nobody knows; what they came to, for the next cell.</param>
+    /// <param name="scratch">At least <see cref="ClipRounds.Scratch"/> times as long as <paramref name="values"/>.</param>
+    /// <param name="near">About what the median and the deviation are before a clip, NaN where nobody knows; what they were, for the next cell.</param>
     internal static (float Median, float Sigma, int Kept) ClippedMedianAndSigma(
         Span<float> values, float clipSigma, int iterations, Span<float> scratch, ref (float Median, float Mad) near)
     {
         var n = values.Length;
-        var (median, mad) = StatisticsHelper.MedianAndMadNear(values, near.Median, near.Mad, FromCellToCell, scratch);
+        var median = StatisticsHelper.MedianNear(values, near.Median, FromCellToCell * StatisticsHelper.MAD_TO_SD * near.Mad, scratch);
+        // The few are sorted out by the last cell's deviation, and this one's is among them unless the two skies differ.
+        var few = new ClipRounds(values, median, StatisticsHelper.MAD_TO_SD * near.Mad, scratch);
+        if (!few.TryDeviation(n, median, out var mad))
+        {
+            mad = StatisticsHelper.MadNear(values, median, near.Mad, FromCellToCell, scratch);
+            few = default;
+        }
+        near = (median, mad);
         var sigma = StatisticsHelper.MAD_TO_SD * mad;
+        var (lowest, highest, all) = (float.NegativeInfinity, float.PositiveInfinity, n);
         for (var it = 0; it < iterations && sigma > 0f; it++)
         {
-            var lo = median - clipSigma * sigma;
-            var hi = median + clipSigma * sigma;
-            var m = KeepWithin(values[..n], lo, hi);
+            // What a round has taken off stays off.
+            (lowest, highest) = (MathF.Max(lowest, median - clipSigma * sigma), MathF.Min(highest, median + clipSigma * sigma));
+            if (!few.AreThere)
+            {
+                few = new ClipRounds(values[..all], median, sigma, scratch);
+            }
+            var isKnown = few.TryRound(lowest, highest, n, out var m, out var itsMedian, out var itsMad);
+            if (!isKnown)
+            {
+                m = all = KeepWithin(values[..all], lowest, highest);
+                few = default;
+            }
             if (m == n || m < 3)
             {
                 break;
             }
 
             n = m;
-            (median, mad) = StatisticsHelper.MedianAndMadNear(values[..n], median, mad, FromRoundToRound, scratch);
+            (median, mad) = isKnown ? (itsMedian, itsMad) : StatisticsHelper.MedianAndMadNear(values[..n], median, mad, FromRoundToRound, scratch);
             sigma = StatisticsHelper.MAD_TO_SD * mad;
         }
 
-        near = (median, mad);
         return (median, sigma, n);
     }
 

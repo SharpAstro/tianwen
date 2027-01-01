@@ -377,7 +377,8 @@ The **write** end is done, tested, and was used for all 4,724 cards written in t
   archive cannot be edited through one of its names by accident.
 - **`FitsHeaderEditor`** (`src/TianWen.Lib/Imaging/Calibration/`): the write is never in place. It
   builds a temp file, verifies the pixel payload against the original, and only then `File.Replace`s
-  with a backup.
+  with a backup. (One exception since 2026-12-31: a file that a run has just written itself, `StampOwnAsync`. Never for a
+  photo of the archive.)
 
 The **inference** end does not exist in the repo at all.
 

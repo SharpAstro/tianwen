@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
@@ -82,7 +81,7 @@ public class IntegratedMasterLabelTests : IDisposable
         }
 
         var job = new IntegrationJob(
-            WarpedFrames: token => Enumerate(frames, token),
+            WarpedFrameAt: (i, _) => Task.FromResult(frames[i]),
             ExpectedFrameCount: frames.Count,
             Options: new IntegrationOptions(ApplyNormalization: normalise),
             StagingDir: staging.FullName,
@@ -91,6 +90,7 @@ public class IntegratedMasterLabelTests : IDisposable
         var master = (await strategy.RunAsync(job, ct)).Master;
 
         ShouldCarryTheIntegrationsZero(master, normalise ? 0f : UnitPedestal, $"{kind}, normalise={normalise}");
+        master.ImageMeta.UnitReferred.ShouldBeFalse("it divided by nothing, so it knows of no scale");
     }
 
     [Theory]
@@ -110,7 +110,7 @@ public class IntegratedMasterLabelTests : IDisposable
         }
 
         var job = new IntegrationJob(
-            WarpedFrames: _ => Enumerate(new List<Image>(), CancellationToken.None),
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("no strategy here asks for a warped frame"),
             ExpectedFrameCount: sources.Count,
             Options: new IntegrationOptions(ApplyNormalization: normalise),
             StagingDir: dir.FullName,
@@ -148,7 +148,7 @@ public class IntegratedMasterLabelTests : IDisposable
         }
 
         var job = new IntegrationJob(
-            WarpedFrames: _ => Enumerate(new List<Image>(), CancellationToken.None),
+            WarpedFrameAt: (_, _) => throw new InvalidOperationException("no strategy here asks for a warped frame"),
             ExpectedFrameCount: frameCount,
             Options: new IntegrationOptions(ApplyNormalization: normalise),
             StagingDir: dir.FullName,
@@ -170,6 +170,9 @@ public class IntegratedMasterLabelTests : IDisposable
         // Unnormalised, the drizzle divides every sample by the frame's full scale and subtracts
         // nothing, so the pedestal is still in the data, divided by the same number.
         ShouldCarryTheIntegrationsZero(master, normalise ? 0f : AduPedestal / AduFullScale, what);
+
+        // And so it says that its 1 is a full scale, the first frame's: a star twice as high as anything in that one would have the master taken for counts.
+        master.ImageMeta.UnitReferred.ShouldBe(!normalise, what);
 
         // The coverage is accumulated WEIGHT, above 1 over four frames, and its label is what the
         // sidecar writes as DATAMAX: both drizzle strategies labelled it 1, so every weight sidecar
@@ -243,7 +246,7 @@ public class IntegratedMasterLabelTests : IDisposable
 
         var ticks = new List<IntegrationProgress>();
         var job = new IntegrationJob(
-            WarpedFrames: token => Enumerate(drizzle ? new List<Image>() : frames, token),
+            WarpedFrameAt: (i, _) => drizzle ? throw new InvalidOperationException("a drizzle asks for no warped frame") : Task.FromResult(frames[i]),
             ExpectedFrameCount: frameCount,
             Options: new IntegrationOptions(),
             StagingDir: dir.FullName,
@@ -302,15 +305,5 @@ public class IntegratedMasterLabelTests : IDisposable
         }
         var meta = new ImageMeta { Instrument = "synth-label", SensorType = SensorType.RGGB };
         return new Image([plane], BitDepth.Float32, maxValue: AduFullScale, minValue: 0f, pedestal: AduPedestal, imageMeta: meta);
-    }
-
-    private static async IAsyncEnumerable<Image> Enumerate(List<Image> frames, [EnumeratorCancellation] CancellationToken token)
-    {
-        foreach (var frame in frames)
-        {
-            token.ThrowIfCancellationRequested();
-            yield return frame;
-            await Task.Yield();
-        }
     }
 }

@@ -28,7 +28,7 @@ public static class VSOP87a
         Span<double> earth = stackalloc double[3];
         Span<double> body = stackalloc double[3];
 
-        if (!GetBody(catIndex, et, body) || !GetBody(CatalogIndex.Earth, et, earth))
+        if (!GetBodyAndEarth(catIndex, et, body, earth))
         {
             ra = double.NaN; dec = double.NaN; distance = double.NaN;
             return false;
@@ -84,17 +84,7 @@ public static class VSOP87a
         Span<double> earth = stackalloc double[3];
         Span<double> body = stackalloc double[3];
 
-        if (!GetBody(catIndex, et, body))
-        {
-            ra = double.NaN;
-            dec = double.NaN;
-            az = double.NaN;
-            alt = double.NaN;
-            distance = double.NaN;
-            return false;
-        }
-
-        if (!GetBody(CatalogIndex.Earth, et, earth))
+        if (!GetBodyAndEarth(catIndex, et, body, earth))
         {
             ra = double.NaN;
             dec = double.NaN;
@@ -185,11 +175,24 @@ public static class VSOP87a
         return true;
     }
 
+    /// <summary>
+    /// A body's place and the Earth's at the same instant. The Moon's is the Earth's plus its own from the Earth, so for it the
+    /// Earth comes first and is worked out once, not twice.
+    /// </summary>
+    private static bool GetBodyAndEarth(CatalogIndex catIndex, double et, Span<double> body, Span<double> earth)
+    {
+        if (catIndex is CatalogIndex.Moon)
+        {
+            Earth.GetBody3d(et, earth);
+            MeeusMoon.GetHeliocentricXYZ(et, earth, body);
+            return true;
+        }
+
+        return GetBody(catIndex, et, body) && GetBody(CatalogIndex.Earth, et, earth);
+    }
+
     public static bool GetBody(CatalogIndex catIndex, double et, Span<double> body)
     {
-        Span<double> earth = stackalloc double[3];
-        Span<double> emb = stackalloc double[3];
-
         switch (catIndex)
         {
             case CatalogIndex.Sol:
@@ -229,7 +232,9 @@ public static class VSOP87a
             case CatalogIndex.Moon:
                 // Use Meeus simplified lunar ephemeris for geocentric ecliptic coordinates,
                 // then convert to heliocentric XYZ so Reduce() can subtract Earth as usual.
-                MeeusMoon.GetHeliocentricXYZ(et, body);
+                Span<double> earth = stackalloc double[3];
+                Earth.GetBody3d(et, earth);
+                MeeusMoon.GetHeliocentricXYZ(et, earth, body);
                 return true;
 
             default:

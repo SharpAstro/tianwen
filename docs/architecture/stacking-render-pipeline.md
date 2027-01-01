@@ -43,10 +43,10 @@ flowchart TD
     Cal --> Group[Group lights by<br/>target / exp / gain / temp / pattern]
     Group --> Reg[Register each light<br/>star-quad match vs reference]
     Reg --> Strat{Strategy auto-pick}
-    Strat -->|RGGB and frames gte MinFrameCount| Driz[Bayer drizzle]
-    Strat -->|else| Ahd[AHD demosaic + sigma-clip reject]
+    Strat -->|RGGB, 5 frames or more that feed every cell| Driz[Bayer drizzle]
+    Strat -->|else| Demo[held MHC demosaic + sigma-clip reject]
     Driz --> Post[MasterPostProcessor.WriteMasterAsync]
-    Ahd --> Post
+    Demo --> Post
     Post --> Yield[yield GroupResult<br/>master path, SPCC, elapsed]
     Yield -->|next group| Group
 ```
@@ -280,8 +280,7 @@ percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsI
 one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
 whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
 It has to: what the frames are levelled by holds the light of a giant star too, which changes with the seeing, and weights that fell off at once took 3.7
-percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. **Sets of frames
-that share under half of their blocks can still leave an edge** where either ends, since a frame's height is the middle one of all the blocks it read. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
+percent of a drawn giant's light in a drizzle, where these take 0.1. The height given back is taken from the frames that have a part. The plain mean would leave a passing cloud in the master as a patch, now that the clip no longer sees it. Until
 December 2026 each block had a robust mean of its own (`StatisticsHelper.BiweightMean`), and that put steps between the blocks (#3012). The training build does not scale its
 frames, so their skies lie hundreds to thousands of counts apart, and a robust mean weighs them otherwise in one block than in the next:
 
@@ -296,6 +295,35 @@ In noises of a pixel of the stack: how unlike a block is to those beside it, and
 percentile). It goes back only where a frame has a sample: a pixel no frame reached holds nothing (0 or NaN), and
 with the level in it the ring round a stack would pass for sky. A stack nothing is clipped from (under five demosaiced frames) is combined as it comes,
 and the live view's running mean (`LiveAccumulatorStrategy`) is not levelled.
+
+**Past the place where some of the frames end, the others go on from the sky that all of them have together (`SharedSky`).** There the mean is one of
+fewer frames, and what those have of their own shows as a step. After the meridian flip the camera sees the sky the other way round, so what the flat
+leaves of the lens's shading lies the other way round on it, and the mount seldom points where it did. In a mosaic of the Vela remnant the photos of one
+field lay 420 px further on after the flip, and the strips along two sides of the field stood 1 to 2 percent of the sky off, each in a tint of its own.
+Two things come off a frame that reads on, before the mean is taken there:
+
+1. **Its slope** over the common sky, seen in the blocks that all of the frames read. It is followed for half as far again as those blocks reach from
+   their middle, and held from there on.
+2. **What it still lies off the common sky beside the edge**, as the blocks within some 130 px of the nearest place there say. So it goes on without a step.
+
+The blocks that all of them read keep their value. A frame without a part in the level goes on too, at next to no weight: under a bright sky the shading
+stands far over the noise of a block, and of 12 photos before the flip and 4 after it the 4 have no part, but nobody else reads on past the 12. A cloud
+there weighs nothing beside them. Where all of the frames have less than a quarter of one in common, nothing is told from it, and an edge can stay.
+
+The way was chosen on five nights of other fields and three cameras, 12 photos from either side of the flip each: a strip that both lots read was hidden
+from one of them, and what each way says there held against the sky made of all photos. In percent of the sky, in the first 128 px past the edge and further out:
+
+| | 12 and 12 photos | 12 and 4 | 4 and 12 |
+|---|---|---|---|
+| the frames' heights alone, until December 2026 | 1.71, 1.94 | 2.81, 3.20 | 1.48, 1.68 |
+| their slopes | 0.14, 0.19 | 0.24, 0.30 | 0.19, 0.28 |
+| their slopes and curves | 0.14, 0.21 | 0.21, 0.28 | 0.20, 0.29 |
+| set onto the edge alone | 0.25, 0.49 | 0.43, 0.83 | 0.28, 0.53 |
+| slopes and curves, then set onto the edge | 0.08, 0.16 | 0.13, 0.21 | 0.12, 0.22 |
+| **their slopes, then set onto the edge** | **0.08, 0.15** | **0.13, 0.21** | **0.11, 0.17** |
+| the same, of lots mixed at random | 0.06, 0.06 | 0.08, 0.09 | 0.07, 0.06 |
+
+`SkyLevelTests` holds the level against the one of the same drawn photos before their ends were cut off, `StackEdgeTests` a whole drizzle and a stack of demosaiced photos.
 
 **Where something stands before a frame's sky, the frame has no part in that block (`SkyClip`).** A roof, a tree or a thick cloud takes the stars with
 the sky. As such a frame comes, the clip drops it for being too dark; levelled it is a sky like the others' without stars, and theirs lose its share of
@@ -488,6 +516,37 @@ or `ImageOutputFormat.UltraHdr` (`image render/sharpen --output-format uhdr`, `-
 headroom = peak nits / 203-nit BT.2408 SDR reference white, cores rolled off smoothly toward the cap.
 Backlog: [`../todo/imaging.md`](../todo/imaging.md) (RGB gain map for saturation recovery; read-side
 reconstruction).
+
+---
+
+### What comes after the last photo is little work (2026-12-31)
+
+Of the 72 s that 243 photos of 9 megapixels took on a desktop with a graphics card, 7 s went by after the last one was added up, most of
+it on one thread while the others stood still. Before and after, on one laptop, for a master of 3058 x 3083 in three colours (113 MB):
+
+| Step | Before | Now | What it is now |
+|---|---|---|---|
+| The balance's four cards, a file | 4.2 to 4.9 s | 0.4 to 5 ms | written where the header stands (`FitsHeaderEditor.StampOwnAsync`) |
+| The preview's PNG | 2.5 s, 63 MB | 0.5 s, 55 MB | in eight pieces, without the alpha plane that said nothing (`DisplayRasterExport.Png16Options`) |
+| A map of 57 MB, gzipped | 1.6 s | 0.28 s | in pieces of 1 MB, eight at once (`GzipInPieces`) |
+| The balance's stars found in the catalogue (3,716) | 860 ms | 96 ms | each star of the catalogue looked up once (`NeighboursOf`) |
+| A photo's digest for the manifest | a second read of every photo | 4 ms a photo | taken as the photo is measured, while its file is still in memory |
+
+- **A file of the run's own is stamped in place, any other never.** `FitsHeaderEditor` amends the archive's photos, so it writes a new file,
+  compares every byte of the data with the old one and only then puts it in the old one's place. It did so for each of the balance's four
+  cards, in the master and again in its autocrop, on files that this very run had written. `StampOwnAsync` puts all cards in at once, over the
+  old header where that keeps its length, and goes the careful way where it does not. It is for a file that nobody else has seen yet: a computer that stops in the middle of
+  it leaves a header half written.
+- **A gzip in pieces is one ordinary gzip file** (one member, one deflate stream): each piece is flushed to a whole byte without the mark that
+  ends the data. GNU gzip and Python's read it whole, as does a reader that stops after the first member. The data is cut by its place alone, so
+  the file is the same whatever the number of threads, and it is a hundred-thousandth larger.
+- **The manifest names each photo by the digest of its data.** They were taken when all else was done, and by then a slow disk had to give every
+  photo once more. A photo whose file could not be read at that moment is read at the end as before (`OnceTheLightsAreCombined_NothingReadsThemAgain`
+  takes the photos away after the combining).
+
+At the other end, `CelestialObjectDB.InitDBAsync` loads on the thread pool. The catalogue's files are embedded, so nothing that its load awaits
+has to be waited for, and an async method like that runs to its end on the thread that calls it: a stack that meant to load the catalogue beside
+the scan stood still for a third of a second, and so would a window (`StartingTheLoadDoesNotHoldUpWhoeverStartsIt`).
 
 ---
 
@@ -871,8 +930,8 @@ run (`--grade-only`) reads no colours at all, since it places no frame.
 **A drizzle does without the second reading** (2026-12-29). It demosaics nothing, so it has no use for what a demosaic leaves of the offsets, and
 reading that was a fifth of the measure pass: 69 of 330 s on 243 lights of 9 megapixels. But which way a stack goes is picked once its lights are
 registered. So the selector is asked before the pass as well, with what is known by then (every light of the group, a canvas of one frame's size, frames that
-lie apart until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
-all, because its frames lie in one place for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
+feed every cell until they are seen not to), and where it says a drizzle, or one is forced (and drizzle is not opted out), the reading waits for the real pick. A layer that is demosaiced after
+all, because its frames hardly moved for example, has it taken then: the same reading on the same lights, calibrated the same way, so the master is the
 same to the bit whenever it was read (`ANightThatStandsStillIsDemosaicedWithTheReadingThatWaitedForThePick`). That costs such a night a second load of every
 light. A comet run does not wait unless a drizzle is forced, since one of its layers is demosaiced as a rule.
 
@@ -918,6 +977,34 @@ Every value is the one the plain loop gives, to the bit, and the tests hold thos
 - **A median over many values is looked for where the last one lay** (`StatisticsHelper.MedianNear`): the block beside it, or the round before.
 - **A colour's photosites are every second one of a row** (`EverySecond`): two registers are read and one kept, instead of one photosite after another.
 - **What holds for a whole row or column is worked out once** (`BlockSurface.FillRow`, `BackgroundMap`), and a star is looked for only among those near it in x (`RegistrationRefiner.NearestWithin`).
+
+**Then the same steps again, by what they still did for nothing** (2026-12-31). Two real lights of 9 megapixels on the same laptop, old and new in turns, the least of 36 runs each:
+
+| Step | Before | Now |
+|---|---|---|
+| Its stars found (`FrameRegistration.FindStarsAsync`) | 73 and 128 ms | 40 and 55 ms |
+| Dark patches where dew lies on the sensor (`SensorDroplets.PatchesOn`) | 40 and 39 ms | 25 and 24 ms |
+| Its votes on bad pixels (`BadPixelAccumulator.VotesOf`) | 38 and 40 ms | 23 and 26 ms |
+| Asked how much of its dark it has in it, and calibrated (`DarkWarmth`, `Calibrator.Apply`) | 35 and 35 ms | 16 and 16 ms |
+| Graded (`LightGrading.Grade`) | 35 and 37 ms | 7.5 and 7.6 ms |
+| How uneven its sky is as it came from the camera (`Image.SkyPatchiness`) | 17 and 18 ms | 1.6 and 1.7 ms |
+| All that a drizzle asks of it | 275 and 324 ms | 139 and 160 ms |
+| The same by a program with twelve threads | 240 and 268 ms | 114 and 121 ms |
+
+A stack that demosaics its lights asks for their colours' offsets a second time, 62 and 69 ms on one core, which stayed as it was (`DemosaicedChannelOffsetsAsync`). Every value is again the one that the plain
+way gives, to the bit, on ARM and on x64:
+
+- **Whether a photosite stands out alone is counted, not sorted.** It asks whether the middle one of its eight neighbours lies over a bar, and that is so where five or more of them do and not where three
+  or fewer do. A row keeps one bit a photosite for "over the bar", so 64 photosites are counted at once, and only one with exactly four is looked at by itself (`NeighbourResiduals.VotesOfRow`).
+- **The votes are cast a band of rows at a time** (`VotingBands`): no more than three rows of blocks are ever needed, a megabyte that stays near the processor, where the residuals of the whole frame were 36.
+- **A median of many values asks a sample of them first** (`StatisticsHelper.TryOfMany`): the sample says between which two values it lies, one way through all of them counts those below and picks out those
+  between, and these are counted into their order. A median that is looked for near another one and is not there says by how many values it was missed, so the second look goes where it is (`TryNear`).
+- **The rounds of a clip go over the few values that a round can ask for** (`ClipRounds`): those about the middle, those about one deviation from it, and the outermost. Of the others only their number matters.
+- **A star's box is a row of bits a row** (`Image.AnalyseStar`), of which each smaller box is a part, and the samples round its middle are taken once for both walks through them.
+- **The three passes of a blur follow each other down the picture** (`BoxBlur`), so it is read from memory once and not three times, and who asks only for some of the rows gets each as it is done and keeps none.
+
+Where such a shortcut finds that it does not hold, for a missing value, a sample that misled or a clip that went too far, the plain way is taken. The tests hold the plain ways and bring each of these cases about
+(`OrderStatisticShortcutTests`, `NeighbourResidualsTests`, `VotingBandsTests`, `AnalyseStarTests`, `BoxBlurTests`, `SkySurfaceTests`, `DarkWarmthTests`, `SensorDropletsTests`).
 
 **A stack's pictures live in memory that goes round** (2026-12-30; `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.md`). 9 megapixels are 36 MB as numbers, and arrays that large are
 given back only with a full collection. So a light is calibrated in the one picture that its first step made, the steps after it write into that one (`Calibrator.Apply`), and its plane goes back
@@ -971,7 +1058,7 @@ CLAUDE.md keeps one line per rule; this is the full text, with the measurements 
 
 `StackingPipeline.RunAsync` (CLI `tianwen stack`): scan DataRoot -> build bias/dark/flat masters -> per
 light group register (star-quad match) -> integrate (strategy auto-picked: Bayer drizzle on RGGB with
->= `DrizzleOptions.MinFrameCount`, else AHD + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
+>= `DrizzleOptions.MinFrameCount` (5) frames that feed every cell, else held MHC + sigma-clip rejection) -> `MasterPostProcessor.WriteMasterAsync`
 (plate-solve, SPCC WB, FITS + autocrop + optional enhance + previews). Sibling of, but **completely
 separate from**, the Planetary stacker below. **Full flowcharts, the render model, the two opt-in
 display stages and the parity notes: `docs/architecture/stacking-render-pipeline.md`.**
@@ -984,7 +1071,7 @@ undersampled star or a 2 px point source got its red and blue peaks displaced an
 inflated: on M83's stars the AHD master read R/G 2.82 to 3.06 against 2.05 to 2.15 on the Bayer-drizzle
 master (the issue's stars table). `DebayerAHDAsync` now divides R and B by their gain to
 green (the median of each colour's own photosites, one pair per frame, whole-frame so every
-`DebayerRegionIntoAsync` strip agrees) into a scratch mosaic, runs the four phases unchanged, and
+`DebayerRegionIntoAsync` strip agrees) in the working rows of each tile (`AhdTiles`), runs the four phases unchanged, and
 multiplies R and B back on write, so a flat field's level is unchanged. A gain outside [0.25, 4] against
 green (a near-zero sky, a line-selective filter) stays at unity, and the debayer says so at Debug naming the
 colour, once per frame (`TilePipelinedStrategy` hands it `IntegrationJob.Logger`), so a frame that skipped
@@ -992,6 +1079,60 @@ the equalisation can be told from one that had it. Pinned by `DebayerAhdGainEqua
 a compact star's colour ratio is 3.5 percent at FWHM 2.2 and 3 at 2.0: AHD's own phase 3 and 4 take about 3
 percent off a star only two photosites wide, with no cast at all, and #2053 owns that fix and the tightening
 of the bound back to 3 percent.
+
+**The demosaic and the warp of a photo take a thirteenth and a quarter of the time** (2026-12-31; `image-pipeline.md`, "The AHD demosaic in tiles, and the Lanczos-3 warp
+many pixels at a time"). 24 drawn photos of 5.8 megapixels stack in 45.5 s instead of 55.3 on the laptop, which holds that run up with its memory and its disk.
+
+**Outliers are looked for in many columns of the stack at once** (2026-12-31, `ColumnLanes`). Where nothing is drizzled, a pixel of the master is a column of as many values as there are photos: put on
+one level, clipped, averaged and asked for its standard error. The clip asks for a middle value in every round, and so does the error, and each sorted the column anew. Now as many columns as the
+processor has lanes, four or eight, are sorted together and once, by a list of comparisons that is the same whatever the values are (`SortingNetwork`), and the rest is read off the sorted column: a
+middle value is looked up, the distances from it are two sorted lists end to end, and what a clip by sigmas keeps is one stretch. Only a clip along a line (`LinearFitClipRejector`, under 30 photos)
+keeps a mark for each value. One thread of a laptop (Snapdragon X, four lanes), for one column, with the rejector that a stack of so many photos takes:
+
+| Photos | One by one | Together |
+|---|---|---|
+| 8 | 720 ns | 102 ns |
+| 24 | 887 ns | 64 ns |
+| 60 | 817 ns | 70 ns |
+
+The same 24 drawn photos, kept in half precision this time (`Float16Staged`, where the run above wrote them to the disk in full, `FootprintStaged`), stack in 25.6 s instead of 30.6, their rejection in 2
+instead of 7. What is left there is mostly one photo after another being made ready.
+
+- **A column comes out as if it were alone**: the same values are left out, and mean, counts and error are the same to the bit (`ColumnLanesTests`, against the rejectors themselves).
+- **The mean is summed in double**, in which a column's values add up without rounding (they would have to lie some million times apart). So it is the same for four lanes, for eight and for one by
+  one, and for any order of the photos. In single precision it was not, and the last digit of a master moves.
+- **The two-pass strategy is the exception** (`ChunkedTwoPassStrategy`, which the selector can take for a stack that is not drizzled). It holds no column: it clips each photo against the mean and
+  spread of a first pass and adds what is kept in single precision, so neither of the two points above is true of it.
+- **A rejector that changes has to change in both places**, in its own class and in `ColumnLanes`. One that is not known there (`Plan.For`: percentiles, the lowest and highest values, any combiner but
+  the mean) still works, a column at a time.
+- The winsorized clip that 30 to 59 photos get is taken for the clip by sigmas, which is what it comes to at any limit from 1.35 sigma up (`WinsorizedSigmaClipRejector`, #3055).
+
+**The photos of a stack that is not drizzled are made ready several at a time** (2026-12-31). Each has to be loaded, calibrated, demosaiced, laid on the canvas and asked for its levels before it can be
+combined. One photo by itself keeps about four of twelve cores busy with that, and they went one after another. As many as are measured at a time are made ready at a time now
+(`StackingPipeline.LightsAtOnce`: at most four, fewer where memory is short), by the strategies that hold or stage whole photos (`InRamAllFramesStrategy`, `StagedStrategy`, `ChunkedTwoPassStrategy`) and by
+the warp pass of the training bake (`SessionRegistrar`). On a laptop (Snapdragon X, twelve cores, little memory free, so that half of the photos go to
+the disk) 24 drawn photos of 5.8 megapixels were ready in 7.3, 8.6 and 10.2 seconds instead of 11.5, 14.1 and 15.9, in turn.
+
+- **A photo is asked for by its number** (`IntegrationJob.WarpedFrameAt`), each once a pass, and **the strategy owns what it is given and releases it**. The making of one looks at no other and writes nothing
+  shared. What has an order, a photo's sky against those before it (`FrameDrift.Reader`) and the ticks, is done in the stack's order as they come back (`SideBySide`), so which of them is done first is no
+  part of a stack.
+- **The step that both pipelines share takes the photo** (`FrameRegistration.AdoptOntoCanvasAsync`): its defects are repaired in its own planes, the demosaic and the warp write into planes of the pool,
+  and each goes back as soon as it is spent. Only the demosaic and the warp know every sample of their planes to be written; a rented plane comes as its last user left it.
+- **A staged photo reads back the same from memory and from the disk.** Which photos stay in memory is a matter of what is free, so it must be no part of the picture: in half precision
+  (`Float16Staged`) one that stays is rounded as its file would be (`HalfRows`), which lets twice as many stay, and one that is cut to its footprint shows nothing outside it. Until now a photo that had gone to
+  the disk came back unrounded for as long as the garbage collector had not taken it, so two stacks of the same photos could differ in their last digits.
+- **The room is shared out once, before there is a photo**: first the planes of those under way, then as much of the rest as `FrameCache` allows for those that stay. What this program let go of since the last
+  collection counts as used, so a plan that wants more than seems free has it given back first (`MemoryBudget.FreeFor`).
+- **Rows are combined one by one, each by the thread that takes it** (`IntegrationColumnKernel.Stack`): the row of every photo then fits a processor's cache. A strip of 64 rows was read whole and then
+  combined, with every thread woken and waited for twice. Now the threads are woken for up to eight strips. A file is still read some strips at a time and not row by row
+  (`StreamingFrameReader.ReadAhead`), since a disk that has to seek takes its time for each; how many goes by the memory that one strip in single precision took before. 24 photos of 3 x 2 megapixels, the best of
+  seven rounds, measured twice, for about the same processor time (0.8 to 1.2 s):
+
+| Photos in files | Strip by strip | Row by row |
+|---|---|---|
+| all 24 | 638 and 701 ms | 236 and 293 ms |
+| 12 | 428 and 414 ms | 116 and 150 ms |
+| none | 298 and 320 ms | 110 and 223 ms |
 
 **Output contract is by data type -- do not regress it:** **Linear (canonical)** is FITS, full-frame
 `master_<slug>.fits` AND cropped `_autocrop.fits` (`--output-format exr` mirrors both; full-frame linear
@@ -1050,7 +1191,8 @@ One rule, `IntegrationFitsWriter.MapStorage`, for coverage, rejection and bad pi
 numbers that fit keep unit steps (a coverage COUNT stays that count, 8-bit to 255 frames), anything
 else spreads its own observed range over 16 bits through `BSCALE`, and the file is written `.fits.gz`.
 **The order is the whole point** -- a real 3072x3060x3 float32 coverage map is 112.8 MB and gzips to
-94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). Write
+94.7 MB (1.2x) because mantissa bits are noise, while quantised first it is 1.71 MB (66x). The gzip is made in
+pieces, several at once (`GzipInPieces`, section 2, "What comes after the last photo is little work"). Write
 through `WriteCoverageMap` / `WriteRejectionMap` / `WriteBadPixelMap`, address a sidecar by its
 LOGICAL path and resolve it with `ExistingSidecarPath` (older stores hold the uncompressed form), and
 ask `IsMapSidecarPath` before treating a `.fits` in a master folder as a master. Its name, and a manifest's, starts with
@@ -1099,6 +1241,12 @@ the full canvas. A rejecting drizzle asks for every frame twice, by its number a
 (`IntegrationJob.RawBayerFrameAt`), so a producer gives the same frame both times and shares nothing
 between two calls. It does NOT replace the dark gate: a hot photosite that tracking lands in the same
 cell every frame is the rest of that cell, not an outlier. Pinned by `DrizzleOutlierRejectionTests`.
+**Of 5 to 29 frames a sample is judged by what the other FRAMES gave its cell and the eight round it** (`DrizzleClip.WithNeighbours`, 2027-01-01, #2787), for a cell of red gets one to seven samples there
+and a test needs four others. The frame's own are taken off the sums of nine cells before it is judged (`DrizzleMoments.TakeFrom`), all of them and in the slope too: of a trail one frame gives nine cells
+two or three samples, which hid behind one another, and with the trail in the slope its flanks were allowed for. That is a third deposit for every frame, and four planes a colour more. From 30 frames on a
+cell is judged alone, as before. The figures are in the remarks of `DrizzleClip`, the tests in `DrizzleOfFewFramesTests`. A cell that has nothing but an outlier is a hole then, never the outlier: with frames that
+lie apart by parts of a pixel each gives every cell something, and no drawn stack had one. **Fewer than 30 frames are the processor's**, also where a card was asked for, which the log then says: the card's programs do
+not know this rule, and a few frames take the processor a few seconds.
 **Its cost is paid in parallel and once per stream, and both are BIT-IDENTICAL to the serial code**
 (2026-09-24; the bake had doubled on drizzled sessions, all of it in the single-threaded deposit
 kernels). A deposit is split across canvas strips (`DrizzleKernel.ForEachStrip`): each strip writes
@@ -1232,6 +1380,12 @@ A card needs 120 bytes for each cell of the canvas and target, and two frames: 1
 or two contributions at the canvas's edge, which have no noise to speak of and moved by 2 in ten million. In each of the other 103 one contribution lay within a thousandth of the line between
 kept and left out, most within a ten-thousandth, and fell to its other side; they lie singly over the picture, and none moved by more than its own noise. Held against sums in double, the old test and the new are
 wrong equally often (`DrizzleMathTests`).
+
+**On two kinds of processors a stack differs in its last digits.** The sums are the same, but a frame's place comes from its stars by .NET's `Matrix3x2` and `Vector2`, which multiply and add in one
+step where the processor can (FMA), and that rounds otherwise. Of 80 photos stacked on one computer with AVX and without it (2026-12-31) the calibration masters and the defect map are the same files,
+the frames' places differ by about a millionth of a pixel, and a pixel of the master by a hundred-thousandth of its grain, one in a thousand by some four ten-thousandths or more, and a few by up to
+1.3 grains, where a contribution fell to the other side of the clip's line. A program published for any processor is made without AVX, so its stack is another file than that of a plain build on the
+same computer. Two files that differ tell of a change in the code only where the same kind of program made both.
 
 **Provenance skip (never re-ingest our own outputs).** The scan drops any TianWen-produced FITS and any program's stack of lights
 (`STACK_N > 0`, `IMAGETYP = 'Master Light'` or a TianWen `SWCREATE`, gated by `--include-integrations`). Markers, the ghost-master
@@ -1395,7 +1549,7 @@ on the LINEAR master before the enhance; each plate then computes its OWN backgr
 from its own pixels -- grafting the master's bg-neut onto a plate double-corrects it into a colour cast
 (the original `--split-plates` regression).
 
-**A broadband SPCC fit goes INTO the pixels before the enhance (option B, 2026-10-09).** The order is
+**An SPCC fit goes INTO the pixels before the enhance (option B, 2026-10-09; through a line filter too since 2026-12-31).** The order is
 SPCC on the linear data, then the deblur, the gradient, the star extraction and the denoise, so every
 enhancer sees the colour it will be shown in, and it is MEASURED, not borrowed (the paragraph below).
 It is not an order PixInsight prescribes, though the code said so until #1399: PixInsight's SPCC
@@ -1406,7 +1560,7 @@ local background from an annulus, so a smooth additive gradient cancels to first
 gain commutes with a per-channel additive model; and background neutralisation is still solved after the
 enhance, on the corrected pixels. `MasterPostProcessor` solves the balance on the linear
 master (the crop where there is one, `MasterPreviewRenderer.SolveWhiteBalanceAsync`) and, where
-`WhiteBalanceSolve.ToApply` answers (an SPCC fit through a broadband throughput), the canonical program
+`WhiteBalanceSolve.ToApply` answers (an SPCC fit, through whatever filter), the canonical program
 starts with a `WhiteBalanceStep`: `Image.WithWhiteBalanceApplied` multiplies the gains in about the
 pedestal, divided by the largest so no channel is lifted past its level. Every plate the run returns,
 and every file written from them, carries `ColourCalibration.Applied` (FITS `WBAPPLD = T`, the gains as
@@ -1414,7 +1568,7 @@ applied), and the renderer, the viewer's document (`AstroImageDocument.IsColourI
 anchor (`FrameShape.ColourInPixels`) show such a frame with an identity balance and never fit SPCC on it.
 The raw master keeps its UNBALANCED pixels and the triple still to apply. The same rule reaches every
 host of the enhance: `image sharpen` and the enhance endpoint apply the balance a file STATES
-(`MasterPreviewRenderer.StatedToApplyAsync`), the viewer its own broadband SPCC fit
+(`MasterPreviewRenderer.StatedToApplyAsync`), the viewer its own SPCC fit
 (`AstroImageDocument.PhotometricColorCalibration`).
 
 Why: solved on the ENHANCED master, SPCC read stars the deblur and the denoise had reshaped. Measured on
@@ -1433,11 +1587,9 @@ after a `WhiteBalanceStep` or on an input already `WBAPPLD`, and is skipped othe
 for display first is the caller's choice, `--dual-stretch`). `image sharpen --white-balance` takes the
 SPCC triple `image render` printed for a file that states none, so the gallery enhances in this order too.
 
-The sky-background estimate is a guess about the sky and a line-selective fit is a fit of nothing, so
-both stay display multipliers and never enter linear data. **A colour frame naming no filter is taken as
-unfiltered**, which is the throughput its SPCC fit integrated; a dual-band master whose header lost its
-FILTER card therefore has its fit applied, as it was already rendered Linked. The raw master is
-untouched either way. **Three colour defects fixed on the SWAN/10P sets, measured in
+The sky-background estimate is a guess about the sky, so it stays a display multiplier and never enters
+linear data. **A colour frame naming no filter is taken as unfiltered**, which is the throughput its SPCC
+fit integrated. The raw master is untouched either way. **Three colour defects fixed on the SWAN/10P sets, measured in
 `docs/plans/comet-integration.md` (colour section):** SPCC's clip test reads the frame's OBSERVED peak
 from the pixels, never `MaxValue` (a rewrapped `MaxValue = 1.0` is a display convention; 10P dropped
 545 of 545 stars); SPCC's matcher claims each catalogue star ONCE, brightest detection first (a deep
@@ -1445,18 +1597,51 @@ master out-detects Tycho-2); the stacking normaliser anchors every frame on its 
 (`Image.Pedestal`), never a pixel statistic (a per-channel MINIMUM let one hot pixel swing a frame's
 gain x3.7; absolute normalised levels quoted before 2026-08-27 are in the old units).
 
-**SPCC is BROADBAND-ONLY; a narrowband master has no colour path at all.** Do not extend it by
-swapping a narrow passband over the existing Pickles SEDs (a spectral type average cannot tell Ha
-absorption from emission over 3 nm). **Narrowband SPCC is BLOCKED on data, not maths** (per-star Gaia
-DR3 `xp_sampled` spectra, ADR-3). **Naive HOO is rank-deficient** (`G = B = OIII` renders uniformly
-teal by construction). Algorithms + thirteen ADRs: `docs/plans/narrowband-colour.md`.
+**How a master's picture gets its colours is a choice (`tianwen stack --colours`, `--white`; 2026-12-31, #3062).** `measured`: the
+SPCC balance and one stretch for all colours. `separate`: each colour stretched by itself, which cancels any balance.
+`foraxx`: that, with green mixed anew of hydrogen and oxygen. Left out it is the measured balance where there is one, else
+each colour by itself. `--white galaxy|sun` says what the balance holds to be white; left out it goes by the filter, the Sun
+behind one that passes lines only. The choice is `StackingOptions.Colours` and `.White`, resolved per master by
+`MasterPostProcessor.ColoursForAsync` (a mono master has none, and a master that names a broadband filter keeps its measured
+colours when the palette is asked for). It is written on every master (`COLOURS`, `WBWHITE`), and every later picture of the file
+follows it. **It changes no linear pixel**, so it is in no stack's key. An enhance is another matter: the white is multiplied into
+its pixels, so `EnhanceSettings.White` and `WhiteBalanceSettings.White` are in theirs.
 
-**"Broadband-only" is a statement about the MODEL, not a gate, and nothing refuses to run SPCC on a
-narrowband master.** It fits, it returns a triple, and the triple is shown, because the user asked for
-it and the manual sliders sit on top of it. The gate is downstream and is about the STRETCH: the fit
-is not asserted as colour (see `ResolveAuto` under the stretch pipeline). Reading the sentence above
-as "it will not happen" is how a 3 nm master came to render with blue up 86 percent in every headless
-output for as long as that path existed.
+**A star is matched with the catalogue by its distance on the sky, and the catalogue is asked once (2026-12-31).** SPCC, a
+light's photometric zero point and the live session's balance match through one routine, `Tycho2ColorCalibration.MatchStars`.
+It had a distance of its own, and that took right ascensions for degrees. They are HOURS in every type here
+(`WCS.PixelToSky`, `CelestialObject.RA`, `CoordinateUtils.PropagatePm`), so what lies between two stars in right ascension
+counted a fifteenth: a star 60" to the east passed for one 4" away. It is `CoordinateUtils.AngularSeparationDeg` now, as
+everywhere else. On five finished stacks of real nights, solved with both:
+
+| Scale | Detections | Matched before | Of them too far away | Farthest | Matched now | Red | Blue |
+|---|---|---|---|---|---|---|---|
+| 2.87"/px | 1197 | 319 | 1 | 30" | 318 | 0.3682, 0.3682 | 1.0321, 1.0321 |
+| 5.98"/px | 1342 | 488 | 6 | 7" | 481 | 0.4504, 0.4508 | 1.3711, 1.3711 |
+| 5.98"/px | 2483 | 2065 | 19 | 18" | 2045 | 0.4705, 0.4705 | 1.0641, 1.0644 |
+| 5.98"/px | 2581 | 2172 | 8 | 42" | 2162 | 0.5018, 0.5017 | 1.0499, 1.0500 |
+| 2.07"/px | 945 | 292 | 3 | 52" | 289 | 0.6043, 0.6044 | 0.8943, 0.8943 |
+
+- **No picture looks different.** The fit throws out the stars that disagree with the others, and it had thrown nearly all of
+  these out. The zero points move by 0.0012 mag at most.
+- **It is worse where the plate solution is poor.** Of detections drawn over the real catalogue 5 to 8" off their places, 1 to 4 %
+  were matched with a star 13 to 166" away. None is now.
+- **The funnel's middle distance was too small too**: 0.14 to 0.77" on these five, where it is 0.26 to 1.02". Figures of it in
+  older documents are of the old distance.
+- **Why no test saw it:** each one moved its stars in declination alone. And a test whose WCS stood one pixel off both ways (5.4")
+  went on matching 28 of its 72 stars, those that lay near a catalogue star in declination.
+
+A cell of the catalogue is a square degree, so hundreds of detections share the hundreds of stars in it. Each detection looked all of
+them up, in each of the three passes. `NeighboursOf` looks a star up once and hands the passes what lies near each detection: the
+matching of these five takes 5 to 44 ms on a laptop instead of 58 to 338.
+
+**A balance measured from the stars through a line filter is a measurement and is shown** (ADR-14 of
+`docs/plans/narrowband-colour.md`, which has its error and what it is not). Until 2026-12-31 it was fitted, written on the
+master and then cancelled by stretching each colour by itself. What is still refused behind such a filter is a balance GUESSED
+from the sky (`WhiteBalanceSolve.ColourIsAGuess`, `ResolveAuto` under the stretch pipeline). **Per-star spectra would make it
+better and are BLOCKED on data, not maths** (Gaia DR3 `xp_sampled`, ADR-3): a Pickles SED is a spectral type average and cannot
+tell Ha absorption from emission over 3 nm. **Naive HOO is rank-deficient** (`G = B = OIII` renders uniformly
+teal by construction). Algorithms + seventeen ADRs: `docs/plans/narrowband-colour.md`.
 
 **The filter-curve matcher must never answer with a brand, nor a MORE SPECIFIC product.**
 `FilterCurveDatabase` matches by token overlap over 183 curves; three gates -- a two-token
@@ -1529,7 +1714,7 @@ per rule and points here.
 - **A stack that demosaics repairs the sensor's known defects in every frame first, and a warm dark masks its hottest
   photosites, not none** (#453, 2026-12-27). A photosite of the map takes its own colour's median beside it
   (`BadPixelDetection.WithMaskedFromNeighbours`) before the demosaic, in the one step both pipelines share
-  (`FrameRegistration.WarpToCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
+  (`FrameRegistration.AdoptOntoCanvasAsync(knownBad:)`), in the strip-wise strategy's own decode and in the sub that the tiler
   warps again (`WarpedSubSource`); a drizzle leaves it out of its deposit, as before. Until then only the drizzle read the map,
   on the ground that a clip across the frames takes an outlier out. It cannot where the sky hardly moves between them, for no
   frame disagrees: the comet 12P of 2024-06-23 (21 subs, 16 of them at one pointing) kept some 430 coloured dots, the Rosette of
@@ -1546,10 +1731,35 @@ per rule and points here.
   Judged by the night's own dark, which the lights' map never reads: that night's map held 8,424 photosites with 4,942 known to the dark and holds 4,290 with 4,236; Orion's of 2022-12-03
   went from 4,506 with 768 to 762 with 744.
 - **Whether a night moved is asked of how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`, within 2 px, at the frame's middle, corners and sides), never of how far
-  they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. **A mosaic is drizzled only where at most 0.4 of them do**
-  (`DrizzleStrategy.MostInOnePlace`; asked for by name it still is). Above that a cell's red comes from one photosite in every frame, so a photosite left out leaves a hole, and the four cells of the mosaic are drawn from
-  unequal parts of the frames: of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
-  the four cells. Such a night is demosaiced, with its known defects repaired first.
+  they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. The lights' own map of bad photosites asks it.
+- **A colour camera's lights are drizzled where hardly a cell would hang on one photosite** (`DrizzleCoverage.Of`, `DrizzleFeed.ThinShare`, at most one in a hundred, `DrizzleStrategy.MostThinlyCovered`; asked for by name they always
+  are; 2027-01-01, #2787) **and red and blue would come from at most a quarter of a pixel beside its middle** (the next point). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
+  unequal parts of the lights. Of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
+  the four cells. So of the photosites that reach a cell the best is taken away, and the others have to give it a tenth of one's light. That is worked out from the lights' places before any is added up, at 15 by 15
+  places of the canvas. Until then the question was how many show the sky in one place, at most 0.4 of them, and it refused most small nights with ordinary dithers though every cell was well fed: of drawn nights of 5, 6, 8 and
+  12 lights dithered by 3 px it let 25 to 56 % through, where this one lets 94, 99, 100 and 100 % through, and 0 to 7 % of those that only drift by up to a pixel. Those are demosaiced, with their known defects repaired
+  first, and the log says what kept them from a drizzle and which demosaic they got (`[drizzle] not used`). **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
+- **A cell shows the place that its light comes from, not its middle** (`DrizzleFeed.OffMiddle`, at most 0.25 px, `DrizzleStrategy.MostOffMiddle`; 2027-01-01). Few lights, or lights in a few places, feed a cell from one side and
+  its neighbour from another, each colour from other sides again: on a smooth sky nobody sees it, and at the edge of a star single pixels come out purple, green or red. Drawn stars, 2.4 to 3.9 px wide, put through a drizzle
+  with the places of the lights of 29 nights of the archive (which the log of the October 2026 bake holds; no photo was opened), and with 5 to 30 lights of each: the error at a star, root mean square over the pixels
+  round it, was 13 % of its peak for each pixel that the cells' light came from beside their middles, whatever the night, the number of lights and the width of the stars. Held MHC was off by 2 % there wherever the lights lay, and by up to 11 % in the
+  light of the whole star, green most, where a drizzle keeps that to a tenth of a percent. To the eye a drizzle's stars are as they should be up to 0.25 px, and have single pixels of another colour from 0.3 on. So the
+  question is asked of the root mean square over the cells, by the same places as the one before. Of the archive's 68 nights of 5 lights and more 61 lie at 0.22 px or less and seven at 0.28 to 0.44: 5 lights of an ordinary night lie at
+  0.33, 10 at 0.20, 30 at 0.13.
+- **Every light goes into a drizzle at the contrast that its stars show, and counts by its noise there** (`SharedContrast`, `FrameContrast`, `Image.BrightnessOf`; 2027-01-01, #2787). A drizzled light's sky has to go onto the
+  stack's level, and one factor did that for sky and starlight: the level over the light's own sky. But a night's sky changes far more than what gets through it: over the 31 lights of Orion's night of 2022-12-03 it fell by 17 to
+  20 %, and the stars and the nebula stayed as bright within 5. The last lights went in with a fifth more contrast than the first. Where every pixel is a mean of all lights nobody sees that. In a drizzle neighbouring
+  cells are fed by different ones, and that night's lie in three places: the four cells of the mosaic's pattern stood 50 below and 78 above their surroundings in the nebula's core, a grid of dots.
+  `LocalSky` takes such a difference off wherever the ground is smooth, and leaves the steep blocks out, which are the brightest. Added up again from the 31 lights the same dots came out (blue 11.4, in the stack 11.3), and
+  with one contrast a quarter of them. So the sky goes onto the level by an offset, and what stands over it is multiplied by what makes the light's stars as bright as the others show them.
+  - *How much of the starlight a light shows* is read colour by colour while it is measured: up to 1,000 stars that stand alone and are not burnt out, each added up out to one and a half of the light's half-flux diameters over the sky in a ring
+    round it. The lights are compared on the canvas, by the stars that lie on each other within 1.5 px, at least 12, first with the light that has the most and then with all that are known, so it reaches along a mosaic.
+    The sums are divided and not a mean of ratios taken, each star held to 4 sigma of the others. Over those 31 lights that says a share to 0.5 % in red and green and 0.9 in blue; 100 stars
+    say it to 0.8 and 1.2, and all stars alike instead of by their light to 1.1 and 1.7. A colour that says it to no better than 5 % takes the share of all three together, and a light with too few stars in common goes by its sky, as before.
+  - *And it counts* by one over the square of its sky's noise at that contrast (`IDropLevel.Counts`, a drop's area is multiplied by it, in both drizzles and on the card alike), with a mean of 1. The one factor had done that by the way: under a bright sky it was small. With one
+    contrast and all lights alike a stack of which one half was taken under three times the sky of the other would be an eighth noisier. So a stack's coverage is in average lights now.
+  - The manifest records each light's shares (`ManifestFrame.Starlight`), and a run that takes its lights from one takes them from there: its plates may have no stars, and what a star remover leaves of one is not a star. An older
+    manifest has none, and then the sky says it. The bake's own drizzle, which scales nothing, is as it was. The log says how far the lights lay apart (`[contrast]`).
 - **A night that no dark can be subtracted from takes its map of hot photosites from another dark of its camera, whatever that one's exposure, gain and
   temperature** (`CalibrationResolver.BestDefectDark`, `GroupCalibrationChoice.DefectDark`; #453, 2026-12-27). It is never subtracted, and such a night is not
   drizzled for it. The Seagull of 2022-02-05 (240 s at -10 C, no dark that fits, two pointings 6 px apart, too near each other for the lights' own map) had no map at

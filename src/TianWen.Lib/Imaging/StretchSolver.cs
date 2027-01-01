@@ -85,6 +85,13 @@ public static class StretchSolver
             mode = StretchMode.Linked;
         }
 
+        // The Foraxx palette mixes colours that have each been stretched by themselves, so it is Unlinked with a word to the renderer.
+        if (mode is StretchMode.Foraxx)
+        {
+            return ComputeStretchUniforms(StretchMode.Unlinked, parameters, perChannelStats, lumaStats, imageMaxValue, whiteBalance, lumaWeights,
+                shaderWhiteBalance, backgroundNeutralization, noiseScale: null, imageUnitReferred) with { IsForaxx = true };
+        }
+
         if (mode is StretchMode.None)
         {
             // Linear display: there is no stretch curve to carry a WB multiply, so the WB is applied

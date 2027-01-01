@@ -50,8 +50,8 @@ public enum IntegrationStrategyKind
     /// at <c>OutputScale=10</c> (same grid as reference) with
     /// <c>Pixfrac=1.0</c> -- exercises the code path without resolution
     /// recovery; classical 2x sub-Bayer drizzle is Phase 2. Auto-picked
-    /// only at scale (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> frames
-    /// or more on an RGGB sensor); <c>--strategy BayerDrizzle</c> forces it. See
+    /// for an RGGB sensor from <see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> frames
+    /// on that were moved from one to the next; <c>--strategy BayerDrizzle</c> forces it. See
     /// <see cref="DrizzleOptions"/>.</summary>
     BayerDrizzle,
 
@@ -111,7 +111,7 @@ public interface IIntegrationStrategy
     StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget);
 
     /// <summary>
-    /// Execute the integration. Consumes <see cref="IntegrationJob.WarpedFrames"/>
+    /// Execute the integration. Consumes <see cref="IntegrationJob.WarpedFrameAt"/>
     /// and produces an <see cref="IntegrationResult"/>. Implementations that
     /// can't run yet throw <see cref="System.NotImplementedException"/> with a
     /// message describing what's missing -- the selector lets callers see this

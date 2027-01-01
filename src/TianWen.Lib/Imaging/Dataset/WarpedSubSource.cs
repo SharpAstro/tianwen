@@ -26,13 +26,13 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// They share <see cref="SessionRegistrar.RegisteredSub.TransformToCanvas"/>, the composed
 /// source-to-canvas affine, and this class is handed the same calibrator, debayer algorithm,
 /// interpolation kernel and canvas the warp pass used;
-/// <see cref="FrameRegistration.WarpToCanvasAsync"/> is debayer-then-warp with that transform and
-/// nothing else, so re-warping reproduces it. Pinned by
-/// <c>WarpedSubSourceTests.ARewarpedSubIsTheSubTheWarpPassWouldHaveWritten</c>.</para>
+/// both go through <see cref="FrameRegistration.AdoptOntoCanvasAsync(Image, System.Numerics.Matrix3x2, DebayerAlgorithm, int, int, WarpInterpolation, ChannelShifts, BitMatrix[], CancellationToken)"/>,
+/// so re-warping reproduces it. Pinned by
+/// <c>DatasetSessionRegistrarTests.ARewarpedSubIsTheSubTheWarpPassWouldHaveWritten</c>.</para>
 ///
 /// <para>The caller owns what it gets back and must not hold it beyond the frame it is working on:
 /// a canvas-sized float32 image is hundreds of MB, which is the whole reason the sub-major loop in
-/// the tiler exists.</para>
+/// the tiler exists. Its planes are the pool's: a caller that keeps nothing of it releases it, and the next sub is made in them. Several may be asked for at once.</para>
 /// </summary>
 /// <param name="calibrator">The masters the warp pass calibrated with, or <c>null</c> where it
 /// registered uncalibrated. A re-warp that skipped calibration would not be the same frame.</param>
@@ -68,20 +68,19 @@ public sealed class WarpedSubSource(
 
         if (sub.WarpedPath is { } path)
         {
-            if (!Image.TryReadFitsFile(path, out var fromScratch))
+            if (!Image.TryReadFitsFile(path, out var fromScratch, out _, pooled: true))
             {
                 throw new IOException($"Failed to re-read warped scratch FITS: {path}");
             }
             return fromScratch;
         }
 
-        var raw = await sub.Source.LoadFullAsync(cancellationToken);
+        var raw = await sub.Source.LoadFullAsync(pooled: true, cancellationToken);
         // Calibrator.Apply CONSUMES the light, the one deliberate exception to naming an ownership
         // transfer (CalibratorOwnershipTests), so `raw` must not be touched after this line.
         var calibrated = (calibrator ?? Calibrator.NoMasters).Apply(raw);
-        var repaired = knownBad is null ? calibrated : BadPixelDetection.WithMaskedFromNeighbours(calibrated, knownBad, keepStars: true);
-        var debayered = await repaired.DebayerAsync(debayerAlgorithm, cancellationToken: cancellationToken);
-        return await debayered.WarpToReferenceGridAsync(
-            sub.TransformToCanvas, canvasWidth, canvasHeight, warpInterpolation, cancellationToken);
+        // No colour is placed on green here, as in the warp pass, which says why.
+        return await FrameRegistration.AdoptOntoCanvasAsync(
+            calibrated, sub.TransformToCanvas, debayerAlgorithm, canvasWidth, canvasHeight, warpInterpolation, ChannelShifts.None, knownBad, cancellationToken);
     }
 }

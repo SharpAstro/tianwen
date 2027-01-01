@@ -15,7 +15,7 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// #1993), and <see cref="DrizzleStrategy"/> deposits each colour's drops that far the other way.
 /// </summary>
 /// <remarks>
-/// Distinct from the standard <see cref="IntegrationJob.WarpedFrames"/>
+/// Distinct from the standard <see cref="IntegrationJob.WarpedFrameAt"/>
 /// producer which yields debayered + warped 3-channel <see cref="Image"/>s.
 /// Only <see cref="DrizzleStrategy"/> consumes <see cref="RawBayerFrame"/>;
 /// other strategies should never see it (the
@@ -29,6 +29,9 @@ public sealed record RawBayerFrame(
 {
     /// <summary>Where the frame lies on the canvas patch by patch, for one that lies bent, as in a mosaic; null where <see cref="TransformToCanvas"/> says it for all of it.</summary>
     internal LightPatches? Bent { get; init; }
+
+    /// <summary>What brings the frame to the contrast of its stack's others, and what it counts there; null where that is not known, and then its sky says it (<see cref="SharedContrast"/>).</summary>
+    internal FrameContrast? Contrast { get; init; }
 
     /// <summary>Where the frame lies on the canvas, bent or in one piece.</summary>
     internal LightPatches Place => Bent ?? LightPatches.InOnePiece(RawCfa.Width, RawCfa.Height, TransformToCanvas);

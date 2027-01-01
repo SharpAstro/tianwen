@@ -651,6 +651,20 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     }
 
     /// <summary>
+    /// This image's planes (shared, not copied) saying how a picture of them is to get its colours (<see cref="ImageMeta.Colours"/>).
+    /// </summary>
+    public Image WithColours(PictureColours colours)
+    {
+        var data = new float[ChannelCount][,];
+        for (var c = 0; c < ChannelCount; c++)
+        {
+            data[c] = GetChannelArray(c);
+        }
+
+        return new Image(data, BitDepth, MaxValue, MinValue, Pedestal, imageMeta with { Colours = colours }, SamplesAreUnitReferred);
+    }
+
+    /// <summary>
     /// This image's planes (shared, not copied) saying they sit at <paramref name="alignment"/> on a stack's reference frame, or nowhere
     /// when null (#2568): for a step that moves pixels onto another grid and so knows the new origin.
     /// </summary>
@@ -1212,11 +1226,12 @@ public partial class Image(ImmutableArray<Channel> initialChannels, BitDepth bit
     /// established up front, so the flat index cannot leave the plane.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
-    private static float SubpixelValue(ReadOnlySpan<float> plane, int width, int height, float x1, float y1)
+    internal static float SubpixelValue(ReadOnlySpan<float> plane, int width, int height, float x1, float y1)
     {
         // assumes that maxVal < long.MaxValue
-        var x_trunc = (long)MathF.Truncate(x1);
-        var y_trunc = (long)MathF.Truncate(y1);
+        // The cast cuts off by itself; MathF.Truncate before it is a call to a function in a program made for any x64 processor.
+        var x_trunc = (long)x1;
+        var y_trunc = (long)y1;
 
         if (x_trunc < 0 || x_trunc >= width || y_trunc < 0 || y_trunc >= height)
         {
