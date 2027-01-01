@@ -27,8 +27,8 @@ namespace TianWen.Lib.Imaging.Stacking;
 ///
 /// <para>This is meaningful even at <see cref="DrizzleOptions.OutputScale"/>
 /// = 10 (1.0x, same grid as the reference frame): the standard
-/// calibrate-debayer-warp-stack path runs each frame through AHD's
-/// gradient-based colour interpolation, which guesses 2/3 of every pixel's
+/// calibrate-debayer-warp-stack path runs each frame through a demosaic
+/// (<see cref="StackingOptions.DefaultDebayer"/> by default), which guesses 2/3 of every pixel's
 /// channel values and introduces chromatic fringes near star edges + false-
 /// colour speckle in noise. Drizzle skips that step entirely, so colour
 /// fidelity is bounded by Bayer sample SNR, not by interpolation kernel
@@ -38,28 +38,33 @@ namespace TianWen.Lib.Imaging.Stacking;
 ///
 /// <para>At <see cref="DrizzleOptions.Pixfrac"/> = 1.0 each drop covers a
 /// full unit cell, so per-pixel work is O(4) output cells touched per input
-/// pixel and coverage is robust at moderate frame counts (60+ recommended
-/// for clean R/B fills under typical sub-pixel dither).</para>
+/// pixel, and a handful of frames that were moved from one to the next feed every
+/// cell of red and blue from several photosites (<see cref="DrizzleCoverage"/>).</para>
 ///
-/// <para>Auto-picked only at scale: <see cref="Evaluate"/> reports <c>CanRun = true</c> for an RGGB sensor with at
-/// least <see cref="AutoSelectMinFrameCount"/> frames within the RAM budget, so <see cref="IntegrationStrategySelector"/>
-/// may choose it; below that it reports <c>CanRun = false</c>. Layers it cannot build correctly (a comet layer of
+/// <para>Auto-picked wherever it can be: <see cref="Evaluate"/> reports <c>CanRun = true</c> for an RGGB sensor with at
+/// least <see cref="AutoSelectMinFrameCount"/> frames that feed its cells (<see cref="FeedReason"/>), within the RAM budget, so
+/// <see cref="IntegrationStrategySelector"/> may choose it. Layers it cannot build correctly (a comet layer of
 /// per-frame starless plates, or a masked one) exclude it through the pipeline's comet-layer filter.
 /// The user override path (<c>--strategy BayerDrizzle</c>) still routes here. The pipeline gates frame count + Bayer
 /// pattern before invoking the strategy, so this class assumes valid inputs.</para>
 /// </summary>
 public sealed class DrizzleStrategy : IIntegrationStrategy
 {
-    /// <summary>Default minimum matched-frame count for drizzle auto-select.
-    /// Below this the per-channel coverage (~25% per Bayer position) is too
-    /// sparse to fill R/B reliably under sub-pixel dither, producing NaN-
-    /// riddled R/B planes. It IS <see cref="DrizzleOptions.MinFrameCount"/>'s
+    /// <summary>Default minimum matched-frame count for drizzle auto-select:
+    /// under it nothing finds an outlier (<see cref="StackingPipeline.BuildRejector"/>).
+    /// It IS <see cref="DrizzleOptions.MinFrameCount"/>'s
     /// default; the pipeline can override this per-run by constructing
     /// the strategy with a custom <c>minFrameCount</c> so
     /// <c>--drizzle-min-frames N</c> drives both the auto-pick gate here
     /// and the pre-strategy gate in <see cref="StackingPipeline"/>
     /// uniformly.</summary>
-    public const int AutoSelectMinFrameCount = 60;
+    /// <remarks>
+    /// It was 60 until January 2027, for fear of holes in red and blue, each of which has a quarter of the photosites. But how many photosites feed a
+    /// cell depends on how the frames were moved (<see cref="FeedReason"/>) more than on how many they are, and what a small stack got in the drizzle's place was a demosaic, which
+    /// has red and blue wrong (#2787). The same 33 frames of Eta Carinae through a 3 nm filter, and 18, 12, 8 and 6 of them, had no hole drizzled and gave one colour balance, red 0.527 to 0.532 and blue
+    /// 1.050 to 1.059 of green; demosaiced (AHD) they gave 0.42 and 0.95. Against a drizzle of other frames of that night bright stars' red was off by 3 to 6 % drizzled and by 22 % demosaiced.
+    /// </remarks>
+    public const int AutoSelectMinFrameCount = 5;
 
     /// <summary>
     /// The skip reason for a FORCED drizzle whose group has fewer frames than the drizzle needs (#1992, #2419). Where the
@@ -68,9 +73,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// </summary>
     /// <remarks>
     /// The gate counts the <paramref name="matched"/> frames that are integrated, and goes on doing so: a drizzle's coverage
-    /// is made of those, and a gate that counted the group before the filters would run a forced drizzle on 20 frames of 60.
-    /// But both filters are on by default, so a group of 60 to 63 lights is skipped when a few are left out, and
-    /// "requires >= 60 matched frames (got 57)" sent the reader to the registration, which had matched all 61.
+    /// is made of those, and a gate that counted the group before the filters would run a forced drizzle on 3 frames of 8.
+    /// But both filters are on by default, so a group of just over the minimum is skipped when a few are left out, and
+    /// a count alone ("got 4") sends the reader to the registration, which may have matched them all.
     /// </remarks>
     /// <param name="matched">The frames left to integrate, after both filters.</param>
     /// <param name="leftOutForQuality">What the star-quality filter left out, which runs first, on everything that registered.</param>
@@ -112,31 +117,51 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
     /// <summary>Phase-1 drizzle at scale=10 is roughly forward-bilinear --
     /// fidelity is comparable to <see cref="InRamAllFramesStrategy"/> (1.00)
     /// on Bayer inputs that would otherwise be debayered. We score it lower
-    /// (0.92) so it ranks just below <see cref="InRamAllFramesStrategy"/> (1.00)
-    /// when both can run; the selector picks it only where <c>CanRun</c> is true.</summary>
+    /// (0.92), which ranks it against the other drizzle alone: where one of the two can
+    /// run, the selector asks no strategy that demosaics.</summary>
     public double FidelityScore => 0.92;
 
     public bool SupportsLiveStacking => false;
 
-    /// <summary>Canvas planes per channel a rejecting drizzle target holds: flux and weight, the statistics pass's three
-    /// moments and its slope, and the standard error's (<see cref="DrizzleScatter.PlanesPerChannel"/>).</summary>
-    internal const int DrizzlePlanesPerChannel = 6 + DrizzleScatter.PlanesPerChannel;
+    /// <summary>Canvas planes per channel a rejecting drizzle target of <paramref name="frames"/> frames holds: flux and weight, the statistics pass's three
+    /// moments and its slope, the standard error's (<see cref="DrizzleScatter.PlanesPerChannel"/>), and four more where a cell is judged with its
+    /// neighbours (<see cref="DrizzleClip.WithNeighbours"/>): what it got by itself, and the three moments of all frames but the one that is judged.</summary>
+    internal static int PlanesPerChannel(int frames) => 6 + DrizzleScatter.PlanesPerChannel + (frames < DrizzleClip.LeastForACellAlone ? 4 : 0);
 
     /// <summary>
-    /// The most of the frames that may show the sky in one place (<see cref="BadPixelAccumulator.InOnePlace"/>) for a mosaic to be drizzled without being asked for.
+    /// The largest share of its cells that may hang on one photosite (<see cref="DrizzleFeed.ThinShare"/>) for a mosaic to be drizzled without being asked for.
     /// </summary>
     /// <remarks>
-    /// A colour of a cell then comes from one photosite in that many of them. Left out for a defect it leaves a hole, and the four cells of the mosaic's pattern are drawn from
-    /// unequal parts of the frames, which is grain in a pattern: the 21 frames of the Lobster of 2022-05-29 lie within a pixel, red's coverage was 10.6, 5.8, 2.6 and 1.9 on the four, and
-    /// the master had 6,085 pixels without data inside the picture (2026-12-27). A demosaic has every colour of every cell in every frame, and repairs the known defects before
-    /// it (#453). A night dithered by 3 px root mean square has a little under this many in one place, and so has one that drifts evenly over 10 px.
+    /// A demosaic has every colour of every cell in every frame, and repairs the known defects before it (#453), so a night that did not move is the demosaic's. Until January 2027 the question was how many
+    /// of the frames show the sky in one place, at most 0.4 of them. It refused what a drizzle does well: of drawn nights of 5 to 12 frames, each dithered by 3 px root mean square, it let
+    /// 25 to 56 in 100 pass, and by 1.5 px at most 4, where 94 to 100 and 78 to 100 have no cell that hangs on one photosite.
     /// </remarks>
-    public const float MostInOnePlace = 0.4f;
+    public const float MostThinlyCovered = 0.01f;
 
-    /// <summary>Why a drizzle does not build this stack by itself, too many of its frames in one place; null where they lie apart, or nobody asked.</summary>
-    internal static string? UnmovedReason(IntegrationStrategyKind kind, IntegrationProbe probe) => probe.InOnePlace is { } share && share > MostInOnePlace
-        ? string.Create(CultureInfo.InvariantCulture, $"{kind} needs frames that lie apart ({share:P0} of them show the sky in one place, at most {MostInOnePlace:P0} may)")
-        : null;
+    /// <summary>
+    /// The furthest beside its middle that a cell's red and blue may come from (<see cref="DrizzleFeed.OffMiddle"/>), px, for a mosaic to be drizzled without being asked for. Too few frames, or
+    /// too little moved, are demosaiced (<see cref="StackingOptions.DefaultDebayer"/>).
+    /// </summary>
+    /// <remarks>
+    /// Of the archive's nights of 5 lights and more through a colour camera, 61 of 68 lie at 0.22 or less and seven at 0.28 to 0.44. Drawn stars with the places of those nights' frames look as they should
+    /// up to 0.25, and from 0.3 on have single pixels of another colour at their edges. By the numbers a drizzled star is off by 13 % of this distance, one demosaiced by held MHC by 2 %
+    /// wherever the frames lie, and that one is too bright besides, by 2 to 9 % in green and less in red and blue, which a drizzle's never is. Frames dithered by 3 px stay under it in half of the nights of 6, in 80 of 100
+    /// of 10 and in 99 of 20.
+    /// </remarks>
+    public const float MostOffMiddle = 0.25f;
+
+    /// <summary>Whether frames that feed the cells so are too few, or were moved too little, for a drizzle that nobody asked for.</summary>
+    internal static bool IsPoorlyFed(DrizzleFeed feed) => feed.ThinShare > MostThinlyCovered || feed.OffMiddle > MostOffMiddle;
+
+    /// <summary>Why a drizzle does not build this stack by itself: what its frames would leave of the picture; null where they feed its cells well, or nobody asked.</summary>
+    internal static string? FeedReason(IntegrationStrategyKind kind, IntegrationProbe probe) => probe.Feed switch
+    {
+        { ThinShare: > MostThinlyCovered } feed => string.Create(CultureInfo.InvariantCulture,
+            $"{kind} needs frames that were moved from one to the next ({100 * feed.ThinShare:0.#} % of the red and blue would come from one photosite alone, at most {100 * MostThinlyCovered:0.#} % may), or a defect leaves a hole"),
+        { OffMiddle: > MostOffMiddle } feed => string.Create(CultureInfo.InvariantCulture,
+            $"{kind} needs more frames, or frames that were moved further (a pixel's red and blue would come from {feed.OffMiddle:0.00} px beside it, at most {MostOffMiddle:0.00} may), or stars get pixels of other colours"),
+        _ => null,
+    };
 
     public StrategyFit Evaluate(IntegrationProbe probe, ResourceBudget budget)
     {
@@ -144,20 +169,20 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // channels (drizzle ignores ChannelCount and always emits RGB), plus
         // one in-flight calibrated 1-channel raw frame. No N-scaling on the
         // accumulators -- streaming drizzle holds everything full-canvas.
-        // A rejecting drizzle (every run the pipeline hands a rejector, i.e. 5 frames and up, and
-        // drizzle needs 60) also holds the statistics pass's three moment planes and the slope plane
+        // A rejecting drizzle (every run the pipeline hands a rejector, i.e. 5 frames and up, which is
+        // what a drizzle takes too) also holds the statistics pass's three moment planes and the slope plane
         // derived from them beside the output pair, and the standard error's (DrizzleScatter), so
-        // nine planes per channel, not two (DrizzlePlanesPerChannel).
-        var fluxWeightBytes = (long)probe.CanvasWidth * probe.CanvasHeight * 3 * sizeof(float) * DrizzlePlanesPerChannel;
+        // nine planes per channel, or thirteen of few frames, not two (PlanesPerChannel).
+        var fluxWeightBytes = (long)probe.CanvasWidth * probe.CanvasHeight * 3 * sizeof(float) * PlanesPerChannel(probe.FrameCount);
         var inFlightRam = (long)probe.FrameWidth * probe.FrameHeight * sizeof(float); // 1-channel calibrated bayer
         var ram = fluxWeightBytes + inFlightRam;
 
         // CanRun gate: drizzle dispatches Bayer samples by physical filter
-        // position, so it's RGGB-only. Below MinFrameCount the per-Bayer-
-        // position coverage (~25% per channel) leaves swathes of R/B
-        // uncovered -- worse than just running the standard path with AHD
-        // interpolation. Selector gates this off rather than producing a
-        // NaN-riddled master and surfacing the problem post-hoc.
+        // position, so it's RGGB-only. Below MinFrameCount nothing finds an
+        // outlier, and frames that hardly moved feed a cell of R or B from
+        // one photosite, a hole where that is a defect -- worse than just
+        // running the standard path with its interpolation. Selector gates
+        // both off rather than surfacing the problem post-hoc.
         if (probe.SensorType != SensorType.RGGB)
         {
             return new StrategyFit(
@@ -174,11 +199,11 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 EstimatedRamBytes: ram,
                 EstimatedDiskBytes: 0,
                 EstimatedDuration: TimeSpan.Zero,
-                Rationale: $"BayerDrizzle needs >= {_minFrameCount} matched frames for robust R/B coverage (got {probe.FrameCount})");
+                Rationale: $"BayerDrizzle needs >= {_minFrameCount} matched frames (got {probe.FrameCount})");
         }
-        if (UnmovedReason(Kind, probe) is { } unmoved)
+        if (FeedReason(Kind, probe) is { } poorlyFed)
         {
-            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: unmoved);
+            return new StrategyFit(CanRun: false, EstimatedRamBytes: ram, EstimatedDiskBytes: 0, EstimatedDuration: TimeSpan.Zero, Rationale: poorlyFed);
         }
         if (ram > budget.AllowedRam(probe))
         {
@@ -192,7 +217,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
 
         // Wall-time = load+calibrate (every frame, full source) + forward-
         // project (every frame, full source, ~4 cells per pixel), TWICE, since a rejecting drizzle
-        // (every run that reaches 60 frames) projects once for the moments and once to deposit what
+        // (every run of 5 frames or more) projects once for the moments and once to deposit what
         // passes the clip. No debayer and no warp; those phases are replaced by the drizzle deposit
         // + final divide.
         var loadCalibrate = _costs.LoadAndCalibrateAllFrames(probe);
@@ -268,10 +293,16 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         }
 
         var halfP = options.Pixfrac * 0.5f;
-        DrizzleClip?[] clips = [.. subsets.Select(static subset => DrizzleClip.From(subset.Rejector))];
+        DrizzleClip?[] clips = [.. subsets.Select(subset => DrizzleClip.From(subset.Rejector, subset.Frames.IsDefault ? job.ExpectedFrameCount : subset.Frames.Length))];
         if (job.Card is { } card)
         {
-            if (card.TryDrizzle(canvasW, canvasH, halfP, clips, out var whyNot) is { } onTheCard)
+            if (Array.Exists(clips, static clip => clip is { WithNeighbours: true }))
+            {
+                // No fault of the card's, so it stops nobody who asked for it, as a stack that is demosaiced does not. Such a stack takes seconds.
+                job.Logger?.Log(job.CardOnly ? LogLevel.Warning : LogLevel.Information,
+                    "  [drizzle] added up by the processor: with fewer than {Least} frames a cell is judged together with its neighbours, which {Card} does not do", DrizzleClip.LeastForACellAlone, card.Name);
+            }
+            else if (card.TryDrizzle(canvasW, canvasH, halfP, clips, out var whyNot) is { } onTheCard)
             {
                 using (onTheCard)
                 {
@@ -334,6 +365,10 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         // camera colour was never meant to survive integration on EITHER path -- SPCC restores it
         // afterward, against real Gaia photometry, on the finished master. See
         // docs/architecture/stacking-render-pipeline.md § 1 for the full comparison.
+        //
+        // The scale is the frame's sky's only where nothing better is known. Where the frames' stars were compared (RawBayerFrame.Contrast),
+        // each colour's sky goes onto the target by an offset and what stands over it by the scale that makes the stars alike: a sky that
+        // fell over the night gave the later frames more contrast, and a bright nebula came out as a grid of dots (SharedContrast).
         var applyNormalization = job.Options.ApplyNormalization;
         var normalizationTarget = job.Options.NormalizationTarget;
         // Bad-pixel mask is 1-channel (the raw Bayer plane is 1-channel
@@ -450,7 +485,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
         }
         return results.MoveToImmutable();
 
-        DrizzleFrame Added(RawBayerFrame frame, int index) => new(frame.RawCfa, levels[index], frame.Place, PatternOf(frame), frame.ColourShifts);
+        DrizzleFrame Added(RawBayerFrame frame, int index) => new(frame.RawCfa, levels[index], frame.Place, PatternOf(frame), frame.ColourShifts) { Defects = defects };
 
         // One frame loaded, and what the first pass reads off it: how its colours come onto the stack's level, and its own sky
         // place by place. It looks at no other frame, so several are read at once.
@@ -466,7 +501,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             var frame = await frameAt(index, token);
             var pattern = PatternOf(frame);
             var whole = applyNormalization
-                ? CfaLevel.Normalised(Normalizer.ComputeCfaStats(frame.RawCfa), normalizationTarget, pattern)
+                ? frame.Contrast is { } contrast
+                    ? CfaLevel.AtContrast(Normalizer.ComputeCfaStats(frame.RawCfa), contrast, normalizationTarget, pattern)
+                    : CfaLevel.Normalised(Normalizer.ComputeCfaStats(frame.RawCfa), normalizationTarget, pattern)
                 : job.Options.DrizzleSkyReference is { } skyReference
                     ? CfaLevel.OnReference(Normalizer.ComputeCfaStats(frame.RawCfa), skyReference, pattern)
                     : CfaLevel.Unchanged;
@@ -594,9 +631,9 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             // cells with weight=0 land as NaN to mark uncovered regions. 3 channels (R, G, B) baked in -- drizzle
             // on a non-RGGB sensor isn't meaningful and is gated out upstream.
             var (flux, weight) = (planes.Flux, planes.Weight);
-            if (Blocked is not null)
+            if (Blocked is { } blocked)
             {
-                planes.Moments?.FillEmpty(flux, weight);
+                planes.Moments?.FillEmpty(flux, weight, blocked, firstRow: 0);
             }
             if (_frameCount == 0 || _refMeta is not { } refMeta)
             {
@@ -616,7 +653,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
             var totalCells = (long)canvasH * canvasW * 3;
             // Before the divide, which turns the kept flux into the master in place: the error needs the kept sums.
             // Only a rejecting drizzle has the statistics pass that its scatter is centred on, so an unclipped one (under
-            // five frames, which drizzle never runs at) reports none.
+            // five frames, which a drizzle runs at only when it is told to) reports none.
             var standardError = planes.Scatter is { } scatter
                 ? StandardErrorPlane.FromPlanes(scatter.StandardError(weight, invMax), refMeta)
                 : null;
@@ -632,7 +669,7 @@ public sealed class DrizzleStrategy : IIntegrationStrategy
                 maxValue: 1.0f,
                 minValue: 0f,
                 pedestal: _sourcePedestal * invMax,
-                imageMeta: refMeta), normalised: applyNormalization);
+                imageMeta: refMeta), normalised: applyNormalization, onUnitScale: !applyNormalization);
 
             // Coverage map doubles as the rejection map: per-channel weight
             // accumulated; low-coverage cells are effectively "rejected" by

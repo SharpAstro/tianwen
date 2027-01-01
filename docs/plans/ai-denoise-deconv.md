@@ -788,8 +788,8 @@ reproducible. Per session:
 Bayer drizzle when it can run (`SessionRegistrar.TryDrizzle`), a demosaic (VNG unless `--debayer`
 says otherwise; AHD when the measurement below was taken) + sigma-clip otherwise. Two
 independent conditions: the stacker's own `DrizzleStrategy.Evaluate` (RGGB, enough matched frames for
-per-Bayer-position R/B coverage, frames that lie apart (at most `DrizzleStrategy.MostInOnePlace` of them
-showing the sky in one place), flux+weight planes inside the RAM budget) **and a matched dark
+per-Bayer-position R/B coverage, 5 since 2027-01-01 and 60 before, frames that feed every cell from more than one
+photosite and from near its middle (`DrizzleCoverage`), flux+weight planes inside the RAM budget) **and a matched dark
 master**, which is not the stacker's business. Both paths read the bad-pixel mask: a drizzle leaves a
 flagged photosite out of its deposit, and the demosaicing path repairs it in every sub before the
 demosaic (#453). The mask holds only what it flagged, though. Dark subtraction also removes the offset
@@ -820,9 +820,9 @@ rather than first-half/second-half because seeing, transparency and focus drift 
 a session: contiguous halves differ systematically in PSF and sky level, and an N2N pair whose two
 sides disagree about the *signal* teaches the model to average that disagreement away. Depth is not
 on the row; a consumer conditions on `NoiseMad`, which measures the level per tile and cannot drift.
-**Resolved:** the floor is now per strategy (`SessionRegistrar.MinSubsForHalfMasters(bool)`) --
-`2 × DrizzleStrategy.AutoSelectMinFrameCount` = 120 where R/B coverage has to be answered (twice the bake's own
-`--drizzle-min-frames` since #1996, and 40 at least), and
+**Resolved:** the floor is now per strategy (`SessionRegistrar.MinSubsForHalfMasters`) --
+twice the bake's own `--drizzle-min-frames` where R/B coverage has to be answered, and 40 at least (120 until
+2027-01-01, when `DrizzleStrategy.AutoSelectMinFrameCount` went from 60 to 5, so 40 since), and
 `2 × MinFramesPerRejectedHalfMaster` = 40 on the non-drizzled path, where the halves carry a noise
 *level* rather than colour fidelity. The darkscaled bake exports pairs for **45 of 67** sessions
 (13,500 cells), not the ~10 a single drizzle-derived floor would have reached.

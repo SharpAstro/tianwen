@@ -90,6 +90,7 @@ public class IntegratedMasterLabelTests : IDisposable
         var master = (await strategy.RunAsync(job, ct)).Master;
 
         ShouldCarryTheIntegrationsZero(master, normalise ? 0f : UnitPedestal, $"{kind}, normalise={normalise}");
+        master.ImageMeta.UnitReferred.ShouldBeFalse("it divided by nothing, so it knows of no scale");
     }
 
     [Theory]
@@ -169,6 +170,9 @@ public class IntegratedMasterLabelTests : IDisposable
         // Unnormalised, the drizzle divides every sample by the frame's full scale and subtracts
         // nothing, so the pedestal is still in the data, divided by the same number.
         ShouldCarryTheIntegrationsZero(master, normalise ? 0f : AduPedestal / AduFullScale, what);
+
+        // And so it says that its 1 is a full scale, the first frame's: a star twice as high as anything in that one would have the master taken for counts.
+        master.ImageMeta.UnitReferred.ShouldBe(!normalise, what);
 
         // The coverage is accumulated WEIGHT, above 1 over four frames, and its label is what the
         // sidecar writes as DATAMAX: both drizzle strategies labelled it 1, so every weight sidecar

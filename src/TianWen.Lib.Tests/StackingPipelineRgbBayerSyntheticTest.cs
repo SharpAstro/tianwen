@@ -38,10 +38,12 @@ public class StackingPipelineRgbBayerSyntheticTest(ITestOutputHelper output)
         RgbBayerSyntheticFixture.WriteSyntheticDarks(darksDir);
 
         // No catalog DB -> plate-solve skipped. The Bayer/debayer path is
-        // what we're verifying here, not the WCS pipeline.
+        // what we're verifying here, not the WCS pipeline, and not the
+        // drizzle, which these lights would get if it were not switched off.
         var options = new StackingOptions(
             DataRoot: workspace.RootDir,
-            OutputDir: workspace.OutputDir);
+            OutputDir: workspace.OutputDir,
+            DisableBayerDrizzle: true);
         var logger = new XunitLogger(output);
         var pipeline = new StackingPipeline(options, logger, catalogDb: null);
 

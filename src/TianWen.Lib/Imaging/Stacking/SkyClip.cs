@@ -100,6 +100,18 @@ internal sealed class SkyClip
     public bool LeavesOut(int channel, int x, int y) => _leftOut[channel].RowWords(_grid.BlockOf(x, y)).ContainsAnyExcept(0UL);
 
     /// <summary>
+    /// Whether any frame is left out at pixel (<paramref name="x"/>, <paramref name="y"/>) or at one of the eight round it. A photosite is left out by the pixel that its middle lies in, and the drop it
+    /// would have made reaches those beside that one too, across the block's edge.
+    /// </summary>
+    public bool LeavesOutBeside(int channel, int x, int y)
+    {
+        // A block is far wider than three pixels, so whichever it is that one of the nine lies in, one of the corners does.
+        var (left, right) = (Math.Max(0, x - 1), Math.Min(_grid.PictureWidth - 1, x + 1));
+        var (up, down) = (Math.Max(0, y - 1), Math.Min(_grid.PictureHeight - 1, y + 1));
+        return LeavesOut(channel, left, up) || LeavesOut(channel, right, up) || LeavesOut(channel, left, down) || LeavesOut(channel, right, down);
+    }
+
+    /// <summary>
     /// Makes the samples NaN of the frames that are left out at (<paramref name="x"/>, <paramref name="y"/>), in the column of a pixel there. Where they
     /// are all it has, at the picture's edge, it keeps them. Returns how many it took, which are rejections: an <see cref="IPixelRejector"/> counts a
     /// NaN as a sample that was never there.

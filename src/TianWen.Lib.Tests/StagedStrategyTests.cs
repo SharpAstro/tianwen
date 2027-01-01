@@ -244,9 +244,9 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
 
     /// <summary>
     /// Several frames are under way at once, and which of them is done first changes nothing: here the first of every four waits for the other three. Each is asked for once, and is given back once it has been
-    /// read, never before: from there on its planes are somebody else's.
+    /// read, never before: from there on its planes are somebody else's. Frames that were asked for one by one would wait for ever, hence the deadline.
     /// </summary>
-    [Theory]
+    [Theory(Timeout = 60_000)]
     [InlineData(Kind.Footprint, 0)]
     [InlineData(Kind.Footprint, 5)]
     [InlineData(Kind.Float16, 0)]
@@ -276,6 +276,18 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
         Planes(actual).ShouldBe(Planes(Reference(images, options, PixelRect.Empty, kind)));
         asked.ShouldAllBe(static n => n == 1);
         back.ShouldAllBe(static n => n == 3, "each of its three planes");
+    }
+
+    /// <summary>How many frames are made at once is worked out from the canvas. A job that does not state it has one at a time, however much is free, and whoever says how many gets them.</summary>
+    [Fact]
+    public void AJobThatDoesNotStateItsCanvasMakesOneFrameAtATime()
+    {
+        var job = new IntegrationJob(static (_, _) => throw new InvalidOperationException("no frame was asked for"), 8, new IntegrationOptions(), "staging", PixelRect.Empty);
+
+        job.FramesUnderWay(long.MaxValue).ShouldBe(1);
+        (job with { CanvasWidth = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(1, "half a canvas is none");
+        (job with { CanvasWidth = 100, CanvasHeight = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(Math.Min(StackingPipeline.MostLightsAtOnce, Environment.ProcessorCount));
+        (job with { FramesAtOnce = 3 }).FramesUnderWay(0).ShouldBe(3);
     }
 
     /// <summary>A copy of a frame whose planes are lent: once it is released they are full of not-a-number, as they might be of anything.</summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Numerics.Tensors;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -107,19 +108,24 @@ internal readonly ref struct MomentsSink(DrizzleMoments moments, int channel) : 
 /// <summary>The clipped deposit: deposits a contribution only if <see cref="DrizzleClip.Keeps(float, float, float, float, float, float)"/> it.
 /// <paramref name="counts"/> is [rejected, total], a one-element-each array so the struct can count.
 /// A cell is counted in the deposit's own rows; the moments may carry halo rows above them
-/// (<see cref="DrizzleMoments.RowOffset"/>).</summary>
+/// (<see cref="DrizzleMoments.RowOffset"/>). <paramref name="others"/> is what the frames but the one that is deposited gave a cell
+/// and its neighbours, where it is judged by those (<see cref="DrizzleClip.WithNeighbours"/>); null where it is judged by <paramref name="moments"/>.</summary>
 internal readonly ref struct ClippedSink(
-    DrizzleMoments moments, DrizzleClip clip, float[][,] flux, float[][,] weight, Span<long> counts, DrizzleScatter? scatter, int channel) : IDropSink
+    DrizzleMoments moments, DrizzleClip clip, DrizzleMoments? others, float[][,] flux, float[][,] weight, Span<long> counts, DrizzleScatter? scatter, int channel) : IDropSink
 {
     private readonly DrizzleClip _clip = clip;
     private readonly Span<long> _counts = counts;
-    private readonly ReadOnlySpan<float> _sum = PlaneCells.Of(moments.Sum[channel], moments.Width, moments.RowOffset);
-    private readonly ReadOnlySpan<float> _cellWeight = PlaneCells.Of(moments.Weight[channel], moments.Width, moments.RowOffset);
-    private readonly ReadOnlySpan<float> _squares = PlaneCells.Of(moments.Squares[channel], moments.Width, moments.RowOffset);
-    private readonly ReadOnlySpan<float> _slope = PlaneCells.Of(moments.Slope[channel], moments.Width, moments.RowOffset);
+    // What a contribution is judged by, and whether it is in there itself and has to be taken off first.
+    private readonly bool _isInThem = others is null;
+    private readonly ReadOnlySpan<float> _sum = PlaneCells.Of((others ?? moments).Sum[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _cellWeight = PlaneCells.Of((others ?? moments).Weight[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _squares = PlaneCells.Of((others ?? moments).Squares[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _slope = PlaneCells.Of((others ?? moments).Slope[channel], moments.Width, moments.RowOffset);
     private readonly Span<float> _flux = PlaneCells.Of(flux[channel], moments.Width);
     private readonly Span<float> _weight = PlaneCells.Of(weight[channel], moments.Width);
-    // Empty where no standard error is asked for.
+    // The mean of all samples, which every deviation of a cell is taken from; empty, as the three planes after them, where no standard error is asked for.
+    private readonly ReadOnlySpan<float> _allSum = scatter is null ? default : PlaneCells.Of(moments.Sum[channel], moments.Width, moments.RowOffset);
+    private readonly ReadOnlySpan<float> _allWeight = scatter is null ? default : PlaneCells.Of(moments.Weight[channel], moments.Width, moments.RowOffset);
     private readonly Span<float> _areaSquares = scatter is null ? default : PlaneCells.Of(scatter.AreaSquares[channel], moments.Width);
     private readonly Span<float> _centredSums = scatter is null ? default : PlaneCells.Of(scatter.CentredSums[channel], moments.Width);
     private readonly Span<float> _centredSquares = scatter is null ? default : PlaneCells.Of(scatter.CentredSquares[channel], moments.Width);
@@ -132,9 +138,7 @@ internal readonly ref struct ClippedSink(
     public void Add(int cell, float value, float area)
     {
         _counts[1]++;
-        var sum = _sum[cell];
-        var cellWeight = _cellWeight[cell];
-        if (!_clip.Keeps(value, area, sum, cellWeight, _squares[cell], _slope[cell]))
+        if (!_clip.Keeps(value, _isInThem ? area : 0f, _sum[cell], _cellWeight[cell], _squares[cell], _slope[cell]))
         {
             _counts[0]++;
             return;
@@ -144,9 +148,9 @@ internal readonly ref struct ClippedSink(
         _weight[cell] += area;
         if (!_areaSquares.IsEmpty)
         {
-            // Centred on the cell's all-sample mean from the statistics pass, so the square stays small where the
+            // Centred on the all-sample mean from the statistics pass, so the square stays small where the
             // values are ADU-sized and a float does not cancel (DrizzleScatter).
-            var d = value - (sum / cellWeight);
+            var d = value - (_allSum[cell] / _allWeight[cell]);
             _areaSquares[cell] += area * area;
             _centredSums[cell] += area * d;
             _centredSquares[cell] += area * d * d;
@@ -157,9 +161,8 @@ internal readonly ref struct ClippedSink(
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Add(int cell, Vector<float> value, Vector<float> area, Vector<float> touched)
     {
-        var sum = PlaneCells.From(_sum, cell);
-        var cellWeight = PlaneCells.From(_cellWeight, cell);
-        var kept = touched & _clip.Keeps(value, area, sum, cellWeight, PlaneCells.From(_squares, cell), PlaneCells.From(_slope, cell));
+        var kept = touched & _clip.Keeps(value, _isInThem ? area : Vector<float>.Zero, PlaneCells.From(_sum, cell), PlaneCells.From(_cellWeight, cell), PlaneCells.From(_squares, cell),
+            PlaneCells.From(_slope, cell));
         var judged = DrizzleLanes.Count(touched);
         _counts[1] += judged;
         _counts[0] += judged - DrizzleLanes.Count(kept);
@@ -169,7 +172,7 @@ internal readonly ref struct ClippedSink(
         if (!_areaSquares.IsEmpty)
         {
             // A cell that no photo reached divides by nothing here, and what comes of it is not kept.
-            var d = value - (sum / cellWeight);
+            var d = value - (PlaneCells.From(_allSum, cell) / PlaneCells.From(_allWeight, cell));
             PlaneCells.Add(_areaSquares, cell, area * area & kept);
             PlaneCells.Add(_centredSums, cell, area * d & kept);
             PlaneCells.Add(_centredSquares, cell, area * d * d & kept);
@@ -276,6 +279,9 @@ internal sealed class DrizzleScatter
 /// above), so the slope at the strip's edge rows reads the same neighbours it would on the full
 /// canvas. Two more planes per channel than a plain drizzle, since <see cref="Sum"/> and
 /// <see cref="Weight"/> are the flux and weight the plain deposit would have accumulated anyway.
+/// <para>That is what the statistics pass leaves, and <see cref="MakeReady"/> makes of it what the clipped pass judges by. For few frames that is each cell's sums with its eight neighbours'
+/// (<see cref="DrizzleClip.WithNeighbours"/>), less those of the frame that is judged: a second set (<see cref="Others"/>), made anew for each frame of what the frame gave
+/// (<see cref="StartFrame"/>, the statistics pass's deposit of it, <see cref="TakeFrom"/>).</para>
 /// </remarks>
 internal sealed class DrizzleMoments
 {
@@ -286,8 +292,11 @@ internal sealed class DrizzleMoments
     public float[][,] Squares { get; }
 
     /// <summary>Per cell, the largest step in cell mean to any of its four neighbours, filled by
-    /// <see cref="ComputeSlope"/> once the statistics pass is complete.</summary>
+    /// <see cref="ComputeSlope"/> once the statistics pass is complete. Where a cell is judged by <see cref="Others"/> it is theirs, frame by frame, in the same planes.</summary>
     public float[][,] Slope { get; }
+
+    /// <summary>What each cell got by itself: <see cref="Weight"/>, but where that holds the neighbours' too (<see cref="MakeReady"/>).</summary>
+    private readonly float[][,] _weightAlone;
 
     /// <summary>Halo rows above the rows the clipped deposit covers.</summary>
     public int RowOffset { get; }
@@ -295,40 +304,165 @@ internal sealed class DrizzleMoments
     /// <summary>The cells in a row of each plane.</summary>
     public int Width { get; }
 
-    public DrizzleMoments(int channels, int height, int width, int rowOffset = 0)
+    public DrizzleMoments(int channels, int height, int width, int rowOffset = 0) : this(channels, height, width, rowOffset, new float[channels][,])
+    {
+        for (var c = 0; c < channels; c++)
+        {
+            Slope[c] = new float[height, width];
+        }
+    }
+
+    private DrizzleMoments(int channels, int height, int width, int rowOffset, float[][,] slope)
     {
         RowOffset = rowOffset;
         Width = width;
         Sum = new float[channels][,];
         Weight = new float[channels][,];
         Squares = new float[channels][,];
-        Slope = new float[channels][,];
+        Slope = slope;
+        _weightAlone = new float[channels][,];
         for (var c = 0; c < channels; c++)
         {
             Sum[c] = new float[height, width];
-            Weight[c] = new float[height, width];
+            _weightAlone[c] = Weight[c] = new float[height, width];
             Squares[c] = new float[height, width];
-            Slope[c] = new float[height, width];
+        }
+    }
+
+    /// <summary>Room for what all frames but one gave each cell and its eight neighbours.</summary>
+    public DrizzleMoments Others() => new(Sum.Length, Sum[0].GetLength(0), Width, RowOffset, Slope);
+
+    /// <summary>Empties the sums, for the next frame's.</summary>
+    public void StartFrame()
+    {
+        float[][][,] planes = [Sum, Weight, Squares];
+        Parallel.For(0, planes.Length * Sum.Length, i => Array.Clear(planes[i / Sum.Length][i % Sum.Length]));
+    }
+
+    /// <summary>
+    /// Makes of what one frame gave each cell what the others gave the cell and its eight neighbours, <paramref name="all"/> being what all of them did (<see cref="MakeReady"/>), and the
+    /// <see cref="Slope"/> of that. Where the others gave hardly anything it says nothing.
+    /// </summary>
+    public void TakeFrom(DrizzleMoments all)
+    {
+        AddNeighbours();
+        for (var c = 0; c < Sum.Length; c++)
+        {
+            var channel = c;
+            Parallel.For(0, Sum[c].GetLength(0), y => TakeRowFrom(all, channel, y));
+        }
+        ComputeSlope();
+    }
+
+    private void TakeRowFrom(DrizzleMoments all, int channel, int y)
+    {
+        // Of so little of a photosite's light a float keeps no mean, the frame's own taken off it.
+        const float LeastToSayAnything = 0.1f;
+        var sum = MemoryMarshal.CreateSpan(ref Sum[channel][y, 0], Width);
+        var weight = MemoryMarshal.CreateSpan(ref Weight[channel][y, 0], Width);
+        var squares = MemoryMarshal.CreateSpan(ref Squares[channel][y, 0], Width);
+        ReadOnlySpan<float> allSum = MemoryMarshal.CreateReadOnlySpan(ref all.Sum[channel][y, 0], Width);
+        ReadOnlySpan<float> allWeight = MemoryMarshal.CreateReadOnlySpan(ref all.Weight[channel][y, 0], Width);
+        ReadOnlySpan<float> allSquares = MemoryMarshal.CreateReadOnlySpan(ref all.Squares[channel][y, 0], Width);
+        var x = 0;
+        for (; x <= Width - Vector<float>.Count; x += Vector<float>.Count)
+        {
+            var others = PlaneCells.From(allWeight, x) - PlaneCells.From(weight, x);
+            var says = Vector.AsVectorSingle(Vector.GreaterThanOrEqual(others, new Vector<float>(LeastToSayAnything)));
+            (others & says).CopyTo(weight[x..]);
+            (PlaneCells.From(allSum, x) - PlaneCells.From(sum, x) & says).CopyTo(sum[x..]);
+            (DrizzleClip.OthersSquares(PlaneCells.From(allSquares, x), PlaneCells.From(squares, x)) & says).CopyTo(squares[x..]);
+        }
+        for (; x < Width; x++)
+        {
+            var others = allWeight[x] - weight[x];
+            var says = others >= LeastToSayAnything;
+            weight[x] = says ? others : 0f;
+            sum[x] = says ? allSum[x] - sum[x] : 0f;
+            squares[x] = says ? DrizzleClip.OthersSquares(allSquares[x], squares[x]) : 0f;
         }
     }
 
     /// <summary>
-    /// Gives every cell the clipped deposit left empty what this pass summed there, in the <paramref name="flux"/> and
-    /// <paramref name="weight"/> of the rows it covers. At the canvas's edge the only frames that reach a cell may be ones left
-    /// out for what stands before their sky (<see cref="SkyClip"/>), and without them it would be a hole.
+    /// Once the statistics pass is complete: makes of the sums what <paramref name="clip"/> judges by, a cell's own with their <see cref="Slope"/>, or its and its eight neighbours', which
+    /// <see cref="Others"/> are then taken from (<see cref="DrizzleClip.WithNeighbours"/>). A strip's outermost halo row lacks the row beyond it, so it carries two there
+    /// (<see cref="DrizzleClip.HaloRows"/>): its own rows are then as on the full canvas, to the bit.
     /// </summary>
-    public void FillEmpty(float[][,] flux, float[][,] weight)
+    public void MakeReady(in DrizzleClip clip)
+    {
+        if (!clip.WithNeighbours)
+        {
+            ComputeSlope();
+            return;
+        }
+        for (var c = 0; c < Weight.Length; c++)
+        {
+            Weight[c] = _weightAlone[c].Copy();
+        }
+        AddNeighbours();
+    }
+
+    /// <summary>Adds to every cell's sums those of its eight neighbours, of as many as there are.</summary>
+    private void AddNeighbours()
+    {
+        using var scratch = ScratchMemory.Rent<float>(Sum[0].Length);
+        for (var c = 0; c < Sum.Length; c++)
+        {
+            AddNeighbours(Sum[c], scratch.AsMemory());
+            AddNeighbours(Weight[c], scratch.AsMemory());
+            AddNeighbours(Squares[c], scratch.AsMemory());
+        }
+    }
+
+    private static void AddNeighbours(float[,] plane, Memory<float> scratch)
+    {
+        var (h, w) = (plane.GetLength(0), plane.GetLength(1));
+        Parallel.For(0, h, y =>
+        {
+            var row = MemoryMarshal.CreateReadOnlySpan(ref plane[y, 0], w);
+            var across = scratch.Span.Slice(y * w, w);
+            row.CopyTo(across);
+            TensorPrimitives.Add(row[..^1], across[1..], across[1..]);
+            TensorPrimitives.Add(across[..^1], row[1..], across[..^1]);
+        });
+        Parallel.For(0, h, y =>
+        {
+            var across = scratch.Span;
+            var row = MemoryMarshal.CreateSpan(ref plane[y, 0], w);
+            across.Slice(y * w, w).CopyTo(row);
+            if (y > 0)
+            {
+                TensorPrimitives.Add(across.Slice((y - 1) * w, w), row, row);
+            }
+            if (y < h - 1)
+            {
+                TensorPrimitives.Add(row, across.Slice((y + 1) * w, w), row);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Gives the cells that the clipped deposit left empty what this pass summed there, in the <paramref name="flux"/> and <paramref name="weight"/> of the rows it covers, the first of which is the
+    /// canvas's row <paramref name="firstRow"/>: those cells where <paramref name="blocked"/> leaves a frame out for what stands before its sky. At the canvas's edge such frames may be the only ones
+    /// that reach a cell, and without them it would be a hole.
+    /// </summary>
+    /// <remarks>
+    /// Not the others. A cell of few frames may have nothing but an outlier (<see cref="DrizzleClip.WithNeighbours"/>), and is a hole rather than that. Where the sums hold the neighbours' too the cell
+    /// gets their mean, at the weight of its own.
+    /// </remarks>
+    public void FillEmpty(float[][,] flux, float[][,] weight, SkyClip blocked, int firstRow)
     {
         for (var c = 0; c < flux.Length; c++)
         {
-            var (kept, area, sum, all) = (flux[c], weight[c], Sum[c], Weight[c]);
+            var channel = c;
+            var (kept, area, sum, all, alone) = (flux[c], weight[c], Sum[c], Weight[c], _weightAlone[c]);
             Parallel.For(0, kept.GetLength(0), y =>
             {
                 for (var x = 0; x < kept.GetLength(1); x++)
                 {
-                    if (!(area[y, x] > 0f))
+                    if (!(area[y, x] > 0f) && alone[y + RowOffset, x] is > 0f and var got && blocked.LeavesOutBeside(channel, x, y + firstRow))
                     {
-                        (kept[y, x], area[y, x]) = (sum[y + RowOffset, x], all[y + RowOffset, x]);
+                        (kept[y, x], area[y, x]) = (sum[y + RowOffset, x] * (got / all[y + RowOffset, x]), got);
                     }
                 }
             });
@@ -486,6 +620,15 @@ internal sealed class DrizzleMoments
 /// the session (<see cref="From"/>), so a drizzled master and a debayered one reject at the same
 /// sigma. A cell whose other samples weigh less than <see cref="MinOtherWeight"/> is not judged at
 /// all: two or three samples have no spread worth testing against.</para>
+/// <para><b>Under <see cref="LeastForACellAlone"/> frames a cell is judged together with its eight neighbours</b> (<see cref="WithNeighbours"/>), by the sums of all nine. Red and blue have a quarter of the
+/// photosites, so of 8 frames a cell gets 2: under the four others it takes to be judged alone, and every cosmic ray stayed. The nine share a sky, and what a star makes of them is what
+/// the slope allows for. Measured on drawn frames of the noise, the stars and the cosmic rays of an ASI533MC, dithered by 3 px, in red: of 10,000 cells of the picture a cosmic ray stayed, by
+/// more than 5 times the master's noise, in 24 (5 frames), 33 (8), 41 (12), 28 (18) and 10 (24) where a cell is judged alone, and in 0.2, 0.3, 0.3, 0.6 and 0.5 with the neighbours; no star lost
+/// more than 0.1 % of its light. At 33 frames it is 0.9 against 1.7, so from 30 on a cell is judged alone, as it always was.</para>
+/// <para><b>There a sample is judged by the other FRAMES</b>, not only by the other samples. Of a trail one frame gives nine cells two or three samples, and each of them hid behind the
+/// others: of a satellite 2.5 px wide and 100 times as high as a frame's noise 7.7 times the master's noise was left with 5 frames, 5.3 with 6 and 2.8 with 8, and by the others' sums 0.0. Their slope is
+/// theirs too. With the trail in it, it allowed for the trail's own flanks, and of those a line was left on either side, 1.7 times the master's noise with 5 frames and 0.9 with 8, where now it is
+/// 0.2 at the most. A trail 9 px wide goes as well, and one that burnt the sensor out.</para>
 /// <para><b>The test itself is <see cref="DrizzleMath.keeps"/></b>, in float and without a division or a root, so that a graphics card can repeat it to the bit. It was in double, with both,
 /// until December 2026, which made it slower and no better: the sums that either reads are floats, and held against sums in double both are wrong equally often
 /// (<c>DrizzleMathTests</c>).</para>
@@ -503,18 +646,44 @@ internal readonly record struct DrizzleClip(
     /// see the remarks.</summary>
     public const float DefaultSlopeScale = 2f;
 
+    /// <summary>From how many frames on every cell is judged by what it got itself; see the remarks.</summary>
+    public const int LeastForACellAlone = 30;
+
+    /// <summary><see cref="MinOtherWeight"/> where a cell is judged with its neighbours: one other frame gives nine cells of red or blue four photosites at the most and those of green five, so it takes two.</summary>
+    private const float LeastOthersAround = 6f;
+
+    /// <summary>What a float cannot tell of the sum of squares that another is taken off, of that sum: four of its last digits, for it was rounded once for every sample.</summary>
+    private const float LostInASum = 4f / (1 << 23);
+
+    /// <summary>Whether a cell is judged by its own sums and its eight neighbours' together (<see cref="DrizzleMoments.MakeReady"/>).</summary>
+    public bool WithNeighbours { get; init; }
+
     /// <summary>
-    /// The clip that matches <paramref name="rejector"/>'s thresholds (<see cref="PixelRejection.SigmasOf"/>), or null for none
+    /// The other frames' sum of squares: <paramref name="all"/> less <paramref name="itsFrames"/>, and as much more as may have been lost in the first. Of a burnt-out trail over a quiet sky hardly a digit of the
+    /// others' is left in it, the others then seem to have no spread, and by those nothing is judged: without this a quarter of such a trail's samples stayed.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float OthersSquares(float all, float itsFrames) => MathF.Max(all - itsFrames, 0f) + (all * LostInASum);
+
+    /// <summary>The same in every lane.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector<float> OthersSquares(Vector<float> all, Vector<float> itsFrames) => Vector.Max(all - itsFrames, Vector<float>.Zero) + (all * new Vector<float>(LostInASum));
+
+    /// <summary>How many rows beyond its own a strip's moments need, for its cells to be judged as on the full canvas.</summary>
+    public int HaloRows => WithNeighbours ? 2 : 1;
+
+    /// <summary>
+    /// The clip that matches <paramref name="rejector"/>'s thresholds (<see cref="PixelRejection.SigmasOf"/>) for <paramref name="frames"/> frames, or null for none
     /// (no rejector, which the pipeline hands over below five frames).
     /// </summary>
-    public static DrizzleClip? From(IPixelRejector? rejector)
+    public static DrizzleClip? From(IPixelRejector? rejector, int frames)
     {
         if (rejector is null)
         {
             return null;
         }
         var (low, high) = PixelRejection.SigmasOf(rejector);
-        return new DrizzleClip(low, high);
+        return frames < LeastForACellAlone ? new DrizzleClip(low, high, LeastOthersAround) { WithNeighbours = true } : new DrizzleClip(low, high);
     }
 
     /// <summary>

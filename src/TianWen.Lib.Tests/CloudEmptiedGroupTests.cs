@@ -21,7 +21,7 @@ public class CloudEmptiedGroupTests
     public void AGroupTheFilterEmptiesSaysSoRatherThanBlamingRegistration(int matchedBeforeCloud, int leftOut, string? expected)
         => CloudRejection.EmptiedGroupReason(matchedBeforeCloud, leftOut).ShouldBe(expected);
 
-    // #1992, #2419: a forced drizzle needs 60 matched frames, counted after the star-quality and the cloud filter, which are
+    // #1992, #2419: a forced drizzle needs so many matched frames (60 here), counted after the star-quality and the cloud filter, which are
     // both on by default. A group that REGISTERED enough says which filter took it under and what keeps the frames; one that
     // registration left short, or that no filter touched, says only how many it got.
     [Theory]

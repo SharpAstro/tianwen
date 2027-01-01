@@ -55,9 +55,11 @@ public sealed class CardDrizzleTests(ITestOutputHelper output)
     }
 
     /// <summary>The whole strategy on the card, and the master with its two halves at once, as the dataset bake asks for them: the masters, their coverage, their standard errors and what was left
-    /// out are those of the processor.</summary>
-    [Fact]
-    public async Task AStackOnACard_IsTheProcessors()
+    /// out are those of the processor. Of frames as they are, and of frames that a stack puts on its level, each at a contrast of its own and counting as much as it should.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStackOnACard_IsTheProcessors(bool atOneContrast)
     {
         const int Frames = 60;
         var ct = TestContext.Current.CancellationToken;
@@ -81,7 +83,19 @@ public sealed class CardDrizzleTests(ITestOutputHelper output)
             new([.. all.Where(static i => i % 2 == 0)], StackingPipeline.BuildRejector(Frames / 2)),
             new([.. all.Where(static i => i % 2 == 1)], StackingPipeline.BuildRejector(Frames / 2)),
         ];
+        if (atOneContrast)
+        {
+            var rng = new Random(11);
+            for (var f = 0; f < Frames; f++)
+            {
+                frames[f] = frames[f] with
+                {
+                    Contrast = new FrameContrast(new Vector3(0.0021f, 0.0017f, 0.0019f) * (0.8f + (0.4f * rng.NextSingle())), new Vector3(0.5f + rng.NextSingle(), 0.5f + rng.NextSingle(), 0.5f + rng.NextSingle())),
+                };
+            }
+        }
         var job = DrizzleParallelBitIdentityTests.Job(frames, null, width, height);
+        job = job with { Options = job.Options with { ApplyNormalization = atOneContrast } };
 
         var expected = await new DrizzleStrategy().RunSubsetsAsync(job, subsets, ct);
         var onTheCard = await new DrizzleStrategy().RunSubsetsAsync(job with { Card = new GraphicsCard(cards, info), CardOnly = true }, subsets, ct);

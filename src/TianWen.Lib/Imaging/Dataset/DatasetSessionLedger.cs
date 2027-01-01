@@ -78,10 +78,12 @@ public static class DatasetSessionLedger
     /// 17 (2026-12-31): a pixel of a sub beside a place without data takes its colour from those of its neighbours that have some (<see cref="AhdTiles"/>), where it could lose it; sessions of recipes 5 to 16 are kept.
     /// 18 (2026-12-31): the mean of a pixel that is not drizzled is summed in double (<see cref="Stacking.MeanCombiner"/>), which moves last digits; sessions of recipes 5 to 17 are kept.
     /// 19 (2026-12-31): every sub of a master that is staged in half precision is rounded to it, where those that the memory took were not (<see cref="Stacking.StagedStrategy"/>), which moves last digits; sessions of recipes 5 to 18 are kept.
+    /// 20 (2027-01-01, #2787): a colour session is drizzled from 5 subs on where they were moved enough to feed every cell (<see cref="Stacking.DrizzleCoverage"/>), where it took 60 and at most 0.4 of them in one place, and
+    /// of fewer than 30 subs a cell is judged together with its neighbours (<see cref="Stacking.DrizzleClip.WithNeighbours"/>); sessions of recipes 5 to 19 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 19; // a frame staged in half precision reads back rounded from memory too (StagedStrategy)
+    public const int RecipeVersion = 20; // #2787: small colour sessions are drizzled too
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost

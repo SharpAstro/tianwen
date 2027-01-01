@@ -412,11 +412,11 @@ public sealed partial class StackingPipeline
     /// <param name="panels">Its panels, each undivided.</param>
     /// <param name="least">From how many lights on a night and camera setting are a part of their own.</param>
     /// <param name="channels">How many colours a part's stack has.</param>
-    /// <param name="inOnePlace">
-    /// Given where the stack has chosen by itself to drizzle the mosaic: the greatest share of a part's lights that show the sky in one place. A panel one of whose parts cannot be drizzled by itself
-    /// (<see cref="DrizzleStrategy.MostInOnePlace"/>) stays one stack, for that part would refuse the whole mosaic.
+    /// <param name="isPoorlyFed">
+    /// Given where the stack has chosen by itself to drizzle the mosaic: whether a part's lights are too few, or were moved too little, to be drizzled by themselves
+    /// (<see cref="DrizzleStrategy.IsPoorlyFed"/>). A panel with such a part stays one stack, for that part would refuse the whole mosaic.
     /// </param>
-    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels, Func<MosaicPart, float>? inOnePlace)
+    private MosaicPart[] PartsThatFit(MosaicPlan plan, MosaicPart[] panels, int least, int channels, Func<MosaicPart, bool>? isPoorlyFed)
     {
         MosaicPart[] divided = [.. panels.SelectMany(Divided)];
         if (divided.Length > panels.Length)
@@ -441,7 +441,7 @@ public sealed partial class StackingPipeline
         MosaicPart[] Divided(MosaicPart panel)
         {
             var parts = PartsOf(plan, panel, least);
-            if (parts.Length == 1 || inOnePlace is null || parts.FirstOrDefault(part => inOnePlace(part) > DrizzleStrategy.MostInOnePlace) is not { } unmoved)
+            if (parts.Length == 1 || isPoorlyFed is null || parts.FirstOrDefault(isPoorlyFed) is not { } unmoved)
             {
                 return parts;
             }

@@ -9,7 +9,11 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// <param name="Place">Where they lie on the canvas, in one piece or bent.</param>
 /// <param name="Pattern">Which colour each place of the 2 by 2 pattern has, <c>[row, column]</c>.</param>
 /// <param name="Shifts">Where the lens puts each colour, from where it puts green.</param>
-internal readonly record struct DrizzleFrame(Image Raw, OntoTheLevel Level, LightPatches Place, int[,] Pattern, ChannelShifts Shifts);
+internal readonly record struct DrizzleFrame(Image Raw, OntoTheLevel Level, LightPatches Place, int[,] Pattern, ChannelShifts Shifts)
+{
+    /// <summary>The photosites that no target takes anything from, in either pass; null for none. A share's own (<see cref="DrizzleShare.LeftOut"/>) hold these too.</summary>
+    public BitMatrix? Defects { get; init; }
+}
 
 /// <summary>What of a target a frame goes into.</summary>
 internal enum DrizzleSums
@@ -63,6 +67,8 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
     private readonly float _halfDrop;
     private readonly DrizzleClip?[] _clips;
     private readonly DrizzlePlanes[] _planes;
+    // Of each target of few frames, room for what the frames but the one that is added gave a cell and its neighbours. Null for any other.
+    private readonly DrizzleMoments?[] _others;
 
     /// <param name="clips">Each target's outlier test; null for one that leaves nothing out.</param>
     public ProcessorDrizzle(int canvasWidth, int canvasHeight, float halfDrop, IReadOnlyList<DrizzleClip?> clips)
@@ -70,6 +76,11 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
         (_width, _height, _halfDrop, _clips) = (canvasWidth, canvasHeight, halfDrop, [.. clips]);
         _planes = Array.ConvertAll(_clips, clip => new DrizzlePlanes(Planes(), Planes(), clip is null ? null : new DrizzleMoments(Colours, canvasHeight, canvasWidth),
             clip is null ? null : new DrizzleScatter(Colours, canvasHeight, canvasWidth), 0, 0));
+        _others = Array.ConvertAll(_planes, static planes => planes.Moments);
+        for (var t = 0; t < _others.Length; t++)
+        {
+            _others[t] = _clips[t] is { WithNeighbours: true } ? _others[t]?.Others() : null;
+        }
 
         float[][,] Planes() => [new float[canvasHeight, canvasWidth], new float[canvasHeight, canvasWidth], new float[canvasHeight, canvasWidth]];
     }
@@ -92,8 +103,17 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
                     break;
 
                 case DrizzleSums.Clipped when planes.Moments is { } moments && _clips[target] is { } clip:
+                    var others = _others[target];
+                    if (others is not null)
+                    {
+                        // As the first pass deposited the frame, for that is what has to come off again.
+                        others.StartFrame();
+                        DrizzleKernel.IterateAndAccumulateMomentsParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, others, _width, _height, frame.Defects ?? default, frame.Defects is not null,
+                            frame.Shifts);
+                        others.TakeFrom(moments);
+                    }
                     var (rejected, judged) = DrizzleKernel.IterateAndDepositClippedParallel(frame.Raw, frame.Level, frame.Place, frame.Pattern, _halfDrop, moments, clip, planes.Flux, planes.Weight,
-                        _width, _height, bad, hasBad, planes.Scatter, frame.Shifts);
+                        _width, _height, bad, hasBad, planes.Scatter, frame.Shifts, others);
                     _planes[target] = planes with { LeftOut = planes.LeftOut + rejected, Judged = planes.Judged + judged };
                     break;
 
@@ -106,9 +126,12 @@ internal sealed class ProcessorDrizzle : IDrizzleAdder
     /// <inheritdoc/>
     public void EndMoments()
     {
-        foreach (var planes in _planes)
+        for (var t = 0; t < _planes.Length; t++)
         {
-            planes.Moments?.ComputeSlope();
+            if (_planes[t].Moments is { } moments && _clips[t] is { } clip)
+            {
+                moments.MakeReady(clip);
+            }
         }
     }
 

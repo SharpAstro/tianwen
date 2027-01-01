@@ -139,9 +139,10 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         var sky = frame.Level.Sky?.Surface;
         var blocks = sky is null ? 0 : (int)(sky.Blocks.X * sky.Blocks.Y);
         // What a frame's memory holds, one after the other: the words of each of its patches, its sky, a mask for each share, its photosites.
-        const ulong WordsOfAPatch = 256;
+        // By their own size and never by a number: with room for 256 bytes, the words that had grown to 268 lost their last three to the sky behind them.
+        var wordsOfAPatch = Aligned((ulong)sizeof(FrameWords));
         var turns = frame.Place.Turns;
-        var skyFrom = WordsOfAPatch * (ulong)turns.Sum(static patches => patches.Length);
+        var skyFrom = wordsOfAPatch * (ulong)turns.Sum(static patches => patches.Length);
         var badFrom = Aligned(skyFrom + ((ulong)blocks * CfaLevel.Places * sizeof(float)));
         var badWords = (raw.Width + 63) / 64;
         var badBytes = Aligned((ulong)badWords * (ulong)raw.Height * sizeof(ulong));
@@ -166,7 +167,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         var number = 0ul;
         foreach (var patch in turns.SelectMany(static patches => patches))
         {
-            turn.Frame.Span<FrameWords>(WordsOfAPatch * number++, 1)[0] = Words(frame, patch, sky, badWords * 2);
+            turn.Frame.Span<FrameWords>(wordsOfAPatch * number++, 1)[0] = Words(frame, patch, sky, badWords * 2);
         }
         for (var place = 0; place < CfaLevel.Places && sky is not null; place++)
         {
@@ -221,7 +222,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
                 };
                 for (var p = 0; p < patches.Length; p++)
                 {
-                    words.Frame = _frame.Address + (WordsOfAPatch * (ofTurn + (ulong)p));
+                    words.Frame = _frame.Address + (wordsOfAPatch * (ofTurn + (ulong)p));
                     var reached = Reached(patches[p], frame.Shifts);
                     words.FirstColumn = reached.X;
                     for (var row = reached.Y; row < reached.Bottom && reached.Width > 0; row += RowsAtOnce)
@@ -301,7 +302,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         }
         for (var place = 0; place < CfaLevel.Places; place++)
         {
-            (words.Subtract[place], words.Multiply[place]) = (frame.Level.Whole.Subtract[place], frame.Level.Whole.Multiply[place]);
+            (words.Subtract[place], words.Multiply[place], words.Counts[place]) = (frame.Level.Whole.Subtract[place], frame.Level.Whole.Multiply[place], frame.Level.Whole.Counts[place]);
             words.Colours[place] = frame.Pattern[place >> 1, place & 1];
         }
         return words;
@@ -529,7 +530,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         public Vector2 Reach;
         public Three<float> Less;
         public float HalfDrop;
-        public Four<float> Subtract, Multiply;
+        public Four<float> Subtract, Multiply, Counts;
         public Four<int> Colours;
         public int HasSky, BadWordsPerRow;
         public uint Nothing;

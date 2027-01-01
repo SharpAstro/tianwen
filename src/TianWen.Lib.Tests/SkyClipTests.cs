@@ -27,6 +27,9 @@ public class SkyClipTests
             clip.LeavesOut(f, 0, 31, 5).ShouldBe(f == 7);
             clip.LeavesOut(f, 0, 32, 5).ShouldBeFalse();
         }
+        // A drop that lands in the last column of that block reaches the first of the next one.
+        ((int X, int Y)[] places, bool[] beside) = ([(0, 0), (31, 31), (32, 5), (33, 5), (63, 31)], [true, true, true, false, false]);
+        places.Select(place => clip.LeavesOutBeside(0, place.X, place.Y)).ShouldBe(beside);
     }
 
     /// <summary>
