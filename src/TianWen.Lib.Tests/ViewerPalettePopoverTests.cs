@@ -333,6 +333,7 @@ public class ViewerPalettePopoverTests
         var words = e2e.Viewer.PaletteLayoutForTest.Where(arranged => arranged.Bounds.Y >= underThem && arranged.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ToArray();
         string.Join(' ', words.Select(static word => word.Node is Layout.Node.Leaf { Content: Layout.Content.Text text } ? text.Value : null))
             .ShouldStartWith("The lines of this picture stay as the camera mixed them: it names no filter whose curve is known here");
-        words.ShouldAllBe(word => word.Bounds.X >= tiles[0].X - 0.5f && word.Bounds.X + word.Bounds.Width <= tiles[2].X + tiles[2].Width + 0.5f, "a sentence wraps under the tiles and never widens the popover");
+        var (left, right) = (tiles.Min(static tile => tile.X) - 0.5f, tiles.Max(static tile => tile.X + tile.Width) + 0.5f);
+        words.Count(word => word.Bounds.X < left || word.Bounds.X + word.Bounds.Width > right).ShouldBe(0, "a sentence wraps under the tiles and never widens the popover");
     }
 }
