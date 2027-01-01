@@ -77,7 +77,9 @@ public sealed class WorkbenchRegistrationTests
 
         foreach (var operation in provider.GetRequiredService<OperationCatalog>().All)
         {
-            var settings = JsonNode.Parse(operation.DefaultSettings).ShouldNotBeNull().AsObject().Select(static setting => setting.Key);
+            // The contract's properties too: a setting can be left out of the default settings' text.
+            var written = JsonNode.Parse(operation.DefaultSettings).ShouldNotBeNull().AsObject().Select(static setting => setting.Key);
+            var settings = written.Union(OperationSettingsForm.Describe(operation).Select(static field => field.Name), StringComparer.Ordinal);
             operation.Description.Settings.Select(static described => described.Name).Order(StringComparer.Ordinal)
                 .ShouldBe(settings.Order(StringComparer.Ordinal), operation.Description.Id);
             operation.Description.Settings.ShouldAllBe(static described => described.Summary.Length > 0, operation.Description.Id);

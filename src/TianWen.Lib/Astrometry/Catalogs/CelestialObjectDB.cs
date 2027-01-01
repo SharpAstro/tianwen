@@ -103,8 +103,8 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long PackTycKey(ushort tyc1, ushort tyc2, byte tyc3)
         => ((long)tyc1 << 24) | ((long)tyc2 << 8) | tyc3;
-    private CatalogIndex[]? _hipToTyc;
-    private CatalogIndex[]? _hdToTyc;
+    private Tycho2CrossReference? _hipToTyc;
+    private Tycho2CrossReference? _hdToTyc;
 
     /// <summary>
     /// Background task that decompresses the ~21 MB <c>tyc2.bin.lz</c> + bounds and builds
@@ -760,7 +760,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // to wait for it explicitly.
         phaseSw.Restart();
         await tycho2CrossRefTask;
-        _lastInitPhaseTimings.Add(("tycho2-cross-ref-join", phaseSw.Elapsed));
+        _lastInitPhaseTimings.Add((_crossReferencesPacked ? "tycho2-cross-ref-join:packed" : "tycho2-cross-ref-join", phaseSw.Elapsed));
 
         phaseSw.Restart();
         // Load cross-ref multi-json files (modifies shared _crossIndexLookuptable, must be sequential)
@@ -841,8 +841,12 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // synchronisation with the rest of init; it runs in parallel with the (possibly
         // already-finished) Tycho-2 bulk wait. First caller of CreateAutoCompleteList awaits
         // the result; if init was kicked off well before search opens, the bake is done by
-        // then and the await is a no-op.
-        _autoCompleteListTask = Task.Run(BuildSortedAutoCompleteList, cancellationToken);
+        // then and the await is a no-op. Not in a browser: its page has one thread, so there the
+        // bake would stand in front of the sky's first picture (PrepareAutoCompleteListAsync).
+        if (!OperatingSystem.IsBrowser())
+        {
+            _autoCompleteListTask = Task.Run(BuildSortedAutoCompleteList, cancellationToken);
+        }
 
         phaseSw.Restart();
         _articles = await articlesTask;
@@ -1009,15 +1013,15 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     }
 
     /// <summary>
-    /// Hot phase: decompresses the small (~1.2 MB) HIP→TYC and HD→TYC cross-reference arrays.
-    /// Awaited inline by <see cref="InitDBCoreAsync"/> at the <c>tycho2-join</c> phase because
+    /// Reads the HIP→TYC and HD→TYC cross-references (2.3 MB, as they are: <see cref="Tycho2CrossReference"/>).
+    /// Awaited inline by <see cref="InitDBCoreAsync"/> at the <c>tycho2-cross-ref-join</c> phase because
     /// the very next step (<c>LoadCrossRefMultiJson</c>) reads <see cref="_hipToTyc"/> and
-    /// <see cref="_hdToTyc"/> to merge multi-target rows. Runs in ~30-50 ms warm.
+    /// <see cref="_hdToTyc"/> to merge multi-target rows.
     /// </summary>
     private async Task ReadTycho2CrossRefArraysAsync(CancellationToken cancellationToken)
     {
-        _hipToTyc = await LoadCrossRefBinFileAsync(_dataFiles, "hip_to_tyc", cancellationToken);
-        _hdToTyc = await LoadCrossRefBinFileAsync(_dataFiles, "hd_to_tyc", cancellationToken);
+        _hipToTyc = await LoadCrossRefBinFileAsync("hip_to_tyc", cancellationToken);
+        _hdToTyc = await LoadCrossRefBinFileAsync("hd_to_tyc", cancellationToken);
     }
 
     /// <summary>
@@ -1230,40 +1234,53 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// <see cref="_autoCompleteListTask"/>) once it has completed; while the bake is still
     /// in flight it builds the list synchronously on the calling thread rather than blocking
     /// on the task. Once the bake has finished, subsequent calls return the same baked array.
+    /// In a browser init starts no bake; <see cref="PrepareAutoCompleteListAsync"/> makes the array
+    /// the later calls return, or the first call does where it comes before that.
     /// <para>
-    /// Building inline is also the fallback for the pre-init / not-yet-started case (defensive
-    /// only: init always starts the bake) so unit tests that construct a partially-populated
-    /// db can still call this without depending on init internals.
+    /// Building inline is also the fallback before init, so unit tests that construct a
+    /// partially-populated db can still call this without depending on init internals; that one
+    /// is not kept, since such a db may yet grow.
     /// </para>
     /// </summary>
     public string[] CreateAutoCompleteList()
-        => _autoCompleteListTask is { IsCompletedSuccessfully: true } t ? t.Result : BuildSortedAutoCompleteList();
-
-    /// <summary>
-    /// Pure CPU bake: enumerates <see cref="AllObjectIndices"/> + <see cref="CommonNames"/>
-    /// into a deduped array, then sorts ordinal-ignore-case so callers can binary-search
-    /// the prefix range. Identical contract to the default
-    /// <see cref="ICelestialObjectDB.CreateAutoCompleteList"/>, just packaged for off-init
-    /// thread-pool execution.
-    /// </summary>
-    private string[] BuildSortedAutoCompleteList()
     {
-        var objIndices = AllObjectIndices;
-        var canonicalSet = new HashSet<string>((int)(objIndices.Count * 1.3f));
-        foreach (var objIndex in objIndices)
+        if (_autoCompleteListTask is { IsCompletedSuccessfully: true } baked)
         {
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Normal));
-            canonicalSet.Add(objIndex.ToCanonical(CanonicalFormat.Alternative));
+            return baked.Result;
         }
 
-        var commonNames = CommonNames;
-        var names = new string[canonicalSet.Count + commonNames.Count];
-        canonicalSet.CopyTo(names, 0);
-        commonNames.CopyTo(names, canonicalSet.Count);
-
-        Array.Sort(names, StringComparer.OrdinalIgnoreCase);
+        var names = BuildSortedAutoCompleteList();
+        if (_isInitialized && _autoCompleteListTask is null)
+        {
+            _autoCompleteListTask = Task.FromResult(names);
+        }
         return names;
     }
+
+    /// <inheritdoc/>
+    public async Task PrepareAutoCompleteListAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_isInitialized || _autoCompleteListTask is not null)
+        {
+            return;
+        }
+
+        string[] names = [];
+        foreach (var part in AutoCompleteNames.InParts(AllObjectIndices, CommonNames))
+        {
+            names = part;
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_autoCompleteListTask is not null)
+            {
+                return; // asked for in the meantime, and made there and then
+            }
+        }
+        _autoCompleteListTask = Task.FromResult(names);
+    }
+
+    /// <summary>The list in one go, for the thread-pool task init starts and for a caller that cannot wait.</summary>
+    private string[] BuildSortedAutoCompleteList() => AutoCompleteNames.InParts(AllObjectIndices, CommonNames).Last();
 
     /// <summary>
     /// Snapshot of the state mutated by the most recent <see cref="BuildHdHipCrossIndicesViaTyc"/>
@@ -1306,13 +1323,13 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         var subSw = Stopwatch.StartNew();
 
         // Build TYC → HIP reverse index (single pass, no shared-dict contention).
-        var tycToHip = new Dictionary<CatalogIndex, CatalogIndex>(hipToTyc.Length / 2);
-        for (int i = 0; i < hipToTyc.Length; i++)
+        var tycToHip = new Dictionary<CatalogIndex, CatalogIndex>(hipToTyc.Count / 2);
+        for (var number = 1; number <= hipToTyc.Count; number++)
         {
-            var tycIndex = hipToTyc[i];
+            var tycIndex = hipToTyc.IndexOf(number);
             if (tycIndex != 0)
             {
-                var hipIndex = PrefixedNumericToASCIIPackedInt<CatalogIndex>((ulong)Catalog.HIP, i + 1, Catalog.HIP.GetNumericalIndexSize());
+                var hipIndex = PrefixedNumericToASCIIPackedInt<CatalogIndex>((ulong)Catalog.HIP, number, Catalog.HIP.GetNumericalIndexSize());
                 tycToHip[tycIndex] = hipIndex;
             }
         }
@@ -1329,7 +1346,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // targets (newObjects, edgeDelta) are merged serially afterwards, so
         // there's no shared-state contention during the scan itself.
         var partitions = Math.Min(Environment.ProcessorCount, 8);
-        var chunkSize = (hdToTyc.Length + partitions - 1) / partitions;
+        var chunkSize = (hdToTyc.Count + partitions - 1) / partitions;
         var perThread = new (List<(CatalogIndex HdIndex, CelestialObject Obj)> NewObjects,
                              Dictionary<CatalogIndex, HashSet<CatalogIndex>> EdgeDelta,
                              int MatchCount)[partitions];
@@ -1337,14 +1354,14 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         Parallel.For(0, partitions, p =>
         {
             var start = p * chunkSize;
-            var end = Math.Min(start + chunkSize, hdToTyc.Length);
+            var end = Math.Min(start + chunkSize, hdToTyc.Count);
             var newObjs = new List<(CatalogIndex, CelestialObject)>(capacity: 16_384);
             var delta = new Dictionary<CatalogIndex, HashSet<CatalogIndex>>(1 << 14);
             var matches = 0;
 
             for (int i = start; i < end; i++)
             {
-                var tycIndex = hdToTyc[i];
+                var tycIndex = hdToTyc.IndexOf(i + 1);
                 if (tycIndex == 0 || !tycToHip.TryGetValue(tycIndex, out var hipIndex))
                 {
                     continue;
@@ -1992,62 +2009,36 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         }
     }
 
-    private static async Task<CatalogIndex[]?> LoadCrossRefBinFileAsync(IDataFileSource dataFiles, string name, CancellationToken cancellationToken)
+    private volatile bool _crossReferencesPacked;
+
+    private async Task<Tycho2CrossReference?> LoadCrossRefBinFileAsync(string name, CancellationToken cancellationToken)
     {
         // EXPANDED FIRST, exactly as ReadTycho2Bulk does, and for a measured reason: decompressing
-        // these two cost 274.7 ms of a 530 ms cold init (83.9 hip + 190.8 hd) against 131.4 ms to
-        // decode their records, and the main thread blocks on the task for ~228 ms at the
-        // tycho2-cross-ref-join phase. tyc2.bin was expanded at build time and these were not, which
-        // was the entire gap; nothing about them is "cheap to decompress" as the old comment here
-        // claimed. The build's ExpandTycho2CrossRef writes the expansion into obj/, so the committed
-        // .lz -- an LFS object -- is untouched and stays the fallback for a build that skipped the
-        // target (Lightweight), which is why this is a preference and not a replacement.
-        byte[] data;
-        if (await dataFiles.OpenAsync(name + ".bin", cancellationToken) is { } expandedStream)
+        // these two cost 274.7 ms of a 530 ms cold init on the desktop (83.9 hip + 190.8 hd), and on
+        // the one thread of a browser it was the largest item of every page load. Every build embeds
+        // them expanded (ExpandTycho2CrossRef writes the expansion into obj/); the committed .lz, an
+        // LFS object, is the fallback for a source that carries only that, and the phase's name says so.
+        if (await _dataFiles.OpenAsync(name + ".bin", cancellationToken) is { } expandedStream)
         {
             using (expandedStream)
             {
-                data = ReadFully(expandedStream);
+                return new Tycho2CrossReference(ReadFully(expandedStream));
             }
         }
-        else
+
+        if (await _dataFiles.OpenAsync(name + ".bin.lz", cancellationToken) is not { } stream)
         {
-            if (await dataFiles.OpenAsync(name + ".bin.lz", cancellationToken) is not { } stream)
-            {
-                return null;
-            }
-
-            using (stream)
-            {
-                data = LzipDecoder.Decompress(stream);
-            }
+            return null;
         }
 
-        const int recordSize = 5;
-        var count = data.Length / recordSize;
-        var result = new CatalogIndex[count];
-
-        for (int i = 0; i < count; i++)
+        _crossReferencesPacked = true;
+        using (stream)
         {
-            var offset = i * recordSize;
-            var tyc1 = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset));
-            var tyc2 = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(offset + 2));
-            var tyc3 = data[offset + 4];
-
-            if (tyc1 != 0 || tyc2 != 0 || tyc3 != 0)
-            {
-                // Allocation-free. The string round trip this replaces cost a base91 string plus a
-                // boxed enum per record: measured 33.7 MB of Gen0 garbage and 11 collections across
-                // these 479,487 records, to produce 3.8 MB of longs. Now the only allocation is the
-                // result array itself. Pinned byte-identical by Tyc2CatalogIndexTests.
-                result[i] = Tyc2CatalogIndex(Catalog.Tycho2, tyc1, tyc2, tyc3);
-            }
+            return new Tycho2CrossReference(LzipDecoder.Decompress(stream));
         }
-
-        return result;
     }
 
-    private async Task LoadCrossRefMultiJsonAsync(string name, Catalog catalog, int digits, CatalogIndex[]? crossRefArray, CancellationToken cancellationToken)
+    private async Task LoadCrossRefMultiJsonAsync(string name, Catalog catalog, int digits, Tycho2CrossReference? crossReference, CancellationToken cancellationToken)
     {
         if (await _dataFiles.OpenAsync(name + ".json.lz", cancellationToken) is not { } stream)
         {
@@ -2077,10 +2068,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                     {
                         var tycIndex = Tyc2CatalogIndex(Catalog.Tycho2, tyc1, tyc2, tyc3);
 
-                        if (crossRefArray is not null && number <= crossRefArray.Length && crossRefArray[number - 1] == 0)
-                        {
-                            crossRefArray[number - 1] = tycIndex;
-                        }
+                        crossReference?.SetIfNone(number, tyc1, tyc2, tyc3);
 
                         _crossIndexLookuptable.AddLookupEntry(tycIndex, catalogIndex);
                         _crossIndexLookuptable.AddLookupEntry(catalogIndex, tycIndex);
@@ -2088,6 +2076,21 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
                 }
             }
         }
+    }
+
+    // The star a HIP or HD number stands for, straight from its record: no catalogue index is made for it, only to be taken
+    // apart again for the same three numbers.
+    private bool TryGetStarOf(Tycho2CrossReference? crossReference, int number, out double ra, out double dec, out Half vMag, out float bMinusV)
+    {
+        if (crossReference is not null && crossReference.TryGet(number, out var tyc1, out var tyc2, out var tyc3))
+        {
+            return TryGetTycho2RaDec(tyc1, tyc2, tyc3, out ra, out dec, out vMag, out bMinusV);
+        }
+
+        ra = dec = 0;
+        vMag = HalfUndefined;
+        bMinusV = 0.65f;
+        return false;
     }
 
     private bool TryGetTycho2RaDec(CatalogIndex tycIndex, out double ra, out double dec, out Half vMag, out float bMinusV)
@@ -2439,7 +2442,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
 
 
     /// <inheritdoc/>
-    public int HipStarCount => _hipToTyc?.Length ?? 0;
+    public int HipStarCount => _hipToTyc?.Count ?? 0;
 
     /// <inheritdoc/>
     public int Tycho2StarCount
@@ -2639,14 +2642,10 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         vMag = float.NaN;
         bv = float.NaN;
 
-        if (_hipToTyc is { } hipToTyc && hipNumber > 0 && hipNumber <= hipToTyc.Length)
+        if (TryGetStarOf(_hipToTyc, hipNumber, out ra, out dec, out var vMagHalf, out bv))
         {
-            var tycIndex = hipToTyc[hipNumber - 1];
-            if (tycIndex != 0 && TryGetTycho2RaDec(tycIndex, out ra, out dec, out var vMagHalf, out bv))
-            {
-                vMag = (float)vMagHalf;
-                return true;
-            }
+            vMag = (float)vMagHalf;
+            return true;
         }
 
         // Tier 2 (a Lightweight build ships no Tycho-2, so the O(1) path above misses for
@@ -2698,24 +2697,20 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         }
 
         // Tier 1: Tycho-2 array (fastest, covers most HIP stars)
-        if (_hipToTyc is not null && hipNumber > 0 && hipNumber <= _hipToTyc.Length)
+        if (TryGetStarOf(_hipToTyc, hipNumber, out var ra, out var dec, out var vMag, out var bv)
+            && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
         {
-            var tycIndex = _hipToTyc[hipNumber - 1];
-            if (tycIndex != 0 && TryGetTycho2RaDec(tycIndex, out var ra, out var dec, out var vMag, out var bv)
-                && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
+            // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
+            var objType = GetInheritedObjectType(hipIdx);
+            // Saturated Tycho photometry for the brightest stars is unreliable
+            // (Antares -> 1.10, not its Johnson V 0.91). Prefer a curated cross-ref V.
+            if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hipIdx, out var xrefVMag, out var xrefBv))
             {
-                // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
-                var objType = GetInheritedObjectType(hipIdx);
-                // Saturated Tycho photometry for the brightest stars is unreliable
-                // (Antares -> 1.10, not its Johnson V 0.91). Prefer a curated cross-ref V.
-                if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hipIdx, out var xrefVMag, out var xrefBv))
-                {
-                    vMag = xrefVMag;
-                    bv = (float)xrefBv;
-                }
-                celestialObject = new CelestialObject(hipIdx, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
-                return true;
+                vMag = xrefVMag;
+                bv = (float)xrefBv;
             }
+            celestialObject = new CelestialObject(hipIdx, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
+            return true;
         }
 
         // Tier 2: already loaded in _objectsByIndex as HIP entry
@@ -2786,24 +2781,20 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         celestialObject = default;
         var hipNumber = (int)EnumValueToNumeric(hipValue);
 
-        if (_hipToTyc is not null && hipNumber > 0 && hipNumber <= _hipToTyc.Length)
+        if (TryGetStarOf(_hipToTyc, hipNumber, out var ra, out var dec, out var vMag, out var bv)
+            && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
         {
-            var tycIndex = _hipToTyc[hipNumber - 1];
-            if (tycIndex != 0 && TryGetTycho2RaDec(tycIndex, out var ra, out var dec, out var vMag, out var bv)
-                && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
+            // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
+            var objType = GetInheritedObjectType(hipIndex);
+            // See TryLookupHIPCore(int): prefer a curated cross-ref V over unreliable
+            // saturated Tycho photometry for the brightest stars.
+            if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hipIndex, out var xrefVMag, out var xrefBv))
             {
-                // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
-                var objType = GetInheritedObjectType(hipIndex);
-                // See TryLookupHIPCore(int): prefer a curated cross-ref V over unreliable
-                // saturated Tycho photometry for the brightest stars.
-                if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hipIndex, out var xrefVMag, out var xrefBv))
-                {
-                    vMag = xrefVMag;
-                    bv = (float)xrefBv;
-                }
-                celestialObject = new CelestialObject(hipIndex, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
-                return true;
+                vMag = xrefVMag;
+                bv = (float)xrefBv;
             }
+            celestialObject = new CelestialObject(hipIndex, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
+            return true;
         }
 
         return false;
@@ -2814,24 +2805,20 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         celestialObject = default;
         var hdNumber = (int)EnumValueToNumeric(hdValue);
 
-        if (_hdToTyc is not null && hdNumber > 0 && hdNumber <= _hdToTyc.Length)
+        if (TryGetStarOf(_hdToTyc, hdNumber, out var ra, out var dec, out var vMag, out var bv)
+            && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
         {
-            var tycIndex = _hdToTyc[hdNumber - 1];
-            if (tycIndex != 0 && TryGetTycho2RaDec(tycIndex, out var ra, out var dec, out var vMag, out var bv)
-                && ConstellationBoundary.TryFindConstellation(ra, dec, out var constellation))
+            // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
+            var objType = GetInheritedObjectType(hdIndex);
+            // See TryLookupHIPCore(int): prefer a curated cross-ref V over unreliable
+            // saturated Tycho photometry for the brightest stars.
+            if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hdIndex, out var xrefVMag, out var xrefBv))
             {
-                // Try to inherit a more specific object type from cross-references (e.g., HR with CStar type)
-                var objType = GetInheritedObjectType(hdIndex);
-                // See TryLookupHIPCore(int): prefer a curated cross-ref V over unreliable
-                // saturated Tycho photometry for the brightest stars.
-                if (PreferCrossRefMagnitude(vMag) && TryGetCrossRefMagnitude(hdIndex, out var xrefVMag, out var xrefBv))
-                {
-                    vMag = xrefVMag;
-                    bv = (float)xrefBv;
-                }
-                celestialObject = new CelestialObject(hdIndex, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
-                return true;
+                vMag = xrefVMag;
+                bv = (float)xrefBv;
             }
+            celestialObject = new CelestialObject(hdIndex, objType, ra, dec, constellation, vMag, HalfUndefined, (Half)bv, EmptyNameSet);
+            return true;
         }
 
         return false;
@@ -3502,9 +3489,16 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         var objCount = _objectsByIndex.Count + _crossIndexLookuptable.Count;
         if (objCount > 0)
         {
+            // Not UnionWith, which goes through IEnumerable: two interface calls for each of the keys.
             var index = new HashSet<CatalogIndex>(objCount);
-            index.UnionWith(_objectsByIndex.Keys);
-            index.UnionWith(_crossIndexLookuptable.Keys);
+            foreach (var key in _objectsByIndex.Keys)
+            {
+                index.Add(key);
+            }
+            foreach (var key in _crossIndexLookuptable.Keys)
+            {
+                index.Add(key);
+            }
             return index;
         }
 

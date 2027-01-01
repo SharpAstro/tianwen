@@ -66,6 +66,45 @@ public class TransformTests
         }
     }
 
+    /// <summary>
+    /// A transform keeps the altitudes it worked out for the last two days, since a night's window and its twilights ask for
+    /// them in turn. Whatever it was asked before, it answers as a new one does.
+    /// </summary>
+    [Fact]
+    public void GivenOtherDaysAndEventsAskedBeforeWhenAskedForEventTimesThenTheyAreThoseOfANewTransform()
+    {
+        static Transform At(double latitude, DateTimeOffset day) => new Transform(SystemTimeProvider.Instance)
+        {
+            SiteLatitude = latitude,
+            SiteLongitude = 18.96,
+            SiteElevation = 100,
+            SiteTemperature = 5,
+            DateTimeOffset = day
+        };
+
+        var day = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.FromHours(1));
+        var asked = At(47.5, day);
+        foreach (var latitude in (double[])[47.5, 69.65, 47.5])
+        {
+            foreach (var after in (int[])[0, 1, 0, 2, 1])
+            {
+                foreach (var eventType in (EventType[])[EventType.SunRiseSunset, EventType.AstronomicalTwilight, EventType.MoonRiseMoonSet, EventType.CivilTwilight, EventType.JupiterRiseSet])
+                {
+                    asked.SiteLatitude = latitude;
+                    asked.DateTimeOffset = day.AddDays(after);
+
+                    var (aboveHorizon, rises, sets) = asked.EventTimes(eventType);
+                    var (expectedAboveHorizon, expectedRises, expectedSets) = At(latitude, day.AddDays(after)).EventTimes(eventType);
+
+                    var which = $"{eventType} {after} days on, at {latitude}";
+                    aboveHorizon.ShouldBe(expectedAboveHorizon, which);
+                    rises.ShouldBe(expectedRises, which);
+                    sets.ShouldBe(expectedSets, which);
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData(10.7382722222222, -59.8841527777778, 2459885.98737d, 145.1663117892053d, -37.884546970458274d, 120, 9.41563888888889d, 169.50725d, 10.752333552022904d, -59.99747614464261d)]
     public void GivenJ2000CoordsAndLocationWhenTransformingThenAltAzAndTopocentricIsReturned(double ra2000, double dec2000, double julianUTC, double @long, double lat, double elevation, double expAlt, double expAz, double expRaTopo, double expDecTopo)

@@ -13,7 +13,7 @@
     per-comet TTL has expired, so a deploy costs ~30 Horizons requests rather than ~520.
 
     Not part of the solution; not packed; not shipped. See tools/bake-comets/README.md and the
-    "Bake comet assets" step in .github/workflows/pages.yml. Sibling of precompute-simbad-merge.
+    "Bake comet assets" step in .github/actions/publish-web/action.yml. Sibling of precompute-simbad-merge.
   -->
 
   <PropertyGroup>

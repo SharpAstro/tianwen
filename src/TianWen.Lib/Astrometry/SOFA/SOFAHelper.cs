@@ -103,20 +103,22 @@ public static class SOFAHelpers
         return (refr);
     }
 
-    public static (bool aboveHorizon, IReadOnlyList<TimeSpan> riseEvents, IReadOnlyList<TimeSpan> setEvents) RiseSetEventTimes(
+    /// <param name="eventType">The event.</param>
+    /// <param name="altitudes">The altitudes of the event's body over the day.</param>
+    /// <param name="lat">The site's latitude, degrees.</param>
+    /// <param name="siteElevation">The site's height, metres.</param>
+    /// <param name="pressure">The pressure for the refraction, or NaN.</param>
+    /// <param name="temp">The temperature for the refraction, or NaN.</param>
+    internal static (bool aboveHorizon, IReadOnlyList<TimeSpan> riseEvents, IReadOnlyList<TimeSpan> setEvents) RiseSetEventTimes(
         EventType eventType,
-        double utc1,
-        double utc2,
-        double tt1,
-        double tt2,
+        HourlyAltitudes altitudes,
         double lat,
-        double @long,
         double siteElevation,
         double pressure,
         double temp
     )
     {
-        var (celestialBody, bodyRadius) = eventType.CelestialBodyAndRadius();
+        var (_, bodyRadius) = eventType.CelestialBodyAndRadius();
 
         bool doesRise = false, doesSet = false, aboveHorizon = false;
         List<TimeSpan> bodyRises = new(2), bodySets = new(2);
@@ -125,14 +127,14 @@ public static class SOFAHelpers
         // Iterate over the day in two hour periods
 
         // Start at 01:00 as the centre time i.e. then time range will be 00:00 to 02:00
-        var centreTime = 1.0d;
+        var centreTime = 1;
 
         do
         {
             // Calculate body positional information
-            var (altitiudeMinus1, distMinus1) = BodyAltitudeAndDistanceKM(centreTime - 1d);
-            var (altitiude0, distAlt0) = BodyAltitudeAndDistanceKM(centreTime);
-            var (altitiudePlus1, distPlus1) = BodyAltitudeAndDistanceKM(centreTime + 1d);
+            var (altitiudeMinus1, distMinus1) = altitudes.At(centreTime - 1);
+            var (altitiude0, distAlt0) = altitudes.At(centreTime);
+            var (altitiudePlus1, distPlus1) = altitudes.At(centreTime + 1);
 
             // Correct alititude for body's apparent size, parallax, required distance below horizon and refraction
             switch (eventType)
@@ -181,7 +183,7 @@ public static class SOFAHelpers
                     break;
             }
 
-            if (centreTime == 1.0d)
+            if (centreTime == 1)
             {
                 aboveHorizon = altitiudeMinus1 >= 0d;
             }
@@ -259,18 +261,11 @@ public static class SOFAHelpers
                     }
                     // Zero2 = 1
             }
-            centreTime += 2.0d; // Increment by 2 hours to get the next 2 hour slot in the day
+            centreTime += 2; // Increment by 2 hours to get the next 2 hour slot in the day
         }
-        while (!((doesRise && doesSet && Math.Abs(lat) < 60.0d) || centreTime == 25.0d));
+        while (!((doesRise && doesSet && Math.Abs(lat) < 60.0d) || centreTime == 25));
 
         return (aboveHorizon, bodyRises, bodySets);
-
-        (double alt, double dist) BodyAltitudeAndDistanceKM(double hour)
-        {
-            var utc2_hrs = utc2 + (hour / 24.0);
-            VSOP87a.Reduce(celestialBody, utc1, utc2_hrs, tt1, tt2 + (hour / 24.0), lat, @long, out _, out _, out _, out var alt, out var dist);
-            return (alt, dist * 0.001);
-        }
     }
 
     public static (double raTop, double decTop, double az, double alt) J2000ToTopo(double ra, double dec, double utc1, double utc2, double siteLat, double siteLong, double siteElevation, double sitePressure = double.NaN, double siteTemp = double.NaN)

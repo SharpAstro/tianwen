@@ -111,7 +111,7 @@
            decompressed and flattened in phases that are synchronous stalls on the single WASM
            thread. Without this the app looks finished and then freezes, which reads as a hang
            rather than as loading. pointer-events:none so it can never swallow a click. *@
-        @if (_atlasBusy)
+        @if (CanvasInputBlocked)
         {
             <div class="atlas-loading" data-atlas-loading aria-live="polite">@_atlasBusyText</div>
         }
@@ -195,7 +195,10 @@
 
     // Canvas navigation is ignored while the atlas builds. Deliberately NOT applied to the DOM
     // toolbar: Lat/Lon/Recompute stay usable, and they do not touch the half-built star field.
-    bool CanvasInputBlocked => _atlasBusy;
+    // Nor to the planner, which shares the canvas and needs no stars: back from the atlas in those
+    // seconds, its list and its search box used to take no click (#3076). The notice goes with the
+    // block, so what the page says and what it does are one condition.
+    bool CanvasInputBlocked => _atlasBusy && _view == View.SkyMap;
 
     void SetAtlasBusy(bool busy, string text = "")
     {
@@ -300,24 +303,31 @@
         // An orrery link (#2072), after the pointing, whose "t" it shares; applied once the sky tab exists.
         ApplyOrreryFromLocation();
         Nav.LocationChanged += OnLocationChanged;
+        if (_view == View.SkyMap)
+        {
+            _tyc2ManifestFetch = FetchTycho2ManifestAsync();
+        }
 
         // Last-used site loads first (localStorage) so a reload shows it immediately instead of
         // flashing the built-in default while geolocation resolves.
-        await LoadSavedSiteAsync();
+        var hasLastSite = await LoadSavedSiteAsync();
 
         // Stage the UI font into the WASM in-memory FS so ManagedFontRasterizer's file loader finds
         // it. The await here also yields once so Blazor performs the first render (mounting the
         // <canvas>) BEFORE we measure it / WebGlRenderer.CreateAsync runs getElementById on it.
         await LoadFontAsync();
 
-        // Site resolution, two-phase: if geolocation is ALREADY granted, fetch it now (no prompt,
-        // fast) so the first compute uses the real site. If it would prompt, don't block init -
-        // compute with the default site and apply the position in the background whenever the user
-        // answers (see ApplyGeolocationLaterAsync).
+        // Site resolution, two-phase: if geolocation is ALREADY granted, ask for the position now (no
+        // prompt) and go on. The answer can take seconds (a scan for Wi-Fi networks), and a returning
+        // visitor's last site is in hand; the first compute takes the position if it is there by then,
+        // and only a visitor without a last site waits for it. If it would prompt, compute with the
+        // default site. Either way a position still to come is applied in the background when it arrives
+        // (see ApplyGeolocationLaterAsync).
         var geoGranted = await JS.InvokeAsync<string>("tianwenGeoState") == "granted";
-        if (geoGranted)
+        var position = geoGranted ? LocateAsync(waitForPrompt: false) : null;
+        if (position is not null && !hasLastSite)
         {
-            await TryGeolocateAsync(waitForPrompt: false);
+            await position;
         }
 
         // Dirty-flag driven persistence, mirroring AppSignalHandler's subscriber on desktop.
@@ -383,7 +393,8 @@
         _state.Search = new PlannerSearchInteraction(
             _state, Db,
             createTransform: CreateSiteTransform,
-            autoComplete: () => _autoComplete,
+            // Typed in before BuildSearchListAsync came to it: made there and then.
+            autoComplete: () => _ready ? _autoComplete ??= PlannerActions.BuildAutoCompleteList(Db, Comets) : null,
             ensureVisible: idx => _tab?.EnsureVisible(idx),
             deactivate: DeactivateTextInput,
             requestRedraw: RenderFrame);
@@ -444,6 +455,11 @@
         // (Edge's enhanced security, which no page can switch off; index.html says so when it measures it), and a sky link
         // used to spend that on a blank canvas. The planner's first picture is the list itself, so it still waits for it.
         // _busy holds Recompute, Locate and a date change until the list has landed.
+        if (position is { IsCompleted: true })
+        {
+            TryTakePosition(await position);
+            position = null;
+        }
         var siteChanged = await ReadCatalogForSiteAsync();
         _loading = "tonight's best…";
         _busy = true;
@@ -473,11 +489,11 @@
         // Comets load after first paint, off the critical path (logs its own failures).
         _tracker.Run(() => LoadCometsInBackgroundAsync(), "Load comets");
 
-        // First visit (permission prompt pending): wait for the user's decision in the background
-        // and recompute for their real site once granted.
-        if (!geoGranted)
+        // A position still on its way, or a first visit (permission prompt pending): wait for it in the
+        // background and recompute if it is another place.
+        if (position is not null || !geoGranted)
         {
-            _tracker.Run(() => ApplyGeolocationLaterAsync(), "Apply geolocation");
+            _tracker.Run(() => ApplyGeolocationLaterAsync(position ?? LocateAsync(waitForPrompt: true)), "Apply geolocation");
         }
     }
 
@@ -541,33 +557,45 @@
     // Best-effort browser geolocation: if granted, use the real lat/lon instead of the default.
     // Denied / unavailable / dismissed -> keep the default. A manual lat/lon edit + Recompute
     // overrides this for the session (cross-reload persistence is a follow-up - localStorage).
-    // Returns true when a position was applied.
-    async Task<bool> TryGeolocateAsync(bool waitForPrompt)
+    // Answers the position, or null for none.
+    async Task<(double Lat, double Lon)?> LocateAsync(bool waitForPrompt)
     {
         try
         {
             var pos = await JS.InvokeAsync<double[]?>("tianwenGeo", waitForPrompt);
             if (pos is { Length: 2 } && !double.IsNaN(pos[0]) && !double.IsNaN(pos[1]))
             {
-                _lat = Math.Round(pos[0], 4);
-                _lon = Math.Round(pos[1], 4);
-                return true;
+                return (Math.Round(pos[0], 4), Math.Round(pos[1], 4));
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[tianwen-web] geolocation unavailable, using default site: {ex.Message}");
         }
-        return false;
+        return null;
     }
 
-    // First-visit path: the permission prompt is open (or about to be). Wait for the user's
-    // decision with NO timeout - the initial plan for the default site renders meanwhile - and when
-    // a position arrives, recompute for the real site. Runs strictly after the initial compute
-    // (single-threaded WASM queues the continuation), so it never races _busy.
-    async Task ApplyGeolocationLaterAsync()
+    // Makes the position the site. False, and nothing changed, for no position, or for one within a hundredth of a
+    // degree of the site (a kilometre: no altitude in the plan moves by more than that angle), so that a position that
+    // wanders by a street at every visit does not have the same plan worked out twice.
+    bool TryTakePosition((double Lat, double Lon)? position)
     {
-        if (await TryGeolocateAsync(waitForPrompt: true))
+        if (position is not { } there || (Math.Abs(there.Lat - _lat) < 0.01 && Math.Abs(there.Lon - _lon) < 0.01))
+        {
+            return false;
+        }
+
+        (_lat, _lon) = there;
+        return true;
+    }
+
+    // The position came after the first plan. On a first visit the permission prompt is open (or about to be): wait for
+    // the user's decision with NO timeout - the initial plan for the default site renders meanwhile - and when a position
+    // arrives, recompute for the real site. Runs strictly after the initial compute (single-threaded WASM queues the
+    // continuation), so it never races _busy.
+    async Task ApplyGeolocationLaterAsync(Task<(double Lat, double Lon)?> position)
+    {
+        if (TryTakePosition(await position))
         {
             Console.WriteLine($"[tianwen-web] geolocation granted late - recomputing for {_lat}, {_lon}");
             StateHasChanged();
@@ -580,8 +608,9 @@
     {
         RestoreCanvasFocus(); // the button click took the keyboard; give it straight back
         if (_busy) return;
-        if (await TryGeolocateAsync(waitForPrompt: true))
+        if (await LocateAsync(waitForPrompt: true) is { } there)
         {
+            (_lat, _lon) = there;
             StateHasChanged();
             await RecomputeAsync();
         }
@@ -630,6 +659,8 @@
         await Db.InitDBAsync();
         load.Stop();
         Console.WriteLine($"[tianwen-web] catalog init: {sw.ElapsedMilliseconds} ms");
+        Console.WriteLine("[tianwen-web] catalog phases (ms): "
+            + string.Join(", ", Db.LastInitPhaseTimings.Select(p => $"{p.Phase} {p.Elapsed.TotalMilliseconds:F0}")));
         if (ServesTheDeployedBuild && !_loadJudged)
         {
             _loadJudged = true;
@@ -870,9 +901,9 @@
     //
     // The planner's own two costs are the ONLY part of a boot that nothing caches. Measured on the
     // deployed build, cold and then reloaded: catalog init 1306 -> 1330 ms and the sweep 1507 -> 1482
-    // ms, i.e. unchanged, while the star tiles went 12305 -> 998 ms off IndexedDB. The catalog is
-    // embedded in the assembly, so there is no fetch to cache and its cost is the parse; the sweep is
-    // pure computation, and THAT is cacheable -- not its result, but its candidate set.
+    // ms, i.e. unchanged, while the star tiles went 12305 -> 998 ms off IndexedDB. The catalog's files
+    // are in the browser's cache already, so its cost is decoding them at every load; the sweep is pure
+    // computation, and THAT is cacheable: not its result, but its candidate set.
     //
     // localStorage rather than IndexedDB: the payload is ~100 targets of a few fields, the same store
     // the pins already use, and a synchronous string get is far simpler than a keyed binary store for
@@ -1019,7 +1050,8 @@
 
     // --- Site persistence: last-used lat/lon survives F5 via localStorage --------------------
 
-    async Task LoadSavedSiteAsync()
+    // Whether there was one.
+    async Task<bool> LoadSavedSiteAsync()
     {
         try
         {
@@ -1029,6 +1061,7 @@
                 && double.TryParse(lon, CultureInfo.InvariantCulture, out var lo))
             {
                 (_lat, _lon) = (la, lo);
+                return true;
             }
         }
         catch (Exception ex)
@@ -1036,6 +1069,7 @@
             // Best-effort: localStorage can throw in private-browsing / storage-blocked modes.
             Console.WriteLine($"[tianwen-web] saved site unavailable: {ex.Message}");
         }
+        return false;
     }
 
     async Task SaveSiteAsync()
@@ -1435,27 +1469,18 @@
         await Task.Delay(30);
     }
 
-    // Comet ephemerides + the search autocomplete cache load off the critical path (mirrors the
-    // desktop, where the tracker loads them in the background and markers appear when ready).
-    // Best-effort: CORS/network failure leaves the session DSO-only. The autocomplete build walks
-    // every catalog designation (interpreter-expensive on a dev run), so it must never sit on the
-    // first-paint path; search commit works without it, suggestions just come online later.
+    // Comet ephemerides load off the critical path (mirrors the desktop, where the tracker loads them
+    // in the background and markers appear when ready), and the search fields' list after them.
+    // Best-effort: CORS/network failure leaves the session DSO-only.
     async Task LoadCometsInBackgroundAsync()
     {
         try
         {
             // This "background" task runs inline on the single browser thread until its first
-            // await - yield so the first paint lands before the heavy build below.
+            // await - yield so the first paint lands before the work below.
             await Task.Delay(30);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            _autoComplete = PlannerActions.BuildAutoCompleteList(Db, null);
-            Console.WriteLine($"[tianwen-web] search autocomplete: {sw.ElapsedMilliseconds} ms");
-
-            sw.Restart();
             await Comets.EnsureLoadedAsync();
-            // Fold comet designations/names into the search autocomplete (desktop parity:
-            // AppSignalHandler rebuilds the cache on comet load).
-            _autoComplete = PlannerActions.BuildAutoCompleteList(Db, Comets);
             Console.WriteLine($"[tianwen-web] comets loaded: {sw.ElapsedMilliseconds} ms");
 
             // A "?object=<comet>" deep link could not resolve until the repository was populated.
@@ -1483,6 +1508,28 @@
                 _pendingOrrery = null;
             }
         }
+
+        await BuildSearchListAsync();
+    }
+
+    // The atlas's stars are drawn, or were given up.
+    readonly TaskCompletionSource _starsSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // What the search fields complete from: every designation of the catalogue, with the comets and the showers among them.
+    // Made once, last, and a part at a time: in one go it is half a second in which nothing on the page moves, just when the
+    // stars have come and somebody drags the sky. Nobody needs it before they type, and a search is found without it.
+    async Task BuildSearchListAsync()
+    {
+        if (_tycho2Requested)
+        {
+            await _starsSettled.Task;
+        }
+
+        await Task.Delay(1); // the frame with the stars in it first
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await Db.PrepareAutoCompleteListAsync();
+        _autoComplete = PlannerActions.BuildAutoCompleteList(Db, Comets);
+        Console.WriteLine($"[tianwen-web] search autocomplete: {sw.ElapsedMilliseconds} ms");
     }
 
     // First Sky-Atlas open: fetch the planets' offline texture atlas (planet-textures.png, beside the page; A4 of
@@ -1498,7 +1545,7 @@
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var png = await Http.GetByteArrayAsync(TianWen.Lib.Imaging.Planetary.PlanetTextureAtlas.FileName);
+            var png = await ReadPlanetAtlasAsync();
             Console.WriteLine($"[tianwen-web] planet atlas fetched: {png.Length} bytes in {sw.ElapsedMilliseconds} ms");
             sw.Restart();
             _skyTab.SubmitPlanetAtlas(png, new TianWen.UI.Web.SkyMap.BrowserPlanetMapStore(Http));
@@ -1509,6 +1556,23 @@
         {
             Console.WriteLine($"[tianwen-web] no planet textures: {ex.Message}");
         }
+    }
+
+    // From the data folder where the site was published, under a name the browser may keep for good; beside the page on a dev
+    // server, whose folder carries nothing.
+    async Task<byte[]> ReadPlanetAtlasAsync()
+    {
+        const string Name = TianWen.Lib.Imaging.Planetary.PlanetTextureAtlas.FileName;
+        if (Services.GetService<HttpDataFiles>() is { } files && await files.OpenAsync(Name) is { } stream)
+        {
+            await using (stream)
+            {
+                var png = new byte[stream.Length];
+                await stream.ReadExactlyAsync(png);
+                return png;
+            }
+        }
+        return await Http.GetByteArrayAsync(Name);
     }
 
     // First Sky-Atlas open: fetch the Milky Way background, which pages.yml bakes into milkyway.png from
@@ -1526,10 +1590,24 @@
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            // Repeat across right ascension: the equirectangular texture has no edge at 0h/24h, and
-            // linear filtering across that seam must blend both sides.
-            var texture = await _webGl.LoadTextureAsync("milkyway.png", TextureWrap.Repeat, TextureWrap.ClampToEdge);
-            _skyTab.SubmitMilkyWay(texture);
+            // By the name its content gave it, where the site was published, the browser may keep it for good, which the
+            // drawing library's own fetch cannot say: so the page fetches it and hands over an address of its own.
+            var published = Services.GetService<HttpDataFiles>() is { } files ? await files.AddressOfAsync("milkyway.png") : null;
+            var kept = published is null ? null : await JS.InvokeAsync<string>("tianwenKeptFile", published.AbsoluteUri);
+            try
+            {
+                // Repeat across right ascension: the equirectangular texture has no edge at 0h/24h, and
+                // linear filtering across that seam must blend both sides.
+                var texture = await _webGl.LoadTextureAsync(kept ?? "milkyway.png", TextureWrap.Repeat, TextureWrap.ClampToEdge);
+                _skyTab.SubmitMilkyWay(texture);
+            }
+            finally
+            {
+                if (kept is not null)
+                {
+                    await JS.InvokeVoidAsync("URL.revokeObjectURL", kept);
+                }
+            }
             Console.WriteLine($"[tianwen-web] milky way texture loaded in {sw.ElapsedMilliseconds} ms");
             RenderFrame();
         }
@@ -1616,6 +1694,11 @@
             // permanently overlaid and unnavigable.
             SetAtlasBusy(false);
             RenderFrame();
+            // Members that landed are packed by a settle still to come, which says it then.
+            if (!_tyc2FlattenPending)
+            {
+                _starsSettled.TrySetResult();
+            }
         }
     }
 
@@ -1645,6 +1728,23 @@
     // only the member-path uses it (the whole-catalog fallback keeps FlattenAndSubmitTycho2).
     readonly StarChunkAccumulator _tyc2Accumulator = new();
 
+    // The manifest, asked for when a page that opens on the sky boots (OnInitializedAsync): the answer comes from the
+    // server on every open, a round trip that the catalog's decoding covers instead of the star field waiting for it.
+    Task<byte[]>? _tyc2ManifestFetch;
+
+    // Revalidated on every open, never taken from the HTTP cache as it stands: the manifest names
+    // every member's content, so it must be the bake the host serves now. A stale copy would ask
+    // for members by CRCs the files no longer have, and each would be refused as not the member
+    // it names, a hole in the sky until the copy expired.
+    async Task<byte[]> FetchTycho2ManifestAsync()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "tyc2/manifest.bin");
+        request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
+        using var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
     // Attempts the member path. Returns false (having changed nothing) when the assets are absent,
     // so the caller falls through to the whole-catalog fetch.
     async Task<bool> TryStartIncrementalAtlasAsync()
@@ -1652,15 +1752,10 @@
         byte[] manifestBytes;
         try
         {
-            // Revalidated on every open, never taken from the HTTP cache as it stands: the manifest names
-            // every member's content, so it must be the bake the host serves now. A stale copy would ask
-            // for members by CRCs the files no longer have, and each would be refused as not the member
-            // it names, a hole in the sky until the copy expired.
-            using var request = new HttpRequestMessage(HttpMethod.Get, "tyc2/manifest.bin");
-            request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
-            using var response = await Http.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            manifestBytes = await response.Content.ReadAsByteArrayAsync();
+            // The one the boot asked for serves one open: a later one asks again, also where that one failed.
+            var asked = _tyc2ManifestFetch;
+            _tyc2ManifestFetch = null;
+            manifestBytes = await (asked ?? FetchTycho2ManifestAsync());
         }
         catch (Exception ex)
         {
@@ -1701,10 +1796,12 @@
             _tyc2Partial = partial;
             _tyc2Selector = selector;
             _tyc2MembersActive = true;
-            _tracker.Run(() => RetainCachedMembersAsync(manifest), "Sweep the Tycho-2 member cache"); // non-fatal
 
             await AtlasPhaseAsync("Loading the sky you are looking at...");
             await FetchVisibleMembersAsync();
+            // After the members are in: the sweep writes, and IndexedDB holds every later read of the store back until a
+            // write transaction is done.
+            _tracker.Run(() => RetainCachedMembersAsync(manifest), "Sweep the Tycho-2 member cache"); // non-fatal
             return true;
         }
         catch (Exception ex)
@@ -1820,40 +1917,41 @@
             downloads[i] = cached[i] ? null : Http.GetByteArrayAsync(MemberUrl(manifest, wanted[i]));
         }
 
-        var landed = 0;
+        // The members the cache holds, a batch per call with the next batch already being read. One that did not
+        // come out of it (evicted between the probe and the read, or holding bytes the offset table has no room
+        // for) is fetched from the network like the rest, rather than left as a hole in the sky. A refused entry
+        // was once read again at every view change and never replaced, which is how one re-bake left most of the
+        // sky empty (2026-10-05).
         var fromCache = 0;
+        var held = Enumerable.Range(0, wanted.Length).Where(i => cached[i]).Chunk(CachedMembersPerRead).ToArray();
+        var reading = held.Length > 0 ? LoadMembersFromCacheAsync(held[0], wanted, tags) : null;
+        for (var batch = 0; batch < held.Length && reading is not null; batch++)
+        {
+            var packed = await reading;
+            reading = batch + 1 < held.Length ? LoadMembersFromCacheAsync(held[batch + 1], wanted, tags) : null;
+            fromCache += PlaceCachedMembers(partial, held[batch], wanted, packed);
+            // The browser paints between two batches, as between two decodes below and for the same reason.
+            await Task.Delay(1);
+        }
         for (var i = 0; i < wanted.Length; i++)
         {
+            if (cached[i] && !partial.IsPresent(wanted[i]))
+            {
+                downloads[i] = Http.GetByteArrayAsync(MemberUrl(manifest, wanted[i]));
+            }
+        }
+
+        var landed = fromCache;
+        for (var i = 0; i < wanted.Length; i++)
+        {
+            if (downloads[i] is not { } body)
+            {
+                continue;
+            }
+
             var member = wanted[i];
             try
             {
-                Task<byte[]> body;
-                if (downloads[i] is { } started)
-                {
-                    body = started;
-                }
-                else
-                {
-                    var hit = await LoadMemberFromCacheAsync(member, tags[i]);
-                    if (hit.Length > 0 && partial.Accept(member, hit))
-                    {
-                        fromCache++;
-                        landed++;
-                        AccumulateMemberStars(member);
-                        continue;
-                    }
-
-                    // Evicted between the probe and the read, or holding bytes the offset table has no
-                    // room for: the network either way, rather than a hole in the sky. A refused entry
-                    // was once read again at every view change and never replaced, which is how one
-                    // re-bake left most of the sky empty (2026-10-05).
-                    if (hit.Length > 0)
-                    {
-                        Console.WriteLine($"[tianwen-web] tyc2 member {member} from the cache refused ({hit.Length} bytes); fetching it");
-                    }
-                    body = Http.GetByteArrayAsync(MemberUrl(manifest, member));
-                }
-
                 var lz = await body;
                 if (!IsTheMemberTheManifestNames(manifest, member, lz))
                 {
@@ -1906,7 +2004,7 @@
     // Flattens JUST the member that landed into the accumulator. This is the incremental half: the
     // whole-catalog flatten costs the same whether one member is held or all 166 (~74 ms on the
     // deployed build, because absent regions are still walked and skipped), so doing it per settle
-    // made the pan path pay for every star it already had. Per member it is ~1 ms.
+    // made the pan path pay for every star it already had. Per member it is 3 to 4 ms.
     void AccumulateMemberStars(int member)
     {
         if (_tyc2Partial is not { } partial || !partial.TryGetRecordRange(member, out var start, out var count))
@@ -1937,25 +2035,54 @@
         }
     }
 
-    async Task<byte[]> LoadMemberFromCacheAsync(int member, string tag)
+    // How many cached members one read brings (about 2 MB). Keying one into the star buffer is 3 to 4 ms on the
+    // deployed build, so a batch stays under the 50 ms the browser calls a long task.
+    const int CachedMembersPerRead = 8;
+
+    // Reads the members at these positions of `wanted` in one call; PlaceCachedMembers says how the bytes are laid out.
+    // As a byte array and not as a stream: a stream reference is held by Blazor's JS side until .NET disposes it, which
+    // once kept every member read from the cache in the tab (1.4 GB of it, 2026-10-05).
+    async Task<byte[]> LoadMembersFromCacheAsync(int[] positions, int[] wanted, string[] tags)
     {
         try
         {
-            // Disposed, or Blazor's JS side holds the bytes for the life of the page: a stream reference
-            // lives in its object table until .NET disposes it, and closing the stream read from it does
-            // not. Every member read from the cache leaked its bytes that way, and on 2026-10-05, with 151
-            // members refused and read again at every view change, the tab stood at 1.4 GB (558 MB after
-            // a reload).
-            await using var streamRef = await JS.InvokeAsync<IJSStreamReference>("tyc2Cache.loadMember", Tyc2CacheVersion, member, tag);
-            await using var s = await streamRef.OpenReadStreamAsync(maxAllowedSize: 8L * 1024 * 1024);
-            using var ms = new System.IO.MemoryStream();
-            await s.CopyToAsync(ms);
-            return ms.ToArray();
+            return await JS.InvokeAsync<byte[]>("tyc2Cache.loadMembers", Tyc2CacheVersion,
+                Array.ConvertAll(positions, i => wanted[i]), Array.ConvertAll(positions, i => tags[i]));
         }
-        catch
+        catch (Exception ex)
         {
-            return []; // treated as a miss; the caller re-fetches
+            Console.WriteLine($"[tianwen-web] tyc2 member cache read failed, fetching {positions.Length}: {ex.Message}");
+            return []; // every one of them a miss; the caller fetches them
         }
+    }
+
+    // Places the members tyc2Cache.loadMembers read, and answers how many of them went in. The bytes are each member's
+    // length first (little-endian int32, 0 for a miss), then the members one after the other.
+    int PlaceCachedMembers(Tycho2PartialCatalog partial, int[] positions, int[] wanted, ReadOnlySpan<byte> packed)
+    {
+        var placed = 0;
+        var next = sizeof(int) * positions.Length;
+        for (var i = 0; i < positions.Length && next <= packed.Length; i++)
+        {
+            var length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(packed[(sizeof(int) * i)..]);
+            if (length is 0)
+            {
+                continue;
+            }
+
+            var member = wanted[positions[i]];
+            if (partial.Accept(member, packed.Slice(next, length)))
+            {
+                placed++;
+                AccumulateMemberStars(member);
+            }
+            else
+            {
+                Console.WriteLine($"[tianwen-web] tyc2 member {member} from the cache refused ({length} bytes); fetching it");
+            }
+            next += length;
+        }
+        return placed;
     }
 
     async Task SaveMemberToCacheAsync(int member, string tag, byte[] decoded)
@@ -2068,6 +2195,7 @@
             + $"pack {packMs} ms, submit {submitMs} ms, render {sw.ElapsedMilliseconds} ms, "
             + $"accumulate {_tyc2AccumulateMs} ms since last");
         _tyc2AccumulateMs = 0;
+        _starsSettled.TrySetResult();
     }
 
     // Time spent keying arriving members into the accumulator since the last settle. Aggregated
@@ -2522,6 +2650,9 @@
             // doesn't linger over the next view (the chip is a DOM button, so no canvas pointer event
             // fires to deactivate it -- this is the single choke point for chip / back-forward / deep link).
             DeactivateTextInput();
+            // And hand the keyboard to the canvas, now that no field owns it: SwitchView's own hand-back
+            // came while the search box still did, so it was skipped and the focus ended up on nothing.
+            RestoreCanvasFocus();
             _view = view;
             RenderFrame();
         }
@@ -3076,6 +3207,8 @@
             + ",\"coalesced\":" + _rafCoalesced.ToString(CultureInfo.InvariantCulture)
             + ",\"gathers\":" + (_skyTab?.PrimOverlayGathers ?? 0).ToString(CultureInfo.InvariantCulture)
             + ",\"overlay\":" + ((_skyTab?.State.ShowObjectOverlay ?? false) ? "true" : "false")
+            // horizon - whether the ground is drawn, which cuts the markers under it off and moves with the sidereal time.
+            + ",\"horizon\":" + ((_skyTab?.State.ShowHorizon ?? false) ? "true" : "false")
             // milkyWay - the background layer is loaded AND switched on. With `frames`, it is what a test
             // waits on instead of sleeping: the texture lands asynchronously and a key toggles the layer
             // through an async interop hop, so only the app can say when a frame with the new state drew.

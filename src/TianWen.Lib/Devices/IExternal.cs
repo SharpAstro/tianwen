@@ -35,6 +35,13 @@ public interface IExternal
     DirectoryInfo ProfileFolder { get; }
 
     /// <summary>
+    /// Whether what is written under <see cref="AppDataFolder"/> is still there for the next run. False in a browser
+    /// tab, whose file system is memory and gone at the next load: a cache that only a later run would read is then
+    /// neither written nor looked for.
+    /// </summary>
+    bool AppDataIsKept => true;
+
+    /// <summary>
     /// Atomically writes to a file by writing to a temporary file first, then renaming.
     /// Prevents data loss if the process is interrupted (e.g. Ctrl+C) during write, and holds when another
     /// process writes or reads the same file (<see cref="SharedFile"/>).

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using DIR.Lib;
 using SharpAstro.Raster;
+using TianWen.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
 using TianWen.Lib.Astrometry.SOFA;
@@ -127,20 +128,27 @@ namespace TianWen.UI.Abstractions
         }
 
         /// <summary>
+        /// The last number an HR index has room for, and not the 9110 the printed catalogue ends with: SIMBAD knows a
+        /// star past it (HR 9602).
+        /// </summary>
+        private const int LastHrNumber = 9999;
+
+        /// <summary>
         /// The full HR (Bright Star) catalog as star instances (~9k stars, the naked-eye sky); 
         /// the browser star field. Unlike the HIP-keyed figure seed this needs no cross-identity
-        /// resolution (a Lightweight build has no Tycho-2), just catalog enumeration. Do NOT
+        /// resolution (a Lightweight build has no Tycho-2), just the catalog's numbers one after the
+        /// other: this is the sky's first picture, which must not wait for a walk over every object. Do NOT
         /// combine with <see cref="BuildFigureStarInstances"/> in one buffer: the figure stars
         /// resolve to the same bright stars, and the additive star blend would double them.
         /// </summary>
         public static List<float> BuildHrStarInstances(ICelestialObjectDB db)
         {
             var floats = new List<float>(9200 * SkyMapState.FloatsPerStar);
-            foreach (var idx in db.AllObjectIndices)
+            var digits = Catalog.HR.GetNumericalIndexSize();
+            for (var number = 1; number <= LastHrNumber; number++)
             {
-                if (idx.ToCatalog() != Catalog.HR
-                    || !db.TryLookupByIndex(idx, out var obj)
-                    || Half.IsNaN(obj.V_Mag))
+                var idx = EnumHelper.PrefixedNumericToASCIIPackedInt<CatalogIndex>((ulong)Catalog.HR, number, digits);
+                if (!db.TryLookupByIndex(idx, out var obj) || Half.IsNaN(obj.V_Mag))
                 {
                     continue;
                 }

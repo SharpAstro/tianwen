@@ -601,3 +601,9 @@ per rule and points here.
     from `FarSetLevel` (4). The fill is held back the same way where the lowest channel lies that far under the sky
     and the input is as dark there itself (its own floor in a 15 px window): a globule is in the input, a dig is the
     model's and is still filled.
+- **Halos come off only when asked** (`HaloRemoval`, `--remove-halos`, #1659). Some filters throw a flat disc of light round bright stars. The step takes it off the
+  finished pair of pictures, whichever of the two the remover left it in, and knows it by its edge; a nebula round its star stays, and so does a soft glow.
+  - **Where it runs:** last, after the split, in the two callers that offer it: `RemoveStarsOperation` (the setting `removeHalos`) and `SharpenPipeline`'s
+    `RemoveStarsStep` (`EnhanceOptions.RemoveHalos`), so for every remover. A picture without a disc comes back as the same instance.
+  - **What it was measured on, and what it leaves:** `docs/plans/star-remover-training.md`, "Built: a disc with an edge comes off both pictures, a soft glow stays".
+    A change to a rule or a number there is judged on open nights by what it takes for a disc that is none.

@@ -1118,12 +1118,10 @@ namespace TianWen.UI.Abstractions
             // across the image -- which is the case the whole mechanism was measured for.
             if (!hoverRepaint)
             {
-                if (Readout(state) is not { } readout)
+                if (!DamageReadouts(state))
                 {
                     return false;
                 }
-
-                RequestDamage(readout);
             }
 
             return true;

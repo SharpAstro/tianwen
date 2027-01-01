@@ -446,6 +446,14 @@ What holds now, all in `Planner.razor` and `tyc2-cache.js`:
 `AtlasMemberCacheTests` (E2E) seeds what a returning visitor holds and checks the sweep, the refetch of
 refused entries and a reload that reads the same view from the cache.
 
+**Read in batches of eight since 2027-01-01** (`tyc2Cache.loadMembers`, `PlaceCachedMembers`): one
+transaction and one byte array a batch, the next batch already being read while this one is placed, and a
+turn for the browser between two. One at a time, each member opened the database and came over as a stream.
+Two things moved with it: the sweep (`RetainCachedMembersAsync`), which writes and so makes IndexedDB hold
+later reads back, runs after the view's members are in and not before them; and a page that opens on the
+sky asks for the manifest as it boots, so that round trip lies under the catalogue's decoding instead of
+in front of the stars.
+
 ### The bright-prefix side asset is NOT needed
 
 The plan reserved it for "only if the region path measures badly on the first paint". It does not,

@@ -149,6 +149,19 @@ come from `Microsoft.Testing.Extensions.CrashDump` / `.HangDump` / `.TrxReport`,
   test happened to run immediately before the one that needed it, and the xunit 3.2.2 to 4.x upgrade
   reordered the class and turned it red in Release only.
 
+## The web build's browser tests
+
+`TianWen.UI.Web.E2E` drives the web build in a browser. A pull request only compiles it, and the deploy runs the four tests
+that say whether the site may be served. All of them run in CI when started by hand, on any branch:
+`gh workflow run web-e2e.yml --ref <branch>`. That workflow builds the page with the deploy's own steps
+(`.github/actions/publish-web`), deploys nothing, and fails where a test skipped itself.
+
+**A test opens the sky atlas through `AtlasPage`**, which returns once the atlas takes input. While the star tiles load, the
+page drops every press on purpose. A dev server has no star tiles and so hides the mistake: on a published page
+`OrreryPlaySpeedTests` failed three runs of six before it waited for them (#3076).
+
+How to run them here, against a dev server or a published page: `src/TianWen.UI.Web.E2E/README.md`.
+
 ## The trainer's tests (`training/`)
 
 The star remover's and the denoiser's trainer is Python (`training/README.md`), and its tests are too. Until 2026-12-17 nothing

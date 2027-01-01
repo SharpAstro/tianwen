@@ -79,6 +79,21 @@ namespace TianWen.Lib.Tests
             viewer.HandleInput(new InputEvent.MouseMove(520f, 310f)).ShouldBeFalse("its place is not on show");
         }
 
+        // The workbench has a pixel strip of its own, and `I` opens the info panel beside it: both show the values under the pointer.
+        [Fact]
+        public async Task AHostsReadoutAndTheOpenInfoPanelAreBothRepainted()
+        {
+            var (viewer, state, document) = await NewViewerAsync();
+            state.ShowInfoPanel = true;
+            viewer.Render(document, state);
+            var strip = new RectF32(0f, 576f, 1000f, 24f);
+            viewer.HostReadout = strip;
+
+            viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeTrue();
+
+            Take(viewer).ShouldNotBeNull().ShouldBe([strip, viewer.InfoPanel]);
+        }
+
         [Fact]
         public async Task AMoveThatChangesNothingAsksForNoFrameAtAll()
         {

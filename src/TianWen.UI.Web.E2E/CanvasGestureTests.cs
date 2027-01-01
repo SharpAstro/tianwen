@@ -1,8 +1,6 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -21,7 +19,6 @@ namespace TianWen.UI.Web.E2E;
 public sealed class CanvasGestureTests(TianWenWebFixture fixture)
 {
     private const float BootTimeout = 120_000;
-    private static readonly Regex ActiveClass = new(@"\bactive\b");
 
     // Reuses the shared warm page (booted once by the fixture) and arranges the sky atlas via an
     // IN-APP chip nav (no reload -> no re-boot). Safe to share: the pinch assertions are RELATIVE
@@ -30,8 +27,7 @@ public sealed class CanvasGestureTests(TianWenWebFixture fixture)
     private async Task<IPage> WarmSkyAtlasAsync()
     {
         var page = await fixture.WarmPageAsync();
-        await page.Locator("[data-view=sky]").ClickAsync();
-        await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
+        await AtlasPage.TurnToAsync(page, BootTimeout);
         await WaitForFovToSettleAsync(page);
         return page;
     }

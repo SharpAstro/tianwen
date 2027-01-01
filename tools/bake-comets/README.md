@@ -14,7 +14,7 @@ dotnet run --project tools/bake-comets/BakeComets.csproj -- \
   [--seed <url|path>] [--max-fetches 200] [--delay-ms 250]
 ```
 
-Both outputs are gitignored; `pages.yml` runs this before publish so they ride the static-web-assets
+Both outputs are gitignored; `.github/actions/publish-web`, which builds the site for `pages.yml`, runs this before publish so they ride the static-web-assets
 pipeline. For a local dev session with comets, run it with just `--out`.
 
 ## Why a tool and not curl + jq
