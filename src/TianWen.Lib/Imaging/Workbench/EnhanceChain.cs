@@ -78,7 +78,9 @@ public static class EnhanceChain
                     break;
                 case RemoveStarsStep { SplitMode: RecombineMode.Additive }:
                     // The enhance's split has no plate solution to ask a catalogue with, so its cores keep their stars.
-                    plate.Add(Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }));
+                    plate.Add(Edit(RemoveStarsOperation.Id, settings.RemoveHalos
+                        ? new JsonObject { ["catalogue"] = "none", ["removeHalos"] = true }
+                        : new JsonObject { ["catalogue"] = "none" }));
                     split = true;
                     break;
                 case DenoiseStarlessStep { Blend: 1f, Variant: DenoiseVariant.Default } or DenoiseFrameStep { Blend: 1f, Variant: DenoiseVariant.Default }:

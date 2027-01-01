@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Playwright;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -62,9 +61,7 @@ public sealed class OrreryPlaySpeedTests(TianWenWebFixture fixture, ITestOutputH
     public async Task APickedSpeedIsTheRatePlayRunsAt()
     {
         var page = await fixture.NewPageAsync();
-        await page.GotoAsync(fixture.BaseUrl + AtlasLink, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
-        await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.OpenAsync(page, fixture.BaseUrl + AtlasLink, BootTimeout);
         var canvas = page.Locator("#planner");
 
         await canvas.PressAsync("Alt+s");
@@ -149,9 +146,7 @@ public sealed class OrreryPlaySpeedTests(TianWenWebFixture fixture, ITestOutputH
         {
             Status = 200, ContentType = "application/json", Body = body,
         }));
-        await page.GotoAsync(fixture.BaseUrl + AtlasLink, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
-        await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.OpenAsync(page, fixture.BaseUrl + AtlasLink, BootTimeout);
         await loaded.Task.WaitAsync(TimeSpan.FromMilliseconds(BootTimeout), TestContext.Current.CancellationToken);
         var canvas = page.Locator("#planner");
 
@@ -238,9 +233,7 @@ public sealed class OrreryPlaySpeedTests(TianWenWebFixture fixture, ITestOutputH
         {
             Status = 200, ContentType = "application/json", Body = body,
         }));
-        await page.GotoAsync(fixture.BaseUrl + AtlasLink, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
-        await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.OpenAsync(page, fixture.BaseUrl + AtlasLink, BootTimeout);
         await loaded.Task.WaitAsync(TimeSpan.FromMilliseconds(BootTimeout), TestContext.Current.CancellationToken);
         var canvas = page.Locator("#planner");
 

@@ -1,8 +1,6 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -33,7 +31,6 @@ namespace TianWen.UI.Web.E2E;
 public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutputHelper output)
 {
     private const float BootTimeout = 120_000;
-    private static readonly Regex ActiveClass = new(@"\bactive\b");
 
     /// <summary>
     /// Prints what a test actually measured, not just whether it stayed inside its bound. Every
@@ -45,7 +42,7 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
     private void Report(string measurement) => output.WriteLine($"[perf] {measurement}");
 
     private readonly record struct RenderStats(
-        int Frames, int Coalesced, int Gathers, bool Overlay, int Uploads,
+        int Frames, int Coalesced, int Gathers, bool Overlay, bool Horizon, int Uploads,
         double LabelMs, double RenderMs, double GatherMs, double ProjectMs, double MarkerMs,
         int Pins, int Candidates, int HoverFrames);
 
@@ -59,6 +56,7 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
             r.GetProperty("coalesced").GetInt32(),
             r.GetProperty("gathers").GetInt32(),
             r.GetProperty("overlay").GetBoolean(),
+            r.GetProperty("horizon").GetBoolean(),
             r.GetProperty("uploads").GetInt32(),
             // Only ever advances on a frame that actually DREW labels, which is what makes it the
             // observable for "did the labels come back" -- the pixels cannot say, since a frame with
@@ -96,15 +94,18 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
     /// start state - leaving the overlay on would hand every later test a different (and heavier) app
     /// than the one it expects.
     /// </summary>
-    private static async Task SetObjectOverlayAsync(IPage page, ILocator canvas, bool on)
+    private static Task SetObjectOverlayAsync(IPage page, ILocator canvas, bool on)
+        => SetLayerAsync(page, canvas, "o", static stats => stats.Overlay, on);
+
+    private static async Task SetLayerAsync(IPage page, ILocator canvas, string key, Func<RenderStats, bool> isOn, bool on)
     {
         for (var attempt = 0; attempt < 4; attempt++)
         {
-            if ((await GetStatsAsync(page)).Overlay == on) return;
-            await canvas.PressAsync("o");
+            if (isOn(await GetStatsAsync(page)) == on) return;
+            await canvas.PressAsync(key);
             await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => r()))");
         }
-        Assert.Fail($"could not drive the [O] catalog overlay to {on}; the gather assertions would measure nothing");
+        Assert.Fail($"could not drive the layer of [{key}] to {on}; the assertions would measure nothing");
     }
 
     /// <summary>
@@ -136,13 +137,7 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
     private async Task<IPage> WarmSkyAtlasAsync()
     {
         var page = await fixture.WarmPageAsync();
-        await page.Locator("[data-view=sky]").ClickAsync();
-        await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
-        // Wait out the Tycho-2 atlas load, which DELIBERATELY ignores canvas input while it runs. A test
-        // that drives a gesture during it measures nothing: the moves are dropped, the view never moves,
-        // and nothing repaints. Invisible on a Lightweight dev build (no atlas, so no busy phase) and
-        // certain against the deployed site, where the 28 MB fetch outlasts the boot wait above.
-        await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.TurnToAsync(page, BootTimeout);
         // Let any in-flight repaint land so the before-stats are a settled baseline.
         await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => r()))");
         return page;
@@ -388,6 +383,12 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
         RenderStats before, afterPan, afterZoom;
         try
         {
+            // Without the ground. The markers under it are left out of the buffer and it moves with the sky, so the buffer is
+            // rightly made again at every 30 s of sidereal time, and the pan was charged with that upload whenever such a step
+            // fell into it or into the quiet wait before it. About one run in six, for the pan alone takes over four seconds
+            // in a headless browser (replayed: 3 of 3 pans with a step in them, 0 of 6 without, 0 of 9 without the ground).
+            await SetLayerAsync(page, canvas, "h", static stats => stats.Horizon, on: false);
+
             // One upload has to have happened before the pan, or "it did not upload" is vacuous.
             await CanvasGestures.WheelZoomAsync(page, canvas, events: 2, deltaPerEvent: 1.5, burst: false);
             // Until the zoom has finished painting, not one frame after it: a zoom's last effect can land
@@ -418,6 +419,7 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
         }
         finally
         {
+            await SetLayerAsync(page, canvas, "h", static stats => stats.Horizon, on: true);
             await SetObjectOverlayAsync(page, canvas, on: false);
         }
 

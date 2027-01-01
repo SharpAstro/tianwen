@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using DIR.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -84,7 +85,7 @@ public static class SkyMapSearchActions
     // keys (canonical + common name), both routed to its index via SkyMapSearchState.CometEntries.
     private static ImmutableArray<string> BuildSearchIndex(SkyMapSearchState search, ICelestialObjectDB db, ICometRepository? comets)
     {
-        var entries = new List<string>(db.CreateAutoCompleteList());
+        var entries = new List<string>();
         search.CometEntries.Clear();
 
         // Register a searchable comet key -> (index, full display label). Deduped, appended to the sorted
@@ -136,9 +137,8 @@ public static class SkyMapSearchActions
             names.Add((WithoutApostrophes(shower.Name), shower.Name));
         }
 
-        entries.Sort(StringComparer.OrdinalIgnoreCase);
         search.Names = names.DrainToImmutable();
-        return [.. entries];
+        return ImmutableCollectionsMarshal.AsImmutableArray(SortedNames.With(db.CreateAutoCompleteList(), entries));
     }
 
     /// <summary>

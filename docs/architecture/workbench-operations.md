@@ -25,7 +25,7 @@ takes besides its own, its settings) and everything else reads that.
 | Member | What it is for |
 |---|---|
 | `Description` | What it is. The id and the version are part of every step's key |
-| `DefaultSettings`, `TryReadSettings` | Settings as JSON, read into their canonical form: every setting written, in the type's own order, on one line. A setting the operation does not have is refused |
+| `DefaultSettings`, `TryReadSettings` | Settings as JSON, read into their canonical form: every setting written (but one left out at its default, below), in the type's own order, on one line. A setting the operation does not have is refused |
 | `Refusal(settings)` | Says in words why these settings cannot be run, before anything is read |
 | `ServedBy(settings)` | What makes the pixels beyond the operation's own code: the backend and model of a step a model serves. Part of the key. Empty for a step a model has to serve and none does here; `Description.Needs` then says in words what it takes, and a workflow that can do without the step leaves it out (`WorkflowTemplate.DoesWithout`) |
 | `CommandLine(settings, inputs, output)` | The command that does the step from a terminal, program name first. It writes beside the store, never into it (below) |
@@ -69,9 +69,14 @@ The rules that bite:
   default and say nothing.
 - **Other pixels for the same settings is a new `Version`.** A changed algorithm or a changed default raises it, so a
   result of the old code is never taken for the new code's. Adding a setting changes the canonical settings, and with
-  them every key of that operation; that costs a re-run and is never wrong. The enhance's default program is pinned
-  step for step by a test (`WorkbenchEnhanceParityTests`), so a change to `LinearEnhanceProgram.For` fails there until
-  the version is raised with it.
+  them every key of that operation; that costs a re-run and is never wrong. The one exception is a setting that is left
+  out of the canonical settings at its default (`[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]`, as
+  the enhance's `removeHalos` is): a step that does not ask for it keeps the key, and the stored result, it had before.
+  Take it only where the setting at its default makes the same pixels as before it existed, and where that default is
+  the type's own (`false`, zero, null), which is what the condition compares with. Changing such a default later raises
+  the `Version`, like any default. The enhance's default program is pinned step for step by a test
+  (`WorkbenchEnhanceParityTests`), so a change to `LinearEnhanceProgram.For` fails there until the version is raised
+  with it.
 - **What serves the step is in its key.** `GradientOperation.ServedBy` is `classical` or the registered corrector's
   name, so on a computer where `auto` means GraXpert a result is not taken for the classical fit's. The enhance's is the
   pipeline's word for every role (`SharpenPipeline.DescribeRoles`), asked with the options the step's settings make:

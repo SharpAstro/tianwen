@@ -1,8 +1,6 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -16,14 +14,11 @@ namespace TianWen.UI.Web.E2E;
 public sealed class PlannerKeyMapTests(TianWenWebFixture fixture)
 {
     private const float BootTimeout = 120_000;
-    private static readonly Regex ActiveClass = new(@"\bactive\b");
 
     private async Task<(IPage Page, ILocator Canvas)> SkyMapAsync()
     {
         var page = await fixture.WarmPageAsync();
-        await page.Locator("[data-view=sky]").ClickAsync();
-        await Expect(page.Locator("[data-view=sky]")).ToHaveClassAsync(ActiveClass, new() { Timeout = BootTimeout });
-        await Expect(page.Locator("[data-atlas-loading]")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.TurnToAsync(page, BootTimeout);
         return (page, page.Locator("#planner"));
     }
 

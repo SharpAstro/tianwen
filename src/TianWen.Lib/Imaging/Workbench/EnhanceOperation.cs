@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,6 +26,10 @@ public sealed record EnhanceSettings
 
     /// <summary>The gradient correction that heads the program (off: <c>--no-gradient</c>).</summary>
     public bool Gradient { get; set; } = true;
+
+    /// <summary>Take the discs round the bright stars off the plate and off the stars (<c>--remove-halos</c>, <see cref="RemoveStarsSettings.RemoveHalos"/>). Left out of the settings' text while off, as there.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RemoveHalos { get; set; }
 
     /// <summary>The extractor the gradient step runs (<c>--gradient</c>).</summary>
     public GradientBackend GradientBackend { get; set; } = GradientBackend.Auto;
@@ -148,6 +153,8 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
             new OperationSetting("backend", "The enhancer backend for the roles RC-Astro can serve: auto, forceRcAstro or tianWen."),
             new OperationSetting("gradient", "The gradient correction that heads the program."),
             new OperationSetting("gradientBackend", "The extractor the gradient step runs: auto, classical or graxpert."),
+            new OperationSetting("removeHalos", "Take the discs round the bright stars off, once the stars are out: flat, round light with an edge, as a filter throws "
+                + "it. The stars go back without it.") { Label = "Take halos off" },
             new OperationSetting("mode", "The split and recombine math: additive (linear-light correct) or screen."),
             new OperationSetting("stellarSharpen", "A stellar-sharpening pass on the extracted stars, where a stellar sharpener serves and no deblurrer does."),
             new OperationSetting("stellarBlend", "Its strength, 0 to 1."),
@@ -239,7 +246,7 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         var tuning = settings.DeblurSharpen.HasValue || settings.DenoiseStrength.HasValue || settings.DenoiseIterations.HasValue || kernel is not null
             ? new EnhanceTuning(settings.DeblurSharpen, settings.DenoiseStrength, settings.DenoiseIterations, kernel)
             : null;
-        options = new EnhanceOptions(settings.Backend, tuning, settings.GradientBackend);
+        options = new EnhanceOptions(settings.Backend, tuning, settings.GradientBackend) { RemoveHalos = settings.RemoveHalos };
         return true;
     }
 
@@ -309,6 +316,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         else
         {
             line.AddRange("--gradient", settings.GradientBackend.ToString().ToLowerInvariant());
+        }
+
+        if (settings.RemoveHalos)
+        {
+            line.Add("--remove-halos");
         }
 
         line.AddRange("--mode", settings.Mode.ToString().ToLowerInvariant());
@@ -532,6 +544,11 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
         else if (settings.StellarSharpen && !stellar)
         {
             say?.Invoke("stellar sharpening ignored: no stellar sharpener is available (none ships today; RC-Astro BlurXTerminator's deblur tightens stars).");
+        }
+
+        if (settings.RemoveHalos && !capabilities.StarRemoval)
+        {
+            say?.Invoke("removeHalos ignored: a halo is taken off the starless plate, and with no star remover the program is whole-frame.");
         }
 
         // SCNR on the stars plate follows whichever canonical program applies, and only a stated mode overrides it.

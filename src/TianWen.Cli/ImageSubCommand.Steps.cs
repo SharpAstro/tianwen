@@ -182,6 +182,12 @@ internal sealed partial class ImageSubCommand
                 + "--no-giant-step, --no-protect-cores and --no-fill-digs, "
                 + "to read the remover's own overshoot: a score of the light a plate added over its input needs it.",
         };
+        var removeHalosOpt = new Option<bool>("--remove-halos")
+        {
+            Description = "Take the discs round the bright stars off the starless plate and off the stars, whichever of the two the remover left "
+                + "them in: flat, round light with an edge, as a filter throws it (#1659). A nebula round a star has no such edge and stays, and so does a soft glow. "
+                + "image add-stars then gives the input without its halos.",
+        };
         var noMeasuredNoiseOpt = new Option<bool>("--no-measured-noise")
         {
             Description = "Estimate TianWen's own model's noise plane from the frame, as before #2831. By default it is read from the standard "
@@ -213,7 +219,7 @@ internal sealed partial class ImageSubCommand
             + "go through on one scale, so a scale measured between two of them still holds between their plates.")
         {
             Arguments = { mastersArg },
-            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noGiantStepOpt, noFillDigsOpt, keepOvershootOpt, noMeasuredNoiseOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
+            Options = { outputOpt, starsOutputOpt, noStarsOpt, modelOpt, viewsOpt, monoAsRgbOpt, noProtectCoresOpt, protectCoresOpt, coreCatalogueOpt, noGiantStepOpt, noFillDigsOpt, keepOvershootOpt, removeHalosOpt, noMeasuredNoiseOpt, blackPointSigmaOpt, catalogueExtraOpt, noCatalogueOpt },
         };
         var removeStars = new RemoveStarsOperation(starRemover, objectDb);
         cmd.SetAction(async (parseResult, ct) =>
@@ -293,6 +299,7 @@ internal sealed partial class ImageSubCommand
                 RemoveGiants = !parseResult.GetValue(noGiantStepOpt),
                 FillDigs = !parseResult.GetValue(noFillDigsOpt),
                 KeepOvershoot = parseResult.GetValue(keepOvershootOpt),
+                RemoveHalos = parseResult.GetValue(removeHalosOpt),
                 MeasuredNoise = !parseResult.GetValue(noMeasuredNoiseOpt),
             };
             // Weights named on the command line are a remover of this run's own, and closed with it; otherwise the registered one.
