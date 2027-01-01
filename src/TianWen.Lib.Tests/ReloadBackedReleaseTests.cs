@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
+using SharpAstro.Tiff;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
@@ -19,7 +20,7 @@ namespace TianWen.Lib.Tests;
 /// </summary>
 /// <remarks>
 /// Allocation- and residency-based, never working set. The budget is the policy's own
-/// (<see cref="EnhanceRevertPolicy.RetainBudgetBytes"/>): a test over it would need a 130 MB master, so the document's
+/// (<see cref="PlaneResidencyPolicy.BudgetBytes"/>): a test over it would need a 130 MB master, so the document's
 /// <c>PlaneBudgetBytes</c> seam is lowered instead, which exercises the same decision on a small file.
 /// </remarks>
 public class ReloadBackedReleaseTests : IDisposable
@@ -95,20 +96,6 @@ public class ReloadBackedReleaseTests : IDisposable
         document.UnstretchedImage.Width.ShouldBe(W, "geometry survives the release");
         document.UnstretchedImage.ChannelCount.ShouldBe(3);
         document.Findings.Stars.ShouldNotBeNull().Count.ShouldBeGreaterThan(0, "the detection ran before the release");
-    }
-
-    [Fact]
-    public void ThePolicyReleasesOnlyOverTheEnhanceBudgetAndOnlyWhereTheFileCanGiveThemBack()
-    {
-        var big = new Image(new float[1][,] { new float[4096, 8200] }, BitDepth.Float32, 1f, 0f, 0f,
-            new ImageMeta("p", DateTimeOffset.UnixEpoch, TimeSpan.FromSeconds(1), FrameType.Light, "",
-                0f, 0f, -1, FocuserPositions.None, Filter.None, 1, 1, float.NaN, SensorType.Monochrome, 0, 0,
-                RowOrder.TopDown, float.NaN, float.NaN));
-        EnhanceRevertPolicy.FootprintBytes(big).ShouldBeGreaterThan(EnhanceRevertPolicy.RetainBudgetBytes);
-
-        EnhanceRevertPolicy.DecidePlanes(big, canReload: true).ShouldBe(PlaneResidency.Release);
-        EnhanceRevertPolicy.DecidePlanes(big, canReload: false).ShouldBe(PlaneResidency.Keep, "the budget yields where nothing can restore");
-        EnhanceRevertPolicy.DecidePlanes(big, canReload: true, budgetBytes: long.MaxValue).ShouldBe(PlaneResidency.Keep);
     }
 
     [Fact(Timeout = 60_000)]
@@ -207,6 +194,80 @@ public class ReloadBackedReleaseTests : IDisposable
 
         await released.EnsurePlanesAsync(ct);
         released.PlaneReloads.ShouldBe(1, "resident planes are not read again");
+    }
+
+    /// <summary>
+    /// A document that left the screen gives its planes back whatever its file is, and the file gives the same ones again: a drizzle's whose
+    /// holes were filled at the open, a picture file's, and an 8-bit TIFF's, whose bytes stay in memory and rebuild them there.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData("plain.fits", 1)]
+    [InlineData("holes.fits", 1)]
+    [InlineData("deep.png", 1)]
+    [InlineData("float.tiff", 1)]
+    [InlineData("shallow.png", 1)]
+    [InlineData("eight.tif", 0)]
+    public async Task ADocumentOffTheScreenGivesItsPlanesBackAndGetsTheSameOnesAgain(string name, int reads)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var path = WriteMaster("plain.fits");
+        if (name != "plain.fits")
+        {
+            (Image.TryReadFitsFile(path, out var master) && master is not null).ShouldBeTrue();
+            path = Path.Combine(_folders.Create("tianwen-reload-").FullName, name);
+            await WriteAsAsync(master.ShouldNotBeNull(), path, ct);
+        }
+
+        var document = (await AstroImageDocument.OpenAsync(path, cancellationToken: ct)).ShouldNotBeNull();
+        (document.InteriorHolesFilled > 0).ShouldBe(name == "holes.fits");
+        var opened = Enumerable.Range(0, document.UnstretchedImage.ChannelCount).Select(c => document.UnstretchedImage.GetChannelSpan(c).ToArray()).ToArray();
+
+        document.LetPlanesGo();
+        document.ResidentPlaneBytes.ShouldBe(0);
+        document.UnstretchedImage.PlanesNeedReload.ShouldBe(reads > 0);
+
+        using (await document.EnsurePlanesAsync(ct))
+        {
+            document.PlaneReloads.ShouldBe(reads);
+            for (var c = 0; c < opened.Length; c++)
+            {
+                document.UnstretchedImage.GetChannelSpan(c).SequenceEqual(opened[c]).ShouldBeTrue($"channel {c}, sample for sample");
+            }
+
+            document.LetPlanesGo();
+            document.UnstretchedImage.PlanesNeedReload.ShouldBeFalse("somebody is reading them");
+        }
+    }
+
+    private static async Task WriteAsAsync(Image master, string path, System.Threading.CancellationToken ct)
+    {
+        if (path.EndsWith("eight.tif", StringComparison.Ordinal))
+        {
+            var png = Path.Combine(Path.GetDirectoryName(path).ShouldNotBeNull(), "shallow.png");
+            await WriteAsAsync(master, png, ct);
+            await using var writer = TiffWriter.Create(path);
+            await writer.AddPngPageAsync(await File.ReadAllBytesAsync(png, ct), ct: ct);
+            await writer.FlushAsync(ct);
+            return;
+        }
+
+        if (path.EndsWith("holes.fits", StringComparison.Ordinal))
+        {
+            var unit = master.ScaleFloatValuesToUnitInPlace();
+            var planes = Enumerable.Range(0, unit.ChannelCount).Select(c =>
+            {
+                var plane = new float[unit.Height, unit.Width];
+                Buffer.BlockCopy(unit.GetChannelSpan(c).ToArray(), 0, plane, 0, plane.Length * sizeof(float));
+                (plane[90, 90], plane[91, 90], plane[130, 61]) = (float.NaN, float.NaN, float.NaN);
+                return plane;
+            }).ToArray();
+            new Image(planes, BitDepth.Float32, 1f, 0f, 0f, unit.ImageMeta).WriteToFitsFile(path);
+            return;
+        }
+
+        var format = Path.GetFileName(path) switch { "deep.png" => DisplayRasterFormat.Png16, "shallow.png" => DisplayRasterFormat.Png8, _ => DisplayRasterFormat.TiffFloat };
+        await DisplayRasterExport.WriteAsync(master.ScaleFloatValuesToUnitInPlace(), path, format,
+            new StretchUniforms(StretchMode.None, 1f, default, default, default, (1f, 1f, 1f), (1f, 1f, 1f)), cancellationToken: ct);
     }
 
     /// <summary>

@@ -517,7 +517,7 @@ namespace TianWen.UI.Abstractions
                     }
                     else
                     {
-                        Split.Toggle(HasBeforeImageTextures, _cropActive);
+                        Split.Toggle(Split.HasBefore, _cropActive);
                     }
                     state.NeedsRedraw = true;
                     return true;
@@ -910,7 +910,7 @@ namespace TianWen.UI.Abstractions
             }
 
             ViewerActions.HandleToolbarAction(state, _source, action,
-                split: Split, hasBeforePixels: HasBeforeImageTextures, hasCrop: HasDisplayCrop);
+                split: Split, hasBeforePixels: Split.HasBefore, hasCrop: HasDisplayCrop);
             if (action is ToolbarAction.ColorCalibrate)
             {
                 TryStartColorCalibration(state);

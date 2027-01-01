@@ -61,14 +61,6 @@ public sealed class ViewerController(
     /// </remarks>
     private PixelRect? _rememberedCrop;
 
-    /// <summary>
-    /// The crop to reapply once an Enhance-revert reload (<see cref="RevertEnhance"/>'s no-retained-
-    /// document branch) finishes, paired with the path it belongs to so a load superseded by an
-    /// unrelated file open never applies someone else's rectangle. Consumed once, in
-    /// <see cref="HandleFileRequest"/>.
-    /// </summary>
-    private (string Path, PixelRect? Crop)? _pendingRevertCrop;
-
     private CancellationTokenSource? _starDetectionCts;
 
     // What the star overlay shows, looked for while it is on (TickStarMarks): the run, its end, and what it was run for, which is
@@ -84,12 +76,11 @@ public sealed class ViewerController(
     /// <summary>The clock this controller runs on, which its host reads the motion clock from.</summary>
     internal ITimeProvider TimeProvider => timeProvider;
 
-    // The pre-enhance document, kept only when EnhanceRevertPolicy says it is worth the memory. Null
-    // while Enhance is off, and null when the policy chose to re-read the file on revert instead.
+    // What turning Enhance off goes back to, null while it is off: the document with its statistics, its stars and its balance. Its pixels are
+    // not held with it. They went back to its file when the enhance came on show (ImageRendererBase.KeepOutgoingAsBefore), and are read
+    // from there again for the way back.
     private AstroImageDocument? _preEnhanceDocument;
-
-    // The file to re-open when reverting without a retained document.
-    private string? _preEnhancePath;
+    private Task? _preEnhanceRead;
 
     // Per-load cancellation: a load in flight is cancelled when the user navigates to a different file,
     // so a slow open (e.g. a large SER off a spinning disk) doesn't pin the load slot and stall the
@@ -293,6 +284,12 @@ public sealed class ViewerController(
     public bool TextureUploadWantsFrame => state.NeedsTextureUpdate && Source is { Width: > 0, Height: > 0 };
 
     /// <summary>
+    /// Whether the picture is still being measured behind its open. What is found is published step by step (the stars, then the sky and the
+    /// stretch without them), so a test that looks at the picture waits for the end, never for the stars.
+    /// </summary>
+    internal bool IsMeasuringPicture => _starDetectionTask is { IsCompleted: false };
+
+    /// <summary>
     /// Whether an auto-crop scan has been started and not yet handed to <see cref="TryApplyPendingCrop"/>.
     /// Lets a host or a test tell "the scan is still running" from "the scan ran and found nothing to
     /// crop", which leave <see cref="ViewerState.DisplayCrop"/> equally null.
@@ -336,11 +333,6 @@ public sealed class ViewerController(
         // A new file is not an enhanced view of the old one. Done here rather than on the completion
         // path so a load that is later superseded still clears the toggle it invalidated.
         ForgetEnhanceState();
-        // Consumed (and cleared) here, once, regardless of which path below actually finishes -- a
-        // superseded or failed load must not leave someone else's revert crop waiting for the NEXT
-        // unrelated file that happens to load. Applied only if it still names THIS request below.
-        var pendingRevertCrop = _pendingRevertCrop;
-        _pendingRevertCrop = null;
         state.StatusMessage = $"Loading {Path.GetFileName(requestedPath)}...";
 
         // Cancel any in-progress star detection from previous image
@@ -466,7 +458,14 @@ public sealed class ViewerController(
             Exception? loadError = null;
             try
             {
-                newDoc = await documentCache.GetOrLoadAsync(requestedPath, debayerAlgorithm, loadToken);
+                var opened = await documentCache.GetOrLoadAsync(requestedPath, debayerAlgorithm, loadToken);
+                if (opened is not null)
+                {
+                    // One met again may have given its planes back to its file. They are read here, on the load's own thread, so the swap
+                    // below has them at once: until an upload, the picture before it would be drawn by this one's statistics.
+                    (await opened.EnsurePlanesAsync(loadToken)).Dispose();
+                }
+                newDoc = opened;
             }
             catch (OperationCanceledException)
             {
@@ -542,26 +541,9 @@ public sealed class ViewerController(
                 // new document starts uncropped -- neither field carried a document identity to check
                 // itself against, so an ordinary file switch (no Enhance involved at all) silently kept
                 // showing the PREVIOUS file's rectangle whenever the new one happened to share its
-                // dimensions, e.g. two exports of one stacked session. Overridden immediately below for
-                // the one case that legitimately wants a crop restored: the reload half of an Enhance
-                // revert.
+                // dimensions, e.g. two exports of one stacked session.
                 state.DisplayCrop = null;
                 _rememberedCrop = null;
-
-                // This load is the reload half of an Enhance revert (RevertEnhance stashed it
-                // alongside the exact path it belongs to) -- put the crop that was active before
-                // Enhance ran back on, mirroring the retained-document revert branch. A path
-                // mismatch means a later, unrelated open won the race and this crop is not its to
-                // apply, so it is silently dropped rather than obeyed.
-                var revertCropApplied = false;
-                if (pendingRevertCrop is { } pending
-                    && string.Equals(pending.Path, requestedPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.DisplayCrop = ViewerState.ResolveDisplayCrop(pending.Crop,
-                        newDoc.UnstretchedImage.Width, newDoc.UnstretchedImage.Height);
-                    _rememberedCrop = state.DisplayCrop;
-                    revertCropApplied = true;
-                }
 
                 state.NotifySourceReplaced();
                 state.ShowStacked = false; // stacking is a sequence-only mode
@@ -584,41 +566,20 @@ public sealed class ViewerController(
                 state.SelectedObject = null;
                 state.SelectedStar = null;
 
-                // No stretch for a pre-stretched image, the planetary stretch for a planet's frame (StretchMode.ForFrame, which the
-                // Explorer thumbnail asks too), and the auto-stretch back for a deep-sky frame after either.
-                var planetsFrame = StretchMode.ForFrame(newDoc.UnstretchedImage.ImageMeta, StretchMode.None) is StretchMode.Planetary;
-                if (newDoc.IsPreStretched)
-                {
-                    state.StretchMode = StretchMode.None;
-                }
-                else if (planetsFrame)
-                {
-                    state.StretchMode = StretchMode.Planetary;
-                }
-                else if (state.StretchMode is StretchMode.Linked or StretchMode.Luma or StretchMode.Foraxx
-                    && newDoc.UnstretchedImage.ChannelCount < 3)
-                {
-                    // Switch from color to mono: Linked/Luma/Foraxx need 3+ channels
-                    state.StretchMode = StretchMode.Unlinked;
-                }
-                else if (state.StretchMode is StretchMode.None or StretchMode.Planetary)
-                {
-                    state.StretchMode = ViewerActions.DefaultStretchMode;
-                }
+                state.StretchMode = ViewerActions.StretchModeOnOpen(newDoc, state.StretchMode);
                 // Nor does STF turn on the planetary stretch a SER or a planet's master left, for a frame that is not a planet's (#1440).
-                if (!planetsFrame && state.StretchModeBeforeLinear is StretchMode.Planetary)
+                if (!ViewerActions.IsPlanetsFrame(newDoc) && state.StretchModeBeforeLinear is StretchMode.Planetary)
                 {
                     state.StretchModeBeforeLinear = ViewerActions.DefaultStretchMode;
                 }
                 state.HistogramLogScale = state.StretchMode is StretchMode.None;
 
-                // The file's remembered display goes on over the defaults just set (#1814), unless this open is an Enhance revert's
-                // reload, which brings its own crop back.
+                // The file's remembered display goes on over the defaults just set (#1814).
                 _displayPath = null;
                 _displayAtOpen = null;
                 _displayRemembered = false;
                 _displaySaveOwed = false;
-                if (masterLayer is null && RemembersFile(newDoc) && !revertCropApplied)
+                if (masterLayer is null && RemembersFile(newDoc))
                 {
                     if (remembered is not null)
                     {
@@ -846,7 +807,7 @@ public sealed class ViewerController(
         var split = ShownStarSplit(saveDoc, state);
 
         await DisplayRasterExport.WriteAsync(
-            split?.Starless ?? image, target,
+            split?.Starless() ?? image, target,
             format,
             rendition.Stretch,
             rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveData, background,
@@ -1190,15 +1151,9 @@ public sealed class ViewerController(
                     // AI work all run on the pool, so the render loop never hitches (important on integrated
                     // GPUs where the AI work itself contends for the GPU -- we do NOT spin-render meanwhile).
                     // The ContinueWith wakes the loop once on completion so TryApplyPendingEnhance applies it.
-                    // Decide the revert route BEFORE the run, while the source document is
-                    // indisputably the original: afterwards Document is the enhanced one and the
-                    // question cannot be asked again.
-                    _preEnhancePath = enhanceDoc.FilePath;
-                    var revert = EnhanceRevertPolicy.Decide(
-                        enhanceDoc.UnstretchedImage, canReload: !string.IsNullOrEmpty(enhanceDoc.FilePath));
-                    _preEnhanceDocument = revert is EnhanceRevert.Retained ? enhanceDoc : null;
-                    logger.LogDebug("Enhance: revert route {Revert} ({Bytes} MB source)",
-                        revert, EnhanceRevertPolicy.FootprintBytes(enhanceDoc.UnstretchedImage) / (1024 * 1024));
+                    // The way back is taken down BEFORE the run, while the source document is
+                    // indisputably the original: afterwards Document is the enhanced one.
+                    _preEnhanceDocument = enhanceDoc;
 
                     _enhanceCts?.Dispose();
                     _enhanceCts = CancellationTokenSource.CreateLinkedTokenSource(appToken);
@@ -1217,17 +1172,61 @@ public sealed class ViewerController(
     }
 
     /// <summary>
-    /// Turns Enhance off, restoring the pre-enhance view by whichever route
-    /// <see cref="EnhanceRevertPolicy"/> chose when the run started.
+    /// Turns Enhance off: back to the document it was made from, at once where its pixels are in memory, else as soon as they have been read
+    /// from its file, off this thread. Until then, and if that read fails, the enhanced picture stays on show and the button stays lit.
     /// </summary>
     private void RevertEnhance()
     {
         FollowFrameRenames();
+        state.NeedsRedraw = true;
+        if (_preEnhanceDocument is not { } original)
+        {
+            // Say so rather than silently leaving the enhanced view up.
+            state.StatusMessage = "Cannot revert: the original is no longer available";
+            return;
+        }
+
+        if (!original.UnstretchedImage.PlanesNeedReload)
+        {
+            ShowOriginal(original);
+            return;
+        }
+
+        if (_preEnhanceRead is null)
+        {
+            state.StatusMessage = "Enhance off: reading the original...";
+            _preEnhanceRead = Task.Run(async () => (await original.EnsurePlanesAsync().ConfigureAwait(false)).Dispose());
+            _ = _preEnhanceRead.ContinueWith(_ => state.NeedsRedraw = true, TaskScheduler.Default);
+        }
+    }
+
+    // The second half of turning Enhance off, where the original's pixels had to be read: polled with the enhance itself.
+    private void TryApplyPendingRevert()
+    {
+        if (_preEnhanceRead is not { IsCompleted: true } read)
+        {
+            return;
+        }
+
+        _preEnhanceRead = null;
+        if (read.Exception is { } failed)
+        {
+            state.StatusMessage = $"Cannot revert: {StatusText.FromException(failed.GetBaseException())}";
+            state.NeedsRedraw = true;
+        }
+        else if (_preEnhanceDocument is { } original)
+        {
+            ShowOriginal(original);
+        }
+    }
+
+    private void ShowOriginal(AstroImageDocument original)
+    {
         state.IsEnhanced = false;
         state.EnhanceProgressPct = 0f;
 
         // The AUTHORITATIVE crop to restore is the one the enhanced document itself was cropped to
-        // (Document is still that document here, whichever route fires below) -- never _rememberedCrop.
+        // (Document is still that document here) -- never _rememberedCrop.
         // That field is sticky across an unrelated file switch (nothing clears it when a new document
         // loads), so opening a cropped file, switching to an UNCROPPED one, enhancing it and reverting
         // used to restore the FIRST file's leftover rectangle onto the second: a real crop, just the
@@ -1235,56 +1234,33 @@ public sealed class ViewerController(
         // at all". Null here when this enhance never had a crop to begin with, which resolves to no
         // crop below instead of reawakening someone else's.
         var cropToRestore = Document?.SourceCrop;
-
-        if (_preEnhanceDocument is { } retained)
+        if (Document is { } enhanced)
         {
-            // A reference swap: nothing is copied, and the document was never mutated by the run
-            // (the pipeline consumes its own outputs, never the caller's buffers).
-            _preEnhanceDocument = null;
-            Document = retained;
-            LogStretchBasis("reverted", retained);
-            _rawSource = retained;
-            DropMasterLayer();
-            state.IsSequence = false;
-            // The full frame is back, so the crop that was taken off when the enhance baked it in goes
-            // back on: reverting means returning to the view the enhance was launched from, and the
-            // border is once again there to hide. Nothing happens when there was no crop, and a
-            // rectangle that does not fit the restored frame resolves to null rather than being obeyed.
-            state.DisplayCrop = ViewerState.ResolveDisplayCrop(cropToRestore,
-                retained.UnstretchedImage.Width, retained.UnstretchedImage.Height);
-            _rememberedCrop = state.DisplayCrop;
-            state.NotifySourceReplaced();
-            state.NeedsTextureUpdate = true;
-            // Deliberately no status message. The upload path clears StatusMessage once the pixels
-            // are on screen (that is how "Loading ..." is dismissed), so anything set here is wiped
-            // by the very frame that draws the reverted image -- a line that reads as feedback and
-            // delivers none. The swap is instant and visible, and the button's highlight going out
-            // is the state, so there is nothing left to caption. The Reload branch below DOES set
-            // one, because there the wait is real and the frame that clears it is seconds away.
-            state.NeedsRedraw = true;
-            return;
+            original.TakeBalanceOf(enhanced);
         }
 
-        if (!string.IsNullOrEmpty(_preEnhancePath))
-        {
-            // Over the retain budget, so the original was not held. Ask for it through the SAME
-            // request the file list uses -- HandleFileRequest already owns cancelling an in-flight
-            // load, swapping the source, stats and star detection, none of which is worth a
-            // second implementation for this one caller. HandleFileRequest has no idea a reload is an
-            // enhance-revert rather than an ordinary open, so the crop has to travel alongside the
-            // path it belongs to -- see _pendingRevertCrop; a plain "restore the last remembered crop"
-            // in the request handler would suffer the same cross-file leak fixed above, for every open.
-            state.StatusMessage = "Enhance off \u2014 reloading\u2026";
-            state.NeedsRedraw = true;
-            _pendingRevertCrop = (_preEnhancePath, cropToRestore);
-            state.RequestedFilePath = _preEnhancePath;
-            return;
-        }
-
-        // Neither route available. Say so rather than silently leaving the enhanced view up while the
-        // button claims to be off.
-        state.StatusMessage = "Cannot revert: the original is no longer available";
-        state.IsEnhanced = true;
+        // A reference swap: nothing is copied, and the document was never mutated by the run
+        // (the pipeline consumes its own outputs, never the caller's buffers).
+        _preEnhanceDocument = null;
+        Document = original;
+        LogStretchBasis("reverted", original);
+        _rawSource = original;
+        DropMasterLayer();
+        state.IsSequence = false;
+        // The full frame is back, so the crop that was taken off when the enhance baked it in goes
+        // back on: reverting means returning to the view the enhance was launched from, and the
+        // border is once again there to hide. Nothing happens when there was no crop, and a
+        // rectangle that does not fit the restored frame resolves to null rather than being obeyed.
+        state.DisplayCrop = ViewerState.ResolveDisplayCrop(cropToRestore,
+            original.UnstretchedImage.Width, original.UnstretchedImage.Height);
+        _rememberedCrop = state.DisplayCrop;
+        state.NotifySourceReplaced();
+        state.NeedsTextureUpdate = true;
+        // Deliberately no status message. The upload path clears StatusMessage once the pixels
+        // are on screen (that is how "Loading ..." is dismissed), so anything set here is wiped
+        // by the very frame that draws the reverted image -- a line that reads as feedback and
+        // delivers none. The swap is instant and visible, and the button's highlight going out
+        // is the state, so there is nothing left to caption.
         state.NeedsRedraw = true;
     }
 
@@ -1449,7 +1425,7 @@ public sealed class ViewerController(
         state.IsEnhanced = false;
         state.EnhanceProgressPct = 0f;
         _preEnhanceDocument = null;
-        _preEnhancePath = null;
+        _preEnhanceRead = null;
     }
 
     /// <summary>
@@ -2040,10 +2016,6 @@ public sealed class ViewerController(
                 // or the leave's "nothing changed since open" skips it and the frame reopens at its defaults.
                 _displaySaveOwed |= _displayRemembered;
             }
-            if (Is(_preEnhancePath))
-            {
-                _preEnhancePath = newPath;
-            }
             if (_preEnhanceDocument is { } retained && Is(retained.FilePath))
             {
                 retained.FollowRename(newPath);
@@ -2060,14 +2032,15 @@ public sealed class ViewerController(
     /// status line.
     /// </summary>
     /// <remarks>
-    /// Also starts star detection on the enhanced raster and, on any non-success path, drops whatever
-    /// the revert route retained -- a run that produced no document leaves nothing to revert TO.
+    /// Also starts star detection on the enhanced raster and, on any non-success path, lets go of
+    /// the original -- a run that produced no document leaves nothing to revert TO.
     /// </remarks>
     /// <param name="appToken">Ties the star detection it starts to the app's lifetime.</param>
     public void TryApplyPendingEnhance(CancellationToken appToken = default)
     {
         FollowFrameRenames();
         TickEnhanceChoices();
+        TryApplyPendingRevert();
         if (_enhanceTask is not { IsCompleted: true } task)
         {
             return;
@@ -2078,13 +2051,12 @@ public sealed class ViewerController(
         _enhanceCts?.Dispose();
         _enhanceCts = null;
 
-        // A run that did not produce a document leaves nothing to revert TO, so the retained original
-        // is just memory held for a state that never happened. Cleared on every non-success path
+        // A run that did not produce a document leaves nothing to revert TO, so the original
+        // is just held for a state that never happened. Cleared on every non-success path
         // below; a cancelled enhance is the common one now that the button can cancel.
         if (!task.IsCompletedSuccessfully || task.Result is null)
         {
             _preEnhanceDocument = null;
-            _preEnhancePath = null;
         }
 
         if (task.IsCompletedSuccessfully && task.Result is { } enhancedDoc)
@@ -2117,10 +2089,10 @@ public sealed class ViewerController(
             DropMasterLayer();
             state.IsSequence = false;
             state.NotifySourceReplaced();
-            // Keep the pre-enhance pixels for the before/after split. Requested rather than done
-            // here: this runs on the render thread but OUTSIDE the texture path, and the pixels are
-            // still resident only until the next upload overwrites them -- which is where the renderer
-            // consumes this. Costs no copy at all (see VkFitsImagePipeline.TryRetainChannelsAsBefore).
+            // Keep the original for the before/after split. Requested rather than done
+            // here: this runs on the render thread but OUTSIDE the texture path, and its pixels are
+            // still on the card only until the next upload overwrites them -- which is where the renderer
+            // consumes this (ImageRendererBase.KeepOutgoingAsBefore, which also says what is held and what is not).
             state.RetainBeforePixelsRequested = true;
             state.NeedsTextureUpdate = true;
 

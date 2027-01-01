@@ -271,14 +271,14 @@ public sealed class WorkbenchState
         set => Volatile.Write(ref _masterRefusal, value);
     }
 
-    private int _comparisonDeclined;
+    private string? _comparisonRefusal;
 
-    /// <summary>True when the viewer declined to keep the before pixels (memory pressure) so the comparison on show is the result alone;
-    /// the panel says so in words. Cleared when the screen asks for another picture.</summary>
-    public bool ComparisonDeclined
+    /// <summary>Why the viewer cannot show the comparison asked for (no room on the card for the picture from before, a file that cannot be read), so
+    /// the result stands alone; the panel says it. Null where nothing stands against it. Cleared when the screen asks for another picture.</summary>
+    public string? ComparisonRefusal
     {
-        get => Volatile.Read(ref _comparisonDeclined) != 0;
-        set => Volatile.Write(ref _comparisonDeclined, value ? 1 : 0);
+        get => Volatile.Read(ref _comparisonRefusal);
+        set => Volatile.Write(ref _comparisonRefusal, value);
     }
 
     private int _isProcessingMaster;

@@ -531,11 +531,10 @@ public sealed partial class WorkbenchScreen<TSurface> : CompositeWidget<TSurface
                 Words(step.StateLine, palette.BodyText).WStar())
             .WithGap(4f).WStar().WithTooltip(step.Hover));
 
-        if (actions.ComparisonDeclined)
+        if (actions.ComparisonRefusal is { } noComparison)
         {
-            // What the canvas cannot say: the comparison was asked for and not kept.
-            rows.Add(Words("The comparison was not kept for want of memory: the result is shown alone. Close other programs, then choose Before and after again.",
-                palette.DimText));
+            // What the canvas cannot say: the comparison was asked for and cannot be shown.
+            rows.Add(Words($"The result is shown alone. {noComparison}", palette.DimText));
         }
 
         if (panel.SettingsRefusal is { } settingsRefusal)

@@ -25,10 +25,10 @@ public sealed class DocumentCache : IDocumentCache
 
     /// <summary>
     /// The most float-plane bytes every open document may hold together: three of the per-document budget's worth
-    /// (<see cref="EnhanceRevertPolicy.RetainBudgetBytes"/>), so a few ordinary masters stay resident and a folder walked
+    /// (<see cref="PlaneResidencyPolicy.BudgetBytes"/>), so a few ordinary masters stay resident and a folder walked
     /// through a hundred large ones does not.
     /// </summary>
-    public long TotalBudgetBytes { get; set; } = 3 * EnhanceRevertPolicy.RetainBudgetBytes;
+    public long TotalBudgetBytes { get; set; } = 3 * PlaneResidencyPolicy.BudgetBytes;
 
     /// <summary>
     /// Returns a cached document if still alive, otherwise loads from disk and caches the result.
@@ -42,7 +42,8 @@ public sealed class DocumentCache : IDocumentCache
         {
             // A document renamed under its key (a thumbs mark, AstroImageDocument.FollowRename) no longer names this file: a hit
             // on it would hand back a document whose path is a file that is gone. It is a miss, and the entry is replaced below.
-            if (string.Equals(cached.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
+            // So is one whose planes went back to the file and whose file has been written anew since: nothing can show it any more.
+            if (string.Equals(cached.FilePath, filePath, StringComparison.OrdinalIgnoreCase) && !cached.HasLostItsPixels())
             {
                 cached.Touch();
                 return cached;

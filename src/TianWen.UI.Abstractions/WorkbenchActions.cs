@@ -211,18 +211,18 @@ public sealed partial class WorkbenchActions(
         return OpenProjectNow(folder, image, select, run);
     }
 
-    /// <summary>The viewer's driver says whether the comparison on show lost its before pixels; the panel then says so in words.</summary>
-    internal void NoteComparisonDeclined(bool declined)
+    /// <summary>The viewer's driver says why the comparison asked for cannot be shown, or null that nothing stands against it; the panel repeats it.</summary>
+    internal void NoteComparisonRefused(string? why)
     {
-        if (state.ComparisonDeclined != declined)
+        if (state.ComparisonRefusal != why)
         {
-            state.ComparisonDeclined = declined;
+            state.ComparisonRefusal = why;
             state.NeedsRedraw = true;
         }
     }
 
-    /// <summary>True when the comparison on show lost its before pixels, so the panel says the result is shown alone.</summary>
-    public bool ComparisonDeclined => state.ComparisonDeclined;
+    /// <summary>Why the comparison asked for shows the result alone; null where it does not.</summary>
+    public string? ComparisonRefusal => state.ComparisonRefusal;
 
     // The open itself, for the press that owns IsProcessingMaster and opens its chain's result.
     private bool OpenProjectNow(string folder, string? image, int select = -1, bool run = false)

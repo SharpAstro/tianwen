@@ -860,7 +860,7 @@ per rule and points here.
 ### Image Mutability: Almost-Immutable with In-Place Escape Hatches (from CLAUDE.md)
 
 - **A file-backed eviction is its own state and a read of it THROWS** (#368; `TryEvictForReload`, `PlanesNeedReload`): a
-  float master over `EnhanceRevertPolicy`'s budget drops its planes after load, and every pixel consumer awaits
+  float master over `PlaneResidencyPolicy`'s budget drops its planes after load, and every pixel consumer awaits
   `AstroImageDocument.EnsurePlanesAsync` off the render thread first, never a disk read in a getter. A new reader of
   `UnstretchedImage` pixels owes that await; `docs/plans/viewer-memory-footprint.md`, "The reload-backed release".
 - **A plane is `float[,]` and stays one; what changes is how a LOOP reads it** (span-per-row), and a speed-up is

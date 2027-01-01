@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Threading.Tasks;
+using CommunityToolkit.HighPerformance;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
@@ -27,26 +29,6 @@ namespace TianWen.Lib.Tests
         private readonly record struct DrawRecord(
             RenditionSlot Slot, bool SampleBefore, float Left, float Right, float CurvesBoost, RectInt? Clip, float Top = 0f);
 
-        // Records the clip rects the widget applies, so a test can assert on the region a draw was
-        // confined to. ApplyClip is the one thing a clipping backend implements, and the base has already
-        // intersected the rect with its parents by the time it arrives.
-        private sealed class ClipRecordingRenderer(uint width, uint height) : RgbaImageRenderer(width, height)
-        {
-            public RectInt? CurrentClip { get; private set; }
-
-            protected override void ApplyClip(in RectInt rect)
-            {
-                CurrentClip = rect;
-                base.ApplyClip(rect);
-            }
-
-            protected override void ClearClip()
-            {
-                CurrentClip = null;
-                base.ClearClip();
-            }
-        }
-
         // A viewer whose GPU seam only RECORDS. Everything above the seam -- layout, placement, the split
         // decision, clipping, which rendition each half gets -- is the real shipped code.
         private sealed class RecordingViewer : ImageRendererBase<RgbaImage>
@@ -68,8 +50,8 @@ namespace TianWen.Lib.Tests
 
             public override bool TryRetainImageTexturesAsBefore()
             {
-                _beforeRetained = true;
-                return true;
+                _beforeRetained = !CardHasNoRoom;
+                return _beforeRetained;
             }
 
             public override void ReleaseBeforeImageTextures()
@@ -87,23 +69,23 @@ namespace TianWen.Lib.Tests
 
             public override bool TryUploadBeforeImageChannel(ReadOnlySpan<float> data, int slot, int width, int height)
             {
+                if (CardHasNoRoom)
+                {
+                    return false;
+                }
+
                 BeforeUploads.Add((slot, width, height, data.IsEmpty ? float.NaN : data[0]));
                 _beforeSize = (width, height);
                 _beforeRetained = true;
                 return true;
             }
 
-            /// <summary>Forces the memory policy. The shipped one reads machine-global load, which moved
-            /// between two tests 100 ms apart and made this suite flaky before it was made injectable.</summary>
-            public bool PretendMemoryIsShort { get; set; }
+            /// <summary>True to play a card that takes no second picture.</summary>
+            public bool CardHasNoRoom { get; set; }
 
-            public long LastCacheSizeAsked { get; private set; }
-
-            protected override bool ShouldSkipBeforePixelCache(long bytes)
-            {
-                LastCacheSizeAsked = bytes;
-                return PretendMemoryIsShort;
-            }
+            // The shipped policy reads machine-global load, which moved
+            // between two tests 100 ms apart and made this suite flaky before it was made injectable.
+            protected override bool ShouldSkipBeforePixelCache(long bytes) => false;
 
             protected override void RenderImageQuad(IPreviewSource? source, ViewerState state,
                 in DisplayRendition rendition, WCS? wcs,
@@ -587,21 +569,19 @@ namespace TianWen.Lib.Tests
             viewer.Draws[0].Slot.ShouldBe(RenditionSlot.Live);
         }
 
-        [Fact]
-        public void RetainedPixelsFeedTheComparisonHalf()
+        [Fact(Timeout = 60_000)]
+        public async Task ThePictureFromBeforeFeedsTheComparisonHalfAndIsUploadedOnlyWhileItIsCompared()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            // What an enhance apply does: replace the source, ask for the outgoing pixels to be kept.
-            state.NotifySourceReplaced();
-            state.RetainBeforePixelsRequested = true;
-            viewer.UploadDocumentTextures(new StubSource(), state);
-            viewer.HasBeforeImageTextures.ShouldBeTrue();
-            viewer.Split.PixelsGeneration.ShouldBe(state.SourceGeneration);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.HasBefore.ShouldBeTrue();
+            viewer.Split.BeforeGeneration.ShouldBe(state.SourceGeneration);
+            viewer.HasBeforeImageTextures.ShouldBeFalse("nobody compares, so the card holds no second picture");
 
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.Mode.ShouldBe(SplitCompare.BeforePixels);
             viewer.Draws.Clear();
             viewer.Render(null, state);
@@ -609,61 +589,56 @@ namespace TianWen.Lib.Tests
             viewer.Draws.Count.ShouldBe(2);
             viewer.Draws[0].SampleBefore.ShouldBeTrue();
             viewer.Draws[1].SampleBefore.ShouldBeFalse();
+            viewer.BeforeUploads.ShouldBe([(0, 400, 300, 0.25f)], "the original's plane");
+
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            viewer.Render(null, state);
+            viewer.HasBeforeImageTextures.ShouldBeFalse("the split is off again");
         }
 
-        [Fact]
-        public void OpeningAnotherDocumentInvalidatesTheBeforeAndTakesTheSplitDown()
+        [Fact(Timeout = 60_000)]
+        public async Task OpeningAnotherDocumentInvalidatesTheBeforeAndTakesTheSplitDown()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            state.NotifySourceReplaced();
-            state.RetainBeforePixelsRequested = true;
-            viewer.UploadDocumentTextures(new StubSource(), state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(null, state);
             viewer.Draws.Count.ShouldBe(2);
 
-            // Another document is adopted. This is INVALIDATION, not eviction: the retained pixels are
+            // Another document is adopted. This is INVALIDATION, not eviction: what was kept is
             // the before of a source that is gone, so there is nothing to reload and the comparison must
             // stop -- otherwise two unrelated images are drawn either side of one line.
             state.NotifySourceReplaced();
             viewer.Draws.Clear();
             viewer.Render(null, state);
 
-            viewer.ReleaseBeforeCalls.ShouldBe(1);
             viewer.HasBeforeImageTextures.ShouldBeFalse();
-            viewer.Split.PixelsGeneration.ShouldBeNull();
+            viewer.Split.BeforeDocument.ShouldBeNull("nothing holds the original any more");
             viewer.Split.Fraction.ShouldBeNull();
             viewer.Draws.Count.ShouldBe(1);
         }
 
-        [Fact]
-        public void WhenMemoryIsShortTheCacheIsSkippedAndTheComparisonStaysUnavailable()
+        [Fact(Timeout = 60_000)]
+        public async Task ACardWithNoRoomTakesTheSplitDownAndSaysWhyWhileTheComparisonStaysOnOffer()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
-            viewer.PretendMemoryIsShort = true;
+            viewer.CardHasNoRoom = true;
             var state = NewState();
 
-            state.NotifySourceReplaced();
-            state.RetainBeforePixelsRequested = true;
-            viewer.UploadDocumentTextures(new StubSource(), state);
-
-            // Declining to cache must leave a coherent viewer, not a half-armed one: nothing retained,
-            // nothing stamped, and the pixel comparison simply not on offer.
-            viewer.HasBeforeImageTextures.ShouldBeFalse();
-            viewer.Split.PixelsGeneration.ShouldBeNull();
-
-            // Asked about the SIZE of this retention, not merely whether memory is tight -- 400x300 mono
-            // floats. Otherwise a 100 MB cache is refused on a box with gigabytes to spare.
-            viewer.LastCacheSizeAsked.ShouldBe(400L * 300 * 1 * sizeof(float));
-
-            viewer.Split.Fraction = 0.5f;
-            viewer.Split.Mode = SplitCompare.BeforePixels;
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            viewer.Draws.Clear();
             viewer.Render(null, state);
+
+            // A refusal must leave a coherent viewer, not a half-armed one: one whole picture and the reason in words.
             viewer.Draws.Count.ShouldBe(1);
+            viewer.Split.IsOn.ShouldBeFalse();
+            state.StatusMessage.ShouldNotBeNull().ShouldStartWith("Not enough memory to show the picture from before.");
+            viewer.Split.HasBefore.ShouldBeTrue("the next press asks again");
         }
 
         [Fact]
@@ -721,33 +696,13 @@ namespace TianWen.Lib.Tests
             viewer.Split.IsDragging.ShouldBeFalse();
         }
 
-        // Minimal source: UploadDocumentTextures only needs geometry + channel count to pick its path.
-        private sealed class StubSource : IPreviewSource
+        // What an enhance replaces and what it makes: documents, for a before is one.
+        private static Task<AstroImageDocument> PictureAsync(float level)
         {
-            public int Width => 400;
-            public int Height => 300;
-            public int ChannelCount => 1;
-            public SensorType SensorType => SensorType.Monochrome;
-            public int BayerOffsetX => 0;
-            public int BayerOffsetY => 0;
-            public int FrameCount => 1;
-            public int FrameIndex => 0;
-            public float[] PerChannelBackground => [0f];
-            public float LumaBackground => 0f;
-            public ImageHistogram[] ChannelStatistics => [];
-            public ReadOnlySpan<float> GetChannelData(int channel) => default;
-            public bool SelectFrame(int index) => false;
-            public bool HasTimestamps => false;
-            public DateTimeOffset TimestampOf(int index) => DateTimeOffset.MinValue;
-
-            public StretchUniforms ComputeStretchUniforms(
-                StretchMode mode, StretchParameters parameters,
-                LumaWeighting weighting = LumaWeighting.Rec709, float lumaBlend = 1f, bool normalize = false,
-                int curvesMode = 0, ReadOnlySpan<float> curveLut = default, float curvesBoost = 0f,
-                float curvesMidpoint = 0.25f, float hdrAmount = 0f, float hdrKnee = 0.8f,
-                float bgNeutralizationStrength = 1f, (float R, float G, float B)? manualWhiteBalance = null,
-                bool applyColorCalibration = true)
-                => new StretchUniforms(mode, 1f, default, default, default, default, default);
+            var plane = new float[300, 400];
+            plane.AsSpan2D().Fill(level);
+            return AstroImageDocument.AdoptImageAsync(new Image([plane], BitDepth.Float32, 1f, 0f, 0f, default), DebayerAlgorithm.None,
+                cancellationToken: TestContext.Current.CancellationToken);
         }
 
         // A planetary stack on show: a source that can show its master unsharpened (#1883). The master is a flat 0.25 so a recorded
@@ -863,7 +818,7 @@ namespace TianWen.Lib.Tests
             viewer.Render(stack, state);   // the widget learns it is a stack on show
             viewer.Split.StackCompares.ShouldBeTrue();
             viewer.CompareDimForTest.ShouldBeFalse("a sharpened stack always has something to compare");
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.Mode.ShouldBe(SplitCompare.Unsharpened, "on a stack the sharpening is what A | B compares");
 
             viewer.Draws.Clear();
@@ -890,7 +845,7 @@ namespace TianWen.Lib.Tests
             var state = NewState();
             var stack = new FakeStack();
             viewer.Render(stack, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(stack, state);
             viewer.BeforeUploads.Count.ShouldBe(1);
 
@@ -928,7 +883,7 @@ namespace TianWen.Lib.Tests
             stack.SharpeningOn = true;
             viewer.Render(stack, state);
             viewer.CompareDimForTest.ShouldBeFalse();
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.Mode.ShouldBe(SplitCompare.Unsharpened);
 
             // And off while the split is up: the divider goes, with the master released.
@@ -948,7 +903,7 @@ namespace TianWen.Lib.Tests
             var state = NewState();
             var stack = new FakeStack();
             viewer.Render(stack, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(stack, state);
             viewer.Split.IsOn.ShouldBeTrue();
             viewer.HasBeforeImageTextures.ShouldBeTrue();
@@ -975,7 +930,7 @@ namespace TianWen.Lib.Tests
 
             viewer.Render(stack, state);
             viewer.LastPlanetaryChoiceRect.Width.ShouldBe(0f, "no choice while the split is off");
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.Mode.ShouldBe(SplitCompare.Unsharpened, "Unsharpened is the default");
             viewer.Render(stack, state);
             viewer.LastPlanetaryChoiceRect.Width.ShouldBeGreaterThan(0f, "the choice is declared over a stack's split");
@@ -1033,7 +988,7 @@ namespace TianWen.Lib.Tests
             why.ShouldNotBeNull().ShouldContain("other stack does not exist yet");
 
             // Chosen while it cannot compare: no divider is drawn for it, and the other stack is not wanted.
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.ChoosePlanetary(SplitCompare.LiveVsFull);
             viewer.Render(stack, state);
             viewer.LastPlanetaryChoiceRect.Width.ShouldBeGreaterThan(0f, "the option is in the row, dimmed");
@@ -1082,17 +1037,17 @@ namespace TianWen.Lib.Tests
             var (rawOk, why) = viewer.Split.AvailabilityOf(SplitCompare.RawVsStack, false, false);
             rawOk.ShouldBeFalse();
             why.ShouldNotBeNull().ShouldContain("frames are not in hand");
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(stack, state);
             viewer.LastPlanetaryChoiceRect.Width.ShouldBeGreaterThan(0f);
 
             // A sharpening that is off with the raw frame in hand: the button is lit, and a press compares what stacking bought.
             stack.SharpeningOn = false;
             stack.CanShowRaw = true;
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);   // off
+            viewer.Split.Toggle(viewer.Split.HasBefore);   // off
             viewer.Render(stack, state);
             viewer.CompareDimForTest.ShouldBeFalse();
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Split.Mode.ShouldBe(SplitCompare.RawVsStack);
 
             // Off a stack the choice is not there at all, and the split with it.
@@ -1117,12 +1072,13 @@ namespace TianWen.Lib.Tests
         //   5  enhance, A/B, move a slider                before        Before / After
         //   6  A/B, enhance, A/B off, A/B on              before        Before / After
 
-        /// <summary>Simulates an enhance landing: a new source, and the outgoing pixels kept.</summary>
-        private static void ApplyEnhance(RecordingViewer viewer, ViewerState state)
+        /// <summary>Simulates an enhance landing: a picture on show, then a new source that asks to keep it as its before.</summary>
+        private static async Task ApplyEnhanceAsync(RecordingViewer viewer, ViewerState state)
         {
+            viewer.UploadDocumentTextures(await PictureAsync(0.25f), state);
             state.NotifySourceReplaced();
             state.RetainBeforePixelsRequested = true;
-            viewer.UploadDocumentTextures(new StubSource(), state);
+            viewer.UploadDocumentTextures(await PictureAsync(0.5f), state);
         }
 
         [Fact]
@@ -1132,7 +1088,7 @@ namespace TianWen.Lib.Tests
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(null, state);
 
             viewer.Split.Mode.ShouldBe(SplitCompare.PinnedSettings);
@@ -1141,15 +1097,15 @@ namespace TianWen.Lib.Tests
             viewer.Split.HalfLabels(DisplayControls.FromState(state)).Left.ShouldStartWith("Pinned");
         }
 
-        [Fact]
-        public void Case2_EnhanceThenSplit_ComparesPixels()
+        [Fact(Timeout = 60_000)]
+        public async Task Case2_EnhanceThenSplit_ComparesPixels()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            ApplyEnhance(viewer, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Draws.Clear();
             viewer.Render(null, state);
 
@@ -1158,8 +1114,8 @@ namespace TianWen.Lib.Tests
             viewer.Split.HalfLabels(DisplayControls.FromState(state)).ShouldBe(("Before", "After"));
         }
 
-        [Fact]
-        public void Case3_SplitThenEnhance_AlsoComparesPixels()
+        [Fact(Timeout = 60_000)]
+        public async Task Case3_SplitThenEnhance_AlsoComparesPixels()
         {
             // The reported bug. Toggle's rule -- "when pre-enhance pixels are retained those win,
             // because a user who just enhanced wants to compare PIXELS" -- was only applied at the
@@ -1170,11 +1126,11 @@ namespace TianWen.Lib.Tests
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(null, state);
             viewer.Split.Mode.ShouldBe(SplitCompare.PinnedSettings);
 
-            ApplyEnhance(viewer, state);
+            await ApplyEnhanceAsync(viewer, state);
             viewer.Draws.Clear();
             viewer.Render(null, state);
 
@@ -1186,15 +1142,15 @@ namespace TianWen.Lib.Tests
             viewer.Split.HalfLabels(DisplayControls.FromState(state)).ShouldBe(("Before", "After"));
         }
 
-        [Fact]
-        public void Case4_RevertingTheEnhanceTakesThePixelSplitDown()
+        [Fact(Timeout = 60_000)]
+        public async Task Case4_RevertingTheEnhanceTakesThePixelSplitDown()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            ApplyEnhance(viewer, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(null, state);
 
             // Toggling the enhance off restores the original source: same invalidation path as opening
@@ -1208,15 +1164,15 @@ namespace TianWen.Lib.Tests
             viewer.Draws.Count.ShouldBe(1);
         }
 
-        [Fact]
-        public void Case5_MovingASliderUnderAPixelSplitMovesBothHalvesTogether()
+        [Fact(Timeout = 60_000)]
+        public async Task Case5_MovingASliderUnderAPixelSplitMovesBothHalvesTogether()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            ApplyEnhance(viewer, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
 
             state.CurvesBoost = 1.5f;
             viewer.Draws.Clear();
@@ -1229,36 +1185,41 @@ namespace TianWen.Lib.Tests
             viewer.Split.HalfLabels(DisplayControls.FromState(state)).ShouldBe(("Before", "After"));
         }
 
-        [Fact]
-        public void Case3b_WhenTheBeforeCacheIsSkippedTheSplitStaysOnSettings()
+        [Fact(Timeout = 60_000)]
+        public async Task Case3b_WhenTheCardHasNoRoomTheSplitGoesOffRatherThanShowTheEnhancedPictureTwice()
         {
-            // Retention is budget-gated, so on a large frame under memory pressure there ARE no
-            // pre-enhance pixels to compare -- and a pixel split with nothing retained draws no divider
-            // at all, which is worse than comparing settings. So the split stays on settings, and the
-            // labels have to state the enhance themselves: it is true of BOTH halves, so the delta label
-            // correctly says nothing about it, which would otherwise leave the image visibly enhanced and
-            // nothing on screen admitting it.
+            // A split that was up over settings is up over pixels once an enhance lands. Where the card takes no second
+            // picture it used to stay on settings, both halves enhanced and named "Pinned" and "Live", and nothing said that
+            // the picture from before was missing.
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
             viewer.Render(null, state);
 
-            viewer.PretendMemoryIsShort = true;
-            ApplyEnhance(viewer, state);
+            viewer.CardHasNoRoom = true;
+            await ApplyEnhanceAsync(viewer, state);
             viewer.Draws.Clear();
             viewer.Render(null, state);
 
-            viewer.HasBeforeImageTextures.ShouldBeFalse();
-            viewer.Split.Mode.ShouldBe(SplitCompare.PinnedSettings);
-            viewer.Draws.Count.ShouldBe(2, "a settings comparison still has two halves to draw");
-            viewer.Draws[0].SampleBefore.ShouldBeFalse();
+            viewer.Split.IsOn.ShouldBeFalse();
+            viewer.Draws.Count.ShouldBe(1);
+            state.StatusMessage.ShouldNotBeNull().ShouldStartWith("Not enough memory to show the picture from before.");
+        }
 
-            var (left, right) = viewer.Split.HalfLabels(DisplayControls.FromState(state),
-                pixelsEnhanced: true);
+        // A fact true of both halves, stated on one, reads as a difference: pinned settings over an enhanced picture.
+        [Fact]
+        public void APinnedComparisonOfAnEnhancedPictureSaysSoOnBothHalves()
+        {
+            using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
+            var viewer = NewViewer(renderer);
+            var state = NewState();
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            viewer.Render(null, state);
+
+            var (left, right) = viewer.Split.HalfLabels(DisplayControls.FromState(state), pixelsEnhanced: true);
             left.ShouldEndWith(" + AI");
-            // On BOTH: a fact true of both halves, stated on one, reads as a difference.
             right.ShouldEndWith(" + AI");
         }
 
@@ -1338,10 +1299,10 @@ namespace TianWen.Lib.Tests
             SplitCompareController.ModeOnPress(true, true).ShouldBe(SplitCompare.BeforePixels);
         }
 
-        [Theory]
+        [Theory(Timeout = 60_000)]
         [InlineData(1f)]
         [InlineData(1.5f)]
-        public void TheButtonIsDimWithTheReasonAsItsTooltipUntilThereIsSomethingToCompare(float dpiScale)
+        public async Task TheButtonIsDimWithTheReasonAsItsTooltipUntilThereIsSomethingToCompare(float dpiScale)
         {
             using var renderer = new ClipRecordingRenderer((uint)(SurfaceW * dpiScale), (uint)(SurfaceH * dpiScale));
             var viewer = NewViewer(renderer);
@@ -1352,23 +1313,23 @@ namespace TianWen.Lib.Tests
             var tip = viewer.ToolbarTooltipForTest(ToolbarAction.Compare, state).ShouldNotBeNull();
             tip.ShouldContain("move a dial");
 
-            viewer.TryRetainImageTexturesAsBefore().ShouldBeTrue();
-            viewer.CompareDimForTest.ShouldBeFalse("retained pixels give a press something to compare");
+            viewer.Split.KeepBefore(state.SourceGeneration, await PictureAsync(0.25f));
+            viewer.CompareDimForTest.ShouldBeFalse("a picture from before gives a press something to compare");
             viewer.ToolbarTooltipForTest(ToolbarAction.Compare, state).ShouldNotBeNull().ShouldContain("Before / after split");
         }
 
-        [Fact]
-        public void Case6_ClosingAndReopeningTheSplitAfterAnEnhanceComparesPixels()
+        [Fact(Timeout = 60_000)]
+        public async Task Case6_ClosingAndReopeningTheSplitAfterAnEnhanceComparesPixels()
         {
             using var renderer = new ClipRecordingRenderer(SurfaceW, SurfaceH);
             var viewer = NewViewer(renderer);
             var state = NewState();
 
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
-            ApplyEnhance(viewer, state);
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);   // off
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            await ApplyEnhanceAsync(viewer, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);   // off
             viewer.Split.IsOn.ShouldBeFalse();
-            viewer.Split.Toggle(viewer.HasBeforeImageTextures);   // on again
+            viewer.Split.Toggle(viewer.Split.HasBefore);   // on again
 
             viewer.Draws.Clear();
             viewer.Render(null, state);

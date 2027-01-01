@@ -509,9 +509,11 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.State.ChosenView.ShouldBe(WorkbenchViewKind.Comparison, "a press on another view chooses it");
         await e2e.PumpUntilAsync(() => e2e.Viewer.Split.IsOn && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the comparison", ct);
         e2e.Viewer.Split.Mode.ShouldBe(SplitCompare.BeforePixels, "the input's pixels were retained, so the split compares pixels");
-        e2e.Viewer.Retentions.ShouldBe(1);
+        e2e.Viewer.Card.Retentions.ShouldBe(1, "the input's textures moved aside");
+        e2e.Viewer.Card.BeforeUploads.ShouldBe(0, "and were not uploaded once more");
         e2e.Viewer.HasBeforeImageTextures.ShouldBeTrue();
-        e2e.Viewer.Split.PixelsGeneration.ShouldBe(e2e.ViewerState.SourceGeneration, "the before pixels belong to what is on show");
+        SameFile(e2e.Viewer.Split.BeforeDocument?.FilePath, steps[0].Output).ShouldBeTrue("the left half is the step's input");
+        e2e.Viewer.Split.BeforeGeneration.ShouldBe(e2e.ViewerState.SourceGeneration, "the before belongs to what is on show");
 
         // Step 1's input is the original file; step 2's is step 1's stored result, which is what Input shows for step 2.
         e2e.Click(e2e.Region("View:Original"));
@@ -519,29 +521,88 @@ public sealed class WorkbenchE2ETests : IDisposable
         e2e.Viewer.HasBeforeImageTextures.ShouldBeFalse("leaving the comparison frees the retained pixels");
     }
 
+    /// <summary>
+    /// What only the workbench compares: a picture beside one of another kind or size. Each half is as the step's own Input and Output views show it. A
+    /// linear input beside its stretched output was drawn by the output's stretch, black, and a turned one was pulled into the other's shape.
+    /// </summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData("stretch", 1f)]
+    [InlineData("stretch", 1.5f)]
+    [InlineData("resize", 1f)]
+    [InlineData("rotate", 1f)]
+    [InlineData("rotate", 1.5f)]
+    public async Task EachHalfOfAComparisonIsThePictureTheStepsOwnViewsShow(string operation, float dpi)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("halves-").FullName;
+        var master = WorkbenchFixtures.WriteMaster(folder, "master", WorkbenchFixtures.Master(seed: 1));
+        var settings = operation switch { "resize" => new JsonObject { ["scale"] = 0.5 }, "rotate" => new JsonObject { ["angle"] = 90 }, _ => new JsonObject() };
+        await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", master, WorkbenchFixtures.Edit(operation, settings))), ct);
+        var catalog = new OperationCatalog([new StretchOperation(), new ResizeOperation(), new RotateOperation()]);
+        (await new WorkbenchRunner(catalog).RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 0 }, ct)).Refusal.ShouldBeNull();
+        var step = Image(await new WorkbenchRunner(catalog).StatusAsync(folder, "m", ct)).Steps.Single();
+        step.State.ShouldBe(StepState.Kept);
+        await using var e2e = WorkbenchE2E.Start(dpi, new WorkbenchRunner(catalog), catalog, (uint)(1400 * dpi), (uint)(800 * dpi));
+        await e2e.OpenProjectAsync(folder, ct);
+        await SelectAsync(e2e, 0, ct);
+
+        var (input, inputQuad) = await LookAsync("View:Original", master);
+        var (output, outputQuad) = await LookAsync("View:Result", step.Output);
+        var (halves, _) = await LookAsync("View:Comparison", step.Output);
+        var divider = Looks.Divider(e2e.Viewer) ?? throw new InvalidOperationException("no divider");
+
+        Looks.ShouldBeTheSame(halves, output, e2e.Renderer.Surface.Width, e2e.Viewer, divider, float.MaxValue, "the right half against the output");
+        var (after, before) = e2e.Viewer.Quads;
+        after.ShouldBe(outputQuad);
+        if (operation != "rotate")
+        {
+            Looks.ShouldBeTheSame(halves, input, e2e.Renderer.Surface.Width, e2e.Viewer, 0f, divider, "the left half against the input");
+            before.ShouldBe(inputQuad);
+            return;
+        }
+
+        // Turned by a quarter it has the other shape: its own, at the output's scale, about the same middle.
+        (before.Width / before.Height).ShouldBe((float)WorkbenchFixtures.W / WorkbenchFixtures.H, 0.01f);
+        (after.Width / after.Height).ShouldBe((float)WorkbenchFixtures.H / WorkbenchFixtures.W, 0.01f);
+        (before.Width / WorkbenchFixtures.W).ShouldBe(after.Width / WorkbenchFixtures.H, 0.01f);
+        (before.X + (before.Width / 2f)).ShouldBe(after.X + (after.Width / 2f), 0.01f);
+        (before.Y + (before.Height / 2f)).ShouldBe(after.Y + (after.Height / 2f), 0.01f);
+
+        async Task<(byte[] Pixels, RectF32 Quad)> LookAsync(string view, string? file)
+        {
+            e2e.Click(e2e.Region(view));
+            await e2e.PumpUntilAsync(() => SameFile(e2e.Controller.Document?.FilePath, file) && !e2e.Controller.IsMeasuringPicture && !e2e.ViewerState.NeedsTextureUpdate
+                && (Looks.Divider(e2e.Viewer) is not null) == (view == "View:Comparison"), view, ct);
+            e2e.Viewer.PaintsPicture = true;
+            e2e.Frame();
+            e2e.Viewer.PaintsPicture = false;
+            return ([.. e2e.Renderer.Surface.Pixels], e2e.Viewer.Quads.Picture);
+        }
+    }
+
     [Theory(Timeout = 120_000)]
     [InlineData(1f)]
     [InlineData(1.5f)]
-    public async Task AComparisonTheViewerDeclinedToKeepSaysSoInWordsAndShowsTheResultAlone(float dpi)
+    public async Task AComparisonTheCardHasNoRoomForSaysSoInWordsAndShowsTheResultAlone(float dpi)
     {
         var ct = TestContext.Current.CancellationToken;
         var (folder, _) = await ProjectAsync("declined", refusedStep: false);
         (await Runner().RunAsync(folder, new WorkbenchRunOptions { Image = "m", Through = 1 }, ct)).Refusal.ShouldBeNull();
         var steps = Image(await Runner().StatusAsync(folder, "m", ct)).Steps;
         await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog());
-        e2e.Viewer.Declines = true;
+        e2e.Viewer.Card.HasNoRoom = true;
         await e2e.OpenProjectAsync(folder, ct);
         await e2e.PumpUntilAsync(() => e2e.Controller.Document is not null, "the original", ct);
         await SelectAsync(e2e, 1, ct);
 
         e2e.Click(e2e.Region("View:Comparison"));
-        await e2e.PumpUntilAsync(() => e2e.Actions.ComparisonDeclined && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the decline", ct);
+        await e2e.PumpUntilAsync(() => e2e.Actions.ComparisonRefusal is not null && SameFile(e2e.Controller.Document?.FilePath, steps[1].Output), "the refusal", ct);
 
         e2e.Viewer.Split.IsOn.ShouldBeFalse("no before pixels, so no split");
-        Normalise(e2e.PanelText()).ShouldContain("not kept for want of memory", Case.Sensitive, "said in words");
+        Normalise(e2e.PanelText()).ShouldContain("The result is shown alone. Not enough memory to show the picture from before.", Case.Sensitive, "said in words");
 
         e2e.Click(e2e.Region("View:Original"));
-        await e2e.PumpUntilAsync(() => !e2e.Actions.ComparisonDeclined, "the note to clear with another picture", ct);
+        await e2e.PumpUntilAsync(() => e2e.Actions.ComparisonRefusal is null, "the note to clear with another picture", ct);
     }
 
     [Theory(Timeout = 120_000)]

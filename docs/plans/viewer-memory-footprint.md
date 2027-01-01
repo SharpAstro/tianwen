@@ -570,7 +570,7 @@ cannot free the planes by itself.
 **What is left for a master, ranked.** Releasing the two unused PLANES as well (16 -> 8 B/px in a
 single-channel view) is possible but makes every C press a strided re-read from disk -- sub-second for
 an ASI533 drizzle, seconds for a multi-GB mosaic -- so it needs measuring, not assuming. Beyond that,
-the mechanism a master wants already exists: `EnhanceRevertPolicy` decides whether a large image is
+the mechanism a master wants already exists: `EnhanceRevertPolicy` (`PlaneResidencyPolicy` since 2027-01-01) decides whether a large image is
 worth holding at all (128 MB budget) and resolves to `Reload` when it is not. Generalising that from
 the pre-enhance document to the live document's planes would put a master at 12 B/px instead of 24,
 with Calibrate/SPCC/Enhance re-reading the file. **The readout is the prerequisite either way**: while
@@ -762,13 +762,13 @@ scaled (BZERO -3.25, BSCALE 0.5), mono and three planes, with partial tiles on b
 (`ViewerCursorReadoutTests`, `ViewerE2ETests`) in composite and single-channel views.
 
 **What this does not do.** It does not release a float master's planes: that is still the ownership restructure
-(`GetChannelSpan`'s contract) and `EnhanceRevertPolicy`'s generalisation above. And the formats the tile reader
+(`GetChannelSpan`'s contract) and the policy's generalisation above. And the formats the tile reader
 does not serve (gzip, CR2) keep reading the planes and still pin them.
 
 ### The reload-backed release: a float master drops its planes after load (#368)
 
 The change the sections above deferred, now that the readout needs no plane. A FITS master whose float footprint is over
-`EnhanceRevertPolicy.RetainBudgetBytes` (128 MB, the one budget: `EnhanceRevertPolicy.DecidePlanes`, never a second constant)
+`PlaneResidencyPolicy.BudgetBytes` (128 MB, the one budget: `PlaneResidencyPolicy.Decide`, never a second constant)
 and that the readout tiles serve (a plain FITS, no interior hole filled) releases its planes at the end of
 `AstroImageDocument.DetectStarsAsync`, once its load-time readers are done, and nothing but a file read gives them back.
 
@@ -831,7 +831,7 @@ never released (#1853 serves TIFF and `.fz`; those two stay by design). 16-bit r
 
 The per-document budget above never fires for the common case of many ordinary masters open at once: ten 95 MB masters are each
 under 128 MB and together hold a gigabyte. So **`DocumentCache`, the one place that knows every open document, holds a TOTAL
-budget** (`DocumentCache.TotalBudgetBytes`, three times `EnhanceRevertPolicy.RetainBudgetBytes`; a number, never an OS memory
+budget** (`DocumentCache.TotalBudgetBytes`, three times `PlaneResidencyPolicy.BudgetBytes`; a number, never an OS memory
 signal, so identical input behaves identically). It is checked when a document opens (`DocumentCache.Admit`): the planes
 resident across every live document, the new one included, are summed (`AstroImageDocument.ResidentPlaneBytes`), and while the sum
 is over, the **least recently used** document the file can give back goes first (`LastUsedTick`, advanced by `Touch()` on every
@@ -843,7 +843,7 @@ CR2 are skipped, so a budget the open documents cannot meet is simply exceeded r
 **`EnsurePlanesAsync` returns a `PlanesPin`**, and every on-demand consumer holds it for as long as it reads (`using var pin`):
 Calibrate, SPCC, Enhance, both exports, auto-crop, the planetary look and its master layer, the Auto white balance button, star
 detection, and the texture upload (the reload's pin is held across the gap to the render frame and dropped when the upload has
-read the planes, `ImageRendererBase._uploadPin`). A release skips a document with a pin outstanding, and the per-document release
+read the planes, `ImageRendererBase.PlaneReader`). A release skips a document with a pin outstanding, and the per-document release
 after load skips one too. The pin and the release meet at the document's reload gate: a release only looks while it holds the gate
 (and gives up rather than wait), and a pin is counted under the same gate, so a pin taken during a release either lands before it
 looks or finds the planes gone and reads them back. The throw on a read of released planes stays as the backstop for a consumer
@@ -855,6 +855,25 @@ recently used goes first, a pinned document is never released (and a double disp
 exactly once and gets the same samples, and an in-memory frame or a crop is never released. **Not done, by decision:** releasing again when a
 consumer goes idle rather than at an open (the owner's answer on #1852, 2026-10-27). TIFF and `.fz` are released and read back too (#1853, above); CR2 and gzip stay plane-backed.
 
+### A document off the screen holds no planes at all (2027-01-01, #833)
+
+The owner: *"paramount is that we dont keep too many copies of the same image data around"*. The two budgets above are for pictures on show or
+about to be. The original behind an enhance is neither, and it was held for the button that turns Enhance off, up to 128 MB.
+
+- **`AstroImageDocument.LetPlanesGo` gives the planes back whatever the picture's size**, by the raster where one is kept, else by the file. The
+  viewer calls it for what an enhance replaced and for a comparison's left half once the card has it
+  ([before-after-slider.md](before-after-slider.md#policy-pixels-only-while-somebody-compares)). A pin still wins.
+- **Every document opened from a file can be read back now** (`_reloadStamp`, `ReadAgain`): off the screen no readout needs tiles, so a drizzled
+  master with filled holes, a CR2 or a PNG is read by the routine that opened it, and the holes are filled the same way again. On the screen the
+  rule stays as it was: only what the readout tiles serve (`CanReadBack`), and a change of channel keeps what it read (#1852).
+- **A document met again is read before it is swapped in**, in the load's own task: until its upload the picture before it was drawn by the new one's
+  statistics for a moment. One whose file was written anew meanwhile is a miss of the cache (`HasLostItsPixels`), not a document that can never be shown.
+- **An enhance's starless plate is not held**: it is the picture less its stars (`StarSplit.StarlessPlane`), one rounding away from the plate the
+  recombine added.
+
+Pinned by `ReloadBackedReleaseTests.ADocumentOffTheScreenGivesItsPlanesBackAndGetsTheSameOnesAgain` (each kind of file, sample for sample) and
+`ViewerBeforeAfterTests` (the copies counted).
+
 ## Phasing
 
 | Phase | Items | Rationale |
@@ -862,7 +881,7 @@ consumer goes idle rather than at an open (the owner's answer on #1852, 2026-10-
 | A | **DONE** -- M1 | Self-contained, one repo, no API design. Fixes the cost that persists across documents -- the one a user experiences as "it got slow after I opened that file". |
 | B | **DONE** -- M2 in `Codecs` (3.11) | A new public API on `SharpAstro.Tiff` plus a release. Second, so A has shipped by the time the pin moves. |
 | C | **CODE DONE**, pin held until 3.11 publishes -- M2 in `tianwen` | Follows B's release; the codec family floats per minor, so the pin edit is one line. |
-| D | **D3' DONE** (measured -6.05 B/px RGB, -2.02 mono); **D1' SHIPPED for raster-backed documents** (an 8-bit document releases its float planes after the stats pass: 18 -> 6 B/px, proven reclaimable by a WeakReference); **reload-backed release SHIPPED for plain FITS masters over the 128 MB budget** (`EnhanceRevertPolicy.DecidePlanes`; planes released after load, read back through `AstroImageDocument.EnsurePlanesAsync`, a read of a released image throws; remainder #1852; `.fz` and TIFF masters too, #1853), D2 designed -- M3 above | D3' shipped first as recommended: device-only, no API change. D1' demotes the float planes to a transient and is the next decision, to be taken against measurements with D3' in place. **Measured through the real load: star detection DID leave the planes resident, and `DetectStarsAsync` now re-evicts, so the 6 B/px steady state holds** (`DocumentResidencyTests`; the cursor readout, channel toggle and `LightGrading.Grade` restore nothing). D2 (depth-agnostic star detection) would now only lower a transient peak, so it stays unstarted unless a measured peak asks for it. 16-bit retention is gated behind D1' too: the same arithmetic gives net 0 while the float planes stay resident. |
+| D | **D3' DONE** (measured -6.05 B/px RGB, -2.02 mono); **D1' SHIPPED for raster-backed documents** (an 8-bit document releases its float planes after the stats pass: 18 -> 6 B/px, proven reclaimable by a WeakReference); **reload-backed release SHIPPED for plain FITS masters over the 128 MB budget** (`PlaneResidencyPolicy.Decide`; planes released after load, read back through `AstroImageDocument.EnsurePlanesAsync`, a read of a released image throws; remainder #1852; `.fz` and TIFF masters too, #1853), D2 designed -- M3 above | D3' shipped first as recommended: device-only, no API change. D1' demotes the float planes to a transient and is the next decision, to be taken against measurements with D3' in place. **Measured through the real load: star detection DID leave the planes resident, and `DetectStarsAsync` now re-evicts, so the 6 B/px steady state holds** (`DocumentResidencyTests`; the cursor readout, channel toggle and `LightGrading.Grade` restore nothing). D2 (depth-agnostic star detection) would now only lower a transient peak, so it stays unstarted unless a measured peak asks for it. 16-bit retention is gated behind D1' too: the same arithmetic gives net 0 while the float planes stay resident. |
 
 ## Verification
 

@@ -568,7 +568,7 @@ namespace TianWen.UI.Abstractions
         protected abstract HistogramDisplay? GetHistogramDisplay();
 
         /// <summary>
-        /// Whether to skip caching the before pixels because memory is short. The cache is worth ~100 MB
+        /// Whether to skip a planetary comparison's second picture because memory is short. It is worth ~100 MB
         /// of device memory on a large frame, and on a shared-memory (UMA) box that is the same pool the
         /// image decode competes for -- so the point is to avoid BEING the reason the machine runs out.
         /// </summary>
@@ -597,10 +597,6 @@ namespace TianWen.UI.Abstractions
 
             return info.MemoryLoadBytes + bytes >= info.HighMemoryLoadThresholdBytes;
         }
-
-        // What retaining the current channel textures would cost, from the geometry already uploaded.
-        private long EstimatedBeforePixelBytes =>
-            (long)ImageWidth * ImageHeight * Math.Max(1, ChannelTextureCount) * sizeof(float);
 
         /// <summary>
         /// Whether pre-enhance pixels are currently retained for the split's left half.
@@ -642,7 +638,7 @@ namespace TianWen.UI.Abstractions
         public virtual void ReleaseBeforeImageTextures() { }
 
         /// <summary>
-        /// Uploads one plane of an UNSHARPENED master into before slot <paramref name="slot"/>, replacing whatever the before slots
+        /// Uploads one plane into before slot <paramref name="slot"/>, replacing whatever the before slots
         /// held (#1883). The first upload of a set takes the slots over; the next of the same size overwrites in place. Called only
         /// from <see cref="PrepareFrame"/>, outside any recording, and never destroys what a frame in flight may sample. False when
         /// the backend has no before slots or the device could not take it; the split then has no left half and draws no divider.
@@ -716,7 +712,7 @@ namespace TianWen.UI.Abstractions
                 if (_unsharpenedUploaded is not null)
                 {
                     _unsharpenedUploaded = null;
-                    ReleaseBeforeImageTextures();
+                    FreeBeforeTextures();
                 }
                 return;
             }
@@ -736,7 +732,7 @@ namespace TianWen.UI.Abstractions
                 if (_unsharpenedUploaded is { } held && (held.Kind != kind || !ReferenceEquals(held.Source, owner)))
                 {
                     _unsharpenedUploaded = null;
-                    ReleaseBeforeImageTextures();
+                    FreeBeforeTextures();
                 }
                 return;
             }
@@ -748,10 +744,10 @@ namespace TianWen.UI.Abstractions
             }
 
             var bytes = (long)plain.Width * plain.Height * Math.Max(1, plain.ChannelCount) * sizeof(float);
-            if (ShouldSkipBeforePixelCache(bytes) || !UploadUnsharpenedAsBefore(plain, state))
+            if (ShouldSkipBeforePixelCache(bytes) || !TryUploadAsBefore(plain, state))
             {
                 _unsharpenedUploaded = null;
-                ReleaseBeforeImageTextures();
+                FreeBeforeTextures();
                 state.StatusMessage = wantPeer
                     ? $"Not enough memory to hold the {peers?.PeerName} stack for A | B"
                     : wantRaw
@@ -763,27 +759,6 @@ namespace TianWen.UI.Abstractions
             _unsharpenedUploaded = key;
             Split.ComparisonOffset = wantPeer && peers is not null ? peers.PeerOffset : wantRaw && frames is not null ? frames.RawOffset : default;
             state.NeedsRedraw = true;
-        }
-
-        // The planes land in the slots the live upload fills for this channel view: all three for a composite colour master, else slot 0
-        // holds the one plane the view shows.
-        private bool UploadUnsharpenedAsBefore(IPreviewSource plain, ViewerState state)
-        {
-            var (w, h) = (plain.Width, plain.Height);
-            if (state.ChannelView is ChannelView.Composite && plain.ChannelCount >= 3)
-            {
-                for (var i = 0; i < 3; i++)
-                {
-                    if (!TryUploadBeforeImageChannel(plain.GetChannelData(i), i, w, h))
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            }
-
-            var channel = state.ChannelView.DisplayedSourceChannel(plain.ChannelCount) ?? 0;
-            return TryUploadBeforeImageChannel(plain.GetChannelData(channel), 0, w, h);
         }
 
         // -----------------------------------------------------------------------
@@ -927,11 +902,21 @@ namespace TianWen.UI.Abstractions
             // this call, which is the render thread's.
             if (source is AstroImageDocument { UnstretchedImage.PlanesNeedReload: true } released)
             {
-                RequestPlaneReload(released, state);
+                if (_reader.TakeFailure(released) is { } why)
+                {
+                    // Not re-armed: a read that fails every time would ask again every frame.
+                    state.NeedsTextureUpdate = false;
+                    state.StatusMessage = $"Could not read the pixels: {why}";
+                    return;
+                }
+
+                state.NeedsTextureUpdate = true;
+                _reader.Request(released, state);
                 return;
             }
 
             state.NeedsTextureUpdate = false;
+            var comesOnShow = !ReferenceEquals(_uploadedSource, source);
 
             // The pin the reload took held the planes across the gap to this frame; the upload below is what reads them.
             try
@@ -940,11 +925,18 @@ namespace TianWen.UI.Abstractions
             }
             finally
             {
-                Interlocked.Exchange(ref _uploadPin, null)?.Dispose();
+                _reader.LetGo();
+                if (comesOnShow && source is AstroImageDocument { PlaneReloads: > 0 } document)
+                {
+                    // Its planes were read back to come on show again (turning Enhance off, a file met again), as a load reads them: one over the
+                    // budget gives them up as a load does, now that the card has them. A change of channel keeps what it read, by the owner's
+                    // decision on #1852: a picture on show is not to be read back and forth.
+                    document.ReleasePlanesAfterLoad();
+                }
             }
         }
 
-        private PlanesPin? _uploadPin;
+        private readonly PlaneReader _reader = new();
 
         private void UploadDocumentTexturesChecked(IPreviewSource source, ViewerState state)
         {
@@ -972,35 +964,6 @@ namespace TianWen.UI.Abstractions
             }
         }
 
-        private Task? _planeReload;
-
-        private void RequestPlaneReload(AstroImageDocument document, ViewerState state)
-        {
-            state.NeedsTextureUpdate = true;
-            if (_planeReload is { IsCompleted: false })
-            {
-                return;
-            }
-
-            state.StatusMessage = "Reading pixels...";
-            _planeReload = Task.Run(async () =>
-            {
-                try
-                {
-                    var pin = await document.EnsurePlanesAsync().ConfigureAwait(false);
-                    Interlocked.Exchange(ref _uploadPin, pin)?.Dispose();
-                }
-                catch (Exception ex)
-                {
-                    // Not re-armed: a read that fails every time would ask again every frame.
-                    state.NeedsTextureUpdate = false;
-                    state.StatusMessage = $"Could not read the pixels: {TianWen.Lib.StatusText.FromException(ex)}";
-                }
-
-                state.NeedsRedraw = true;
-            });
-        }
-
         /// <summary>The largest texture edge the display device takes. Unlimited unless a GPU host says.</summary>
         protected virtual int MaxTextureDimension => int.MaxValue;
 
@@ -1018,25 +981,15 @@ namespace TianWen.UI.Abstractions
             if (state.RetainBeforePixelsRequested)
             {
                 state.RetainBeforePixelsRequested = false;
-                _unsharpenedUploaded = null; // the slots are the enhance's now
-                Split.PixelsGeneration =
-                    !ShouldSkipBeforePixelCache(EstimatedBeforePixelBytes) && TryRetainImageTexturesAsBefore()
-                        ? state.SourceGeneration
-                        : null;
-
-                if (Split.PixelsGeneration is not null)
-                {
-                    // An enhance that lands while the split is already up switches it to comparing
-                    // pixels. Only here, because this is the one place that knows the retention actually
-                    // SUCCEEDED -- it can be skipped on memory pressure, and a split that flipped to a
-                    // pixel comparison with nothing retained would draw no divider at all.
-                    Split.AdoptBeforePixels();
-                }
+                KeepOutgoingAsBefore(state);
             }
 
+            (_uploadedSource, _uploadedView) = (source, state.ChannelView);
             var pixelWidth = source.Width;
             var pixelHeight = source.Height;
-            var uploadedSlots = 0;
+            var planes = PlanesShown(source, state.ChannelView);
+            var layout = LayoutOf(source, state.ChannelView, state.DebayerAlgorithm);
+            (ChannelTextureCount, ImageSourceMode) = (layout.ChannelCount, layout.SourceMode);
             // Set again by the one branch that composes a star split; every other upload shows its pixels as they are.
             if (StarScreenActive)
             {
@@ -1044,76 +997,41 @@ namespace TianWen.UI.Abstractions
                 ReleaseStarTextures();
             }
 
-            // Raw Bayer: upload single channel, GPU shader debayers (bilinear / MHC / VNG per DebayerAlgorithm)
-            if (source.SensorType is TianWen.Lib.Imaging.SensorType.RGGB && source.ChannelCount == 1
-                && state.ChannelView is ChannelView.Composite)
+            if (layout.SourceMode == 2)
             {
-                ChannelTextureCount = 3; // shader produces RGB
-                ImageSourceMode = 2; // RawBayer
-                uploadedSlots = 1;     // ... from ONE mosaic texture; see ReleaseUnusedChannelTextures
-                BayerOffsetX = source.BayerOffsetX;
-                BayerOffsetY = source.BayerOffsetY;
-                // Resolved HERE rather than passed through: Auto is a UI intent and the shader has no
-                // branch for it, exactly as StretchMode.Auto never reaches the stretch. isBayerMosaic is
-                // true by the branch condition above.
-                RawBayerDebayerMode = GpuDebayerMode(state.DebayerAlgorithm.ResolveAuto(
-                    isBayerMosaic: true, isColour: false, isVideoStream: source.IsVideoStream));
-                if (!TryUploadRetainedRaster(source, 0, 0, pixelWidth, pixelHeight))
-                {
-                    UploadChannelTexture(source.GetChannelData(0), 0, pixelWidth, pixelHeight);
-                }
+                // Raw Bayer: one mosaic texture, GPU shader debayers (bilinear / MHC / VNG per DebayerAlgorithm)
+                (RawBayerDebayerMode, BayerOffsetX, BayerOffsetY) = (layout.DebayerMode, layout.BayerOffsetX, layout.BayerOffsetY);
             }
-            else if (state.ChannelView is ChannelView.Composite && source.ChannelCount >= 3
-                && source is AstroImageDocument { StarSplit: { } split })
+
+            if (planes.Length == 3 && source is AstroImageDocument { StarSplit: { } split })
             {
                 // The star split: the starless plate is the picture, the linear stars go to their own textures.
-                ChannelTextureCount = 3;
-                ImageSourceMode = 0; // ProcessedChannels
-                uploadedSlots = 3;
+                using var starless = ScratchMemory.Rent<float>(pixelWidth * pixelHeight);
                 for (var i = 0; i < 3; i++)
                 {
-                    UploadChannelTexture(split.Starless.GetChannelSpan(i), i, pixelWidth, pixelHeight);
+                    split.StarlessPlane(i, starless.AsSpan());
+                    UploadChannelTexture(starless.AsSpan(), i, pixelWidth, pixelHeight);
                     UploadStarTexture(split.Stars.GetChannelSpan(i), i, pixelWidth, pixelHeight);
                 }
                 StarScreenActive = true;
             }
-            else if (state.ChannelView is ChannelView.Composite && source.ChannelCount >= 3)
-            {
-                ChannelTextureCount = 3;
-                ImageSourceMode = 0; // ProcessedChannels
-                uploadedSlots = 3;
-
-                for (var i = 0; i < 3; i++)
-                {
-                    if (!TryUploadRetainedRaster(source, i, i, pixelWidth, pixelHeight))
-                    {
-                        UploadChannelTexture(source.GetChannelData(i), i, pixelWidth, pixelHeight);
-                    }
-                }
-            }
             else
             {
-                ChannelTextureCount = 1;
-                ImageSourceMode = source.ChannelCount == 1 ? 1 : 0; // RawMono or ProcessedChannels
-                uploadedSlots = 1;
-
-                // Composite reaches this branch only for an image with fewer than 3 channels (the
-                // 3-channel composite is handled above), so channel 0 is what it displays. The
-                // mapping itself lives on ChannelView so the cursor readout resolves it the same way.
-                var channelIndex = state.ChannelView.DisplayedSourceChannel(source.ChannelCount) ?? 0;
-
-                // Note the asymmetry: the SOURCE channel is channelIndex, the texture slot is 0. A
+                // Note the asymmetry: the SOURCE channel is planes[slot], the texture slot is its place there. A
                 // single-channel view of a 3-channel image uploads (say) blue into slot 0, so the
                 // raster lookup has to use the source index while the upload uses the slot.
-                if (!TryUploadRetainedRaster(source, channelIndex, 0, pixelWidth, pixelHeight))
+                for (var slot = 0; slot < planes.Length; slot++)
                 {
-                    UploadChannelTexture(source.GetChannelData(channelIndex), 0, pixelWidth, pixelHeight);
+                    if (!TryUploadRetainedRaster(source, planes[slot], slot, pixelWidth, pixelHeight))
+                    {
+                        UploadChannelTexture(source.GetChannelData(planes[slot]), slot, pixelWidth, pixelHeight);
+                    }
                 }
             }
 
             // The view may sample fewer channels than the last one did, and nothing else shrinks the
-            // slots it stopped using.
-            ReleaseUnusedChannelTextures(uploadedSlots);
+            // slots it stopped using. A mosaic is ONE texture, whatever number of colours the shader makes of it.
+            ReleaseUnusedChannelTextures(planes.Length);
 
             // The histogram follows the frame only when it is next DRAWN (RenderHistogram): both live
             // hosts start with the overlay hidden, and a live source takes its histograms on first read,
@@ -1593,7 +1511,15 @@ namespace TianWen.UI.Abstractions
                 UploadDocumentTextures(source, state);
             }
 
+            // A before whose source has been replaced goes before anything of this frame asks for it: the one place every path that swaps the
+            // picture comes past.
+            if (Split.DropIfStale(state.SourceGeneration))
+            {
+                FreeBeforeTextures();
+            }
+
             SyncUnsharpenedCompare(source, state);
+            SyncBeforePixels(state);
 
             RestoreDocumentCalibration(document, state);
 
@@ -1614,6 +1540,7 @@ namespace TianWen.UI.Abstractions
                     manualWhiteBalance: state.ManualWhiteBalance,
                     applyColorCalibration: state.ColorCalibrationEnabled)
                 ?? new StretchUniforms(StretchMode.None, 1f, default, default, default, default, default);
+            _preparedBefore = PrepareBeforeStretch(document, state);
 
             // Grid WCS: the frame's own, from its source's findings, a still image's or a plate-solved
             // live frame's alike; the RA/Dec labels (RenderGridLabels) read the same, so a solved live
@@ -1759,14 +1686,10 @@ namespace TianWen.UI.Abstractions
             var p = _placement;
             var live = DisplayRendition.FromState(stretch, state);
 
-            // Restate the track, settle the pin against the rendition being shown right now (the one
-            // place the live uniforms exist), and drop a comparison whose source has been replaced.
+            // Restate the track, and settle the pin against the rendition being shown right now (the one
+            // place the live uniforms exist).
             Split.SetTrack(_layout.ImageArea);
             Split.ConsumePinRequest(live, DisplayControls.FromState(state));
-            if (Split.DropIfStale(state.SourceGeneration))
-            {
-                ReleaseBeforeImageTextures();
-            }
 
             var area = _layout.ImageArea;
 
@@ -1785,7 +1708,8 @@ namespace TianWen.UI.Abstractions
             // exactly as they are without it.
             RenderSkyBackdrop(state, area);
 
-            if (Split.ResolveDividerX(HasBeforeImageTextures, DpiScale, _cropActive) is not { } splitX)
+            LastComparisonHalfClip = default;
+            if (DividerX(state) is not { } splitX)
             {
                 // Clipped to the pane, for the same reason the split halves below are: the quad is
                 // sized to the ZOOMED image, so once it exceeds the pane it reaches under the file
@@ -1819,7 +1743,12 @@ namespace TianWen.UI.Abstractions
             }
 
             var comparesPixels = Split.ComparesPixels;
-            var comparison = Split.ComparisonRendition(live);
+            // An enhance's before is shown as it was shown then, by its own statistics and its own balance (PrepareBeforeStretch).
+            var comparison = _preparedBefore is { } own ? DisplayRendition.FromState(own, state) : Split.ComparisonRendition(live);
+            var comparesDocuments = Split.Mode is SplitCompare.BeforePixels;
+            var (comparedSource, comparedGrid) = comparesDocuments
+                ? (Split.BeforeDocument ?? source, BeforeGrid(gridWcs, _document))
+                : (source, gridWcs);
 
             // The BEFORE pixels can be a different frame from the live ones: an enhance run on a cropped
             // view is cut before the pipeline sees it, so the retained textures are the uncropped
@@ -1828,15 +1757,28 @@ namespace TianWen.UI.Abstractions
             // 2026-09-09 as "A|B is warping". Same scale, origin backed off by the crop's own offset, so
             // a pixel of the crop lands exactly where the live half draws it.
             var (compareLeft, compareTop, compareW, compareH) = (p.OffsetX, p.OffsetY, p.DrawW, p.DrawH);
+            var turned = false;
             if (comparesPixels
-                && _document?.SourceCrop is { } sourceCrop
                 && BeforeImageSize is { Width: > 0, Height: > 0 } beforeSize
                 && (beforeSize.Width != ImageWidth || beforeSize.Height != ImageHeight))
             {
-                compareLeft = p.OffsetX - (sourceCrop.X * p.Scale);
-                compareTop = p.OffsetY - (sourceCrop.Y * p.Scale);
-                compareW = beforeSize.Width * p.Scale;
-                compareH = beforeSize.Height * p.Scale;
+                if (_document?.SourceCrop is { } sourceCrop)
+                {
+                    compareLeft = p.OffsetX - (sourceCrop.X * p.Scale);
+                    compareTop = p.OffsetY - (sourceCrop.Y * p.Scale);
+                    compareW = beforeSize.Width * p.Scale;
+                    compareH = beforeSize.Height * p.Scale;
+                }
+                else if (comparesDocuments && Math.Abs(((long)beforeSize.Width * ImageHeight) - ((long)beforeSize.Height * ImageWidth)) > beforeSize.Width + beforeSize.Height)
+                {
+                    // Another shape, as the workbench's turned picture has beside its input: each keeps its own, at one scale about one middle.
+                    // One of the same shape is the same field resized (the sizes are rounded, hence the slack) and takes the live quad.
+                    turned = true;
+                    compareW = beforeSize.Width * p.Scale;
+                    compareH = beforeSize.Height * p.Scale;
+                    compareLeft = p.OffsetX + ((p.DrawW - compareW) / 2f);
+                    compareTop = p.OffsetY + ((p.DrawH - compareH) / 2f);
+                }
             }
 
             // Raw | Stack: the frame drawn where the stack's registration of it puts the disk, so both halves show the planet in one place.
@@ -1875,13 +1817,13 @@ namespace TianWen.UI.Abstractions
             var leftHalf = Split.ComparesCropExtent
                 ? leftRect
                 : ClipToShown(leftRect);
-            if (comparesPixels && (compareLeft != p.OffsetX || compareTop != p.OffsetY || compareW != p.DrawW || compareH != p.DrawH))
+            if (comparesPixels && !turned && (compareLeft != p.OffsetX || compareTop != p.OffsetY || compareW != p.DrawW || compareH != p.DrawH))
             {
                 leftHalf = Intersect(leftHalf, new RectF32(p.OffsetX, p.OffsetY, p.DrawW, p.DrawH));
             }
             LastComparisonHalfClip = leftHalf;
             PushClip(leftHalf.X, leftHalf.Y, leftHalf.Width, leftHalf.Height);
-            RenderImageQuad(source, state, comparison, gridWcs,
+            RenderImageQuad(comparedSource, state, comparison, comparedGrid,
                 compareLeft, compareTop, compareLeft + compareW, compareTop + compareH, Width, Height,
                 RenditionSlot.Comparison, sampleBeforeChannels: comparesPixels);
             PopClip();
@@ -2097,7 +2039,7 @@ namespace TianWen.UI.Abstractions
 
         private Layout.ButtonGroupOption<SplitCompare> ChoiceOption(SplitCompare mode, string label, string hit)
         {
-            var (available, reason) = Split.AvailabilityOf(mode, HasBeforeImageTextures, _cropActive);
+            var (available, reason) = Split.AvailabilityOf(mode, Split.HasBefore, _cropActive);
             return new Layout.ButtonGroupOption<SplitCompare>(mode, label)
             {
                 Hit = new HitResult.ButtonHit(hit),

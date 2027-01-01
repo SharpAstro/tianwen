@@ -133,8 +133,7 @@ namespace TianWen.Lib.Tests
                 stars[c][20, 30] = 0.02f * (c + 1);
                 stars[c][40, 70] = 0.01f * (3 - c);
             }
-            document.AttachStarSplit(new StarSplit(document.UnstretchedImage, new Image(stars, BitDepth.Float32, 1f, 0f, 0f,
-                document.UnstretchedImage.ImageMeta)));
+            document.AttachStars(new Image(stars, BitDepth.Float32, 1f, 0f, 0f, document.UnstretchedImage.ImageMeta));
 
             var state = NewState();
             state.StretchMode = StretchMode.Luma;

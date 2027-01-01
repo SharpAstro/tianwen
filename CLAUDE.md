@@ -499,6 +499,8 @@ Full rules: `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.m
 - `Image` is logically immutable; a new mutating API is named `Adopt*`, never a neutral `CreateFrom*`. Test fixtures
   must not share `Image` instances across tests. **Eviction is not release**; every read goes
   through `Planes`; a reload-backed frame is awaited with `AstroImageDocument.EnsurePlanesAsync` off the render thread.
+- **No picture is held more often than it is shown** (the owner's word, #833): a document off the screen gives its planes back to its file (`LetPlanesGo`), a comparison's second
+  picture is on the card only while somebody compares, and a starless plate is the picture less its stars (`StarSplit`).
 - **Every histogram goes through `Image.Traverse`**; parallel row bands through `Image.TraverseInBands` only.
 - **A loop over pixels uses no fused multiply-add** (`MathF.FusedMultiplyAdd`, `Vector.FusedMultiplyAdd`): a released x64 program calls a function for each value, which no
   build made here shows.
@@ -533,6 +535,8 @@ Full rules: `docs/architecture/widgets-and-controls.md`, `docs/architecture/view
   `LiveStackPreviewSource` (video rate) are not interchangeable.
 - **GPU lifetime:** never call `UploadDocumentTextures` outside `PrepareFrame`; never destroy a bound Vulkan object
   (`VulkanContext.DeferDestroy`). Run under `SDLVK_VALIDATION=1 SDLVK_SYNC_VALIDATION=1` when touching this.
+- **Each half of a before / after is its picture as the viewer shows that one by itself**: its own statistics, balance, texture layout and grid (`PrepareBeforeStretch`, `TexturesOf`),
+  under shared dials. A test draws what was uploaded (`CardStandIn`), never the source on show (`before-after-slider.md`).
 - Auto-crop goes by the area the master states (`STACKSEC`, #2952), else its coverage plane; a crop is a clip every draw path owes. Absence is border-reachable;
   `Image.FillInteriorHolesInPlace` is the only hole filler.
 - Read the catalogue through `ImageRendererBase.LoadedCatalog`. **The docked info strip reports; settings live in

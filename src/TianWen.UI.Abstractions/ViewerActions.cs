@@ -73,6 +73,23 @@ public static class ViewerActions
     public static StretchMode DefaultStretchMode => StretchLinkModes[0];
 
     /// <summary>
+    /// The stretch <paramref name="document"/> is shown with when it comes on show under <paramref name="current"/>: none for a pre-stretched
+    /// image, the planetary one for a planet's frame (<c>StretchMode.ForFrame</c>, which the Explorer thumbnail asks too), and the auto-stretch
+    /// back for a deep-sky frame after either.
+    /// </summary>
+    internal static StretchMode StretchModeOnOpen(AstroImageDocument document, StretchMode current)
+        => document.IsPreStretched ? StretchMode.None
+            : IsPlanetsFrame(document) ? StretchMode.Planetary
+            // Switch from color to mono: Linked/Luma/Foraxx need 3+ channels
+            : current is StretchMode.Linked or StretchMode.Luma or StretchMode.Foraxx && document.UnstretchedImage.ChannelCount < 3 ? StretchMode.Unlinked
+            : current is StretchMode.None or StretchMode.Planetary ? DefaultStretchMode
+            : current;
+
+    /// <summary>Whether a document's frame is of a planet, by what its header says.</summary>
+    internal static bool IsPlanetsFrame(AstroImageDocument document)
+        => StretchMode.ForFrame(document.UnstretchedImage.ImageMeta, StretchMode.None) is StretchMode.Planetary;
+
+    /// <summary>
     /// Solves the background neutralisation a document is shown with, as the viewer does on every open and on every change
     /// of method or calibration, and as <c>tianwen image render --viewer</c> does before it writes: ONE step, so a render
     /// outside the viewer cannot skip it. Solved for the white balance that will actually be applied: with the calibration

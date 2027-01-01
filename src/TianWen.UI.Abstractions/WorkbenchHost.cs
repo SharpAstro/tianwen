@@ -87,7 +87,7 @@ public sealed class WorkbenchHost<TSurface>
 
             var reverse = button == MouseButton.Right;
             if (!ViewerActions.HandleToolbarAction(viewerSt, controller.Source, action, reverse,
-                    split: viewer.Split, hasBeforePixels: viewer.HasBeforeImageTextures, hasCrop: viewer.HasDisplayCrop))
+                    split: viewer.Split, hasBeforePixels: viewer.Split.HasBefore, hasCrop: viewer.HasDisplayCrop))
             {
                 controller.HandleToolbarAction(action, reverse, appToken);
             }

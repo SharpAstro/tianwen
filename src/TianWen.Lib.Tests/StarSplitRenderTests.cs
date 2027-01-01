@@ -121,7 +121,7 @@ public class StarSplitRenderTests
     [Fact]
     public void TheStarsDialMovesOnlyTheStars()
     {
-        var split = new StarSplit(Uniform(0.01f), Uniform(0.002f));
+        var split = new StarSplit(Uniform(0.012f), Uniform(0.002f));
 
         var soft = split.ScreenAt(30f, 1f).Display(0.002f, 0.002f, 0.002f).R;
         var hard = split.ScreenAt(1000f, 1f).Display(0.002f, 0.002f, 0.002f).R;
@@ -132,8 +132,10 @@ public class StarSplitRenderTests
         var u = new StretchUniforms(StretchMode.None, 1f, default, default, default, (1f, 1f, 1f), (1f, 1f, 1f));
         var weak = new byte[4 * 4 * 4];
         var strong = new byte[4 * 4 * 4];
-        split.Starless.RenderStretchedRgba(u, weak, starScreen: split.ScreenAt(30f, 1f));
-        split.Starless.RenderStretchedRgba(u, strong, starScreen: split.ScreenAt(1000f, 1f));
+        var starless = split.Starless();
+        starless[0, 1, 1].ShouldBe(0.01f, 1e-8f, "the picture less its stars");
+        starless.RenderStretchedRgba(u, weak, starScreen: split.ScreenAt(30f, 1f));
+        starless.RenderStretchedRgba(u, strong, starScreen: split.ScreenAt(1000f, 1f));
         strong[0].ShouldBeGreaterThan(weak[0]);
     }
 

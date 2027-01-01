@@ -218,8 +218,8 @@ rule taken to the file level:
 - **Reordering edits** is possible wherever the preconditions still hold, and costs a re-run from the first moved edit. It is not
   in the first version ([Decisions for the owner](#decisions-for-the-owner), 7).
 
-The viewer already remembers a display per file (`ViewerDisplayMemory`, #1814) and already chooses between keeping a pre-enhance
-image and re-reading it (`EnhanceRevertPolicy`). The edit list replaces neither: it is the workbench's, and the viewer stays a
+The viewer already remembers a display per file (`ViewerDisplayMemory`, #1814) and already goes back from an enhance by reading the
+original again. The edit list replaces neither: it is the workbench's, and the viewer stays a
 viewer.
 
 ### Crop and auto-crop
@@ -301,11 +301,11 @@ planes; five of them, each with six stored edits beside the original, are 35 fil
 
 | Piece | What it does today |
 |---|---|
-| `DocumentCache.TotalBudgetBytes` | A total across open documents, 384 MB by default (three times `EnhanceRevertPolicy.RetainBudgetBytes`), a settable number and never an OS memory reading |
+| `DocumentCache.TotalBudgetBytes` | A total across open documents, 384 MB by default (three times `PlaneResidencyPolicy.BudgetBytes`), a settable number and never an OS memory reading |
 | `DocumentCache.Admit` | When a document opens over the budget, the least recently used document the file can give back releases its planes |
 | `AstroImageDocument.EnsurePlanesAsync`, `PlanesPin` | A consumer reads the planes back from the file, off the render thread, and holds a pin while it reads; a pinned document is never released |
 | `IReadoutTileSource` (`FitsReadoutTiles`, `FpackReadoutTiles`, `TiffReadoutTiles`) | The cursor readout without planes: 64 x 64 tiles read from the file |
-| `EnhanceRevertPolicy.Decide` | Keep the pre-enhance image (instant revert) or re-read it (no memory), by its size |
+| `PlaneResidencyPolicy.Decide` | Keep the planes of the picture on show, or read them again when they are needed, by its size |
 | `ScratchSpace.Refusal` | A write that would leave less than a reserve free on its drive is refused in words before a byte is written |
 | The verbs | Every step already writes a FITS, and `tianwen stack` writes the master beside its `.rejection`, `.coverage`, `.badpixels` and `.stderr` sidecars |
 
@@ -321,7 +321,7 @@ planes; five of them, each with six stored edits beside the original, are 35 fil
    swapping". The stacker already measures: `HostSnapshot.Take` reads the memory the process can still grow into without paging
    (`GC.GetGCMemoryInfo`) and the free space of a drive, and `IntegrationProbe` sizes a stack from it. So the workbench takes
    **one snapshot when it starts** and sets `TotalBudgetBytes` and the step store's reserve from it, with a setting to override
-   each. Once per run keeps what `EnhanceRevertPolicy` protects (a decision does not flip because another program allocated
+   each. Once per run keeps what `PlaneResidencyPolicy` protects (a decision does not flip because another program allocated
    between two clicks) and still fits the machine. What fraction of the free memory is the budget is measured in W11 against the
    one thing asked for, no swapping, and is not guessed here. DSN-1's bar ("12.5 of 16 GB in use") shows resident planes against
    that budget, not the machine's memory.

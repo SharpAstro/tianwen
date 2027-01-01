@@ -184,7 +184,7 @@ public sealed partial class WorkbenchActions
         state.NewProjectRefusal = null;
         state.MasterRefusal = null;
         state.CommandLineOpen = false;
-        state.ComparisonDeclined = false;
+        state.ComparisonRefusal = null;
         state.Home = null;
         state.NeedsRedraw = true;
         return true;

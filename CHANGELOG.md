@@ -227,6 +227,14 @@ giants, the most common red stars, were given that of a far redder kind. On 76,0
 redder: by about 5 % through a 3 nm filter for hydrogen and oxygen, and by about 3 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
 viewer and the workbench alike. A master keeps the balance that is written in it; stack it again, or balance it again in the viewer, for the new one.
 
+**Before / after shows the picture as it was** (#833). In the viewer the left half was drawn by the settings of the picture that replaced it: after an enhance a
+picture balanced on its stars stood there green, a single photo of a colour camera red on black, one whose channels were switched meanwhile showed the channels from
+before, and with little memory free both halves showed the enhanced picture and nothing said so. Each half is drawn by itself now, and every dial moves both. In the
+workbench a linear input beside its stretched output was black, and a turned picture was pulled into the other's shape.
+
+**The viewer holds a picture fewer times.** Counted in whole pictures, an enhanced one whose stars were taken apart was held seven times, in memory and on the
+graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.
+
 **The continuum comes out colour by colour.** `tianwen image continuum` and the workbench's Continuum step take the starlight that a filter for one emission line
 lets through out of a picture, with the help of a second picture of the same field through a wide filter. With colour pictures that went wrong: the scale was
 measured in green and served every colour, and a mono picture of a line was always subtracted from red. Every colour has its own scale now, and a mono line is

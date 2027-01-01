@@ -103,7 +103,7 @@ public sealed class StandaloneViewerHost<TSurface>
 
             var reverse = button == MouseButton.Right;
             if (!ViewerActions.HandleToolbarAction(viewerState, controller.Source, action, reverse,
-                    split: viewer.Split, hasBeforePixels: viewer.HasBeforeImageTextures,
+                    split: viewer.Split, hasBeforePixels: viewer.Split.HasBefore,
                     hasCrop: viewer.HasDisplayCrop))
             {
                 controller.HandleToolbarAction(action, reverse, appToken);
