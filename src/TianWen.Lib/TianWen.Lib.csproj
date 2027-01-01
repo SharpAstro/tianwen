@@ -34,8 +34,7 @@
        this one built as a transitive ProjectReference; a property set only on the consuming Blazor
        project does NOT reach here (and the target RID is not browser-wasm during a ProjectReference
        build either). ReadTycho2Bulk no-ops gracefully when the manifest entry is absent, so no code
-       change is needed. Default (false) = full build, everything embedded. The Tycho-dependent
-       cross-ref maps (hip_to_tyc/hd_to_tyc, dead without tyc2) are candidates to join this gate. -->
+       change is needed. Default (false) = full build, everything embedded. -->
   <PropertyGroup>
     <Lightweight Condition="'$(Lightweight)' == ''">false</Lightweight>
   </PropertyGroup>
@@ -68,6 +67,10 @@
          and ExpandTycho2 expands it into obj/ on the way past: the repository has no LFS budget
          to spend, and .gitattributes routes both *.lz and a bare tyc2.bin to LFS. -->
     <EmbeddedResource Remove="Astrometry/Catalogs/tyc2.bin.lz" />
+    <!-- Every build embeds the two HIP/HD cross-references expanded (ExpandTycho2CrossRef below). Beside them
+         the packed ones are read by nothing but the check of hd_hip_cross.bin.gz against its inputs, which a
+         lightweight build cannot make (no tyc2.bin.lz), so there they would only be 1.2 MB more to download. -->
+    <EmbeddedResource Remove="Astrometry/Catalogs/hip_to_tyc.bin.lz;Astrometry/Catalogs/hd_to_tyc.bin.lz" Condition="'$(Lightweight)' == 'true'" />
     <!-- Tracked .gz/.bin.gz catalog files: committed in git (filter_curves,
          hd_hip_cross, pickles_sed, sensor_qe, simbad_merge), so they exist at
          project-evaluation time. Listed explicitly because the previous
@@ -190,6 +193,9 @@
          repository with no LFS budget to spend. obj\ is gitignored, and the content does not vary by
          configuration, so sharing one copy across them is right anyway. -->
     <_Tycho2Expanded>$(BaseIntermediateOutputPath)tyc2.bin</_Tycho2Expanded>
+  </PropertyGroup>
+
+  <PropertyGroup>
     <!-- The same treatment for the two HIP/HD to TYC cross-reference arrays, for the same reason and
          with the same LFS-neutrality: the .lz files stay exactly as committed and are read-only
          inputs, while the expansion lands in obj/ and is never a tracked object.
@@ -199,9 +205,10 @@
          init. tyc2.bin got expanded and these did not, which is the whole of the gap; the code
          comment calling them "cheap to decompress" was the assumption that hid it.
          Expanded they are 0.57 + 1.71 = 2.29 MiB, against the 43.5 MiB expansion already accepted
-         next door, so this is a cheap trade. The .lz stay embedded as the fallback rather than being
-         Removed like tyc2's: at ~1.2 MiB they cost little, and keeping them means no build shape,
-         Lightweight included, can silently lose the HD/HIP cross-references. -->
+         next door, so this is a cheap trade.
+         A lightweight build too, which this group once left out: the browser has ONE thread, so there the
+         decompression was not in the shadow of anything and was the largest item of every page load, until
+         2027-01-01. It costs a download 255 KB more than the .lz did (both as gzip sends them). -->
     <_HipToTycLz>$(MSBuildThisFileDirectory)Astrometry/Catalogs/hip_to_tyc.bin.lz</_HipToTycLz>
     <_HipToTycExpanded>$(BaseIntermediateOutputPath)hip_to_tyc.bin</_HipToTycExpanded>
     <_HdToTycLz>$(MSBuildThisFileDirectory)Astrometry/Catalogs/hd_to_tyc.bin.lz</_HdToTycLz>
@@ -240,7 +247,7 @@
   <Target Name="ExpandTycho2CrossRef"
           BeforeTargets="AssignTargetPaths"
           DependsOnTargets="ResolveReferences"
-          Condition="'$(Lightweight)' != 'true' AND Exists('$(_HipToTycLz)') AND Exists('$(_HdToTycLz)')"
+          Condition="Exists('$(_HipToTycLz)') AND Exists('$(_HdToTycLz)')"
           Inputs="$(_HipToTycLz);$(_HdToTycLz)"
           Outputs="$(_HipToTycExpanded);$(_HdToTycExpanded)">
     <PropertyGroup>
@@ -256,7 +263,7 @@
   <Target Name="EmbedTycho2CrossRefExpanded"
           BeforeTargets="AssignTargetPaths"
           DependsOnTargets="ExpandTycho2CrossRef"
-          Condition="'$(Lightweight)' != 'true' AND Exists('$(_HipToTycLz)') AND Exists('$(_HdToTycLz)')">
+          Condition="Exists('$(_HipToTycLz)') AND Exists('$(_HdToTycLz)')">
     <ItemGroup>
       <EmbeddedResource Include="$(_HipToTycExpanded)"
                         LogicalName="TianWen.Lib.Astrometry.Catalogs.hip_to_tyc.bin"

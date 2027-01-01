@@ -127,6 +127,13 @@ public sealed class DeployedAtlasSmokeTests(TianWenWebFixture fixture, ITestOutp
                 $"{query}: the catalog load was not judged as expected: {judged ?? "(no judgement logged)"}");
             await Expect(page.Locator("[data-slow-browser-notice]")).ToBeHiddenAsync();
 
+            // The published assembly carries the star cross-references expanded. Packed, they are unpacked at every load on
+            // the one thread the page has, which is how this build alone was for four months: only the phase's name shows it.
+            var phases = lines.FirstOrDefault(static l => l.Contains("[tianwen-web] catalog phases", StringComparison.Ordinal));
+            Assert.True(phases is not null && phases.Contains("tycho2-cross-ref-join", StringComparison.Ordinal)
+                    && !phases.Contains(":packed", StringComparison.Ordinal),
+                $"{query}: the catalog load unpacked the star cross-references: {phases ?? "(no phases logged)"}");
+
             // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
             // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
             // The boot logs "sky first frame presented" right after the frame it paints between the two, and nothing else

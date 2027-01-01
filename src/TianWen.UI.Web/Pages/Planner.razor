@@ -300,6 +300,10 @@
         // An orrery link (#2072), after the pointing, whose "t" it shares; applied once the sky tab exists.
         ApplyOrreryFromLocation();
         Nav.LocationChanged += OnLocationChanged;
+        if (_view == View.SkyMap)
+        {
+            _tyc2ManifestFetch = FetchTycho2ManifestAsync();
+        }
 
         // Last-used site loads first (localStorage) so a reload shows it immediately instead of
         // flashing the built-in default while geolocation resolves.
@@ -1647,6 +1651,23 @@
     // only the member-path uses it (the whole-catalog fallback keeps FlattenAndSubmitTycho2).
     readonly StarChunkAccumulator _tyc2Accumulator = new();
 
+    // The manifest, asked for when a page that opens on the sky boots (OnInitializedAsync): the answer comes from the
+    // server on every open, a round trip that the catalog's decoding covers instead of the star field waiting for it.
+    Task<byte[]>? _tyc2ManifestFetch;
+
+    // Revalidated on every open, never taken from the HTTP cache as it stands: the manifest names
+    // every member's content, so it must be the bake the host serves now. A stale copy would ask
+    // for members by CRCs the files no longer have, and each would be refused as not the member
+    // it names, a hole in the sky until the copy expired.
+    async Task<byte[]> FetchTycho2ManifestAsync()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "tyc2/manifest.bin");
+        request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
+        using var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
     // Attempts the member path. Returns false (having changed nothing) when the assets are absent,
     // so the caller falls through to the whole-catalog fetch.
     async Task<bool> TryStartIncrementalAtlasAsync()
@@ -1654,15 +1675,7 @@
         byte[] manifestBytes;
         try
         {
-            // Revalidated on every open, never taken from the HTTP cache as it stands: the manifest names
-            // every member's content, so it must be the bake the host serves now. A stale copy would ask
-            // for members by CRCs the files no longer have, and each would be refused as not the member
-            // it names, a hole in the sky until the copy expired.
-            using var request = new HttpRequestMessage(HttpMethod.Get, "tyc2/manifest.bin");
-            request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
-            using var response = await Http.SendAsync(request);
-            response.EnsureSuccessStatusCode();
-            manifestBytes = await response.Content.ReadAsByteArrayAsync();
+            manifestBytes = await (_tyc2ManifestFetch ?? FetchTycho2ManifestAsync());
         }
         catch (Exception ex)
         {
@@ -1703,10 +1716,12 @@
             _tyc2Partial = partial;
             _tyc2Selector = selector;
             _tyc2MembersActive = true;
-            _tracker.Run(() => RetainCachedMembersAsync(manifest), "Sweep the Tycho-2 member cache"); // non-fatal
 
             await AtlasPhaseAsync("Loading the sky you are looking at...");
             await FetchVisibleMembersAsync();
+            // After the members are in: the sweep writes, and IndexedDB holds every later read of the store back until a
+            // write transaction is done.
+            _tracker.Run(() => RetainCachedMembersAsync(manifest), "Sweep the Tycho-2 member cache"); // non-fatal
             return true;
         }
         catch (Exception ex)
@@ -1822,40 +1837,41 @@
             downloads[i] = cached[i] ? null : Http.GetByteArrayAsync(MemberUrl(manifest, wanted[i]));
         }
 
-        var landed = 0;
+        // The members the cache holds, a batch per call with the next batch already being read. One that did not
+        // come out of it (evicted between the probe and the read, or holding bytes the offset table has no room
+        // for) is fetched from the network like the rest, rather than left as a hole in the sky. A refused entry
+        // was once read again at every view change and never replaced, which is how one re-bake left most of the
+        // sky empty (2026-10-05).
         var fromCache = 0;
+        var held = Enumerable.Range(0, wanted.Length).Where(i => cached[i]).Chunk(CachedMembersPerRead).ToArray();
+        var reading = held.Length > 0 ? LoadMembersFromCacheAsync(held[0], wanted, tags) : null;
+        for (var batch = 0; batch < held.Length && reading is not null; batch++)
+        {
+            var packed = await reading;
+            reading = batch + 1 < held.Length ? LoadMembersFromCacheAsync(held[batch + 1], wanted, tags) : null;
+            fromCache += PlaceCachedMembers(partial, held[batch], wanted, packed);
+            // The browser paints between two batches, as between two decodes below and for the same reason.
+            await Task.Delay(1);
+        }
         for (var i = 0; i < wanted.Length; i++)
         {
+            if (cached[i] && !partial.IsPresent(wanted[i]))
+            {
+                downloads[i] = Http.GetByteArrayAsync(MemberUrl(manifest, wanted[i]));
+            }
+        }
+
+        var landed = fromCache;
+        for (var i = 0; i < wanted.Length; i++)
+        {
+            if (downloads[i] is not { } body)
+            {
+                continue;
+            }
+
             var member = wanted[i];
             try
             {
-                Task<byte[]> body;
-                if (downloads[i] is { } started)
-                {
-                    body = started;
-                }
-                else
-                {
-                    var hit = await LoadMemberFromCacheAsync(member, tags[i]);
-                    if (hit.Length > 0 && partial.Accept(member, hit))
-                    {
-                        fromCache++;
-                        landed++;
-                        AccumulateMemberStars(member);
-                        continue;
-                    }
-
-                    // Evicted between the probe and the read, or holding bytes the offset table has no
-                    // room for: the network either way, rather than a hole in the sky. A refused entry
-                    // was once read again at every view change and never replaced, which is how one
-                    // re-bake left most of the sky empty (2026-10-05).
-                    if (hit.Length > 0)
-                    {
-                        Console.WriteLine($"[tianwen-web] tyc2 member {member} from the cache refused ({hit.Length} bytes); fetching it");
-                    }
-                    body = Http.GetByteArrayAsync(MemberUrl(manifest, member));
-                }
-
                 var lz = await body;
                 if (!IsTheMemberTheManifestNames(manifest, member, lz))
                 {
@@ -1939,25 +1955,54 @@
         }
     }
 
-    async Task<byte[]> LoadMemberFromCacheAsync(int member, string tag)
+    // How many cached members one read brings (about 2 MB). Keying one into the star buffer is 3 to 4 ms on the
+    // deployed build, so a batch stays under the 50 ms the browser calls a long task.
+    const int CachedMembersPerRead = 8;
+
+    // Reads the members at these positions of `wanted` in one call; PlaceCachedMembers says how the bytes are laid out.
+    // As a byte array and not as a stream: a stream reference is held by Blazor's JS side until .NET disposes it, which
+    // once kept every member read from the cache in the tab (1.4 GB of it, 2026-10-05).
+    async Task<byte[]> LoadMembersFromCacheAsync(int[] positions, int[] wanted, string[] tags)
     {
         try
         {
-            // Disposed, or Blazor's JS side holds the bytes for the life of the page: a stream reference
-            // lives in its object table until .NET disposes it, and closing the stream read from it does
-            // not. Every member read from the cache leaked its bytes that way, and on 2026-10-05, with 151
-            // members refused and read again at every view change, the tab stood at 1.4 GB (558 MB after
-            // a reload).
-            await using var streamRef = await JS.InvokeAsync<IJSStreamReference>("tyc2Cache.loadMember", Tyc2CacheVersion, member, tag);
-            await using var s = await streamRef.OpenReadStreamAsync(maxAllowedSize: 8L * 1024 * 1024);
-            using var ms = new System.IO.MemoryStream();
-            await s.CopyToAsync(ms);
-            return ms.ToArray();
+            return await JS.InvokeAsync<byte[]>("tyc2Cache.loadMembers", Tyc2CacheVersion,
+                Array.ConvertAll(positions, i => wanted[i]), Array.ConvertAll(positions, i => tags[i]));
         }
-        catch
+        catch (Exception ex)
         {
-            return []; // treated as a miss; the caller re-fetches
+            Console.WriteLine($"[tianwen-web] tyc2 member cache read failed, fetching {positions.Length}: {ex.Message}");
+            return []; // every one of them a miss; the caller fetches them
         }
+    }
+
+    // Places the members tyc2Cache.loadMembers read, and answers how many of them went in. The bytes are each member's
+    // length first (little-endian int32, 0 for a miss), then the members one after the other.
+    int PlaceCachedMembers(Tycho2PartialCatalog partial, int[] positions, int[] wanted, ReadOnlySpan<byte> packed)
+    {
+        var placed = 0;
+        var next = sizeof(int) * positions.Length;
+        for (var i = 0; i < positions.Length && next <= packed.Length; i++)
+        {
+            var length = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(packed[(sizeof(int) * i)..]);
+            if (length is 0)
+            {
+                continue;
+            }
+
+            var member = wanted[positions[i]];
+            if (partial.Accept(member, packed.Slice(next, length)))
+            {
+                placed++;
+                AccumulateMemberStars(member);
+            }
+            else
+            {
+                Console.WriteLine($"[tianwen-web] tyc2 member {member} from the cache refused ({length} bytes); fetching it");
+            }
+            next += length;
+        }
+        return placed;
     }
 
     async Task SaveMemberToCacheAsync(int member, string tag, byte[] decoded)
