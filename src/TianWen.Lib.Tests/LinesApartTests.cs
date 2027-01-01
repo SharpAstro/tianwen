@@ -459,13 +459,16 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
     [InlineData("Antlia ALP-T", true)]
     [InlineData(TwoLines, false)]
     [InlineData("", false)]
+    [InlineData("Unknown", false)]
     public async Task AFilterWhoseCurveIsNotKnownIsSaid(string filter, bool said)
     {
         var picture = Stretched(oxygen: 0.3, Osc(s_balance, filter), inBlue: 0.15);
 
         var (_, _, lines) = await RunAsync(new NormalizeLinesOperation(), new NormalizeLinesSettings(), Write(picture));
 
-        lines.Any(line => line.Contains($"its filter ({filter}) is not one whose curve is known here")).ShouldBe(said);
+        // A silent row looks for the remark under any name: a picture with no filter reads back as "Unknown".
+        var remark = said ? $"its filter ({filter}) is not one whose curve is known here" : "is not one whose curve is known here";
+        lines.Any(line => line.Contains(remark)).ShouldBe(said);
     }
 
     [Fact]

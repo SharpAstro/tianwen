@@ -1784,7 +1784,7 @@ what the script does, not from its text (ADR-2).
   Both are said in words.
 - **Green and blue hold one oxygen** behind a colour camera's filter, so they get one curve, told by both. That the filter passes two lines is read off its bandpass where its
   name states one, else off the curves (`LineLeak.PassesTwoLines`): a product's name states none. So one curve holds only for a filter whose
-  own curve is matched. L-eXtreme, ALP-T and Triband ship only as sensor times filter, so behind them green and blue get a curve each, and the
+  own curve is matched. L-eXtreme, ALP-T and Triband ship only as sensor times filter, so behind them green and blue are not taken for one line, and the
   step says that it does not know the filter.
 
 **Consequence.** It measures nothing: a picture with twice the oxygen comes out no bluer, and nothing is to call it a measurement. The step

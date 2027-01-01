@@ -158,10 +158,11 @@ public sealed class NormalizeLinesOperation : ToneOperation<NormalizeLinesSettin
     protected override async ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken)
     {
         var meta = image.ImageMeta;
-        // A product's name that no curve answers to: whether its green and blue hold one line cannot be told, so they were treated as two.
-        if (!PassesTwoLines(meta) && meta.Filter is { IsUnknown: true, RawName: { Length: > 0 } name } && !FilterCurveDatabase.TryMatchFilter(name, out _))
+        // A product's name that no curve answers to: whether its green and blue hold one line cannot be told, so they were not taken for one. A picture that states
+        // no filter reads back as "Unknown", which names no product.
+        if (!PassesTwoLines(meta) && meta.Filter is { IsUnknown: true, RawName: { Length: > 0 } name } && name != meta.Filter.DisplayName && !FilterCurveDatabase.TryMatchFilter(name, out _))
         {
-            return $"its filter ({name}) is not one whose curve is known here, so green and blue got a curve each; behind a filter for two lines they hold the same one";
+            return $"its filter ({name}) is not one whose curve is known here, so green and blue were not taken for one line; behind a filter for two lines they hold the same one";
         }
 
         return !meta.LinesApart && await MasterPreviewRenderer.IsLineSelectiveAsync(meta, image.ChannelCount, cancellationToken)
