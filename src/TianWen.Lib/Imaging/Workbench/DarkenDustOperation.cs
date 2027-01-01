@@ -57,11 +57,12 @@ public sealed class DarkenDustOperation : ToneOperation<DarkenDustSettings>
     /// <inheritdoc/>
     protected override bool TryApply(DarkenDustSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words)
     {
-        var widest = settings.Widest ?? DustLanes.WidestOf(unit.Width, unit.Height);
+        var widest = Math.Min(settings.Widest ?? DustLanes.WidestOf(unit.Width, unit.Height), DustLanes.MostWidthOf(unit.Width, unit.Height));
         result = unit.DarkenDust(settings.Amount, widest, out var done);
-        words = done.Share < 0.001f
-            ? FormattableString.Invariant($"no dark structure up to {widest} pixels wide stands out of it, and it stays as it is")
-            : FormattableString.Invariant($"dark structures up to {widest} pixels wide made darker: {100 * done.Share:0.#} % of the picture by more than a twentieth, the darkest places to {100 * done.Least:0} % of their light");
+        var share = done.Share < 0.001f ? "under 0.1" : FormattableString.Invariant($"{100 * done.Share:0.#}");
+        words = done.Share == 0
+            ? FormattableString.Invariant($"looked for dark structures up to {widest} pixels wide: nothing of the picture loses more than a twentieth of its light")
+            : FormattableString.Invariant($"dark structures up to {widest} pixels wide made darker: {share} % of the picture by more than a twentieth, the darkest places to {100 * done.Least:0} % of their light");
         return true;
     }
 }

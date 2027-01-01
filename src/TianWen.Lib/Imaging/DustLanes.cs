@@ -5,8 +5,8 @@ using TianWen.Lib.Stat;
 namespace TianWen.Lib.Imaging;
 
 /// <summary>What <see cref="Image.DarkenDust"/> did to a picture.</summary>
-/// <param name="Share">The share of it that lost more than a twentieth of its light.</param>
-/// <param name="Least">The least that a place of it kept of its light, 0 to 1.</param>
+/// <param name="Share">The share of its pixels that lost more than a twentieth of their light.</param>
+/// <param name="Least">The least that a pixel of it kept of its light, 0 to 1.</param>
 public readonly record struct DarkenedDust(float Share, float Least);
 
 /// <summary>The dark structures of a stretched picture: for each place how much darker it is than the light round it, and how bright that light is. <see cref="Image.DarkenDust"/> draws by it.</summary>
@@ -53,6 +53,9 @@ internal static class DustLanes
     /// <summary>The widest structure worked on where none is asked for: a sixth of the picture's shorter side.</summary>
     internal static int WidestOf(int width, int height) => Math.Max(LeastWidth, Math.Min(width, height) / 6);
 
+    /// <summary>The widest structure that says anything for a picture: four times its longer side, at which all of it counts in full. A wider one would only ask for room past the picture.</summary>
+    internal static int MostWidthOf(int width, int height) => Math.Max(LeastWidth, 4 * Math.Max(width, height));
+
     /// <summary>The cells of a picture, those at its right and lower edge with fewer pixels.</summary>
     internal static (int Width, int Height) GridOf(int width, int height) => ((width + Cell - 1) / Cell, (height + Cell - 1) / Cell);
 
@@ -60,10 +63,11 @@ internal static class DustLanes
     /// Finds the dark structures of <paramref name="picture"/>.
     /// </summary>
     /// <param name="picture">A stretched picture.</param>
-    /// <param name="widest">The widest structure that counts, px.</param>
+    /// <param name="widest">The widest structure that counts, px; one past <see cref="MostWidthOf"/> counts as that.</param>
     /// <param name="depths">Takes, for each cell, the natural logarithm of its light over the light round it, the mean over the sizes: 0 where it is not darker, -0.36 in a lane at 70 %.</param>
     /// <param name="around">Takes how bright the light round each cell is, the mean over the sizes; 0 where the cell holds no picture.</param>
-    internal static void Find(Image picture, int widest, Memory<float> depths, Memory<float> around)
+    /// <returns>The pixels that hold no picture (<see cref="Image.AbsentPixels"/>).</returns>
+    internal static BitMatrix? Find(Image picture, int widest, Memory<float> depths, Memory<float> around)
     {
         var (width, height) = GridOf(picture.Width, picture.Height);
         var count = width * height;
@@ -75,22 +79,25 @@ internal static class DustLanes
         depths.Span[..count].Clear();
         around.Span[..count].Clear();
 
-        ReadCells(picture, light, width, height);
+        var absent = picture.AbsentPixels();
+        ReadCells(picture, absent, light, width, height);
         TakeStarsOff(light, smooth, filled, spare.Span, width, height);
         if (!TryGetSky(light.Span, spare.Span, out var sky))
         {
-            return;
+            return absent;
         }
 
         EvenOut(light, smooth, spare, width, height, float.PositiveInfinity);
         var least = Noises * NoiseOf(light.Span, width, height, spare.Span);
-        var radii = RadiiOf(widest);
+        var radii = RadiiOf(Math.Min(widest, MostWidthOf(picture.Width, picture.Height)));
         foreach (var radius in radii)
         {
             GreyMorphology.Close(smooth.Span, width, height, radius, spare.Span);
             GreyMorphology.Close(light.Span, width, height, radius, filled.Span);
             ParallelFor.RunBands(height, (from, to) => Count(light.Span, spare.Span, filled.Span, depths.Span, around.Span, (from * width)..(to * width), least, sky, 1f / radii.Length));
         }
+
+        return absent;
     }
 
     /// <summary>The discs' radii for structures up to <paramref name="widest"/> pixels, in cells: five from the widest down to a quarter of it, or as many as are wide enough to hold something.</summary>
@@ -110,9 +117,8 @@ internal static class DustLanes
     }
 
     // Each cell is the median of its pixels, a pixel the mean of its colours, and no less than black; NaN where the cell holds no picture.
-    private static void ReadCells(Image picture, Memory<float> cells, int width, int height)
+    private static void ReadCells(Image picture, BitMatrix? absent, Memory<float> cells, int width, int height)
     {
-        var absent = picture.AbsentPixels();
         var isColour = picture.ChannelCount >= 3;
         ParallelFor.RunBands(height, (from, to) =>
         {

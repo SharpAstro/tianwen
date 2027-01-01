@@ -20,7 +20,8 @@ public partial class Image
     /// only what the dark behind it loses. Where there is no dark structure the picture stays as it is to the last bit.
     /// </remarks>
     /// <param name="amount">How much deeper: at 1 a lane comes out about twice as deep, one at 70 % of the light beside it at about half of it. 0 and up.</param>
-    /// <param name="widest">The widest structure that is made darker, px, of which one a quarter as wide or less counts in full; null for a sixth of the picture's shorter side.</param>
+    /// <param name="widest">The widest structure that is made darker, px, of which one a quarter as wide or less counts in full; null for a sixth of the picture's shorter side. One past
+    /// <see cref="DustLanes.MostWidthOf"/> counts as that.</param>
     /// <param name="done">How much of the picture became darker, and by how much at most.</param>
     public Image DarkenDust(float amount, int? widest, out DarkenedDust done)
     {
@@ -29,10 +30,11 @@ public partial class Image
         using var depthBlock = ScratchMemory.Rent<float>(columns * rows);
         using var aroundBlock = ScratchMemory.Rent<float>(columns * rows);
         var (depths, around) = (depthBlock.AsMemory(), aroundBlock.AsMemory());
-        DustLanes.Find(this, widest ?? DustLanes.WidestOf(Width, Height), depths, around);
+        var absent = DustLanes.Find(this, widest ?? DustLanes.WidestOf(Width, Height), depths, around);
 
         var strength = DepthsPerAmount * amount;
-        done = Darkened(depths.Span, around.Span, strength);
+        // Counted row by row over the pixels: the spline draws a narrow structure shallower than its cells say.
+        var (held, lost, least) = (new int[Height], new int[Height], new float[Height]);
         var darker = CreateChannelData(ChannelCount, Height, Width);
         ParallelFor.RunBands(Height, (from, to) =>
         {
@@ -43,12 +45,23 @@ public partial class Image
             for (var y = from; y < to; y++)
             {
                 DustFactors(y, depths.Span, around.Span, columns, rows, strength, factors, cellRows);
+                (held[y], lost[y], least[y]) = CountDarkened(y, factors[..Width], absent);
                 for (var c = 0; c < ChannelCount; c++)
                 {
                     TensorPrimitives.Multiply(GetChannelSpan(c).Slice(y * Width, Width), factors[..Width], MemoryMarshal.CreateSpan(ref darker[c][y, 0], Width));
                 }
             }
         });
+
+        var (picture, darkened, deepest) = (0L, 0L, 1f);
+        for (var y = 0; y < Height; y++)
+        {
+            picture += held[y];
+            darkened += lost[y];
+            deepest = MathF.Min(deepest, least[y]);
+        }
+
+        done = new DarkenedDust(picture == 0 ? 0 : darkened / (float)picture, deepest);
         return new Image(darker, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
     }
 
@@ -84,21 +97,31 @@ public partial class Image
         }
     }
 
-    private static DarkenedDust Darkened(ReadOnlySpan<float> depths, ReadOnlySpan<float> around, float strength)
+    // The pixels of a row that hold a picture, those of them that lose more than a twentieth of their light, and the least that one of them keeps. A pixel without light has none to lose.
+    private (int Held, int Lost, float Least) CountDarkened(int y, ReadOnlySpan<float> factors, BitMatrix? absent)
     {
-        var (held, darker, deepest) = (0, 0, 0f);
-        var notable = MathF.Log(0.95f);
-        for (var i = 0; i < depths.Length; i++)
+        var isColour = ChannelCount >= 3;
+        var red = GetChannelSpan(0).Slice(y * Width, Width);
+        var green = isColour ? GetChannelSpan(1).Slice(y * Width, Width) : default;
+        var blue = isColour ? GetChannelSpan(2).Slice(y * Width, Width) : default;
+        var (held, lost, least) = (0, 0, 1f);
+        for (var x = 0; x < Width; x++)
         {
-            if (around[i] > 0)
+            var light = isColour ? red[x] + green[x] + blue[x] : red[x];
+            if (!float.IsFinite(light) || (absent is { } ring && ring[y, x]))
             {
-                held++;
-                darker += depths[i] * strength < notable ? 1 : 0;
-                deepest = MathF.Min(deepest, depths[i]);
+                continue;
+            }
+
+            held++;
+            if (light > 0)
+            {
+                lost += factors[x] < 0.95f ? 1 : 0;
+                least = MathF.Min(least, factors[x]);
             }
         }
 
-        return new DarkenedDust(held == 0 ? 0 : darker / (float)held, MathF.Exp(deepest * strength));
+        return (held, lost, least);
     }
 
     /// <summary>A map of cells of <see cref="DustLanes.Cell"/> pixels read at the middles of the pixels, as a cubic B-spline over the cells' middles. Beyond the map its outermost cells go on.</summary>

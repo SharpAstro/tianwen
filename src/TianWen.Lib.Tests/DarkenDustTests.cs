@@ -522,7 +522,57 @@ public sealed class DarkenDustTests : IDisposable
 
         (await new DarkenDustOperation().RunAsync(new DarkenDustSettings(), [OperationInput.FromFile(from)], to, said.Add, TestContext.Current.CancellationToken)).ShouldBe(OperationOutcome.Done);
 
-        said[0].ShouldContain("no dark structure up to 100 pixels wide stands out of it");
+        said[0].ShouldContain("up to 100 pixels wide: nothing of the picture loses more than a twentieth");
+    }
+
+    /// <summary>A small deep globule is less than a thousandth of the picture and loses most of its light. The line says both, and not that nothing happened.</summary>
+    [Fact]
+    public async Task ASmallDeepGlobuleIsSaidToHaveBecomeDarker()
+    {
+        var folder = _folders.Create("dust").FullName;
+        var (from, to) = (Path.Combine(folder, "m.fits"), Path.Combine(folder, "d.fits"));
+        Draw(static (x, y) => ((x - 600) * (x - 600)) + ((y - 600) * (y - 600)) < 12 * 12 ? 0.2f : 0.5f, width: 1200, height: 1200).WriteToFitsFile(from);
+        var said = new List<string>();
+
+        (await new DarkenDustOperation().RunAsync(new DarkenDustSettings(), [OperationInput.FromFile(from)], to, said.Add, TestContext.Current.CancellationToken)).ShouldBe(OperationOutcome.Done);
+
+        said[0].ShouldContain("made darker: under 0.1 % of the picture");
+    }
+
+    /// <summary>What the step says of a narrow lane is read off its pixels: the cells it is found in are darker than any pixel becomes.</summary>
+    [Fact]
+    public void WhatIsSaidOfANarrowLaneIsWhatItsPixelsKept()
+    {
+        var picture = Draw(static (x, y) => FromLane(x, y) < 2 ? 0.2f : 0.5f, grain: 0f);
+
+        var darker = picture.DarkenDust(1f, widest: 160, out var done);
+
+        var (least, _, _) = Kept(picture, darker, static (_, _) => true);
+        done.Least.ShouldBe(least, 1e-4f);
+        var lost = 0;
+        for (var y = 0; y < Size; y++)
+        {
+            for (var x = 0; x < Size; x++)
+            {
+                lost += darker[0, y, x] / picture[0, y, x] < 0.95f ? 1 : 0;
+            }
+        }
+
+        done.Share.ShouldBe(lost / (float)(Size * Size), 1e-4f);
+    }
+
+    /// <summary>A width far past the picture asks for nothing more than four times its longer side does, and for no more room.</summary>
+    [Fact]
+    public void AWidthFarPastThePictureCountsAsTheMostThatSaysAnything()
+    {
+        var picture = Draw(static (x, y) => MathF.Abs(y - 101) < 8 ? 0.35f : 0.5f, width: 203, height: 181);
+
+        var most = picture.DarkenDust(1f, DustLanes.MostWidthOf(203, 181), out var byMost);
+        var past = picture.DarkenDust(1f, widest: int.MaxValue, out var byPast);
+
+        DustLanes.MostWidthOf(203, 181).ShouldBe(812);
+        byPast.ShouldBe(byMost);
+        Kept(most, past, static (_, _) => true).ShouldBe((1f, 1f, 1f));
     }
 
     [Fact]
