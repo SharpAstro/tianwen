@@ -140,8 +140,10 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// bright neighbour of a giant no hard edge stays and no small star loses a part of itself. Version 12 (2026-12-25, #2919): what a telescope
     /// draws at the same place beside all giants of a photo goes with them. Version 13 (2026-12-31, #3062): a balance measured from the stars
     /// through a filter that passes emission lines only goes into the pixels too, where it was left a display multiplier; and a measured
-    /// balance gives a red star a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so it comes out a little redder. Version 15 (2027-01-02): the empty canvas round a
-    /// picture is no longer counted as sky where the noise is measured (<see cref="Image.EstimateNoiseProfile"/>), so a mosaic gets a little less of
+    /// balance gives a red star a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so it comes out a little redder.
+    /// Version 14 (2027-01-02, #2573): in a hole inside the picture every pixel is the mean of those round it
+    /// (<see cref="Image.FillInteriorHolesInPlace"/>), where the grain of its rim ran into it; a hole of one pixel is as it was.
+    /// Version 15 (2027-01-02): the empty canvas round a picture is no longer counted as sky where the noise is measured (<see cref="Image.EstimateNoiseProfile"/>), so a mosaic gets a little less of
     /// NoiseXTerminator, whose strength goes by it.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,

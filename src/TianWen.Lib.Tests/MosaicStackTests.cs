@@ -13,6 +13,7 @@ using TianWen.Lib.Astrometry.Comets;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -235,10 +236,10 @@ public class MosaicStackTests(ITestOutputHelper output)
 
     /// <summary>
     /// Dew on the sensor, and a panel with no photo that shows the sky under it: its two are pointed alike, and both have the drops. The other panel has photos without them, which tell nothing about
-    /// the first one's sky. So the drops stay, in every panel, and none has a hole.
+    /// the first one's sky. So the mosaic has three holes there, and who fills them sees no ring.
     /// </summary>
     [Fact]
-    public async Task APanelThatNothingShowsUnderTheDewKeepsItsSky()
+    public async Task APanelThatNothingShowsUnderTheDewHasHolesAndNoRings()
     {
         using var workspace = new TempStackingWorkspace();
         var sky = await DrawnSky.OfAsync(SensorType.RGGB, TestContext.Current.CancellationToken);
@@ -250,14 +251,23 @@ public class MosaicStackTests(ITestOutputHelper output)
         var result = await StackAsync(workspace, sky.Catalogue, static options => options with { ForcedStrategy = IntegrationStrategyKind.InRamAllFrames, QualityRejectSigma = 0f, RejectCloud = false }, log);
 
         result.FramesMatched.ShouldBe(14);
-        log.Messages.ShouldContain(static line => line.Contains("at 0 places (dew)") && line.Contains("3 more stay"));
+        log.Messages.ShouldContain(static line => line.Contains("at 3 places (dew)") && line.Contains("under 3 of them"));
+        log.Messages.ShouldContain(static line => line.Contains("[dew]") && line.Contains("have no data in one colour or more"));
         Image.TryReadFitsFile(result.MasterFitsPath.ShouldNotBeNull(), out var master).ShouldBeTrue();
-        var without = WithoutData(master.ShouldNotBeNull());
-        master.FillInteriorHolesInPlace();
-        (without - WithoutData(master)).ShouldBe(0, "pixels without data that have data all round");
-
-        static int WithoutData(Image image)
-            => Enumerable.Range(0, image.ChannelCount).Sum(c => image.GetChannelArray(c).Cast<float>().Count(float.IsNaN));
+        var ring = master.ShouldNotBeNull().AbsentPixels();
+        (int Channel, int X, int Y)[] holes = [.. from channel in Enumerable.Range(0, master.ChannelCount)
+                                                  from y in Enumerable.Range(0, master.Height)
+                                                  from x in Enumerable.Range(0, master.Width)
+                                                  where float.IsNaN(master[channel, y, x]) && !(ring is { } absent && absent[y, x])
+                                                  select (channel, x, y)];
+        holes.Length.ShouldBeInRange(3 * 3 * 150, 3 * 3 * 600, "three drops, 16 photosites across, in three colours");
+        master.FillInteriorHolesInPlace().ShouldBe(holes.Length);
+        for (var channel = 0; channel < master.ChannelCount; channel++)
+        {
+            var usual = StatisticsHelper.MedianFast([.. master.GetChannelArray(channel).Cast<float>().Where(static v => v > 0f)]);
+            // A drop's ring has a fifteenth of the sky's light, and what the demosaic made of its edge would be dark too.
+            holes.Where(hole => hole.Channel == channel).Min(hole => Enumerable.Range(0, 49).Min(k => master[channel, hole.Y - 3 + (k / 7), hole.X - 3 + (k % 7)])).ShouldBeGreaterThan(0.8f * usual);
+        }
 
         // Three small lenses near the middle of the sensor, where only their own panel reaches: a ring that takes nearly all light.
         static void Dew(float[,] plane)

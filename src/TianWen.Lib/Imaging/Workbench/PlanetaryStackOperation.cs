@@ -141,9 +141,9 @@ public sealed class PlanetaryStackOperation : MultiResultOperation<PlanetaryStac
 
     /// <inheritdoc/>
     /// <remarks>Version 2 (2026-12-30): the whole disk is drizzled in the deep-sky stack's arithmetic, as in <see cref="StackOperation"/>'s version 13, so the last digits of a stack without alignment
-    /// points are others.</remarks>
+    /// points are others. Version 3 (2027-01-02, #2573): in a hole of several cells every one is the mean of those round it (<see cref="Image.FillInteriorHolesInPlace"/>).</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 2, Title: "Planetary stack", Verb: "planetary stack --auto", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 3, Title: "Planetary stack", Verb: "planetary stack --auto", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("planet", "The planet, by its name; left out, read off the capture."),

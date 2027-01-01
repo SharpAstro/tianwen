@@ -86,7 +86,8 @@ internal static class MosaicJoin
         }
         foreach (var panel in panels)
         {
-            MarkWhereNoLightReached(panel.Stack);
+            // A stack that is not drizzled holds nought where none of its lights reached. Taken for a sky, that tilts the panel, and its rim is laid over what its neighbours show there.
+            CoveragePlane.MarkWhereNoLightReached(panel.Stack);
         }
         var meetings = new List<Meeting>();
         for (var one = 0; one < panels.Count; one++)
@@ -113,30 +114,6 @@ internal static class MosaicJoin
         }
         var mosaic = Blend(panels, middle, width, height, fittings, cancellationToken);
         return (mosaic, [.. fittings.Select(static each => each.ToImmutableArray())]);
-    }
-
-    // A stack that is not drizzled holds nought where none of its lights reached. Taken for a sky, that tilts the panel, and its rim is laid over what its neighbours show there.
-    private static void MarkWhereNoLightReached(IntegrationResult stack)
-    {
-        for (var channel = 0; channel < stack.Master.ChannelCount; channel++)
-        {
-            var plane = stack.Master.GetChannelArray(channel);
-            var counts = stack.Coverage is { } coverage ? coverage.GetChannelArray(Math.Min(channel, coverage.ChannelCount - 1)) : null;
-            ParallelFor.RunBands(plane.GetLength(0), (from, to) =>
-            {
-                for (var y = from; y < to; y++)
-                {
-                    for (var x = 0; x < plane.GetLength(1); x++)
-                    {
-                        // At a light's very edge a pixel can have one colour and not the others, and is counted as a part of a light.
-                        if (counts is null ? plane[y, x] == 0f : counts[y, x] <= 0f || (counts[y, x] < 1f && plane[y, x] == 0f))
-                        {
-                            plane[y, x] = float.NaN;
-                        }
-                    }
-                }
-            });
-        }
     }
 
     /// <summary>Two panels whose windows have a part of the canvas in common.</summary>
