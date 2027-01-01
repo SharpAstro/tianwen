@@ -264,10 +264,10 @@ public sealed record IntegrationCostModel
     /// loop is 4 multiplies + 4 adds + 4 stores per cell, ~30 ns per source
     /// pixel measured empirically from earlier SoL drizzle runs. This is
     /// what the drizzle family pays instead of <see cref="CpuNsPerDebayerPixel"/>
-    /// + <see cref="CpuNsPerWarpPixel"/> + <see cref="CpuNsPerStackPixelPerFrame"/>;
-    /// the net is ~3-5x speedup vs the standard path on RGGB inputs, which
-    /// is what makes drizzle competitive enough to auto-select on big-N
-    /// sessions despite its 0.92 vs 0.98 fidelity discount.</summary>
+    /// + <see cref="CpuNsPerWarpPixel"/> + <see cref="CpuNsPerStackPixelPerFrame"/>.
+    /// The estimate ranks the drizzle strategies between themselves only:
+    /// <see cref="IntegrationStrategySelector"/> takes a drizzle wherever one can
+    /// run, whatever the other strategies are estimated to take.</summary>
     public double CpuNsPerDrizzleProjectPixel { get; init; } = 30.0;
 
     /// <summary>Float16 unpack overhead per pixel on read (ns). Cheap thanks to
