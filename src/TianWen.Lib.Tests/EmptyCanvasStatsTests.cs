@@ -47,6 +47,9 @@ public class EmptyCanvasStatsTests
             (shown.Median, shown.MAD).ShouldBe((alone.Median, alone.MAD));
             shown.Mean.ShouldBe(alone.Mean, tolerance: alone.Mean * 1e-5f);
             onCanvas.Statistics(c).Mean.ShouldBe(alone.Mean, tolerance: alone.Mean * 1e-5f);
+            // And both at once for one plane, as a picture in black and white is opened.
+            var (ofOne, numbersOfOne) = onCanvas.GetStats(c);
+            (ofOne.Total, numbersOfOne).ShouldBe((shown.Total, stretch[c]));
             // The noise that a denoiser's strength goes by. On bins as coarse as two grains it depends by 1.5 % on where the bins begin.
             onCanvas.EstimateNoiseProfile()[c].ShouldBe(bare.EstimateNoiseProfile()[c], tolerance: bare.EstimateNoiseProfile()[c] * 0.03f);
             // The pedestal is the darkest pixel, which the canvas is.
