@@ -301,7 +301,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
     /// </summary>
     internal static string WriteFrames(string dir, FrameType frameType, double skyBackground, int count = FrameCount,
         SensorType sensor = SensorType.Monochrome, Func<int, double>? skyOf = null, Func<int, double>? defocusOf = null, string target = "SynthTarget",
-        DateTimeOffset? midnight = null)
+        DateTimeOffset? midnight = null, string? filter = null)
     {
         var from = midnight ?? new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.Zero);
         var light = frameType == FrameType.Light;
@@ -329,6 +329,7 @@ public class StackingCloudEmptiedGroupTest(ITestOutputHelper output)
                 BinY = 1,
                 CCDTemperature = -5f,
                 SensorType = sensor,
+                Filter = filter is null ? Filter.Unknown : Filter.FromName(filter),
                 ObjectName = light ? target : "",
                 Gain = 100,
                 Offset = 25,

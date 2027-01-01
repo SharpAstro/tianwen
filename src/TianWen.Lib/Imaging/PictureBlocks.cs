@@ -36,8 +36,14 @@ internal sealed class PictureBlocks
 
     private readonly float[][] _middles = new float[Colours][];
     private readonly float[][] _lows = new float[Colours][];
+    private readonly float[][] _spreads = new float[Colours][];
     private readonly double[] _skies = new double[Colours];
     private readonly double[] _noises = new double[Colours];
+
+    /// <summary>Blocks that hold nothing until each colour is read into them (<see cref="Read"/>).</summary>
+    public PictureBlocks()
+    {
+    }
 
     public PictureBlocks(Image picture)
     {
@@ -47,6 +53,15 @@ internal sealed class PictureBlocks
             throw new ArgumentException($"The blocks are a colour picture's; this one has {picture.ChannelCount} channel(s).", nameof(picture));
         }
 
+        for (var c = 0; c < Colours; c++)
+        {
+            Read(c, picture, c);
+        }
+    }
+
+    /// <summary>Reads the blocks of one colour off <paramref name="channel"/> of <paramref name="picture"/>. All three are read off pictures of one size.</summary>
+    public void Read(int colour, Image picture, int channel)
+    {
         var (left, top, width) = (picture.Width / 10, picture.Height / 10, picture.Width);
         var side = Math.Clamp(Math.Min(picture.Width, picture.Height) / 40, 1, Side);
         while (side is >= Side and < LargestSide && (long)(picture.Width - (2 * left)) / side * ((picture.Height - (2 * top)) / side) > Most)
@@ -55,43 +70,69 @@ internal sealed class PictureBlocks
         }
 
         var (across, down) = ((picture.Width - (2 * left)) / side, (picture.Height - (2 * top)) / side);
-        for (var c = 0; c < Colours; c++)
+        var (middles, lows, spreads) = (new float[across * down], new float[across * down], new float[across * down]);
+        Parallel.For(0, down, row =>
         {
-            var (colour, middles, lows, spreads) = (c, new float[across * down], new float[across * down], new float[across * down]);
-            Parallel.For(0, down, row =>
+            Span<float> block = stackalloc float[side * side];
+            var plane = picture.GetChannelSpan(channel);
+            for (var column = 0; column < across; column++)
             {
-                Span<float> block = stackalloc float[side * side];
-                var plane = picture.GetChannelSpan(colour);
-                for (var column = 0; column < across; column++)
+                var n = 0;
+                for (var y = 0; y < side; y++)
                 {
-                    var n = 0;
-                    for (var y = 0; y < side; y++)
+                    foreach (var value in plane.Slice(((top + (row * side) + y) * width) + left + (column * side), side))
                     {
-                        foreach (var value in plane.Slice(((top + (row * side) + y) * width) + left + (column * side), side))
+                        // An exact zero is a place no frame reached.
+                        if (float.IsFinite(value) && value != 0f)
                         {
-                            // An exact zero is a place no frame reached.
-                            if (float.IsFinite(value) && value != 0f)
-                            {
-                                block[n++] = value;
-                            }
+                            block[n++] = value;
                         }
                     }
-
-                    var at = (row * across) + column;
-                    if (n <= side * side / 2)
-                    {
-                        (middles[at], lows[at], spreads[at]) = (float.NaN, float.NaN, float.NaN);
-                        continue;
-                    }
-
-                    lows[at] = StatisticsHelper.PercentileFast(block[..n], 0.25);
-                    (middles[at], spreads[at]) = StatisticsHelper.MedianAndMad(block[..n]);
                 }
-            });
-            (_middles[c], _lows[c]) = (middles, lows);
-            _skies[c] = At(middles, Dark);
-            _noises[c] = 1.4826 * At(spreads, 0.5);
+
+                var at = (row * across) + column;
+                if (n <= side * side / 2)
+                {
+                    (middles[at], lows[at], spreads[at]) = (float.NaN, float.NaN, float.NaN);
+                    continue;
+                }
+
+                lows[at] = StatisticsHelper.PercentileFast(block[..n], 0.25);
+                (middles[at], spreads[at]) = StatisticsHelper.MedianAndMad(block[..n]);
+            }
+        });
+        Take(colour, middles, lows, spreads);
+    }
+
+    private void Take(int colour, float[] middles, float[] lows, float[] spreads)
+    {
+        (_middles[colour], _lows[colour], _spreads[colour]) = (middles, lows, spreads);
+        (_skies[colour], _noises[colour]) = (At(middles, Dark), 1.4826 * At(spreads, 0.5));
+    }
+
+    /// <summary>
+    /// The blocks of this picture once <paramref name="stretch"/> has taken each of its colours by itself, without the picture: a stretch keeps the order of the levels,
+    /// so what a block's level becomes is the level it has then. How far its pixels lie apart is read off the curve on both sides of it.
+    /// </summary>
+    public PictureBlocks Stretched(StretchUniforms stretch)
+    {
+        var drawn = new PictureBlocks();
+        for (var c = 0; c < Colours; c++)
+        {
+            var (middles, lows, spreads) = (new float[_middles[c].Length], new float[_lows[c].Length], new float[_spreads[c].Length]);
+            for (var i = 0; i < middles.Length; i++)
+            {
+                // A block without a level is not a number, and the curve leaves it so.
+                var (middle, spread) = (_middles[c][i], _spreads[c][i]);
+                (middles[i], lows[i], spreads[i]) = (At(middle, c), At(_lows[c][i], c), (At(middle + spread, c) - At(middle - spread, c)) / 2);
+            }
+
+            drawn.Take(c, middles, lows, spreads);
         }
+
+        return drawn;
+
+        float At(float level, int colour) => Image.StretchChannelCpu(level, colour, stretch);
     }
 
     /// <summary>The level of <paramref name="colour"/>'s sky, as its pixels have it; not a number where the picture holds none of it.</summary>

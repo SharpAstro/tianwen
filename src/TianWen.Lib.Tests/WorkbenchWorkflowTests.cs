@@ -60,6 +60,9 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         new DenoiseOperation(enhancers ? Serving<IDenoiseEnhancer>("Test/Denoiser") : null),
         new ScnrOperation(),
         new AddStarsOperation(),
+        new SeparateLinesOperation(),
+        new NormalizeLinesOperation(),
+        new ForaxxOperation(),
     ]);
 
     private static WorkflowAnswer Of(WorkflowFacts facts, string id) => BuiltInWorkflows.Answer(facts).Single(each => each.Template.Id == id);
@@ -250,7 +253,50 @@ public sealed class WorkbenchWorkflowTests : IDisposable
         BuiltInWorkflows.Answer(Facts(colour: false)).Single(static each => each.Best).Template.Id.ShouldBe(BuiltInWorkflows.QuickLook);
         BuiltInWorkflows.Answer(Facts()).Count(static each => each.Best).ShouldBe(1);
         BuiltInWorkflows.All.Select(static each => each.Id).ShouldBe(
-            [BuiltInWorkflows.CometColour, BuiltInWorkflows.DeepSkyColour, BuiltInWorkflows.MonoLrgb, BuiltInWorkflows.Narrowband, BuiltInWorkflows.QuickLook, BuiltInWorkflows.Empty]);
+            [BuiltInWorkflows.CometColour, BuiltInWorkflows.NarrowbandColour, BuiltInWorkflows.DeepSkyColour, BuiltInWorkflows.MonoLrgb, BuiltInWorkflows.Narrowband, BuiltInWorkflows.QuickLook, BuiltInWorkflows.Empty]);
+    }
+
+    /// <summary>A colour camera's night through a filter for two lines is offered the workflow that colours it by them first, and Deep sky still fits it.</summary>
+    [Fact]
+    public void ANightThroughAFilterForTwoLinesIsOfferedTheNarrowbandWorkflowFirst()
+    {
+        var facts = Facts(filters: ["Optolong L-Ultimate 3nm"], target: "M 8") with { TwoLines = true };
+
+        BuiltInWorkflows.Answer(facts).Single(static each => each.Best).Template.Id.ShouldBe(BuiltInWorkflows.NarrowbandColour);
+        Of(facts, BuiltInWorkflows.NarrowbandColour).Fit.Why.ShouldBe("Fits: a one-shot colour camera (RGGB), one filter (Optolong L-Ultimate 3nm), which passes hydrogen (or sulphur) "
+            + "and oxygen and no other light. Hydrogen comes out red to gold, oxygen blue.");
+        Of(facts, BuiltInWorkflows.DeepSkyColour).Fit.Fits.ShouldBeTrue();
+        BuiltInWorkflows.Answer(facts with { CometTrack = "t.json" }).Single(static each => each.Best).Template.Id.ShouldBe(BuiltInWorkflows.CometColour);
+        Of(facts with { CometTrack = "t.json" }, BuiltInWorkflows.NarrowbandColour).Fit.Why.ShouldEndWith("Treats the comet as any object, so it smears.");
+    }
+
+    [Theory]
+    [InlineData("IDAS LPS-D3", false, "IDAS LPS-D3 is not one.")]
+    [InlineData("My duo band", null, "what My duo band passes is not known here.")]
+    [InlineData(null, null, "no filter is named in these frames.")]
+    public void TheNarrowbandWorkflowSaysWhyAFilterIsNotForIt(string? filter, bool? twoLines, string why)
+    {
+        var facts = Facts(filters: filter is null ? [] : [filter]) with { TwoLines = twoLines };
+
+        var fit = Of(facts, BuiltInWorkflows.NarrowbandColour).Fit;
+
+        fit.Fits.ShouldBeFalse();
+        fit.Why.ShouldBe("Needs a filter that passes hydrogen (or sulphur) and oxygen and no other light; " + why);
+        Of(facts with { Colour = false }, BuiltInWorkflows.NarrowbandColour).Fit.Why.ShouldContain("mono");
+    }
+
+    /// <summary>The narrowband workflow is the deep-sky one with its lines taken apart right after the balance, and the finished picture stretched and coloured at the end.</summary>
+    [Fact]
+    public void TheNarrowbandWorkflowIsDeepSkysWithTheStepsOfTheLinesInTheirPlaces()
+    {
+        var facts = Facts() with { TwoLines = true };
+        string[] Steps(string id) => [.. BuiltInWorkflows.Find(id).ShouldNotBeNull().StepsFor(facts, Catalog()).Images.SelectMany(static image => image.Edits.Select(edit => $"{image.Name} {edit.Operation}"))];
+        var (deep, narrow) = (Steps(BuiltInWorkflows.DeepSkyColour).ToList(), Steps(BuiltInWorkflows.NarrowbandColour));
+
+        deep.Insert(deep.IndexOf("night-starless " + WhiteBalanceOperation.Id) + 1, "night-starless " + SeparateLinesOperation.Id);
+        deep.AddRange(["night " + StretchOperation.Id, "night " + NormalizeLinesOperation.Id, "night " + ForaxxOperation.Id]);
+
+        narrow.ShouldBe(deep);
     }
 
     [Fact]

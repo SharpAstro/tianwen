@@ -45,6 +45,12 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     // The masked finish, after the soft clip: applyFinish below, mirrored by Image.ApplyFinish on the CPU; the star
     // screen by ScreenedStars.Display and Image.ScreenStars.
     vec4  finishParams;
+    // The Foraxx look on a linear picture (StretchUniforms.Lines and Oxygen): its two lines taken apart before the stretch,
+    // and its oxygen lifted to the brightness of its hydrogen between the stretch and the palette.
+    vec4  linesOwn;            // offset 448  (xyz = what each colour is multiplied by, x = 0: nothing is taken apart; w = the oxygen curve's midtones, 0: none)
+    vec4  linesOther;          // offset 464  (xyz = what is added of the colour that holds the other line: green to red, red to green and blue; w = pad)
+    vec4  linesRest;           // offset 480  (xyz = what is added whatever the pixel holds; w = pad)
+    vec4  oxygenSky;           // offset 496  (xy = the stretched sky of green and blue, zw = how far above it each comes in slowly)
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D uChannel0;
@@ -155,6 +161,30 @@ vec3 reduceBackgroundRgb(vec3 c, float bg, float k) {
     if (!(m > 0.0)) return c;
     float mc = min(m, 1.0);
     return c * (reduceBackground(mc, bg, k) / mc);
+}
+
+// A linear pixel with its two lines taken apart (LinesTakenApart.Of): each colour times a factor, less a share of the colour
+// that holds the other line, and a constant that leaves its sky where it is. Three exact zeros are a place no frame reached.
+vec3 linesApart(vec3 c) {
+    if (ubo.linesOwn.x == 0.0 || (c.r == 0.0 && c.g == 0.0 && c.b == 0.0)) return c;
+    return ubo.linesOwn.xyz * c + ubo.linesOther.xyz * vec3(c.g, c.r, c.r) + ubo.linesRest.xyz;
+}
+
+// One stretched value of a line through a midtones curve of its own above its sky, which comes in slowly over `gently`; the
+// sky and what lies below it stay, and so does white (Image.LineLifted).
+float lineLifted(float v, float sky, float gently, float m) {
+    if (!(v > sky && v < 1.0)) return v;
+    float above = (v - sky) / (1.0 - sky);
+    float lifted = 1.0 - (1.0 - (m - 1.0) * above / ((2.0 * m - 1.0) * above - m)) * (1.0 - sky);
+    float share = v - sky < gently ? (v - sky) / gently : 1.0;
+    return v + share * share * (3.0 - 2.0 * share) * (lifted - v);
+}
+
+// The oxygen of a stretched pixel, its green and blue, as bright as its hydrogen (OxygenCurve.Of).
+vec3 oxygenLifted(vec3 c) {
+    float m = ubo.linesOwn.w;
+    if (m == 0.0) return c;
+    return vec3(c.r, lineLifted(c.g, ubo.oxygenSky.x, ubo.oxygenSky.z, m), lineLifted(c.b, ubo.oxygenSky.y, ubo.oxygenSky.w, m));
 }
 
 // The Foraxx palette on a stretched pixel of a colour camera behind a hydrogen and oxygen filter (Image.Foraxx, which says
@@ -774,6 +804,10 @@ void main() {
     }
 
     // RGB path
+    // The Foraxx look takes the lines apart in the linear pixel, before anything else is done to it.
+    vec3 apart = linesApart(vec3(r, g, b));
+    r = apart.r; g = apart.g; b = apart.b;
+
     // stretchMode values are the C# StretchMode enum cast to int:
     //   0 = None (passthrough), 1 = Linked, 2 = Unlinked, 3 = Luma.
     // Linked and Unlinked both use per-channel stretchChannel; the difference is
@@ -844,7 +878,7 @@ void main() {
 
     // The palette mixes what the stretch gave, before anything else is done to it.
     if (ubo.bgNeutralization.w > 0.5) {
-        vec3 mixed = foraxx(vec3(r, g, b));
+        vec3 mixed = foraxx(oxygenLifted(vec3(r, g, b)));
         r = mixed.r; g = mixed.g; b = mixed.b;
     }
 

@@ -564,7 +564,9 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             starMethod: stars?.Method ?? StarStretchMethod.Arcsinh,
             starSaturation: stars?.Saturation ?? 1f,
             backgroundSky: u.BackgroundSky,
-            foraxx: u.IsForaxx);
+            foraxx: u.IsForaxx,
+            lines: u.Lines,
+            oxygen: u.Oxygen);
 
         // RecordImageDraw's last two args are the orthographic projection's viewport size, not
         // the draw-rect size -- they have to match the actual framebuffer the GPU is rendering
@@ -879,6 +881,48 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         _formatDiagBag.Clear();
 
         AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_foraxx");
+    }
+
+    /// <summary>
+    /// GPU/CPU parity for the whole Foraxx look (ForaxxLook): the lines taken apart before the stretch and the oxygen lifted between it and the palette, in the shader's
+    /// linesApart and oxygenLifted against LinesTakenApart.Of and OxygenCurve.Of. The numbers are a 3 nm filter's on a colour camera, written down here, since this
+    /// picture is of no such camera.
+    /// </summary>
+    [Fact]
+    public async Task GpuMatchesCpuForTheWholeForaxxLook()
+    {
+        if (!_gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({_gpu.UnavailableReason})");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var fitsImage = await SharedTestData.ExtractGZippedFitsImageAsync(VelaFixture, cancellationToken: ct);
+        var doc = await AstroImageDocument.AdoptImageAsync(fitsImage, DebayerAlgorithm.None, cancellationToken: ct);
+        await doc.DetectStarsAsync(ct);
+
+        var palette = doc.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
+        var background = palette.ComputePostStretchBackground(doc.PerChannelBackground, doc.LumaBackground);
+        var img = doc.UnstretchedImage;
+        var (w, h) = (img.Width, img.Height);
+        var apart = new LinesTakenApart((1.06f, 1.15f, 1.095f), (-0.06f, -0.15f, -0.095f), (0f, 0f, 0f));
+        var uniforms = palette with { Lines = apart, Oxygen = new OxygenCurve((background, background), (0.02f, 0.02f), 0.3f) };
+
+        var withPalette = new byte[w * h * 4];
+        img.RenderStretchedRgba(palette, withPalette, curvesMidpoint: background);
+        var withLines = new byte[w * h * 4];
+        img.RenderStretchedRgba(palette with { Lines = apart }, withLines, curvesMidpoint: background);
+        var cpuRgba = new byte[w * h * 4];
+        img.RenderStretchedRgba(uniforms, cpuRgba, curvesMidpoint: background);
+        withPalette.AsSpan().SequenceEqual(withLines).ShouldBeFalse("premise: taking the lines apart moved the CPU render");
+        withLines.AsSpan().SequenceEqual(cpuRgba).ShouldBeFalse("premise: so did the oxygen's curve");
+
+        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, 0f, background), ct);
+        foreach (var line in _formatDiagBag) output.WriteLine(line);
+        _formatDiagBag.Clear();
+
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_foraxx_look");
     }
 
     /// <summary>

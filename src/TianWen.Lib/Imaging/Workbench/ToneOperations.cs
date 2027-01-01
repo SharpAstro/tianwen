@@ -238,8 +238,9 @@ public sealed class ReduceBackgroundOperation : ToneOperation<ReduceBackgroundSe
 }
 
 /// <summary>
-/// A picture taken through a filter for hydrogen and oxygen lines, coloured by the Foraxx palette (<see cref="Image.WithForaxxPalette"/>), as
-/// <c>tianwen stack --colours foraxx</c> and the viewer's stretch menu draw it (#3062). <c>image foraxx</c> calls this.
+/// A picture taken through a filter for hydrogen and oxygen lines, coloured by the Foraxx palette (<see cref="Image.WithForaxxPalette"/>): the last of
+/// the four steps that <c>tianwen stack --colours foraxx</c> and the viewer's stretch menu draw at once (<see cref="ForaxxLook"/>, #3062).
+/// <c>image foraxx</c> calls this.
 /// </summary>
 /// <remarks>
 /// It is a look and no measurement: green is mixed from the two lines. The palette compares the lines pixel by pixel, so it wants a picture whose

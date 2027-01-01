@@ -555,6 +555,8 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // ------------------------------------------------------------
         // A supplied triple's caller says whether it is a guess, and a solve here says it of its own.
         var colourIsNotPhotometric = false;
+        // The balance measured on the stars of this picture, whoever measured it: how strongly its colours stand beside each other (ForaxxLook).
+        var ofItsStars = stats.ImageMeta.ColourCalibration;
 
         (float R, float G, float B)? wbGains = null;
         if (stats.ImageMeta.ColourCalibration is { Applied: true } inPixels)
@@ -579,6 +581,10 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         {
             wbGains = shared;
             colourIsNotPhotometric = colourIsAGuess;
+            ofItsStars = colourIsAGuess ? null : new ColourCalibration(shared.R, shared.G, shared.B, ColourCalibrationSource.Spcc)
+            {
+                White = White ?? (ofItsStars is { Source: ColourCalibrationSource.Spcc } stated ? stated.White : ColourWhite.For(await IsLineSelectiveAsync(sensorMeta, stats.ChannelCount, ct))),
+            };
             logger.LogInformation("  [WB] shared white balance ({R:F3}, {G:F3}, {B:F3}) -- plate self-stretches its own bg + MTF",
                 shared.R, shared.G, shared.B);
         }
@@ -587,6 +593,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             var (throughputs, lineSelective) = await ChannelThroughputsAsync(stats.ChannelCount, sensorMeta, ct);
             var solve = await SolveWhiteBalanceCoreAsync(stats, effectiveWcs, throughputs, lineSelective, ct, saturationMap);
             solved = solve.Calibration;
+            ofItsStars = solved;
             wbGains = solved?.Gains;
             spccDiagnostics = solve.Spcc;
             colourIsNotPhotometric = solve.ColourIsAGuess;
@@ -656,6 +663,13 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             colours: Colours is PictureColours.Auto ? stats.ImageMeta.Colours : Colours);
         logger.LogInformation("  [stretch] {Mode}{Why}", stretchMode,
             colourIsNotPhotometric ? ": the filter passes lines only and the balance is a guess from the sky, which says nothing about colour" : "");
+        // The palette is laid on lines that are apart and equally bright (ForaxxLook), so the stretch is solved from the picture with its lines apart.
+        ForaxxLook? foraxx = null;
+        if (stretchMode is StretchMode.Foraxx)
+        {
+            foraxx = await ForaxxLook.OfAsync(stats, sensorMeta with { ColourCalibration = ofItsStars, LinesApart = stats.ImageMeta.LinesApart }, ct);
+            perChannelStats = PreNeutralised(foraxx.Stats, bgGains);
+        }
         var uniforms = StretchSolver.ComputeStretchUniforms(
             stretchMode,
             StretchParameters.Default,
@@ -668,6 +682,11 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         if (bgGains is { } bg2)
         {
             uniforms = uniforms with { BackgroundNeutralization = bg2 };
+        }
+        if (foraxx is not null)
+        {
+            uniforms = foraxx.On(uniforms);
+            logger.LogInformation("  [foraxx] {Lines}; {Oxygen}", foraxx.Words, uniforms.Oxygen.Words);
         }
         return (uniforms, spccDiagnostics, wbGains, solved);
     }

@@ -17,7 +17,7 @@ internal static class PictureColoursOption
         Description = "How the picture is coloured: 'measured' shows the balance measured from the stars, one stretch for all colours, so a nebula "
             + "has the colour the camera saw; 'separate' stretches each colour by itself, which brings the faint light of every colour up equally "
             + "far and cancels any balance; 'foraxx' is a made-up palette for a filter that passes hydrogen and oxygen (gold where both are strong, "
-            + "blue where the oxygen is alone), by the formula of The Coldest Nights (thecoldestnights.com). Left out ('auto') it is measured where "
+            + "blue where the oxygen is alone): the two lines are taken apart, made equally bright and mixed by the formula of The Coldest Nights (thecoldestnights.com). Left out ('auto') it is measured where "
             + "there is a balance to show, else separate." + more,
         DefaultValueFactory = static _ => PictureColours.Auto,
     };

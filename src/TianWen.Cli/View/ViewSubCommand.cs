@@ -75,6 +75,7 @@ internal class ViewSubCommand(
         state.StretchMode = document.IsPreStretched
             ? StretchMode.None
             : StretchMode.ForFrame(document.UnstretchedImage.ImageMeta, ViewerActions.DefaultStretchMode);
+        await document.ReadForaxxLookAsync(state.StretchMode, cancellationToken: ct);
 
         var termW = terminal.Size.Width;
         var termH = terminal.Size.Height;

@@ -231,8 +231,8 @@ in its middle, and that ends on all sides, is taken for a disc. A nebula round a
 
 **How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
-emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen stays red, and where both are strong it
-is gold. That one is a look and no measurement; its formula is from
+emission lines has looked until now. `foraxx` is for a filter that passes hydrogen and oxygen: oxygen turns blue, hydrogen red, and where both are strong it
+is gold. The two lines are taken apart for it and made equally bright (see the next paragraph). That one is a look and no measurement; its formula is from
 [The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
 balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it
 the same way; the stacked pixels do not depend on them. **Left out, a picture through a line filter looks different from before**: its balance was measured and
@@ -247,7 +247,12 @@ some of the hydrogen too, 13 and 9 % of what red sees through a 3 nm one, so a p
 separate-lines` takes that out of the linear picture; white stars and the sky stay as they are. It reads the shares off the camera's and the filter's curves, needs the
 colour balance measured from the stars, never takes more than the picture shows, and says what it took. `tianwen image normalize-lines` then lifts the weaker line of the
 stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
-That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*.
+That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*. **With one click it is all of it**: a
+picture shown in the Foraxx colours, by `--colours foraxx`, in the viewer or as a thumbnail, looks as the four steps make it, and none of them has to be run. Where the
+picture does not say enough to tell its lines apart, with no balance measured from its stars or behind a filter that TianWen has no curve of, they stay mixed and the
+rest is done. The workbench has a workflow with the steps one by one, *Narrowband, colour camera*, and offers it first for a night through such a filter.
+
+**"Normalize" in the viewer's stretch works for pictures in a camera's own units too.** It brings the brightest spot of a picture up to white, and did nothing for those.
 
 **Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
 field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.

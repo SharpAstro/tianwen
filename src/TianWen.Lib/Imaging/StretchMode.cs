@@ -29,7 +29,8 @@ public enum StretchMode
     /// <summary>
     /// <see cref="Unlinked"/>, and green then mixed from hydrogen and oxygen pixel by pixel (<see cref="Image.Foraxx"/>): the look of the
     /// Foraxx palette for a picture through a filter that passes the two lines. The solver answers it with <see cref="Unlinked"/> uniforms
-    /// that say so (<see cref="StretchUniforms.IsForaxx"/>), so the value itself never reaches the shader.
+    /// that say so (<see cref="StretchUniforms.IsForaxx"/>), so the value itself never reaches the shader. What takes the lines apart before
+    /// the stretch, and makes them equally bright after it, whoever has the picture puts on those uniforms (<see cref="ForaxxLook"/>).
     /// </summary>
     Foraxx
 }

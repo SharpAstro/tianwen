@@ -270,6 +270,23 @@ palette mixes green and blue anew right after the stretch, before anything else 
 the shader's switch runs. The formula, where it is from and why it comes after the stretch: `docs/plans/narrowband-colour.md`,
 ADR-15.
 
+**And since 2027-01-01 the palette is laid on lines that are apart and equally bright** (ADR-18 there). `ForaxxLook` reads a picture once,
+off the thread that draws, and gives two things: statistics, which the stretch is solved from in place of the picture's own, and, for a
+solved stretch, its uniforms with the look on them (`ForaxxLook.On`). Two sets of numbers reach the pixel: `StretchUniforms.Lines`
+(`LinesTakenApart.Of`, `linesApart` in the shader) BEFORE the stretch, where three exact zeros stay zero, and `StretchUniforms.Oxygen`
+(`OxygenCurve.Of`, `oxygenLifted`) between the stretch and `foraxx`. `default` of either does nothing. Whoever solves a Foraxx stretch owes
+both halves, the statistics and `On`: `AstroImageDocument`, `MasterPreviewRenderer` and `ThumbnailRenderer` do. A document answers
+`LacksForaxxLook` until `ReadForaxxLookAsync` has run for the balance it has; the viewer runs it with the load, or beside its frames
+(`ReadForaxxLooks`), and every writer of a file awaits it first. Guards: `ForaxxLookTests` (against the four steps, pixel by pixel),
+`ViewerForaxxTests` (when it is read), `GpuStretchPipelineTests.GpuMatchesCpuForTheWholeForaxxLook`.
+
+The lines apart have a darkest value of their own, which the stretch takes off, while the sky that Boost turns about was measured above the drawn
+picture's. The look carries the difference (`StretchUniforms.SkyShift`), which `ComputePostStretchBackground` adds, so no caller does. A raw Bayer sub
+is one plane in the viewer: `ReadForaxxLookAsync` demosaics it for the read alone.
+
+**"Normalize" goes by the picture's own units** (`Image.PredictPostStretchMaxScale`). It read a histogram's top bin as a part of 65535 and
+divided by the picture's peak once more, so for a picture in a camera's units it found nothing to bring up and did nothing.
+
 The fourth input, whether the frame's backgrounds already agree, is `StretchSolver.ChannelsAgree` (the
 0.15 percent rule), which the viewer's `ChannelsAlreadyAgree` delegates to; it used to live on the
 document alone. Through `RenderAsync` it rarely decides, because with no catalog that path still

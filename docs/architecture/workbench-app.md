@@ -671,9 +671,11 @@ when the stack runs, already in the masters folder, already applied (the lights'
 
 ## Choosing a workflow, and editing the steps
 
-`BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds six fixed templates, each an edit list and a fit rule, in the order the best
+`BuiltInWorkflows` (Lib, `WorkbenchWorkflows.cs`) holds seven fixed templates, each an edit list and a fit rule, in the order the best
 fit is chosen (the first that fits): **Comet, colour camera** (stack on the comet and on the stars with `comet-stack`, finish each,
-blend the comet onto the stars), **Deep sky, colour camera** (stack, crop, gradient, white balance, deblur, remove stars, denoise on the
+blend the comet onto the stars), **Narrowband, colour camera** (Deep sky with `separate-lines` right after the white balance, and
+`stretch`, `normalize-lines` and `foraxx` at the end; only behind a filter that passes two emission lines and no other light, so it stands
+before Deep sky, which fits such a night too), **Deep sky, colour camera** (stack, crop, gradient, white balance, deblur, remove stars, denoise on the
 starless plate, add stars: the mockup's order), **Mono LRGB** and **Narrowband SHO** (a mono camera through at
 least two filters of the kind, each filter read by its whole name through `Filter.FromName`, never by a letter inside it; both only
 stack for now, there is no combine step yet), **Quick look** (stack, crop, stretch) and **Empty** (the capture
@@ -688,7 +690,9 @@ one answer (`StepsFor`), and each says which step was left out and what it needs
 installed and licensed, on this computer."). `WorkbenchWorkflowRunTests` runs them to the end.
 
 - **Facts and fit.** `WorkflowFacts.From(detection)` reads the lights (after reassignment), whether the camera is colour
-  (`DetectedFile.Colour`, from the sensor type; unknown is not taken for colour), the distinct filters, a comet track and the main light
+  (`DetectedFile.Colour`, from the sensor type; unknown is not taken for colour), the distinct filters, whether the main group's filter
+  passes two lines only (`TwoLines`, by its curve in `FilterCurveDatabase`, which the detection loads for a colour camera's lights; null
+  where no curve is known of it, and the card says so), a comet track and the main light
   group's slug: that of the group the stack will make the most lights of, asked of the stack's own plan (`StackCalibration.PlanLightGroups`;
   the first light's group need not be stacked at all). It is what an image that starts from a stack's result names. Each rule answers
   fits or not with one line: colour camera, one filter, a comet track; or the first thing that rules it out. Every workflow with steps

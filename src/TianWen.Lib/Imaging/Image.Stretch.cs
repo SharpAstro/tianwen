@@ -1861,8 +1861,12 @@ public partial class Image
     /// <para>The camera's green and blue both see the oxygen line. Two in three of its photosites that do are green, so the oxygen is two
     /// parts green and one part blue.</para>
     /// </remarks>
-    public static void Foraxx(ref float r, ref float g, ref float b)
+    public static void Foraxx(ref float r, ref float g, ref float b) => Foraxx(ref r, ref g, ref b, default);
+
+    /// <summary>The Foraxx palette on one stretched pixel whose oxygen is first made as bright as its hydrogen by <paramref name="curve"/> (<see cref="StretchUniforms.Oxygen"/>).</summary>
+    public static void Foraxx(ref float r, ref float g, ref float b, in OxygenCurve curve)
     {
+        (g, b) = curve.Of(g, b);
         var oxygen = (2f * g + b) / 3f;
         var both = Math.Clamp(r * oxygen, 0f, 1f);
         var hydrogensShare = MathF.Pow(both, 1f - both);
@@ -1973,12 +1977,21 @@ public partial class Image
         }
         else
         {
-            for (var c = 0; c < 3 && c < histograms.Length; c++)
+            // The brightest of each colour as one pixel, as in the Luma path: what takes the lines apart and the Foraxx palette each read more than one of them.
+            var isColour = histograms.Length >= 3;
+            var (r, g, b) = (TopBinCenter(histograms[0]), histograms.Length > 1 ? TopBinCenter(histograms[1]) : 0f, isColour ? TopBinCenter(histograms[2]) : 0f);
+            if (isColour)
             {
-                var rawTop = TopBinCenter(histograms[c]);
-                var stretched = StretchChannelCpu(rawTop, c, u);
-                if (stretched > maxOverall) maxOverall = stretched;
+                (r, g, b) = u.Lines.Of(r, g, b);
             }
+
+            (r, g, b) = (StretchChannelCpu(r, 0, u), histograms.Length > 1 ? StretchChannelCpu(g, 1, u) : 0f, isColour ? StretchChannelCpu(b, 2, u) : 0f);
+            if (isColour && u.IsForaxx)
+            {
+                Foraxx(ref r, ref g, ref b, u.Oxygen);
+            }
+
+            maxOverall = MathF.Max(r, MathF.Max(g, b));
         }
 
         // Apply the background reduce, curves + HDR to the predicted peak. All are monotonic in [0,1].
@@ -1994,11 +2007,11 @@ public partial class Image
         // Only return a > 1 scale when the predicted max actually leaves headroom.
         return maxOverall > 1e-6f && maxOverall < 1f ? 1f / maxOverall : 1f;
 
+        // In the picture's own units, which is what the stretch is given: a picture in camera units is binned in those, one of 0 to 1 in 65535ths.
         static float TopBinCenter(ImageHistogram hist)
         {
             var bins = hist.Histogram;
-            var binMax = (float)(hist.RescaledMaxValue ?? 65535d);
-            var invBinMax = 1f / binMax;
+            var invBinMax = 1f / (hist.RescaledMaxValue ?? 1f);
             for (var i = bins.Length - 1; i >= 0; i--)
             {
                 if (bins[i] > 0) return (i + 0.5f) * invBinMax;
@@ -2133,6 +2146,8 @@ public partial class Image
     private readonly ref struct StretchedPixel
     {
         private readonly StretchUniforms u;
+        private readonly LinesTakenApart lines;
+        private readonly bool takesLinesApart;
         private readonly bool isColor;
         private readonly ReadOnlySpan<float> ch0;
         private readonly ReadOnlySpan<float> ch1;
@@ -2154,6 +2169,8 @@ public partial class Image
         {
             var (channelCount, width, height) = image.Shape;
             this.u = u;
+            lines = u.Lines;
+            takesLinesApart = !lines.IsNone;
             isColor = channelCount >= 3;
             ch0 = image.GetChannelSpan(0);
             ch1 = isColor ? image.GetChannelSpan(1) : default;
@@ -2176,9 +2193,11 @@ public partial class Image
         {
         if (isColor)
         {
-            var rRaw = ch0[i];
-            var gRaw = ch1[i];
-            var bRaw = ch2[i];
+            var (rRaw, gRaw, bRaw) = (ch0[i], ch1[i], ch2[i]);
+            if (takesLinesApart)
+            {
+                (rRaw, gRaw, bRaw) = lines.Of(rRaw, gRaw, bRaw);
+            }
 
             if (u.Mode is StretchMode.Luma)
             {
@@ -2219,7 +2238,7 @@ public partial class Image
             // The palette mixes what the stretch gave, before anything else is done to it.
             if (u.IsForaxx)
             {
-                Foraxx(ref rOut, ref gOut, ref bOut);
+                Foraxx(ref rOut, ref gOut, ref bOut, u.Oxygen);
             }
         }
         else
@@ -2442,9 +2461,15 @@ public partial class Image
             float rr, rg, rb;
             if (isColor)
             {
-                rr = RescaledLinear(ch0[i], 0, u);
-                rg = RescaledLinear(ch1[i], 1, u);
-                rb = RescaledLinear(ch2[i], 2, u);
+                var (rRaw, gRaw, bRaw) = u.Lines.Of(ch0[i], ch1[i], ch2[i]);
+                rr = RescaledLinear(rRaw, 0, u);
+                rg = RescaledLinear(gRaw, 1, u);
+                rb = RescaledLinear(bRaw, 2, u);
+                if (u.IsForaxx)
+                {
+                    // The base is the palette's picture, so its light is weighed against the palette's.
+                    Foraxx(ref rr, ref rg, ref rb);
+                }
             }
             else
             {
