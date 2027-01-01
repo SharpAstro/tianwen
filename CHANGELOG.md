@@ -236,12 +236,18 @@ picture shown in the Foraxx colours, by `--colours foraxx`, in the viewer or as 
 picture does not say enough to tell its lines apart, with no balance measured from its stars or behind a filter that TianWen has no curve of, they stay mixed and the
 rest is done. The workbench has a workflow with the steps one by one, *Narrowband, colour camera*, and offers it first for a night through such a filter.
 
+**Bright coloured spots look the same on the screen and in a saved picture.** Where more saturation takes a bright colour past white, it keeps its brightness now and gives up
+only as much colour as it must, as the Luma stretch does already. Until now the screen cut off its strongest channel, which turned its hue, and a saved picture drew it darker. The workbench's *Saturation* step and
+`image saturate` do the same.
+
 **"Normalize" in the viewer's stretch works for pictures in a camera's own units too.** It brings the brightest spot of a picture up to white, and did nothing for those.
 
 **Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
 field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.
 `--amount 1` makes a lane about twice as deep, and `--widest` says up to which width a structure counts. The stars may stay in the picture, but the step is best
-between taking them off and putting them back.
+between taking them off and putting them back. **In the viewer it is a dial**, *Dust lanes* under Tone, which shows at once what the step would write and keeps no second
+picture for it. Saved pictures, both halves of a comparison and a picture shown with its stars apart have it too, and a file remembers it. `image render --dust-lanes` is the
+same dial on the command line.
 
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
 giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little

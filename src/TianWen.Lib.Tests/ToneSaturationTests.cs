@@ -122,6 +122,27 @@ public class ToneSaturationTests
         }
     }
 
+    /// <summary>Dust lanes are looked for in the pixels of a picture that stands still (<see cref="ViewerDustTests"/>). A video has no document: its dial is dim and says why, and no frame asks for lanes.</summary>
+    [Theory]
+    [InlineData(1, SensorType.RGGB)]
+    [InlineData(3, SensorType.Color)]
+    public void OfAVideoTheDustLanesDialIsDimWithItsReason(int channels, SensorType sensor)
+    {
+        var source = new ShownSource(channels, sensor);
+        var (viewer, state, renderer) = OpenTone(source, 1f);
+        using (renderer)
+        {
+            viewer.ToneDustSliderState.Enabled.ShouldBeFalse();
+            viewer.Arranged.Any(static n => n.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value: "needs a still picture, not a video or a live view" } }).ShouldBeTrue();
+
+            // The amount stays as it was set for the picture before.
+            state.DustAmount = 1f;
+            viewer.PrepareFrame(source, state);
+            viewer.Render(source, state);
+            (viewer.DustSearch.IsCompleted, viewer.ToneDustSliderState.Value).ShouldBe((true, 1f));
+        }
+    }
+
     [Theory]
     [InlineData(1, SensorType.RGGB, 1f)]   // a colour SER's raw frame
     [InlineData(1, SensorType.RGGB, 1.5f)]

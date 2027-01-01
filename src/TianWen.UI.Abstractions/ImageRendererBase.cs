@@ -1557,6 +1557,7 @@ namespace TianWen.UI.Abstractions
             _preparedBefore = PrepareBeforeStretch(document, state);
             // After both, for the half from before has taken the balance of the one on show by now, which the palette goes by.
             ReadForaxxLooks(document, state);
+            PrepareDust(document, state);
 
             // Grid WCS: the frame's own, from its source's findings, a still image's or a plate-solved
             // live frame's alike; the RA/Dec labels (RenderGridLabels) read the same, so a solved live

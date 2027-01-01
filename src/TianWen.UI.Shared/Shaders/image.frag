@@ -51,6 +51,7 @@ layout(set = 0, binding = 0, std140) uniform StretchUBO {
     vec4  linesOther;          // offset 464  (xyz = what is added of the colour that holds the other line: green to red, red to green and blue; w = pad)
     vec4  linesRest;           // offset 480  (xyz = what is added whatever the pixel holds; w = pad)
     vec4  oxygenSky;           // offset 496  (xy = the stretched sky of green and blue, zw = how far above it each comes in slowly)
+    vec4  dust;                // offset 512  (x = what the depth of a dark structure is multiplied by, 0: none is made darker; yzw = pad)
 } ubo;
 
 layout(set = 1, binding = 0) uniform sampler2D uChannel0;
@@ -63,6 +64,10 @@ layout(set = 2, binding = 0) uniform sampler2D uStar0;
 layout(set = 2, binding = 1) uniform sampler2D uStar1;
 layout(set = 2, binding = 2) uniform sampler2D uStar2;
 
+// Set 3: where the picture's dark structures lie (DustMap), one texel for four by four pixels: x = the logarithm of its light over
+// the light round it, 0 where it is not darker, y = how bright that light is. A 1x1 placeholder where none is made darker.
+layout(set = 3, binding = 0) uniform sampler2D uDust;
+
 const float PI = 3.14159265358979323846;
 
 float mtf(float m, float v) {
@@ -72,8 +77,8 @@ float mtf(float m, float v) {
 }
 
 // A pixel at its own luminance (weights w), its colour pulled toward the grey of it only as far as it takes to bring every
-// channel into [0, 1]; past white is white, at or below black is black, a pixel in range is as it was. The Luma branch and
-// the star screen both clip through it (Image.ClipKeepingLuminance). Scaling the whole pixel down by its largest channel kept
+// channel into [0, 1]; past white is white, at or below black is black, a pixel in range is as it was. The Luma branch, the
+// end of the tone and the star screen all clip through it (Image.ClipKeepingLuminance). Scaling the whole pixel down by its largest channel kept
 // the hue but drew a core bluer than its rim darker than the rim, a donut (#2627); zeroing a channel the saturation pushed
 // below 0 raised the pixel's luminance above its curve's.
 vec3 clipKeepingLuminance(vec3 c, vec3 w) {
@@ -195,6 +200,33 @@ vec3 foraxx(vec3 c) {
     float both = clamp(c.r * oxygen, 0.0, 1.0);
     float hydrogensShare = pow(both, 1.0 - both);
     return vec3(c.r, hydrogensShare * c.r + (1.0 - hydrogensShare) * oxygen, oxygen);
+}
+
+// What the four cells round a place count for it in a cubic B-spline, the place u of the way from the second to the third.
+vec4 splineShares(float u) {
+    float v = 1.0 - u;
+    return vec4(v * v * v, ((3.0 * u - 6.0) * u) * u + 4.0, ((3.0 - 3.0 * u) * u + 3.0) * u + 1.0, u * u * u) / 6.0;
+}
+
+// The share of its light that a pixel of the brightness `own` keeps (DustMap.Row, DustRow.Of): the map read at the pixel's
+// middle as a cubic B-spline over the middles of its cells, its outermost cells going on beyond it. A pixel brighter than what
+// lies round the structure, a star in front of it, loses only what the dark behind it loses.
+float dustKept(vec2 uv, float own) {
+    vec2 at = uv * ubo.imageSize / 4.0 - 0.5;
+    vec2 second = floor(at);
+    vec4 across = splineShares(at.x - second.x);
+    vec4 down = splineShares(at.y - second.y);
+    ivec2 last = textureSize(uDust, 0) - 1;
+    vec2 cell = vec2(0.0);
+    for (int j = 0; j < 4; j++) {
+        vec2 row = vec2(0.0);
+        for (int i = 0; i < 4; i++) {
+            row += across[i] * texelFetch(uDust, clamp(ivec2(second) + ivec2(i - 1, j - 1), ivec2(0), last), 0).xy;
+        }
+        cell += down[j] * row;
+    }
+    float kept = cell.x < 0.0 ? min(exp(ubo.dust.x * cell.x), 1.0) : 1.0;
+    return own > cell.y ? 1.0 - (1.0 - kept) * cell.y / own : kept;
 }
 
 // The background reduce's compression for the post-stretch sky (StretchUniforms.BackgroundReduceCompression): the sky
@@ -773,6 +805,9 @@ void main() {
         if (hasBackgroundReduce()) {
             r = reduceBackground(r, ubo.curvesMidpoint, reduceCompression());
         }
+        if (ubo.dust.x > 0.0) {
+            r *= dustKept(vTexCoord, r);
+        }
         // The curve at the boost's strength, off at zero in either mode: the spline moves the value that far toward the
         // S-curve (Image.ApplyCurveLut with a strength), the power-law is the boost.
         if (ubo.curvesBoost > 0.0) {
@@ -888,6 +923,11 @@ void main() {
         vec3 reduced = reduceBackgroundRgb(vec3(r, g, b), ubo.curvesMidpoint, reduceCompression());
         r = reduced.r; g = reduced.g; b = reduced.b;
     }
+    // The dark structures, before the tone: the whole pixel by one factor, so the hue stays (DustRow.Of).
+    if (ubo.dust.x > 0.0) {
+        float kept = dustKept(vTexCoord, (r + g + b) / 3.0);
+        r *= kept; g *= kept; b *= kept;
+    }
     // The curve at the boost's strength, off at zero in either mode: the spline moves each value that far toward the
     // S-curve (Image.ApplyCurveLut with a strength), the power-law is the boost.
     if (ubo.curvesBoost > 0.0) {
@@ -917,6 +957,13 @@ void main() {
     float ns = ubo.stretchBlend.y;
     if (ns != 1.0 && ns > 0.0) {
         r *= ns; g *= ns; b *= ns;
+    }
+
+    // What the tone drove past white, by more saturation or by the normalise, is drawn at its own luminance and gives up only as
+    // much colour as it must (clipKeepingLuminance, #2627), before any stars are screened over it.
+    if (max(r, max(g, b)) > 1.0) {
+        vec3 inRange = clipKeepingLuminance(vec3(r, g, b), ubo.lumaWeights.xyz);
+        r = inRange.r; g = inRange.g; b = inRange.b;
     }
 
     // The star split, as ScreenedStars.Display: magenta out (green up to the lesser of red and blue), the CLI's colour

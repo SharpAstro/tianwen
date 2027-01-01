@@ -21,10 +21,10 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
 
     /// <summary>
     /// std140 StretchUBO: see field layout in struct definition below.
-    /// Total: 512 bytes (192 base + 16 wb + 16 bgNeut + 144 curveData + 16 lumaWeights
-    /// + 16 lumaStretch + 16 stretchBlend + 16 gridColor + 16 finishParams + 48 lines + 16 oxygen).
+    /// Total: 528 bytes (192 base + 16 wb + 16 bgNeut + 144 curveData + 16 lumaWeights
+    /// + 16 lumaStretch + 16 stretchBlend + 16 gridColor + 16 finishParams + 48 lines + 16 oxygen + 16 dust).
     /// </summary>
-    private const int StretchUboSize = 512;
+    private const int StretchUboSize = 528;
 
     /// <summary>
     /// How many independent StretchUBO slots the stretch buffer holds.
@@ -94,8 +94,21 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
     // placeholder on a frame with no split.
     private readonly VkDescriptorSet[] _starSamplerSets = new VkDescriptorSet[VulkanContext.MaxFramesInFlight];
     private readonly int[] _starSamplerSetStamp = new int[VulkanContext.MaxFramesInFlight];
+    // Set 3: where the picture's dark structures lie (KeepDust), for each of the two halves and per frame in flight like set 1. The first of its three samplers alone is read.
+    private readonly VkDescriptorSet[][] _dustSamplerSets = PerHalf<VkDescriptorSet>();
+    private readonly int[][] _dustSamplerSetStamps = PerHalf<int>();
     // Starts above the slots' zero so every set is written before its first bind.
     private int _samplerViewsStamp = 1;
+
+    private static T[][] PerHalf<T>()
+    {
+        var sets = new T[Halves][];
+        for (var half = 0; half < Halves; half++)
+        {
+            sets[half] = new T[VulkanContext.MaxFramesInFlight];
+        }
+        return sets;
+    }
 
     // Shared pipeline layout
     private VkPipelineLayout _pipelineLayout;
@@ -124,6 +137,15 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
     private readonly VkImageView[] _starViews = new VkImageView[ChannelCount];
     private readonly int[] _starWidth = new int[ChannelCount];
     private readonly int[] _starHeight = new int[ChannelCount];
+
+    // Where the dark structures of a picture lie, one texel of two numbers for four by four of its pixels (DustMap, R32G32_SFLOAT): of the picture on show and of the one it is compared with. A draw finds its
+    // texture by the map it is to go by and not by its half, for a half can be pinned to what the other shows in the very frame that is being drawn.
+    private const int Halves = 2;
+    private readonly DustMap?[] _dustMaps = new DustMap?[Halves];
+    private readonly VkImage[] _dustImages = new VkImage[Halves];
+    private readonly VkDeviceMemory[] _dustMemories = new VkDeviceMemory[Halves];
+    private readonly VkImageView[] _dustViews = new VkImageView[Halves];
+    private readonly (int Columns, int Rows)[] _dustSizes = new (int Columns, int Rows)[Halves];
 
     // Channel textures (3x R32_SFLOAT 2D)
     private readonly VkImage[] _channelImages = new VkImage[ChannelCount];
@@ -446,6 +468,61 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         _starMemories[channel] = VkDeviceMemory.Null;
         _starWidth[channel] = 0;
         _starHeight[channel] = 0;
+    }
+
+    /// <summary>
+    /// Holds the maps that the frame about to be drawn makes dust lanes darker by, and no others: of the picture on show and of the one it is compared with, null where there is none. Render thread, outside
+    /// recording; a map that is held already costs nothing.
+    /// </summary>
+    public void KeepDust(DustMap? shown, DustMap? compared)
+    {
+        KeepDustOf(0, shown);
+        KeepDustOf(1, ReferenceEquals(compared, shown) ? null : compared);
+    }
+
+    /// <summary>Whether a draw can make dust lanes darker by this map: there is one, and it is held (<see cref="KeepDust"/>).</summary>
+    public bool HoldsDust(DustMap? map) => map is not null && Array.IndexOf(_dustMaps, map) >= 0;
+
+    private void KeepDustOf(int half, DustMap? map)
+    {
+        if (ReferenceEquals(_dustMaps[half], map))
+        {
+            return;
+        }
+
+        _dustMaps[half] = null;
+        if (map is null)
+        {
+            DestroyDustTexture(half);
+            return;
+        }
+
+        var byteSize = (ulong)(map.Cells.Length * sizeof(float));
+        EnsureStagingBuffer(byteSize);
+        CopyToStaging(map.Cells, byteSize);
+        if (_dustSizes[half] != (map.Columns, map.Rows))
+        {
+            DestroyDustTexture(half);
+            CreateSampledTexture(map.Columns, map.Rows, VkFormat.R32G32Sfloat, out _dustImages[half], out _dustMemories[half], out _dustViews[half], out _);
+            _dustSizes[half] = (map.Columns, map.Rows);
+            SamplerViewsChanged();
+        }
+        UploadToImage(_dustImages[half], (uint)map.Columns, (uint)map.Rows, byteSize, VkFormat.R32G32Sfloat);
+        _dustMaps[half] = map;
+    }
+
+    private void DestroyDustTexture(int half)
+    {
+        if (_dustViews[half] == VkImageView.Null)
+        {
+            return;
+        }
+        SamplerViewsChanged();
+        _ctx.DeferDestroy(view: _dustViews[half], image: _dustImages[half], memory: _dustMemories[half]);
+        _dustViews[half] = VkImageView.Null;
+        _dustImages[half] = VkImage.Null;
+        _dustMemories[half] = VkDeviceMemory.Null;
+        _dustSizes[half] = default;
     }
 
     /// <summary>
@@ -820,6 +897,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         float starSaturation = 1f,
         LinesTakenApart lines = default,
         OxygenCurve oxygen = default,
+        float dustStrength = 0f,
         int slot = UboSlotPrimary)
     {
         if ((uint)slot >= StretchUboSlots)
@@ -986,10 +1064,13 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         WriteColours(p, 480, lines.Rest, 0f);
         WriteColours(p, 496, (oxygen.Sky.G, oxygen.Sky.B, oxygen.Gently.G), oxygen.Gently.B);
 
+        // dust (vec4 at offset 512): what the depth of a dark structure is multiplied by (StretchUniforms.DustStrength), 0 where none is made darker.
+        WriteColours(p, 512, (dustStrength, 0f, 0f), 0f);
+
         // Every 4-byte slot from 0 to StretchUboSize is written on every call, so comparing the whole
         // range against the previous contents is exact: there is no padding hole left holding stale or
         // uninitialised bytes. The read comes back from mapped host-visible memory, which is slower
-        // than normal RAM, but it is 512 bytes -- eight cache lines -- once per draw. Staging the
+        // than normal RAM, but it is 528 bytes -- nine cache lines -- once per draw. Staging the
         // writes through a CPU-side array and copying in would avoid the read entirely; it would also
         // mean rewriting every WriteFloat above, for a cost nothing can measure.
         var written = new ReadOnlySpan<byte>(p, StretchUboSize);
@@ -1066,6 +1147,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
     /// <param name="sampleBeforeChannels">Sample the retained pre-enhance textures instead of the live
     /// ones. Ignored (falls back to the live textures) when nothing is retained, so a caller can never
     /// bind a set whose views were freed underneath it.</param>
+    /// <param name="dust">The map that the picture's dust lanes are made darker by, where they are (<see cref="HoldsDust"/>).</param>
     /// <remarks>
     /// This method does NOT touch the scissor. The split's two halves are clipped by the caller through
     /// DIR.Lib's clip stack, which owns the intersect-with-parent rule and the restore -- a scissor set
@@ -1077,7 +1159,8 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         float left, float top, float right, float bottom,
         float projW, float projH,
         int uboSlot = UboSlotPrimary,
-        bool sampleBeforeChannels = false)
+        bool sampleBeforeChannels = false,
+        DustMap? dust = null)
     {
         if ((uint)uboSlot >= StretchUboSlots)
             throw new ArgumentOutOfRangeException(nameof(uboSlot));
@@ -1107,6 +1190,9 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         var starSet = EnsureStarSamplerSet(frameSlot);
         api.vkCmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, _pipelineLayout,
             2, 1, &starSet, 0, null);
+        var dustSet = EnsureDustSamplerSet(frameSlot, dust);
+        api.vkCmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, _pipelineLayout,
+            3, 1, &dustSet, 0, null);
 
         PushProjectionAndDraw(cmd, ctx, left, top, right, bottom, projW, projH);
         ctx.EndGpuSection();
@@ -1187,6 +1273,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
             DestroyHistogramTexture(i);
             DestroyStarTexture(i);
         }
+        KeepDust(shown: null, compared: null);
         _ctx.DeferDestroy(view: _fallbackView, image: _fallbackImage, memory: _fallbackMemory);
 
         // UBO buffers
@@ -1257,8 +1344,8 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         var api = _ctx.DeviceApi;
 
         // 3 UBO descriptors (image slot 0 + image slot 1 + histogram) + sampler descriptors for the
-        // image and before-image sets, one of each PER FRAME IN FLIGHT, plus the histogram set.
-        const int SamplerSets = 3 * VulkanContext.MaxFramesInFlight + 1;
+        // image, before-image, star and dust sets (the last for each half), one of each PER FRAME IN FLIGHT, plus the histogram set.
+        const int SamplerSets = ((3 + Halves) * VulkanContext.MaxFramesInFlight) + 1;
         var poolSizes = stackalloc VkDescriptorPoolSize[2];
         poolSizes[0] = new VkDescriptorPoolSize
         {
@@ -1287,7 +1374,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         // Allocate every set at once: the four UBO sets, the histogram sampler set, then one image
         // sampler set and one before-image sampler set per frame in flight.
         const int Frames = VulkanContext.MaxFramesInFlight;
-        const int SetCount = 5 + 3 * Frames;
+        const int SetCount = 5 + ((3 + Halves) * Frames);
         var layouts = stackalloc VkDescriptorSetLayout[SetCount];
         layouts[0] = _uboSetLayout;       // image UBO, slot 0 (live)
         layouts[1] = _uboSetLayout;       // image UBO, slot 1 (comparison)
@@ -1296,7 +1383,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         layouts[4] = _samplerSetLayout;   // histogram samplers
         for (var i = 5; i < SetCount; i++)
         {
-            layouts[i] = _samplerSetLayout;   // image samplers x Frames, before-image samplers x Frames, star samplers x Frames
+            layouts[i] = _samplerSetLayout;   // image samplers x Frames, before-image samplers x Frames, star samplers x Frames, dust samplers x Halves x Frames
         }
 
         var sets = stackalloc VkDescriptorSet[SetCount];
@@ -1318,6 +1405,10 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
             _imageSamplerSets[f] = sets[5 + f];
             _beforeSamplerSets[f] = sets[5 + Frames + f];
             _starSamplerSets[f] = sets[5 + (2 * Frames) + f];
+            for (var half = 0; half < Halves; half++)
+            {
+                _dustSamplerSets[half][f] = sets[5 + ((3 + half) * Frames) + f];
+            }
         }
     }
 
@@ -1333,15 +1424,17 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
             size = 64
         };
 
-        // Set 2 is the star split's stars plate, in the same three-sampler layout as set 1.
-        var setLayouts = stackalloc VkDescriptorSetLayout[3];
+        // Set 2 is the star split's stars plate and set 3 the map of the dark structures, in the same three-sampler layout as set 1. Four sets are what
+        // every Vulkan device can bind (maxBoundDescriptorSets), and none more.
+        var setLayouts = stackalloc VkDescriptorSetLayout[4];
         setLayouts[0] = _uboSetLayout;
         setLayouts[1] = _samplerSetLayout;
         setLayouts[2] = _samplerSetLayout;
+        setLayouts[3] = _samplerSetLayout;
 
         VkPipelineLayoutCreateInfo plCI = new()
         {
-            setLayoutCount = 3,
+            setLayoutCount = 4,
             pSetLayouts = setLayouts,
             pushConstantRangeCount = 1,
             pPushConstantRanges = &pushRange
@@ -1713,6 +1806,22 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
                 BindChannelSampler(i, _starViews[i] != VkImageView.Null ? _starViews[i] : _fallbackView, set);
             }
             _starSamplerSetStamp[slot] = _samplerViewsStamp;
+        }
+        return set;
+    }
+
+    /// <summary>This frame slot's set for a draw that goes by <paramref name="map"/>, rewritten when a view changed: that map's texture, or the placeholder for the half that holds none.</summary>
+    private VkDescriptorSet EnsureDustSamplerSet(int slot, DustMap? map)
+    {
+        var half = map is null ? 0 : Math.Max(0, Array.IndexOf(_dustMaps, map));
+        var set = _dustSamplerSets[half][slot];
+        if (_dustSamplerSetStamps[half][slot] != _samplerViewsStamp)
+        {
+            for (var i = 0; i < ChannelCount; i++)
+            {
+                BindChannelSampler(i, i == 0 && _dustViews[half] != VkImageView.Null ? _dustViews[half] : _fallbackView, set);
+            }
+            _dustSamplerSetStamps[half][slot] = _samplerViewsStamp;
         }
         return set;
     }
@@ -2169,6 +2278,9 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         var starSet = EnsureStarSamplerSet(ctx.CurrentFrame);
         api.vkCmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, _pipelineLayout,
             2, 1, &starSet, 0, null);
+        var dustSet = EnsureDustSamplerSet(ctx.CurrentFrame, map: null);
+        api.vkCmdBindDescriptorSets(cmd, VkPipelineBindPoint.Graphics, _pipelineLayout,
+            3, 1, &dustSet, 0, null);
 
         // The pane, in the image's own texture coordinates. Outside [0, 1] wherever the pane reaches
         // past the picture, which is the point.

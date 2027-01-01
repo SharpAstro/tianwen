@@ -71,7 +71,7 @@ Two more SetiAstro/PixInsight-script-derived items, both from the same `docs/tod
   `DarkStructureEnhance.js`, Carlos Sonnenstein + Oriol Lehmkuhl/PTeam). Its reuse terms have not
   been established. **TianWen has the tool since 2027-01-01 by a way of its own** (`image darken-dust`),
   which leaves no black rim round a bright nebula:
-  [ai-enhancement-next.md](ai-enhancement-next.md), "4. Dust lanes made darker". The viewer's control is open (#527).
+  [ai-enhancement-next.md](ai-enhancement-next.md), "4. Dust lanes made darker". In the viewer it is the dial *Dust lanes* under Tone.
 - **An autostretch confidence-signal estimator** (NOT STARTED), mirroring Siril's `find_linked_midtones_balance`.
   **License caution, worth repeating exactly**: the doc cites EZ_SoftStretch as prior art for one
   approach and notes its source "carries a bare copyright line with [no license grant at all] --
@@ -144,7 +144,7 @@ new doc, no pointer needed beyond what already exists at each site.
 3. **Narrowband colour** -- 15 ADRs already written, the largest unbuilt chunk here.
 4. **The autostretch confidence estimator** -- NOT STARTED; it carries an explicit license trap
    (EZ_SoftStretch: no license grant, don't look at the source). `DarkStructureEnhance`'s counterpart is built
-   (`image darken-dust`), its control in the viewer is not.
+   (`image darken-dust`, and a dial in the viewer).
 
 ## Maintenance rule
 

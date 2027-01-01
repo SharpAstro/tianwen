@@ -25,7 +25,7 @@ public sealed class ViewerForaxxTests : IDisposable
 
     public void Dispose() => _folders.Dispose();
 
-    private static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true)
+    internal static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true)
     {
         var meta = ForaxxLookTests.Osc(isBalanced: false);
         var picture = await ForaxxLookTests.LinearAsync(meta);
@@ -206,7 +206,7 @@ public sealed class ViewerForaxxTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.Controller is { Document.Findings.Stars: not null, IsMeasuringPicture: false } && !e2e.State.NeedsTextureUpdate, "the picture", ct);
     }
 
-    private sealed class Halved : IDenoiseEnhancer
+    internal sealed class Halved : IDenoiseEnhancer
     {
         public string Name => "Drawn/Halved";
 

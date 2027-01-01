@@ -289,7 +289,8 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             projW: projW,
             projH: projH,
             uboSlot: (int)slot,
-            sampleBeforeChannels: sampleBeforeChannels);
+            sampleBeforeChannels: sampleBeforeChannels,
+            dust: rendition.Stretch.Dust);
     }
 
     /// <summary>
@@ -303,6 +304,9 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
         WriteImageUniforms(source, state, rendition, gridWcs, slot, TexturesOf(before: false, state), starScreen: StarScreenActive);
         return true;
     }
+
+    /// <inheritdoc/>
+    protected override void KeepDustMaps(DustMap? shown, DustMap? compared) => _fitsPipeline.KeepDust(shown, compared);
 
     /// <inheritdoc/>
     protected override bool ImageShaderInputChanged(RenditionSlot slot)
@@ -415,6 +419,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             foraxx: stretch.IsForaxx,
             lines: stretch.Lines,
             oxygen: stretch.Oxygen,
+            dustStrength: _fitsPipeline.HoldsDust(stretch.Dust) ? stretch.DustStrength : 0f,
             slot: uboSlotOverride >= 0 ? uboSlotOverride : (int)slot);
     }
 

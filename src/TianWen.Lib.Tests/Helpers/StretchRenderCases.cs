@@ -93,6 +93,18 @@ internal static class StretchRenderCases
         return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
     }
 
+    // Every second column of cells is half as bright as what lies round it, which is 0.4 bright, so some of the frame's pixels are brighter than that.
+    private static DustMap DarkColumn()
+    {
+        const int columns = W / 4, rows = H / 4;
+        var cells = new float[2 * columns * rows];
+        for (var cell = 0; cell < columns * rows; cell++)
+        {
+            (cells[2 * cell], cells[(2 * cell) + 1]) = (cell % columns % 2 == 0 ? MathF.Log(0.5f) : 0f, 0.4f);
+        }
+        return new DustMap(cells, columns, rows);
+    }
+
     private static StretchUniforms Stretched(StretchMode mode = StretchMode.Linked, float mid = 0.3f)
         => new(mode, 1f, (0f, 0f, 0f), (0f, 0f, 0f), (mid, mid, mid), (1f, 1f, 1f), (1f, 1f, 1f))
         {
@@ -137,6 +149,10 @@ internal static class StretchRenderCases
         // The background reduce.
         Add(Colour("background-reduce", Stretched() with { BackgroundSky = 0.1f }),
             () => Colour("background-reduce-off", Stretched()));
+
+        // The dust lanes, over a map of its own, in colour and in mono.
+        Add(Colour("dust", Stretched() with { DustAmount = 1f, Dust = DarkColumn() }), () => Colour("dust-off", Stretched()));
+        Add(new("dust-mono", Frame(1, 0.3f), Stretched() with { DustAmount = 1f, Dust = DarkColumn() }), () => new("dust-mono-off", Frame(1, 0.3f), Stretched()));
 
         // Curves: by LUT, and by boost.
         Add(new("curves-lut", Frame(3, 0.3f), Stretched(), CurvesBoost: 0.8f, CurvesMode: 1, Lut: Lut33()),

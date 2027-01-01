@@ -84,6 +84,62 @@ public class StretchFinishTests
         (after[0] - after[2]).ShouldBeGreaterThan(before[0] - before[2], "the finish reached the pixels");
     }
 
+    /// <summary>
+    /// A bright colour that more saturation drives past white is drawn as bright as it was, with as much of its colour as there is room for at that brightness (<see cref="Image.ClipKeepingLuminance"/>, #2627). Until
+    /// 2027-01-01 it was scaled down by its strongest channel, so it came out darker, and only in a saved picture: on the screen that channel alone was cut off.
+    /// </summary>
+    [Theory]
+    [InlineData(0.95f, 0.5f, 0.3f)] // a knot of hydrogen
+    [InlineData(0.35f, 0.55f, 0.95f)] // a blue star
+    public void AColourDrivenPastWhiteKeepsItsBrightness(float red, float green, float blue)
+    {
+        var image = new Image([Plane(red), Plane(green), Plane(blue)], BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+        var twiceAsColourful = new StretchUniforms(StretchMode.None, 1f, default, default, default, (1f, 1f, 1f), (1f, 1f, 1f)) with { FinishSaturation = 2f };
+
+        var drawn = new ushort[4 * 4 * 4];
+        image.RenderStretchedRgba16(twiceAsColourful, drawn, curvesMidpoint: Background);
+
+        var (r, g, b) = (drawn[0] / 65535f, drawn[1] / 65535f, drawn[2] / 65535f);
+        MathF.Max(r, b).ShouldBe(1f, 1e-3f, "the strongest channel stands at the top");
+        Luma(r, g, b).ShouldBe(Luma(red, green, blue), 1e-3f);
+
+        static float Luma(float r, float g, float b) => (Rec709.R * r) + (Rec709.G * g) + (Rec709.B * b);
+    }
+
+    /// <summary>The step <c>saturate</c> gives a file the colours that the Tone popover shows (<see cref="Image.SaturateSignal"/>), those too that are stronger than there is room for.</summary>
+    [Theory]
+    [InlineData(0.5f)]
+    [InlineData(1.6f)]
+    [InlineData(4f)]
+    public void TheStepGivesTheColoursThatTheDialShows(float saturation)
+    {
+        // Eight steps of red, of green and of blue, each with each.
+        const int width = 32;
+        const int height = 16;
+        var planes = new[] { new float[height, width], new float[height, width], new float[height, width] };
+        for (var i = 0; i < width * height; i++)
+        {
+            var (y, x) = (i / width, i % width);
+            (planes[0][y, x], planes[1][y, x], planes[2][y, x]) = (i % 8 / 7f, i / 8 % 8 / 7f, i / 64 / 7f);
+        }
+
+        var image = new Image(planes, BitDepth.Float32, 1f, 0f, 0f, new ImageMeta());
+        var step = image.SaturateSignal(saturation, Background);
+        var drawn = new ushort[width * height * 4];
+        image.RenderStretchedRgba16(new StretchUniforms(StretchMode.None, 1f, default, default, default, (1f, 1f, 1f), (1f, 1f, 1f)) with { FinishSaturation = saturation }, drawn,
+            curvesMidpoint: Background);
+
+        var most = 0f;
+        for (var i = 0; i < width * height; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                most = MathF.Max(most, MathF.Abs(step[c, i / width, i % width] - (drawn[(i * 4) + c] / 65535f)));
+            }
+        }
+        most.ShouldBeLessThan(2e-5f);
+    }
+
     [Fact]
     public void AHeadlessBoostOverOneIsTheFullCurve()
     {

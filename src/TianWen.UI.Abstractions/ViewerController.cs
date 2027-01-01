@@ -875,11 +875,12 @@ public sealed class ViewerController(
 
         var displayedChannel = state.ChannelView.DisplayedSourceChannel(image.ChannelCount);
         var split = ShownStarSplit(saveDoc, state);
+        var dust = await saveDoc.FindDustAsync(rendition.Stretch, starless: split is not null, cancellationToken).ConfigureAwait(false);
 
         await DisplayRasterExport.WriteAsync(
             split?.Starless() ?? image, target,
             format,
-            rendition.Stretch,
+            rendition.Stretch with { Dust = dust },
             rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveData, background,
             rendition.HdrAmount, rendition.HdrKnee,
             displayedChannel: displayedChannel,

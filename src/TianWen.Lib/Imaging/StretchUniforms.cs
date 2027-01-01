@@ -145,6 +145,31 @@ public readonly record struct StretchUniforms(
     /// <summary>Where a post-stretch sky at <paramref name="background"/> lands after the reduce: the level every later
     /// stage pivots on.</summary>
     public float ReducedBackground(float background) => background * BackgroundReduceCompression(background);
+
+    /// <summary>
+    /// How much darker the picture's dark structures are drawn, dust before a nebula and dark clouds before a field of stars: 0 (off, the default) and up, at 1 a lane comes out about twice as deep
+    /// (<see cref="Image.DarkenDust"/>). Straight after the background reduce and before the curves, so it is the step <c>darken-dust</c> between a stretch and the tone. It asks for <see cref="Dust"/>.
+    /// </summary>
+    public float DustAmount { get; init; }
+
+    /// <summary>
+    /// Where those structures lie: what was found in the picture as these uniforms show it, or, while one of them is being moved, as they showed it a moment ago. Null where nobody has looked yet; the picture
+    /// is then drawn without.
+    /// </summary>
+    public DustMap? Dust { get; init; }
+
+    /// <summary>What the depth of a dark structure is multiplied by, 0 where none is made darker. The render and the shader's <c>dustKept</c> go by it.</summary>
+    public float DustStrength => Dust is null ? 0f : DustMap.DepthsPerAmount * MathF.Max(DustAmount, 0f);
+
+    /// <summary>These uniforms with the stages before the dust alone. Where two agree in them a picture has the same dark structures.</summary>
+    internal StretchUniforms BeforeTheDust => this with { DustAmount = 0f, Dust = null, CurvesMode = 0, CurveData = [], FinishContrast = 0f, FinishSaturation = 1f, NormalizeScale = 1f };
+
+    /// <summary>What a render needs to work in for <see cref="DustOn"/>, or null where no structure is made darker. The caller's to dispose.</summary>
+    internal ScratchMemory<float>? RentForDust() => DustStrength > 0f && Dust is { } dust ? ScratchMemory.Rent<float>(dust.ScratchLength) : null;
+
+    /// <summary>What the dark structures leave the pixels of a row. It lives in <paramref name="scratch"/> until the next row is asked for.</summary>
+    internal DustRow DustOn(int y, ScratchMemory<float>? scratch) => scratch is not null && Dust is { } dust ? dust.Row(y, DustAmount, scratch.AsSpan()) : default;
+
     /// <summary>
     /// Computes the post-stretch background level by stretching the measured
     /// background values through <see cref="Image.StretchValue"/>; the same pipeline as the GLSL shader.

@@ -56,6 +56,10 @@ partial class ImageRendererBase<TSurface>
     private const string SoftClipHeading = "Soft clip: highlights bend instead of clipping";
     private const string FinishHeading = "Finish: the signal only, sky and star cores kept";
     private const string SaturationNeedsColourReason = "needs a colour frame";
+    private const string DustLabel = "Dust lanes";
+    private const string DustNeedsAStillReason = "needs a still picture, not a video or a live view";
+    private const string DustNeedsDemosaicReason = "needs a stacked picture, not a single raw frame";
+    private const string DustNeedsAllChannelsReason = "needs all channels on show";
     private const string StarsHeading = "Stars: their own stretch, screened over the picture";
     private const string StarsNeedSplitReason = "needs an enhance that split the stars";
     private const string StarColourLabel = "Colour";
@@ -72,7 +76,7 @@ partial class ImageRendererBase<TSurface>
     private const string CurveModeWidthSample = "Curve: spline";
 
     /// <summary>Likewise for the dial columns: the widest label and the widest value.</summary>
-    private const string ToneLabelWidthSample = "Saturation";
+    private const string ToneLabelWidthSample = DustLabel;
     private const string ToneValueWidthSample = "100%";
 
     // Slider travel. The boost and the soft-clip amount run from zero to the top of their own
@@ -88,6 +92,9 @@ partial class ImageRendererBase<TSurface>
     // The finish: contrast from off to the full S-curve, saturation from grey to two and a half times the colour.
     private const float FinishContrastMax = 1f;
     private const float FinishSaturationMax = 2.5f;
+
+    // Dust lanes: at 1, half way, a lane comes out about twice as deep, which is what the workbench's step does unless told otherwise; at the end about four times.
+    private const float DustAmountMax = 2f;
 
     // The stars' stretch factor runs on a LOG track (the dial's value is log10 of it): 1 to 1000 is three decades, and on a
     // linear track the useful tens and low hundreds would be the first few pixels of it.
@@ -126,6 +133,7 @@ partial class ImageRendererBase<TSurface>
     private readonly SliderState _toneKneeSlider = new() { Min = SoftClipKneeMin, Max = SoftClipKneeMax };
     private readonly SliderState _toneContrastSlider = new() { Min = 0f, Max = FinishContrastMax };
     private readonly SliderState _toneSaturationSlider = new() { Min = 0f, Max = FinishSaturationMax };
+    private readonly SliderState _toneDustSlider = new() { Min = 0f, Max = DustAmountMax };
     private readonly SliderState _toneStarsSlider = new() { Min = StarStretchLogMin, Max = StarStretchLogMax };
     private readonly SliderState _toneStarColourSlider = new() { Min = 0f, Max = StarSplit.MaxStarSaturation };
     private readonly SliderState _toneStarAmountSlider = new() { Min = StarSplit.MinAmount, Max = StarSplit.MaxAmount };
@@ -144,6 +152,9 @@ partial class ImageRendererBase<TSurface>
 
     /// <summary>Test seam: the finish's saturation dial.</summary>
     internal SliderState ToneSaturationSliderState => _toneSaturationSlider;
+
+    /// <summary>Test seam: the dust lanes' dial.</summary>
+    internal SliderState ToneDustSliderState => _toneDustSlider;
 
     /// <summary>Test seam: the stars' dial.</summary>
     internal SliderState ToneStarsSliderState => _toneStarsSlider;
@@ -265,6 +276,22 @@ partial class ImageRendererBase<TSurface>
             state.NeedsRedraw = true;
         };
 
+        // Dust lanes are looked for in the pixels of a picture that stands still, in all of its colours together.
+        var dustReason = _document switch
+        {
+            null => DustNeedsAStillReason,
+            { UnstretchedImage.IsCfaMosaic: true } => DustNeedsDemosaicReason,
+            _ when state.ChannelView is not ChannelView.Composite => DustNeedsAllChannelsReason,
+            _ => null,
+        };
+        _toneDustSlider.Value = state.DustAmount;
+        _toneDustSlider.Enabled = dustReason is null;
+        _toneDustSlider.OnChanged = v =>
+        {
+            state.DustAmount = v;
+            state.NeedsRedraw = true;
+        };
+
         // The stars' strength moves only a star split's stars (an enhance's output), so it is dim on any other frame.
         var starsEnabled = _document?.StarSplit is not null;
         _toneStarsSlider.Value = MathF.Log10(state.StarStretch);
@@ -335,14 +362,19 @@ partial class ImageRendererBase<TSurface>
 
         rows.Add(ToneSeparator());
 
-        // The masked finish (the Affinity masked contrast boost and saturation): what the CLI's image render
-        // --contrast-boost / --saturation applies too, by the same stage.
+        // The masked finish (the Affinity masked contrast boost and saturation) and the dust lanes: what the CLI's image render
+        // --contrast-boost / --saturation / --dust-lanes applies too, by the same stages.
         rows.Add(Layout.Builder.Text(FinishHeading, small, ViewerTheme.Palette.DimText).WStar());
         rows.Add(ToneDialRow("Contrast", _toneContrastSlider, UiFormat.Percent0(state.FinishContrast), ToneFinishFill));
         rows.Add(ToneDialRow("Saturation", _toneSaturationSlider, UiFormat.Percent0(state.FinishSaturation), ToneFinishFill));
         if (!saturationEnabled)
         {
             rows.Add(ToneReasonRow(SaturationNeedsColourReason, small));
+        }
+        rows.Add(ToneDialRow(DustLabel, _toneDustSlider, UiFormat.Percent0(state.DustAmount), ToneFinishFill));
+        if (dustReason is not null)
+        {
+            rows.Add(ToneReasonRow(dustReason, small));
         }
 
         rows.Add(ToneSeparator());

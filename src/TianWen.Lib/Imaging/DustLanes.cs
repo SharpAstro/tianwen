@@ -9,7 +9,7 @@ namespace TianWen.Lib.Imaging;
 /// <param name="Least">The least that a pixel of it kept of its light, 0 to 1.</param>
 public readonly record struct DarkenedDust(float Share, float Least);
 
-/// <summary>The dark structures of a stretched picture: for each place how much darker it is than the light round it, and how bright that light is. <see cref="Image.DarkenDust"/> draws by it.</summary>
+/// <summary>The dark structures of a stretched picture: for each place how much darker it is than the light round it, and how bright that light is. What is found is a <see cref="DustMap"/>.</summary>
 /// <remarks>
 /// <para><b>What counts as dark.</b> The usual filters hold a picture against a blurred copy of itself. Beside a bright nebula the blurred copy is bright too, so plain sky there counts as dark, and the nebula gets a
 /// black rim. Here the picture is filled up from all sides instead (<see cref="GreyMorphology.Close"/>): a lane with light on both sides fills up to that light, and sky beside a nebula has light on one side only
@@ -59,45 +59,49 @@ internal static class DustLanes
     /// <summary>The cells of a picture, those at its right and lower edge with fewer pixels.</summary>
     internal static (int Width, int Height) GridOf(int width, int height) => ((width + Cell - 1) / Cell, (height + Cell - 1) / Cell);
 
+    /// <summary>Writes how bright the pixels of some rows of a stretched picture are, each the mean of its colours, row after row. Asked by several threads at once.</summary>
+    /// <param name="from">The first row.</param>
+    /// <param name="rows">How many rows.</param>
+    /// <param name="light">Takes them.</param>
+    internal delegate void LightOfRows(int from, int rows, Span<float> light);
+
     /// <summary>
-    /// Finds the dark structures of <paramref name="picture"/>.
+    /// Finds the dark structures of a stretched picture.
     /// </summary>
-    /// <param name="picture">A stretched picture.</param>
+    /// <param name="pictureWidth">The picture's width, px.</param>
+    /// <param name="pictureHeight">Its height, px.</param>
+    /// <param name="absent">The pixels that hold no picture (<see cref="Image.AbsentPixels"/>).</param>
+    /// <param name="lightOf">Its pixels.</param>
     /// <param name="widest">The widest structure that counts, px; one past <see cref="MostWidthOf"/> counts as that.</param>
-    /// <param name="depths">Takes, for each cell, the natural logarithm of its light over the light round it, the mean over the sizes: 0 where it is not darker, -0.36 in a lane at 70 %.</param>
-    /// <param name="around">Takes how bright the light round each cell is, the mean over the sizes; 0 where the cell holds no picture.</param>
-    /// <returns>The pixels that hold no picture (<see cref="Image.AbsentPixels"/>).</returns>
-    internal static BitMatrix? Find(Image picture, int widest, Memory<float> depths, Memory<float> around)
+    /// <param name="found">Takes two numbers for each cell. The first is the natural logarithm of its light over the light round it, the mean over the sizes: 0 where it is not darker, -0.36 in a lane at 70 %.
+    /// The second is how bright the light round it is, the mean over the sizes; 0 where the cell holds no picture.</param>
+    internal static void Find(int pictureWidth, int pictureHeight, BitMatrix? absent, LightOfRows lightOf, int widest, Memory<float> found)
     {
-        var (width, height) = GridOf(picture.Width, picture.Height);
+        var (width, height) = GridOf(pictureWidth, pictureHeight);
         var count = width * height;
         using var lightBlock = ScratchMemory.Rent<float>(count);
         using var smoothBlock = ScratchMemory.Rent<float>(count);
         using var filledBlock = ScratchMemory.Rent<float>(count);
         using var spareBlock = ScratchMemory.Rent<float>(count);
         var (light, smooth, filled, spare) = (lightBlock.AsMemory(), smoothBlock.AsMemory(), filledBlock.AsMemory(), spareBlock.AsMemory());
-        depths.Span[..count].Clear();
-        around.Span[..count].Clear();
+        found.Span[..(2 * count)].Clear();
 
-        var absent = picture.AbsentPixels();
-        ReadCells(picture, absent, light, width, height);
+        ReadCells(pictureWidth, pictureHeight, absent, lightOf, light, width, height);
         TakeStarsOff(light, smooth, filled, spare.Span, width, height);
         if (!TryGetSky(light.Span, spare.Span, out var sky))
         {
-            return absent;
+            return;
         }
 
         EvenOut(light, smooth, spare, width, height, float.PositiveInfinity);
         var least = Noises * NoiseOf(light.Span, width, height, spare.Span);
-        var radii = RadiiOf(Math.Min(widest, MostWidthOf(picture.Width, picture.Height)));
+        var radii = RadiiOf(Math.Min(widest, MostWidthOf(pictureWidth, pictureHeight)));
         foreach (var radius in radii)
         {
             GreyMorphology.Close(smooth.Span, width, height, radius, spare.Span);
             GreyMorphology.Close(light.Span, width, height, radius, filled.Span);
-            ParallelFor.RunBands(height, (from, to) => Count(light.Span, spare.Span, filled.Span, depths.Span, around.Span, (from * width)..(to * width), least, sky, 1f / radii.Length));
+            ParallelFor.RunBands(height, (from, to) => Count(light.Span, spare.Span, filled.Span, found.Span, (from * width)..(to * width), least, sky, 1f / radii.Length));
         }
-
-        return absent;
     }
 
     /// <summary>The discs' radii for structures up to <paramref name="widest"/> pixels, in cells: five from the widest down to a quarter of it, or as many as are wide enough to hold something.</summary>
@@ -116,33 +120,32 @@ internal static class DustLanes
         return radii.DrainToImmutable();
     }
 
-    // Each cell is the median of its pixels, a pixel the mean of its colours, and no less than black; NaN where the cell holds no picture.
-    private static void ReadCells(Image picture, BitMatrix? absent, Memory<float> cells, int width, int height)
-    {
-        var isColour = picture.ChannelCount >= 3;
-        ParallelFor.RunBands(height, (from, to) =>
+    // Each cell is the median of its pixels, and no less than black; NaN where the cell holds no picture.
+    private static void ReadCells(int pictureWidth, int pictureHeight, BitMatrix? absent, LightOfRows lightOf, Memory<float> cells, int width, int height)
+        => ParallelFor.RunBands(height, (from, to) =>
         {
-            var red = picture.GetChannelSpan(0);
-            var green = isColour ? picture.GetChannelSpan(1) : default;
-            var blue = isColour ? picture.GetChannelSpan(2) : default;
+            using var rowBlock = ScratchMemory.Rent<float>(Cell * pictureWidth);
+            var light = rowBlock.AsSpan();
             var into = cells.Span;
             Span<float> pixels = stackalloc float[Cell * Cell];
             for (var row = from; row < to; row++)
             {
+                var top = row * Cell;
+                var rows = Math.Min(Cell, pictureHeight - top);
+                lightOf(top, rows, light[..(rows * pictureWidth)]);
                 for (var column = 0; column < width; column++)
                 {
                     var n = 0;
-                    for (var y = row * Cell; y < Math.Min((row + 1) * Cell, picture.Height); y++)
+                    for (var y = 0; y < rows; y++)
                     {
-                        for (var x = column * Cell; x < Math.Min((column + 1) * Cell, picture.Width); x++)
+                        for (var x = column * Cell; x < Math.Min((column + 1) * Cell, pictureWidth); x++)
                         {
-                            if (absent is { } ring && ring[y, x])
+                            if (absent is { } ring && ring[top + y, x])
                             {
                                 continue;
                             }
 
-                            var i = (y * picture.Width) + x;
-                            var value = isColour ? (red[i] + green[i] + blue[i]) / 3 : red[i];
+                            var value = light[(y * pictureWidth) + x];
                             if (float.IsFinite(value))
                             {
                                 pixels[n++] = value;
@@ -154,7 +157,6 @@ internal static class DustLanes
                 }
             }
         });
-    }
 
     // The opening leaves plates as wide as its disc, which differ by what the sky differs by. Evened out it has none, and a cell that is darker than it is read as it is.
     private static void TakeStarsOff(Memory<float> light, Memory<float> even, Memory<float> opened, Span<float> spare, int width, int height)
@@ -251,7 +253,7 @@ internal static class DustLanes
     }
 
     // light: the cells as they are; filledSmooth and filled: what their smoothed copy and they themselves are filled up to.
-    private static void Count(ReadOnlySpan<float> light, ReadOnlySpan<float> filledSmooth, ReadOnlySpan<float> filled, Span<float> depths, Span<float> around, Range cells, float least, float sky, float share)
+    private static void Count(ReadOnlySpan<float> light, ReadOnlySpan<float> filledSmooth, ReadOnlySpan<float> filled, Span<float> found, Range cells, float least, float sky, float share)
     {
         var (start, length) = cells.GetOffsetAndLength(light.Length);
         for (var i = start; i < start + length; i++)
@@ -264,8 +266,8 @@ internal static class DustLanes
 
             var round = MathF.Max(own, MathF.Min(filledSmooth[i], filled[i]));
             var standsOut = Math.Clamp(MathF.Max(round - sky, sky - own) / ((0.5f * sky) + Black), 0f, 1f);
-            depths[i] += MathF.Log(MathF.Max(MathF.Min(own + least, round), LeastShare * round) / round) * standsOut * share;
-            around[i] += round * share;
+            found[2 * i] += MathF.Log(MathF.Max(MathF.Min(own + least, round), LeastShare * round) / round) * standsOut * share;
+            found[(2 * i) + 1] += round * share;
         }
     }
 }

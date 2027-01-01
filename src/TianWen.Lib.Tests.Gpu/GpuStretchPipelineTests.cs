@@ -5,6 +5,7 @@ using Shouldly;
 using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Astrometry.Catalogs;
@@ -509,6 +510,9 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             }
         }
 
+        // Likewise the map of its dark structures.
+        pipeline.KeepDust(u.Dust, compared: null);
+
         // Readback the first 16 floats of each channel as a sanity check for the upload. If
         // the GPU output is solid black but the readback returns the source data correctly,
         // the bug is downstream of the texture (draw / shader / descriptor). If the readback
@@ -566,7 +570,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             backgroundSky: u.BackgroundSky,
             foraxx: u.IsForaxx,
             lines: u.Lines,
-            oxygen: u.Oxygen);
+            oxygen: u.Oxygen,
+            dustStrength: u.DustStrength);
 
         // RecordImageDraw's last two args are the orthographic projection's viewport size, not
         // the draw-rect size -- they have to match the actual framebuffer the GPU is rendering
@@ -574,7 +579,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         // top-left, and (right, bottom) define the destination quad in pixel space. So:
         //   - (0, 0, width, height) places the rendered image at top-left (width x height pixels)
         //   - (OffscreenGpuFixture.Width, OffscreenGpuFixture.Height) is the viewport NDC basis.
-        pipeline.RecordImageDraw(cmd, ctx, 0, 0, width, height, OffscreenGpuFixture.Width, OffscreenGpuFixture.Height);
+        pipeline.RecordImageDraw(cmd, ctx, 0, 0, width, height, OffscreenGpuFixture.Width, OffscreenGpuFixture.Height, dust: u.Dust);
         renderer.EndOffscreenFrame();
 
         // Capture key UBO fields *after* UpdateStretchUBO ran. The UBO is host-coherent so
@@ -797,10 +802,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         foreach (var line in _formatDiagBag) output.WriteLine(line);
         _formatDiagBag.Clear();
 
-        // NormalizeScale > 1 amplifies any pre-normalize CPU/GPU mismatch (mediump MTF
-        // precision near the HDR knee) by the same factor. Mean stays tight but the max
-        // single-pixel byte diff can land in the ~20s; relax max + outliers proportionally.
-        AssertCpuGpuParity(cpuRgba, gpuRgba, "26_gpu_hdr_normalize", maxAllowed: 28, outlierMax: 0.03);
+        // A colour that the normalise takes past white is clipped alike: until 2027-01-01 each side had a way of its own, and this bound was 28.
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "26_gpu_hdr_normalize");
     }
 
     /// <summary>
@@ -841,7 +844,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         _formatDiagBag.Clear();
 
         // The default tolerance for the reduce alone; with the finish on top the worst pixel is relaxed as in the finish case.
-        AssertCpuGpuParity(cpuRgba, gpuRgba, $"29_gpu_background_reduce_{skyLevel:0.00}", maxAllowed: finishContrast > 0f ? 36 : 16);
+        AssertCpuGpuParity(cpuRgba, gpuRgba, $"29_gpu_background_reduce_{skyLevel:0.00}");
     }
 
     /// <summary>
@@ -926,6 +929,52 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
     }
 
     /// <summary>
+    /// GPU/CPU parity for the dust lanes (the Tone popover's dial, the CLI's image render --dust-lanes): the shader's dustKept against <see cref="DustMap"/>'s rows, with the reduce before it and the finish after
+    /// it. The map has a depth and a brightness of its own in every cell, so a cell read half a cell off, a share of the spline that is wrong, or a pixel taken for a star or for none is seen.
+    /// </summary>
+    [Theory]
+    [InlineData(StretchMode.Linked)]
+    [InlineData(StretchMode.Luma)]
+    public async Task GpuMatchesCpuForTheDustLanes(StretchMode mode)
+    {
+        if (!_gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available ({_gpu.UnavailableReason})");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        var fitsImage = await SharedTestData.ExtractGZippedFitsImageAsync(VelaFixture, cancellationToken: ct);
+        var doc = await AstroImageDocument.AdoptImageAsync(fitsImage, DebayerAlgorithm.None, cancellationToken: ct);
+        await doc.DetectStarsAsync(ct);
+
+        var img = doc.UnstretchedImage;
+        var (w, h) = (img.Width, img.Height);
+        var (columns, rows) = ((w + 3) / 4, (h + 3) / 4);
+        var (random, cells) = (new Random(3), new float[2 * ((w + 3) / 4) * ((h + 3) / 4)]);
+        for (var i = 0; i < cells.Length; i += 2)
+        {
+            (cells[i], cells[i + 1]) = (MathF.Min(0f, 0.3f - (1.2f * random.NextSingle())), 0.05f + (0.5f * random.NextSingle()));
+        }
+
+        var plain = doc.ComputeStretchUniforms(mode, new StretchParameters(0.15, -3)) with { BackgroundSky = 0.1f, FinishContrast = 0.5f, FinishSaturation = 1.3f };
+        var background = plain.ComputePostStretchBackground(doc.PerChannelBackground, doc.LumaBackground);
+        var uniforms = plain with { DustAmount = 0.8f, Dust = new DustMap(cells, columns, rows) };
+
+        var without = new byte[w * h * 4];
+        img.RenderStretchedRgba(plain, without, curvesMidpoint: background);
+        var cpuRgba = new byte[w * h * 4];
+        img.RenderStretchedRgba(uniforms, cpuRgba, curvesMidpoint: background);
+        without.Zip(cpuRgba, static (a, b) => Math.Abs(a - b)).Average().ShouldBeGreaterThan(5.0, "premise: the lanes moved the CPU render");
+
+        var gpuRgba = await _gpu.InvokeAsync(() => RenderViaOffscreenGpu(img, uniforms, w, h, default, 0f, background), ct);
+        foreach (var line in _formatDiagBag) output.WriteLine(line);
+        _formatDiagBag.Clear();
+
+        AssertCpuGpuParity(cpuRgba, gpuRgba, $"30_gpu_dust_{mode}");
+    }
+
+    /// <summary>
     /// GPU/CPU parity for the masked finish (the Tone popover's contrast and saturation, the CLI's image render
     /// --contrast-boost / --saturation): the shader's applyFinish against Image.ApplyFinish, its mask on the post-stretch
     /// background both read from the same uniform.
@@ -963,11 +1012,9 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         foreach (var line in _formatDiagBag) output.WriteLine(line);
         _formatDiagBag.Clear();
 
-        // The finish multiplies whatever the two stretches already disagree by: saturation 1.6 scales a chroma difference
-        // by up to 1.6 and the S-curve's slope reaches 1.5, so the rare pixel where the shader's MTF lands a byte or two
-        // off arrives several bytes off (measured: mean 0.47, max 31, outliers 0.021 %). The mean and the outlier share
-        // stay as tight as every other case; only the single worst pixel is relaxed, as the HDR normalise case does.
-        AssertCpuGpuParity(cpuRgba, gpuRgba, "27_gpu_masked_finish", maxAllowed: 36);
+        // The saturation drives a bright star's strongest colour past white, where both must clip it alike: until 2027-01-01 the shader cut that channel off and the processor scaled the whole pixel down, up to
+        // 31 bytes apart, and this bound was 36.
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "27_gpu_masked_finish");
     }
 
     /// <summary>

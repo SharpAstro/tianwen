@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using SharpAstro.Png;
 using Shouldly;
 using TianWen.Cli;
 using TianWen.Lib.Astrometry;
@@ -43,6 +44,43 @@ public sealed class ImageFileVerbTests : IDisposable
         var exit = await parsed.InvokeAsync(new InvocationConfiguration { Error = refused, Output = TextWriter.Null }, TestContext.Current.CancellationToken);
         errors.AddRange(refused.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries));
         return (exit, said, errors);
+    }
+
+    /// <summary>The viewer's dial for dust lanes on the command line: either way of rendering draws the lanes darker and leaves what lies beside them as it is.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenderDrawsDustLanesDarkerWhereAsked(bool asTheViewerDoes)
+    {
+        var folder = _folders.Create("render-dust").FullName;
+        var from = Path.Combine(folder, "nebula.fits");
+        DustInARenderTests.Linear().WriteToFitsFile(from);
+
+        var (plain, dark) = (await LaneAsync("plain.png"), await LaneAsync("dark.png", "--dust-lanes", "1"));
+
+        dark.Lane.ShouldBeLessThan(0.85 * plain.Lane);
+        dark.Beside.ShouldBe(plain.Beside, 1.5);
+
+        async Task<(double Lane, double Beside)> LaneAsync(string name, params string[] more)
+        {
+            var to = Path.Combine(folder, name);
+            string[] way = asTheViewerDoes ? ["--viewer"] : [];
+            var (exit, _, errors) = await RunAsync(["render", from, "-o", to, .. way, .. more]);
+            (exit, string.Join("; ", errors)).ShouldBe((0, ""));
+            return DustInARenderTests.LaneIn(PngReader.Decode(await File.ReadAllBytesAsync(to, TestContext.Current.CancellationToken)));
+        }
+    }
+
+    [Theory]
+    [InlineData("-0.5")]
+    [InlineData("7")]
+    [InlineData("NaN")]
+    public async Task RenderRefusesAnAmountOfDustThatCannotBe(string amount)
+    {
+        var (exit, _, errors) = await RunAsync(["render", "nebula.fits", "--dust-lanes", amount]);
+
+        exit.ShouldBe(1);
+        errors.ShouldContain(static e => e.Contains("--dust-lanes must be in [0, 5]", StringComparison.Ordinal));
     }
 
     private static readonly WCS Solution = new(5.5, -8.2)

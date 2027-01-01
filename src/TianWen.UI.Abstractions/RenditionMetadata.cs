@@ -63,6 +63,7 @@ public static class RenditionMetadata
             w.WriteNumber("hdrKnee", state.HdrKnee);
             w.WriteNumber("finishContrast", state.FinishContrast);
             w.WriteNumber("finishSaturation", state.FinishSaturation);
+            w.WriteNumber("dustLanes", state.DustAmount);
 
             if (starSplitShown)
             {

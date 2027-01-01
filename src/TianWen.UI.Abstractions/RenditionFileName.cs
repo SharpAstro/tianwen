@@ -130,6 +130,10 @@ public static class RenditionFileName
         {
             Add(sb, "sat", state.FinishSaturation);
         }
+        if (state.ChannelView is ChannelView.Composite && !Same(state.DustAmount, 0))
+        {
+            Add(sb, "dust", state.DustAmount);
+        }
 
         if (starSplitShown)
         {
