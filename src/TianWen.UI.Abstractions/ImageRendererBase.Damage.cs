@@ -36,12 +36,14 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// Where the host shows the values under the pointer, in the surface's pixels: for a host with a place of its own for them (the workbench's pixel strip), which
-        /// says so as it paints, and says an empty one while no picture is on show. Null for a host that has none: the info panel has them.
+        /// says so as it paints, and says an empty one where that place shows no values (the workbench: on its pages and in the Log and Files views). A canvas that
+        /// draws no picture for another reason still names its place, which costs a partial repaint that changes nothing. Null for a host that has none: the info
+        /// panel has them.
         /// </summary>
         public RectF32? HostReadout { get; set; }
 
         // Declares the places a move over the picture changes: the host's own, and the info panel's list of values, each where it is on show. False where
-        // neither is, and where the host says that no picture is.
+        // neither is, and where the host hands over an empty place.
         private bool DamageReadouts(ViewerState state)
         {
             if (HostReadout is { } none && (none.Width <= 0f || none.Height <= 0f))
