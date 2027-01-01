@@ -66,7 +66,8 @@ namespace TianWen.UI.Abstractions
         /// <remarks>
         /// A split that is on gets its textures: they are on the card already, so they move aside and nothing is copied. With the split off they
         /// go. Kept for a press that may never come they would be one more copy of the picture, and a press has them again from the document.
-        /// The document's planes go as well: it is off the screen, and its file gives them back to whoever asks.
+        /// The document's planes go as well: it is off the screen, and its file gives them back to whoever asks. So this is called only by an upload of
+        /// another source than the one on show, whose planes that upload does not read.
         /// </remarks>
         private void KeepOutgoingAsBefore(ViewerState state)
         {
