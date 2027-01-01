@@ -503,7 +503,7 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// A panel is judged by its own night, however even the night of the panel beside it was. Here its stars grow a third wider and two fifths fewer from its first light to its last, and none of these
+    /// A panel is judged by its own night, however even the night of the panel beside it was. Here its stars grow wider, longer and two fifths fewer from its first light to its last, and none of these
     /// lights is one to leave out. The one that went soft goes in either panel: in the even one it is a seventh wider than the others, as some good lights of the restless one are. And each panel's lines
     /// are told in its own numbers.
     /// </summary>
@@ -524,7 +524,7 @@ public class FrameQualityFilterTests(ITestOutputHelper output)
         {
             // From -1 at the panel's first light to 1 at its last.
             var hour = (2f * i / (lights - 1)) - 1f;
-            metrics[Even + i] = new FrameMetrics(2.7f * (1f + (0.16f * hour)), 2.7f, 0.46f, (int)(1500f * (1f - (0.25f * hour))));
+            metrics[Even + i] = new FrameMetrics(2.7f * (1f + (0.16f * hour)), 2.7f, 0.46f * (1f + (0.36f * hour)), (int)(1500f * (1f - (0.25f * hour))));
         }
         var (soft, softer) = (30, Even + (lights / 2));
         metrics[soft] = metrics[soft] with { MedianHfd = 1.15f * metrics[soft].MedianHfd };
