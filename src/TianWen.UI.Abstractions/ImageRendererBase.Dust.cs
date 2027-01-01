@@ -68,6 +68,7 @@ namespace TianWen.UI.Abstractions
             // The pin holds the stretch the half is drawn with, never the map it was taken with: that is of the picture that was on show then, if it had been found at all.
             void PreparePinned()
             {
+                Split.OneColourOnShow = state.ChannelView is not ChannelView.Composite;
                 if (!Split.IsOn || Split.Mode is not SplitCompare.PinnedSettings || Split.Pinned is not { } pinned)
                 {
                     _pinnedDust = null;

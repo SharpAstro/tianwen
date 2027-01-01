@@ -335,6 +335,29 @@ public sealed class ViewerDustTests : IDisposable
         e2e.Viewer.DustSearch.ShouldBeSameAs(search);
     }
 
+    /// <summary>With one colour on show neither half has lanes, so neither label names them; back in colour the pinned half has them again and says so.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WithOneColourOnShowNoLabelNamesTheLanes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        await OpenAsync(e2e, Write(e2e.Folder), ct);
+        await DarkenAsync(e2e, 1f, ct);
+        e2e.Key(InputKey.A);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned: Dust lanes 100%", "Live (same)"), "premise");
+
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Green, true);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned", "Live (same)"));
+
+        (e2e.State.ChannelView, e2e.State.NeedsTextureUpdate) = (ChannelView.Composite, true);
+        e2e.Settle();
+        Labels().ShouldBe(("Pinned: Dust lanes 100%", "Live (same)"));
+
+        (string, string) Labels() => e2e.Viewer.Split.HalfLabels(DisplayControls.FromState(e2e.State));
+    }
+
     // What the pinned half is drawn with (SplitCompareController.ComparisonRendition).
     private static StretchUniforms Pinned(ViewerE2E e2e) => e2e.Viewer.Split.Pinned.ShouldNotBeNull().Stretch;
 

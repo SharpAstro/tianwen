@@ -353,6 +353,9 @@ namespace TianWen.UI.Abstractions
             }
         }
 
+        /// <summary>Whether the frame draws one colour of the picture by itself, which has no dust lanes on either half: the pin's label then names none, as the live one's controls do.</summary>
+        internal bool OneColourOnShow { get; set; }
+
         /// <summary>The user-facing controls as they stood when the pin was taken.</summary>
         /// <remarks>
         /// Starts at <see cref="DisplayControls.Defaults"/>, never <c>default</c>: an all-zero struct
@@ -544,13 +547,14 @@ namespace TianWen.UI.Abstractions
                 return ("Before", "After");
             }
 
-            if (_labelLive is not { } cached || !live.Equals(cached) || !PinnedControls.Equals(_labelPinned)
+            var pinned = OneColourOnShow ? PinnedControls with { DustAmount = 0f } : PinnedControls;
+            if (_labelLive is not { } cached || !live.Equals(cached) || !pinned.Equals(_labelPinned)
                 || pixelsEnhanced != _labelEnhanced)
             {
                 _labelLive = live;
-                _labelPinned = PinnedControls;
+                _labelPinned = pinned;
                 _labelEnhanced = pixelsEnhanced;
-                (_pinnedLabel, _liveLabel) = DisplayControls.Labels(PinnedControls, live, _labelScratch);
+                (_pinnedLabel, _liveLabel) = DisplayControls.Labels(pinned, live, _labelScratch);
 
                 if (pixelsEnhanced)
                 {
