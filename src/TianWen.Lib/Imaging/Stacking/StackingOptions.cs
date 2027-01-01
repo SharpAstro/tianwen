@@ -145,9 +145,9 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// Drizzle (both <see cref="IntegrationStrategyKind.BayerDrizzle"/> and
 /// <see cref="IntegrationStrategyKind.TilePipelinedDrizzle"/>) is
 /// auto-pickable when the sensor is RGGB and the matched-frame count
-/// reaches the minimum (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> by default) and the frames feed its cells. The 3-5x wall-
-/// time advantage usually beats the standard path under the Balanced
-/// ranking policy on RGGB input. Set this when you want the demosaiced
+/// reaches the minimum (<see cref="DrizzleStrategy.AutoSelectMinFrameCount"/> by default) and the frames feed its cells. Where a
+/// drizzle can run, the demosaicing strategies are left out before ranking
+/// (<see cref="IntegrationStrategySelector"/>). Set this when you want the demosaiced
 /// (<see cref="DefaultDebayer"/>) + warp-rejected master instead -- e.g. for SPCC
 /// validation against a reference master, or when you specifically
 /// want the standard rejection kernel's outlier handling rather than
