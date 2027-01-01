@@ -206,9 +206,11 @@ public sealed class StackOperation(ILogger<StackingPipeline>? logger = null, IGr
     /// held MHC (<see cref="StackingOptions.DefaultDebayer"/>), where it was AHD.
     /// Version 23 (2027-01-01, #2573): one light that shows the sky a droplet lay over is enough to take it from, where the shadow stayed unless two did, and near an edge of the sensor unless two
     /// showed what each light hides (<see cref="Calibration.SensorDroplets"/>).
-    /// Version 24 (2027-01-02, #2787): a drizzle's cell shows how bright it is at its middle, where it was how bright it is where its light came from (<see cref="DrizzlePlaces"/>).</remarks>
+    /// Version 24 (2027-01-02, #2787): a drizzle's cell shows how bright it is at its middle, where it was how bright it is where its light came from (<see cref="DrizzlePlaces"/>).
+    /// Version 25 (2027-01-02, #2573): a droplet goes whether another light shows all of its sky or not, and the smallest are found as they dry (<see cref="Calibration.SensorDroplets"/>). Where that leaves a pixel without data
+    /// a stack that is not drizzled says NaN too, where it said 0.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 24, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
+        Id, Version: 25, Title: "Stack", Verb: "stack", OperationOutputKind.Stored, ExtraInputs: [], Settings: SettingsListed)
     {
         Summary = "Registers the lights on their stars and integrates them, with their calibration frames, into one master for each group.",
         NamedByRun = true,

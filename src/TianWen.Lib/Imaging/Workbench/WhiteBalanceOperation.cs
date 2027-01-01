@@ -57,10 +57,11 @@ public sealed class WhiteBalanceOperation(IPlateSolver? plateSolver = null, ICel
     /// (<see cref="ColorCalibration.Tycho2ColorCalibration.MatchStars"/>), which moves a measured balance by up to 0.001. Version 4 (2026-12-31,
     /// #3062): a master taken through a filter that passes emission lines only is balanced too, where it was refused, and there against a star
     /// like the Sun; and a red star is measured against a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so a balance
-    /// comes out a little redder.</remarks>
+    /// comes out a little redder. Version 5 (2027-01-02, #2573): the copy of the input a balance is measured on has a hole inside the picture
+    /// filled as in the enhance's version 14, so a balance of a master with such a hole can differ.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 4,
+        Version: 5,
         Title: "White balance (SPCC)",
         Verb: "image white-balance",
         OperationOutputKind.Stored,

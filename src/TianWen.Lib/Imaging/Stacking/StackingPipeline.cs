@@ -1548,7 +1548,7 @@ public sealed partial class StackingPipeline(
         }
 
         // What lay on the sensor for a part of the run (dew, #2573) has no data in the lights that show it, whichever way they are stacked: every strategy calibrates through this calibrator. A
-        // star remover reads whole frames, so its plates are made without, and lose the same places when they are stacked.
+        // star remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. Where that leaves a stack without data, it says so (MarkWhereNoLightReached).
         var forStarRemoval = calibration;
         // A mosaic's panel is combined by itself, and no other reaches its sky outside the overlap, so each has to show the sky under a place by itself. Without a mosaic all lights are of panel 0.
         var covered = SensorDroplets.OnTheSensor([.. matched.Select(m => (darkPatches.GetValueOrDefault(m.Light.Path, DarkPatches.None), m.StarTransform))], referenceRaw.Width, referenceRaw.Height,
@@ -2170,6 +2170,11 @@ public sealed partial class StackingPipeline(
                 try { Directory.Delete(stagingDir, recursive: true); } catch { /* hygiene */ }
                 layerSkipReason = $"strategy {selection.Chosen.Kind} not implemented";
                 return null;
+            }
+            // A droplet whose sky no other light shows leaves a hole, and only a drizzle writes one that whoever shows the stack fills.
+            if (!covered.IsEmpty && CoveragePlane.MarkWhereNoLightReached(intResult, intResult.Master.AbsentPixels()) is > 0 and var holes)
+            {
+                logger.LogInformation("  [dew] {Pixels} pixels inside the stack have no data in one colour or more, under a drop or for any other reason, and whoever shows or enhances it fills them from those round them", holes);
             }
             // Same canvas-pixel accounting as the registrar's integrate stage. Warp has no stage of its
             // own on this path, deliberately: the strategies stream the warp inside their own pass (the

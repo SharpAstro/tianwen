@@ -111,9 +111,10 @@ public sealed class DeblurOperation(IImageDeblurrer? deblurrer = null) : JointOp
     /// file for ADU. A version 1 result, which every step after it divided by its lifted star, runs again. Version 3 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 4 (2026-12-22): its input's coverage and saturation go with the result, for the steps
-    /// after it; its own pixels are as they were.</remarks>
+    /// after it; its own pixels are as they were. Version 5 (2027-01-02, #2573): a hole inside the picture is filled for TianWen's own
+    /// deblur as in the enhance's version 14.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 5, Title: "Deblur", Verb: "image deblur", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("headroom", "The brightest input pixel goes to the deblurrer at 1/headroom of its ceiling, so no sharpened star clips.",
