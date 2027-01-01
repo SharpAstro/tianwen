@@ -701,6 +701,30 @@ reads that as CLEAR. `TheLimitActsOnTheVerifiedPointingStateNotTheDriversReport`
 (west first to latch `Normal`, then east) and was seen to fail with the wiring reverted, reporting
 "Within all configured mount limits" while the hazard was live.
 
+### The side is read at the landing itself (2027-01-01, #3021)
+
+The latch was set by the first poll that found the mount standing, whenever that came. Where a goto landed a few minutes east of the
+meridian and the target had crossed it before the next poll, a mount that works its side out from the hour angle reported the side of the
+west, and the limit said nothing for the rest of that target. A functional test showed it on a busy machine, where the test's clock ran on
+by four minutes in between. On a real night it takes a goto that lands within seconds of the meridian.
+
+- **The wait for a goto looks once more when the mount stands** (`WaitWhileSlewingAsync`), so the side is the one it landed on. A goto that
+  lands past a limit says so itself for the same reason (`GotoOutcome.MountEndsTheRun`); it had answered that it arrived.
+- **A goto owes a side once it was sent** (`GotoAsync`), not only once a poll has seen the mount slew. A short one can be over before
+  anybody saw it, where replies get lost, and was then judged by the side it came from.
+- **Not on a mount that cannot goto.** Its motor turns RA alone, so the tube stays on its side where the motor takes it over the meridian.
+  What the mount works out from the hour angle has nothing behind it there, as before a run's first goto, and the limit goes by the hour
+  angle.
+- **After a flip that the image confirmed, the mount is looked at once more and its report taken**, before the guider starts, which is told the
+  side and turns its calibration over by it. The side held was turned over instead. That gives the old side where a poll has taken the new
+  one before the image was asked: at the landing of the flip's own goto, or as the mount flipped by itself and was seen to slew. The guider
+  was told the old side then, and the limit ended the run after a good flip.
+
+Pinned in `SessionMountLimitTests` (`AGotoThatLandsJustEastOfTheMeridianStillStopsAtTheLimitWhenTheNextPollIsMinutesLater`,
+`AGotoThatNobodySawSlewIsJudgedByTheSideItLandedOn`, `AGotoThatLandsPastALimitSaysSo`),
+`SlewLessSessionTests.ATargetThatTheMotorReachesOverTheMeridianDoesNotSilenceTheLimit` and
+`MeridianFlipVerificationSessionTests.AfterAConfirmedFlipTheCanonicalPierSideIsTheNewOneAndTheLimitStaysSilent`.
+
 ## A mount on its way, and one that stands past its limit (2026-12-24)
 
 **What was wrong.** With limits switched on, a run with an LX200 type mount ended at its first goto, and a run whose mount

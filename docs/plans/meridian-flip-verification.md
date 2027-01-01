@@ -179,8 +179,9 @@ reference state:
     the tube is asks it rather than the mount: a `Measured` driver is believed verbatim, a `Computed`
     one only until the session knows better. The latch lives on the slewing-to-idle edge in
     `PollDeviceStatesAsync` -- a goto is the only thing in ordinary operation that carries a tube
-    across the pier, so the landing is the one moment the report is certainly right, and a verified
-    flip is the only other thing that moves it. The built-in guider reads it through a
+    across the pier, so the landing is the one moment the report is certainly right (the wait for a
+    goto polls there itself since #3021), and a verified flip is the only other thing that moves it:
+    the report is taken once more there, before the guider starts. The built-in guider reads it through a
     `PointingStateOracle` delegate the session sets at init: a delegate rather than a session
     reference, because the dependency runs session -> guider and must never run back. Unset, the
     guider asks the mount exactly as before, which is right for one driven on its own.

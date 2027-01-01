@@ -45,8 +45,10 @@ since arriving and centring are both "solve, compare, correct" with a different 
    `TargetBelowHorizonLimit` answer, so the rising-target wait and the spares work unchanged.
 3. **Move RA** when the solved RA is off by more than the tolerance (below).
 4. **Wait for Dec** when the solved Dec is off by more than the tolerance (below).
-5. **Solve and compare again.** Within the threshold on both axes, the target is reached: sync, latch the pointing
-   state (as a goto's landing does), and continue as a goto mount would.
+5. **Solve and compare again.** Within the threshold on both axes, the target is reached: sync, and continue as a goto
+   mount would. The driver's pointing state is not taken for the tube's, as it is where a goto lands: the motor turns
+   RA alone, so the tube is on the side it was on
+   ([why](mount-safety-limits.md#the-side-is-read-at-the-landing-itself-2027-01-01-3021)).
 
 ### The RA move
 
