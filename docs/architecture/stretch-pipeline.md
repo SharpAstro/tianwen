@@ -407,7 +407,9 @@ no column at nought for the canvas either.
 
 - **The sides are asked first**: only where 16 pixels in a row along one of them are empty is the canvas looked for, which takes some
   30 ms for nine megapixels in three colours. A few dead pixels at an edge are none.
-- **Stars on black are a picture as they are.** Where less than a tenth of the picture is left, nothing is left out.
+- **Stars on black are a picture as they are.** It is a canvas only where the picture's unbroken pieces along a row are on average at
+  least a tenth of the width. A stars plate's are short (4 % of the row at most, 5 to 70 % of it lit); a picture with a margin, turned,
+  in two panels corner to corner or as an upright strip has a fifth of the width or more, however small a part of the canvas it is.
 - **A frame off a camera has no canvas.** Its zeros are what the sensor read, and how many of them join would change from one frame to
   the next. So none is looked for in a mosaic of photosites or in a walk with a stride, and the live preview and the node's previews
   ask for a frame's numbers (`StretchSolver.CollectFrameStats`, `CollectFrameHistograms`).

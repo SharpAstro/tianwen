@@ -117,26 +117,48 @@ public class EmptyCanvasStatsTests
         picture.CanvasToLeaveOut().ShouldNotBeNull().PopCount().ShouldBe(16);
     }
 
-    [Fact]
-    public void StarsOnBlackAreAPictureAsTheyAre()
+    [Theory]
+    [InlineData(100, 0.05)]
+    [InlineData(300, 0.14)]
+    [InlineData(1000, 0.40)]    // a crowded field
+    public void StarsOnBlackAreAPictureAsTheyAre(int count, double atLeastLit)
     {
-        // What a star remover writes beside the starless picture: most of it is an exact zero, and what is left out would be its sky.
+        // What a star remover writes beside the starless picture: exact zeros round every star, and what is left out would be its sky.
         var (planes, random) = (Image.CreateChannelData(3, Side, Side), new Random(5));
-        for (var star = 0; star < 300; star++)
+        for (var star = 0; star < count; star++)
         {
-            var (x, y) = (random.Next(3, Side - 3), random.Next(3, Side - 3));
+            var (x, y) = (random.Next(5, Side - 5), random.Next(5, Side - 5));
             foreach (var plane in planes)
             {
-                for (var i = 0; i < 25; i++)
+                for (var i = 0; i < 81; i++)
                 {
-                    plane[y - 2 + (i / 5), x - 2 + (i % 5)] = 0.1f;
+                    plane[y - 4 + (i / 9), x - 4 + (i % 9)] = 0.1f;
                 }
             }
         }
         var stars = new Image(planes, BitDepth.Float32, 1f, 0f, 0f, default);
+        var lit = 0;
+        for (var y = 0; y < Side; y++)
+        {
+            for (var x = 0; x < Side; x++)
+            {
+                lit += planes[0][y, x] > 0f ? 1 : 0;
+            }
+        }
+        lit.ShouldBeGreaterThan((int)(Side * Side * atLeastLit * 0.9), "premise: so much of it is lit");
 
         stars.CanvasToLeaveOut().ShouldBeNull();
         stars.Statistics(0).Total.ShouldBe(Side * Side);
+    }
+
+    [Fact]
+    public void ASmallPictureOnALargeCanvasHasItsOwnNumbers()
+    {
+        // Under a tenth of the whole is picture, in pieces of a third of the width.
+        var (bare, onCanvas) = (Picture(4e-4f, margin: 0), Picture(4e-4f, margin: 450));
+
+        ShouldBeTheSame(StretchSolver.CollectPerChannelStats(onCanvas, 3), StretchSolver.CollectPerChannelStats(bare, 3));
+        onCanvas.Statistics(0).Total.ShouldBe(Side * Side);
     }
 
     [Fact]
