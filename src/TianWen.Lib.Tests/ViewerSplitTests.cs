@@ -920,6 +920,26 @@ namespace TianWen.Lib.Tests
         [Theory]
         [InlineData(1f)]
         [InlineData(1.5f)]
+        public void AHostThatNamesTheHalvesItselfKeepsTheRowThatChoosesWhatAPlanetsSplitCompares(float dpiScale)
+        {
+            using var renderer = new ClipRecordingRenderer((uint)(SurfaceW * dpiScale), (uint)(SurfaceH * dpiScale));
+            var viewer = NewViewer(renderer);
+            viewer.DpiScale = dpiScale;
+            viewer.Split.HostNamesHalves = true;
+            var state = NewState();
+            var stack = new FakeStack { CanShowRaw = true };
+            viewer.Render(stack, state);
+            viewer.Split.Toggle(viewer.HasBeforeImageTextures);
+            viewer.Render(stack, state);
+
+            viewer.Draws[^1].SampleBefore.ShouldBeFalse();
+            viewer.Draws[^2].SampleBefore.ShouldBeTrue("the divider is up");
+            viewer.LastPlanetaryChoiceRect.Width.ShouldBeGreaterThan(0f, "the row is the only way to another comparison");
+        }
+
+        [Theory]
+        [InlineData(1f)]
+        [InlineData(1.5f)]
         public void TheChoiceSwitchesToRawVsStackAndTheRawFramesDiskIsPlacedOnTheStacks(float dpiScale)
         {
             using var renderer = new ClipRecordingRenderer((uint)(SurfaceW * dpiScale), (uint)(SurfaceH * dpiScale));

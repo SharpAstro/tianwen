@@ -204,7 +204,8 @@ The canvas shows Output, Input or both. A step with no output (and Output or Bef
 run will do and which steps are kept ("Runs Remove stars, then Denoise. Steps 1 to 5 are kept."; `EmptyStateWords`, from
 the runner's plan through the step) and offers its ▶. With no project open the window is Home (below), not an empty workbench. The caption (what the canvas shows: "Output of Remove stars (stale)", "Light · 60 s · −5 °C · good" for a previewed
 file) is top left and the zoom ("Fit · 22 %") top right, each on a small tag of its own; nothing is drawn across the picture
-and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides. The
+and an empty text draws no tag. A before/after split has an "Input · ..." and an "Output · ..." tag at its two sides, and the viewer's own words beside the
+divider are off (`SplitCompareController.HostNamesHalves`): they said it twice, and on a narrow canvas the caption covered one. The
 run bar under the canvas shows the last run (its words, a bar, "9 of 13 up to date" for the whole project) and the log behind a
 disclosure; the pixel strip under all three columns reads the pixel under the pointer and says where the results are kept.
 

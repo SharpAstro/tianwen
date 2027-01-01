@@ -1727,7 +1727,7 @@ namespace TianWen.UI.Abstractions
                 // it is not certain about, and then this draws as it always did.
                 if (TryDrawImageFromCachedLayer())
                 {
-                    RenderChoiceWithoutDivider(area);
+                    RenderPlanetaryChoiceRow(area);
                     return;
                 }
 
@@ -1740,7 +1740,7 @@ namespace TianWen.UI.Abstractions
                     p.OffsetX, p.OffsetY, p.OffsetX + p.DrawW, p.OffsetY + p.DrawH, Width, Height,
                     RenditionSlot.Live, sampleBeforeChannels: false);
                 PopClip();
-                RenderChoiceWithoutDivider(area);
+                RenderPlanetaryChoiceRow(area);
                 return;
             }
 
@@ -1840,6 +1840,7 @@ namespace TianWen.UI.Abstractions
 
             RenderSplitDivider(area, splitX);
             RenderSplitLabels(area, splitX, state);
+            RenderPlanetaryChoiceRow(area);
         }
 
         /// <summary>
@@ -1950,10 +1951,17 @@ namespace TianWen.UI.Abstractions
                 return;
             }
 
+            var gap = BaseSplitLabelGap * DpiScale;
+            if (Split.HostNamesHalves)
+            {
+                // Only the divider itself travels then, and the gap covers its line.
+                Split.SetLabelExtents(gap, gap);
+                return;
+            }
+
             var (leftText, rightText) = Split.HalfLabels(DisplayControls.FromState(state),
                 pixelsEnhanced: state.IsEnhanced);
             var fontSize = ToolbarFontSize;
-            var gap = BaseSplitLabelGap * DpiScale;
             var top = area.Y + PanelPadding;
 
             // Right-aligned into the left half, left-aligned into the right half, so each label sits
@@ -1985,13 +1993,12 @@ namespace TianWen.UI.Abstractions
             {
                 DrawSplitLabel(rightText, area, splitX + gap, top, fontSize);
             }
-
-            RenderPlanetaryChoice(area, top + SplitLabelHeight(fontSize) + PanelPadding, fontSize);
         }
 
-        // A split on over a stack whose chosen comparison cannot show (a dim option, or its image still being built) draws no divider, but
-        // the row stays, or the dimmed option and its reason could never be reached again and the user could not choose another.
-        private void RenderChoiceWithoutDivider(in RectF32 area)
+        // The row under the labels that chooses what a planetary split compares. It does not hang on them, nor on the divider: a host may name the
+        // halves itself, and a split on over a stack whose chosen comparison cannot show (a dim option, or its image still being built) draws no
+        // divider, but without the row the dimmed option and its reason could never be reached again and the user could not choose another.
+        private void RenderPlanetaryChoiceRow(in RectF32 area)
         {
             if (Split.IsOn && Split.OnStackView && !string.IsNullOrEmpty(FontPath))
             {

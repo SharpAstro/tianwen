@@ -62,6 +62,8 @@ public sealed class WorkbenchHost<TSurface>
         // viewer draws the picture alone, with none of its own toolbar, info panel or status bar.
         viewerState.HideChrome = true;
         viewerState.ShowInfoPanel = false;
+        // The canvas has a tag at the foot of each half ("Input · ...", "Output · ..."), as the mockup does.
+        viewer.Split.HostNamesHalves = true;
         viewer.Offer = ViewerOffer;
         viewer.AppToken = appToken;
         Screen = new WorkbenchScreen<TSurface>(renderer, viewer) { Bus = bus };

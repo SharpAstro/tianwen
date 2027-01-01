@@ -222,6 +222,11 @@ colour balance measured from the stars, never takes more than the picture shows,
 stretched picture until it is as bright as hydrogen (and brings a stronger one down to it), before the palette (`image foraxx`), after the way of Bill Blanshan's and Mike Cranfield's NarrowbandNormalization.
 That one is a look and no measurement. Both are steps of the workbench too, *Lines apart* and *Lines equally bright*.
 
+**Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
+field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.
+`--amount 1` makes a lane about twice as deep, and `--widest` says up to which width a structure counts. The stars may stay in the picture, but the step is best
+between taking them off and putting them back.
+
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
 giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
 redder: by about 5 % through a 3 nm filter for hydrogen and oxygen, and by about 3 %, with 3 % less blue, through wide filters. It holds for `tianwen stack`, the
