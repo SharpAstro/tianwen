@@ -841,7 +841,8 @@ public partial class Image
             return maxPasses;
         }
 
-        // Until each is the mean of the eight round it: over the hole from its rim inward and back again, every pixel each time somewhat past that mean, so that a hole takes as many rounds as it is wide and not the square of it.
+        // Until each is the mean of the eight round it: over the hole from its middle outward, every pixel each time somewhat past that mean. So a hole takes some three rounds for each pixel of its depth, and not the square of that;
+        // from its rim inward and back again it takes five times as many.
         private void Settle(int depth)
         {
             var (least, most) = (float.PositiveInfinity, float.NegativeInfinity);
@@ -856,9 +857,9 @@ public partial class Image
             for (var round = 0; round < RoundsAPass * depth; round++)
             {
                 var off = 0f;
-                for (var i = 0; i < _reached.Count; i++)
+                for (var i = _reached.Count - 1; i >= 0; i--)
                 {
-                    var (y, x) = _reached[(round & 1) == 0 ? i : _reached.Count - 1 - i];
+                    var (y, x) = _reached[i];
                     var step = MeanRound(y, x) - plane[y, x];
                     plane[y, x] += past * step;
                     off = MathF.Max(off, MathF.Abs(step));

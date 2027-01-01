@@ -33,6 +33,8 @@ namespace TianWen.Lib.Imaging.Stacking
             var (master, lacking) = (stack.Master, 0);
             float[][,] planes = [.. Enumerable.Range(0, master.ChannelCount).Select(master.GetChannelArray)];
             float[][,]? counts = stack.Coverage is { } coverage ? [.. planes.Select((_, channel) => coverage.GetChannelArray(Math.Min(channel, coverage.ChannelCount - 1)))] : null;
+            // One plane of counts for all colours holds their mean. Where no light has one of them, that is at most every light in each of the others.
+            var lacksOne = planes.Length > 1 && stack.Coverage is { ChannelCount: 1 } shared ? ((shared.MaxValue * (planes.Length - 1)) + 0.5f) / planes.Length : 0f;
             ParallelFor.RunBands(master.Height, (from, to) =>
             {
                 var its = 0;
@@ -48,8 +50,8 @@ namespace TianWen.Lib.Imaging.Stacking
                         for (var channel = 0; channel < planes.Length; channel++)
                         {
                             var plane = planes[channel];
-                            // At a light's very edge a pixel can have one colour and not the others, and is counted as a part of a light. Where nobody counted, what the stack holds has to say it.
-                            if (counts is null ? plane[y, x] == 0f : counts[channel][y, x] <= 0f || (counts[channel][y, x] < 1f && plane[y, x] == 0f))
+                            // At a light's very edge, and at that of a hole, a pixel can have one colour and not the others. Where nobody counted, what the stack holds has to say it.
+                            if (counts is null ? plane[y, x] == 0f : counts[channel][y, x] <= 0f || (counts[channel][y, x] < lacksOne && plane[y, x] == 0f))
                             {
                                 plane[y, x] = float.NaN;
                             }

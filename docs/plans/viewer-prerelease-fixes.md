@@ -1389,7 +1389,7 @@ in different places. Pinned by `AnInteriorNaNIsADrizzleHoleAndNotAbsence`, by
 one edge.
 
 **And what the crop keeps is filled, because keeping a hole is not the same as coping with one.**
-`Image.FillInteriorHolesInPlace` replaces each interior NaN with the mean of its measured neighbours,
+`Image.FillInteriorHolesInPlace` replaces each interior NaN with the mean of the pixels round it,
 per channel, from `AdoptImageAsync` and BEFORE the statistics, so every number a document carries is
 taken over pixels that have one. Without it the gate above would simply move the problem: the render
 paints a NaN black, a save writes it back out, and each statistic has to remember to skip it.
@@ -1402,7 +1402,11 @@ afterwards rather than merely that the pixels are still NaN.
 
 Two further notes. The fill closes a hole from its rim inward at one pixel per pass, so its budget
 bounds the RADIUS and anything deeper keeps its core as NaN, which is the honest outcome
-(`AHoleDeeperThanTheBudgetKeepsItsCore`); the measured distribution needs three passes. And
+(`AHoleDeeperThanTheBudgetKeepsItsCore`); the measured distribution needs three passes. Since 2027-01-02
+(#2573) that is its first half: then the hole is gone over until each pixel is the mean of the eight round
+it, the filled ones among them (`AHoleGoesOnAsTheSkyRoundItAndNotAsItsGrain`). Left at the passes, a hole 18
+pixels wide on a drawn slope was off by up to 7 pixels' worth of the slope, and its streaks were as strong
+as the grain round it, in every colour others; now it follows the slope, with a hundredth of the grain. And
 `AstroImageDocument.InteriorHolesFilled` reports the count, because the fill is the one step here that
 invents a number and a viewer that does that silently is one you cannot trust a measurement from.
 
