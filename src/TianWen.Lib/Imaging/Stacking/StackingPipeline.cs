@@ -2174,7 +2174,7 @@ public sealed partial class StackingPipeline(
             // A droplet whose sky no other light shows leaves a hole, and only a drizzle writes one that whoever shows the stack fills.
             if (!covered.IsEmpty && CoveragePlane.MarkWhereNoLightReached(intResult, intResult.Master.AbsentPixels()) is > 0 and var holes)
             {
-                logger.LogInformation("  [dew] {Pixels} pixels inside the stack have no data in one colour or more, and whoever shows or enhances it fills them from those round them", holes);
+                logger.LogInformation("  [dew] {Pixels} pixels inside the stack have no data in one colour or more, under a drop or for any other reason, and whoever shows or enhances it fills them from those round them", holes);
             }
             // Same canvas-pixel accounting as the registrar's integrate stage. Warp has no stage of its
             // own on this path, deliberately: the strategies stream the warp inside their own pass (the

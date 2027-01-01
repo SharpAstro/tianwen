@@ -134,6 +134,8 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
     [Theory(Timeout = 120_000)]
     [InlineData(IntegrationStrategyKind.InRamAllFrames)]
     [InlineData(IntegrationStrategyKind.TilePipelined)]
+    [InlineData(IntegrationStrategyKind.Float16Staged)]
+    [InlineData(IntegrationStrategyKind.ChunkedTwoPass)]
     [InlineData(IntegrationStrategyKind.BayerDrizzle)]
     public async Task AStackHasHolesAndNoRingsWhereNoLightShowsTheSky(IntegrationStrategyKind strategy)
     {
@@ -149,12 +151,45 @@ public sealed class DewInAStackTests(ITestOutputHelper output) : IDisposable
         }
         var ring = master.AbsentPixels().ShouldNotBeNull();
         ring[0, master.Width - 1].ShouldBeTrue("premise: the canvas is wider than what the lights reach");
-        if (strategy is not IntegrationStrategyKind.BayerDrizzle)
+        // A drizzle and the two-pass stack write NaN round the picture too.
+        if (strategy is not (IntegrationStrategyKind.BayerDrizzle or IntegrationStrategyKind.ChunkedTwoPass))
         {
             master.GetChannelArray(0)[0, master.Width - 1].ShouldBe(0f, "the ring round the picture stays as it was");
         }
         master.FillInteriorHolesInPlace().ShouldBeGreaterThan(0);
         HasTheSkyWhereDropletsLay(master, WithDew, ARingInTheGrainOfOne);
+    }
+
+    /// <summary>
+    /// A pixel at the edge of a hole can have one colour and not another. The two-pass stack says so for each by itself, as the stack that holds all frames does.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheTwoPassStackLacksTheSameColoursAtTheSamePixels()
+    {
+        var (all, twoPass) = (await StackAsync(IntegrationStrategyKind.InRamAllFrames, WithDew), await StackAsync(IntegrationStrategyKind.ChunkedTwoPass, WithDew));
+
+        var ring = all.AbsentPixels().ShouldNotBeNull();
+        var (some, differ) = (0, 0);
+        for (var y = 0; y < all.Height; y++)
+        {
+            for (var x = 0; x < all.Width; x++)
+            {
+                if (ring[y, x])
+                {
+                    continue;
+                }
+                var lacking = 0;
+                for (var c = 0; c < all.ChannelCount; c++)
+                {
+                    var without = float.IsNaN(all.GetChannelArray(c)[y, x]);
+                    lacking += without ? 1 : 0;
+                    differ += without == float.IsNaN(twoPass.GetChannelArray(c)[y, x]) ? 0 : 1;
+                }
+                some += lacking > 0 && lacking < all.ChannelCount ? 1 : 0;
+            }
+        }
+        some.ShouldBeGreaterThan(0, "premise: some pixels lack one colour and have another");
+        differ.ShouldBe(0);
     }
 
     private async Task<Image> StackAsync(IntegrationStrategyKind strategy, int lights, string? reference = null)

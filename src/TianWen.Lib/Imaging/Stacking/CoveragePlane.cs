@@ -86,22 +86,27 @@ namespace TianWen.Lib.Imaging.Stacking
                 imageMeta: meta);
 
         /// <summary>
-        /// The same, for a strategy that already holds the count as a plain array. Nothing is
+        /// The same, for a strategy that already holds each colour's counts as plain arrays. Nothing is
         /// recounted: a two-pass strategy tallies contributing samples to compute its mean and can
         /// simply hand that tally over.
         /// </summary>
-        internal static Image FromCounts(uint[,] counts, int channelCount, int frameCount, in ImageMeta meta)
+        internal static Image FromCounts(uint[][,] counts, int frameCount, in ImageMeta meta)
         {
-            var height = counts.GetLength(0);
-            var width = counts.GetLength(1);
+            var height = counts[0].GetLength(0);
+            var width = counts[0].GetLength(1);
             var data = Image.CreateChannelData(1, height, width);
             var plane = data[0];
-            var inv = channelCount > 0 ? 1f / channelCount : 1f;
+            var inv = 1f / counts.Length;
             for (var y = 0; y < height; y++)
             {
                 for (var x = 0; x < width; x++)
                 {
-                    plane[y, x] = counts[y, x] * inv;
+                    var total = 0L;
+                    foreach (var colour in counts)
+                    {
+                        total += colour[y, x];
+                    }
+                    plane[y, x] = total * inv;
                 }
             }
 
