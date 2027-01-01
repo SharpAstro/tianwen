@@ -25,12 +25,10 @@
     <!-- What the program asks for one after the other as it starts, asked for here and all at once, while the runtime
          is still loading. Past the host's ten minutes each of them is a round trip even where nothing changed
          (docs/plans/web-showcase.md, "What a returning visitor waits for"). AFTER the import map: a module asked for
-         before it makes a browser ignore the map, and then Blazor does not start. -->
+         before it makes a browser ignore the map, and then Blazor does not start. The drawing library's scripts are not
+         here, for their address carries its version: the program asks for them (WebGlScripts). -->
     <link rel="modulepreload" href="_framework/dotnet.runtime#[.{fingerprint}].js" />
     <link rel="modulepreload" href="_framework/dotnet.native#[.{fingerprint}].js" />
-    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-canvas.js" />
-    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-text-overlay.js" />
-    <link rel="modulepreload" href="_content/SharpAstro.WebGl/webgl-renderer.js" />
     <link rel="modulepreload" href="raf-pump.js" />
     <link rel="modulepreload" href="document-keys.js" />
     <link rel="preload" href="Fonts/DejaVuSans.ttf" as="fetch" crossorigin="anonymous" />

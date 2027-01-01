@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using TianWen.Lib.Devices;
 using TianWen.Lib.Extensions;
 using TianWen.Lib.IO;
@@ -54,4 +55,6 @@ builder.Services.AddAstrometry(
     cometQueryUri: new Uri(baseAddress, "comets-sbdb.json"),
     apparitionSeedUri: new Uri(baseAddress, "comets-apparitions.json"));
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+WebGlScripts.AskFor(host.Services.GetRequiredService<IJSRuntime>());
+await host.RunAsync();

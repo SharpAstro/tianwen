@@ -99,6 +99,15 @@ public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, I
                 };
                 """);
 
+            var scripts = new ConcurrentQueue<string>();
+            page.Request += (_, request) =>
+            {
+                if (new Uri(request.Url).AbsolutePath is var path && path.EndsWith(".js", StringComparison.Ordinal))
+                {
+                    scripts.Enqueue(path);
+                }
+            };
+
             await page.GotoAsync(fixture.BaseUrl + query, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
             await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = LoadTimeoutMs });
 
@@ -158,6 +167,10 @@ public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, I
             Assert.Contains(kept, static a => a.Contains("/data/NGC.gs.", StringComparison.Ordinal));
             Assert.All(kept, static a => Assert.StartsWith("force-cache ", a, StringComparison.Ordinal));
             Assert.Contains(asked, static a => a.StartsWith("no-cache ", StringComparison.Ordinal) && a.EndsWith("/data/index.txt", StringComparison.Ordinal));
+
+            // A script asked for ahead by another address than the one it is then imported by is fetched twice, and nothing is gained.
+            Assert.Contains(scripts, static s => s.EndsWith("/webgl-renderer.js", StringComparison.Ordinal));
+            Assert.Equal(scripts.Distinct(), scripts);
 
             // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
             // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
