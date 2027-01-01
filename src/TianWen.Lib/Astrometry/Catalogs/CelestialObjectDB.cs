@@ -842,7 +842,7 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // already-finished) Tycho-2 bulk wait. First caller of CreateAutoCompleteList awaits
         // the result; if init was kicked off well before search opens, the bake is done by
         // then and the await is a no-op. Not in a browser: its page has one thread, so there the
-        // bake would stand in front of the sky's first picture, and the first caller makes it.
+        // bake would stand in front of the sky's first picture (PrepareAutoCompleteListAsync).
         if (!OperatingSystem.IsBrowser())
         {
             _autoCompleteListTask = Task.Run(BuildSortedAutoCompleteList, cancellationToken);

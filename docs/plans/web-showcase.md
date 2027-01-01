@@ -129,8 +129,9 @@ never a local nupkg feed).
    publish, win-arm64: `TianWen.Lib.wasm` 7.07 MB to 4.77 MB brotli, 2.32 MB in `data/`, 22 requests
    (each file once), planner ready in 9 s in headless Chromium as before. The first visit downloads
    the same bytes; what is gained is that a deploy of new code leaves the catalogues in the
-   visitor's cache, for good since each is named by its content (`ContentNamedFilesHandler`). Not done yet, and tracked on the same issue: Tycho-2 moving onto this seam so
-   `Lightweight` can go, and whether the browser needs the HD and HIP cross-references.
+   visitor's cache, for good since each is named by its content (`ContentNamedFilesHandler`). Not done yet,
+   and tracked on the same issue: Tycho-2 moving onto this seam so `Lightweight` can go. The browser does need
+   the HD and HIP cross-references, and they no longer cost a start anything (2027-01-01).
 
 ## Minimal DI graph for the browser
 
@@ -766,10 +767,11 @@ Tracked by #906.
 
 ## Open items
 
-Tracked by #907.
+None left. What #907 tracked:
 
-- Confirm CORS on the JPL SBDB comet endpoint from a github.io origin (else comets degrade to
-  "no repository" - the planner/atlas both handle a null `ICometRepository`).
-- WASM payload budget after Tycho-2 gating (DSO catalogs + HR + simbad_merge + hd_hip_cross +
-  pickles_sed ~ single-digit MB compressed; verify the published `_framework` size).
-- Register this plan in `docs/plans/summary.md`.
+- **JPL sends no CORS headers**, so the deploy bakes its answers and the page fetches those ("Infra adapters").
+- **The payload, measured on the site on 2027-01-01.** A first visit that opens on the atlas downloads 35.7 MB in 166
+  requests: 20.7 MB of boot files (74 of them, 49.2 MB unpacked; `dotnet.native.wasm` is 10.3 MB of it and
+  `TianWen.Lib.wasm` 5.3 MB), 9.4 MB of star tiles for the view, 2.3 MB of catalogues, 2.3 MB for the Milky Way and 1 MB
+  of everything else. What a later visit downloads is under "What a returning visitor waits for".
+- The plan is in `docs/plans/summary.md`.

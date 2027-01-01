@@ -132,7 +132,7 @@ public sealed class HttpDataFiles : IDataFileSource
             .Split((char)10, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             // Names, never paths: the index is data, and a line with a separator in it would leave the folder.
             .Where(line => line.IndexOfAny(NotInAName) < 0)
-            .Select(line => line.Split((char)32, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(line => line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .DistinctBy(names => names[0], StringComparer.Ordinal)
             .ToFrozenDictionary(names => names[0], names => names[^1], StringComparer.Ordinal);
 
