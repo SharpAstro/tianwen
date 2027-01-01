@@ -240,5 +240,5 @@ tools.
 - P1 depends on P0's interpolation kernel, on solved-WCS quality for every tile (not just a
   reference frame), and, for wide fields, on expanding `WCS` beyond TAN
   ([astropy-parity.md](astropy-parity.md) ranked gap 3).
-- Neither changes the existing same-target stacking path (`DrizzleStrategy`/AHD+sigma-clip); this
-  is additive, for the mosaic/wide-angle case only.
+- Neither changes the existing same-target stacking path (drizzle through `DrizzleStrategy`, else
+  held MHC and sigma-clip); this is additive, for the mosaic/wide-angle case only.
