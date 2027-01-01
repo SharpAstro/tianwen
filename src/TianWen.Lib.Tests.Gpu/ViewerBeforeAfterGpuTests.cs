@@ -94,20 +94,84 @@ public sealed class ViewerBeforeAfterGpuTests(VkViewerGpuFixture gpu, ITestOutpu
         // The first frame uploads, the second is the one to look at.
         byte[] Look(AstroImageDocument document)
         {
-            Frame(document);
-            return Frame(document);
+            Draw(viewer, document, state);
+            return Draw(viewer, document, state);
+        }
+    }
+
+    private byte[] Draw(VkImageRenderer viewer, AstroImageDocument document, ViewerState state) => gpu.Invoke(() =>
+    {
+        var renderer = gpu.Renderer.ShouldNotBeNull();
+        viewer.PrepareFrame(document, state);
+        renderer.BeginOffscreenFrame(viewer.CanvasGround).ShouldBeTrue();
+        renderer.UsePalette(GuiTheme.Palette);
+        viewer.Render(document, state);
+        renderer.EndOffscreenFrame();
+        return gpu.Ctx.ShouldNotBeNull().ReadbackOffscreenRgba();
+    });
+
+    /// <summary>
+    /// Dust lanes are darker in both halves, each by the map of its own picture, which the card holds only while somebody asks for it: each half is what the card draws of that picture alone.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task EachHalfHasItsOwnDustLanes()
+    {
+        if (!gpu.VulkanAvailable)
+        {
+            Assert.Skip($"Vulkan runtime not available on this host ({gpu.UnavailableReason})");
+            return;
         }
 
-        byte[] Frame(AstroImageDocument document) => gpu.Invoke(() =>
+        var ct = TestContext.Current.CancellationToken;
+        var original = await AstroImageDocument.AdoptImageAsync(DustInARenderTests.Linear(), DebayerAlgorithm.None, cancellationToken: ct);
+        var enhanced = await AstroImageDocument.AdoptImageAsync(DustInARenderTests.Linear(lane: 0.85f), DebayerAlgorithm.None, cancellationToken: ct);
+        var state = new ViewerState { ShowFileList = false, ShowInfoPanel = false, ShowHistogram = false };
+        var viewer = gpu.Invoke(() => new VkImageRenderer(gpu.Renderer.ShouldNotBeNull(), Width, Height)
         {
-            var renderer = gpu.Renderer.ShouldNotBeNull();
-            viewer.PrepareFrame(document, state);
-            renderer.BeginOffscreenFrame(viewer.CanvasGround).ShouldBeTrue();
-            renderer.UsePalette(GuiTheme.Palette);
-            viewer.Render(document, state);
-            renderer.EndOffscreenFrame();
-            return gpu.Ctx.ShouldNotBeNull().ReadbackOffscreenRgba();
+            FontPath = AppFace.Text, EmojiFontPath = AppFace.Emoji, Bus = new SignalBus(), Offer = ToolbarOffer.FileViewer.With(ToolbarAction.Enhance),
         });
+        try
+        {
+            var plain = await LookAsync(original, 0f);
+            var before = await LookAsync(original, 1f);
+            var picture = viewer.CurrentImageRect;
+            MostOff(plain, before, picture, picture.X, picture.X + picture.Width).ShouldBeGreaterThan(15, "premise: the lanes are darker");
+            MostOff(await LookAsync(original, 0f), plain, picture, picture.X, picture.X + picture.Width).ShouldBe(0, "and off they are as they were");
+
+            state.NotifySourceReplaced();
+            state.RetainBeforePixelsRequested = true;
+            state.NeedsTextureUpdate = true;
+            var after = await LookAsync(enhanced, 1f);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            var halves = await LookAsync(enhanced, 1f);
+
+            var divider = viewer.Split.ResolveDividerX(viewer.HasBeforeImageTextures, 1f).ShouldNotBeNull();
+            MostOff(before, after, picture, picture.X, divider - 12f).ShouldBeGreaterThan(15, "premise: the two are different pictures");
+            MostOff(halves, before, picture, picture.X, divider - 12f).ShouldBe(0, "the left half against the original alone");
+            MostOff(halves, after, picture, divider + 12f, picture.X + picture.Width).ShouldBe(0, "the right half against the enhanced picture alone");
+        }
+        finally
+        {
+            gpu.Invoke(() =>
+            {
+                gpu.Ctx.ShouldNotBeNull().TryWaitAllFramesIdle("the end of the test");
+                viewer.Dispose();
+                return 0;
+            });
+        }
+
+        // The first frame uploads. Then the lanes are looked for beside the frames, those of the picture on show before those of the other one, and the last frame has both.
+        async Task<byte[]> LookAsync(AstroImageDocument document, float amount)
+        {
+            state.DustAmount = amount;
+            for (var search = 0; search < 3; search++)
+            {
+                Draw(viewer, document, state);
+                await viewer.DustSearch.WaitAsync(ct);
+            }
+
+            return Draw(viewer, document, state);
+        }
     }
 
     // The largest difference of any colour between two places across the picture, below the strip the halves' names stand in.

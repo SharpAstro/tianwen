@@ -38,12 +38,13 @@ public class RenditionFileNameTests
             HdrAmount = 0.4f,
             FinishContrast = 0.2f,
             FinishSaturation = 1.24f,
+            DustAmount = 0.8f,
             StarStretch = 302f,
             StarSaturation = 1.1f,
         };
 
         RenditionFileName.Suffix(state, StretchMode.Luma, enhanced: true, starSplitShown: true)
-            .ShouldBe("_enh_luma_f0.25_clip-3.5_nocal_bns0.5_sky0.09_boost0.3_hdr0.4_con0.2_sat1.24_ss302_ssat1.1");
+            .ShouldBe("_enh_luma_f0.25_clip-3.5_nocal_bns0.5_sky0.09_boost0.3_hdr0.4_con0.2_sat1.24_dust0.8_ss302_ssat1.1");
     }
 
     [Fact]
@@ -78,6 +79,9 @@ public class RenditionFileNameTests
 
         RenditionFileName.Suffix(state, StretchMode.None, enhanced: false, starSplitShown: false)
             .ShouldBe("_linear_nobn_nored");
+
+        // The dust lanes are found in all colours together, and one channel by itself is drawn without.
+        RenditionFileName.Suffix(new ViewerState { DustAmount = 1f, ChannelView = ChannelView.Red }, StretchMode.Linked, enhanced: false, starSplitShown: false).ShouldNotContain("dust");
     }
 
     [Fact]

@@ -807,9 +807,9 @@ toolbar label-width rule: `docs/architecture/widgets-and-controls.md` § The FIT
   stack of painted popovers (`WindowUiSettings.PaintedPopovers`). A viewer toolbar button is a node declaring its
   own press (`ToolbarButtonNode`), so the handler-less region that is silently dead under the router cannot be
   written for one any more. Design + the incident: `docs/plans/dir-lib-10.md`.
-- The **tone popover** (`ToolbarAction.Tone`) covers curves boost/mode and the highlight soft clip; the
+- The **tone popover** (`ToolbarAction.Tone`) covers curves boost/mode, the highlight soft clip, the finish and the dust lanes; the
   math (`HdrAmount`/`HdrKnee`/`Image.ApplyHdr`) is untouched, only the panel changed. Full design:
-  `docs/plans/hdr-display.md`.
+  `docs/plans/hdr-display.md`; the dust lanes: `docs/architecture/stretch-pipeline.md`.
 
 ### Layout DSL (`DIR.Lib.Layout`)
 

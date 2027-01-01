@@ -45,6 +45,7 @@ public static class ViewerDisplayMemory
         HdrKnee = state.HdrKnee,
         FinishContrast = state.FinishContrast,
         FinishSaturation = state.FinishSaturation,
+        DustAmount = state.DustAmount,
         StarStretch = state.StarStretch,
         StarSaturation = state.StarSaturation,
         StarMethod = state.StarMethod,
@@ -76,6 +77,7 @@ public static class ViewerDisplayMemory
         state.HdrKnee = record.HdrKnee;
         state.FinishContrast = record.FinishContrast;
         state.FinishSaturation = record.FinishSaturation;
+        state.DustAmount = record.DustAmount;
         state.StarStretch = record.StarStretch;
         state.StarSaturation = record.StarSaturation;
         state.StarMethod = record.StarMethod;
@@ -165,6 +167,7 @@ public sealed record ViewerDisplayRecord
     public float HdrKnee { get; init; }
     public float FinishContrast { get; init; }
     public float FinishSaturation { get; init; }
+    public float DustAmount { get; init; }
     public float StarStretch { get; init; }
     public float StarSaturation { get; init; }
     public StarStretchMethod StarMethod { get; init; }

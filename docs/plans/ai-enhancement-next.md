@@ -22,8 +22,8 @@ Four buckets of follow-on work, the first three in order of immediate user-visib
    `tianwen stack --enhance`, runtime model self-bootstrap, NPU INT8 quant.
    Cross-referenced below.
 4. **Dust lanes made darker** -- the counterpart of PixInsight's
-   `DarkStructureEnhance`, by a way of our own. The step is built, the
-   viewer's control is open (section 4).
+   `DarkStructureEnhance`, by a way of our own. Built, as a step and as a
+   dial in the viewer (section 4).
 
 ## Shipped since the original plan
 
@@ -222,8 +222,8 @@ already; restating the priority order with current state:
 
 ## 4. Dust lanes made darker (#527)
 
-**The step is built** (2027-01-01): `image darken-dust`, and *Darken dust lanes* in the workbench (`DarkenDustOperation`, `Image.DarkenDust`, `DustLanes`,
-`GreyMorphology`). **Open: the control in the viewer**, a dial beside Contrast and Saturation.
+**Built** (2027-01-01): the step, `image darken-dust` and *Darken dust lanes* in the workbench (`DarkenDustOperation`, `Image.DarkenDust`, `DustLanes`,
+`GreyMorphology`), and the control in the viewer, the dial *Dust lanes* under Tone (ADR-6).
 
 PixInsight's `DarkStructureEnhance` holds a picture against a smoothed copy of itself and darkens what lies below that copy. The Siril script after it, which the
 owner sent on 2026-12-31 (`JR_DarkStructureEnhance.py`), does the same with a wavelet's large layers. Nothing of either is used here (the one has no stated terms,
@@ -283,6 +283,19 @@ light, or it would turn grey.
 ### ADR-5: one factor for all colours
 
 Every colour of a pixel is multiplied by the same number, never by more than 1. The hue stays, and the grain in a lane shrinks with its light.
+
+### ADR-6: the viewer draws by a map, and keeps no second picture
+
+The dial shows what the step would write between the stretch and the tone, and so does `image render --dust-lanes`. The search needs the whole picture as it is shown, and takes
+longer than a frame has. A stretched copy to search in, or a darkened one to show, would be one more picture in memory, which the owner does not want (2027-01-01: "paramount is
+that we dont keep too many copies of the same image data around"). So the search reads the stretch a few rows at a time and keeps what it finds, two numbers for sixteen
+pixels, and every draw reads the lanes off that. Beside the stretch it depends on the sky's level and on whether the stars are apart, and on nothing after it: the dial itself
+costs no search. `docs/architecture/stretch-pipeline.md`, "The dust lanes are a stage that draws by a map".
+
+The dial goes from 0 to 200 %, with the step's own strength, 1, in its middle. The step goes on to 5. It starts at 0: dust that is drawn darker than it is has to be asked for.
+
+Where the stretch has black in it, as with a strong shadows clip, the map counts less as dust, by the rules above. The dial shows that as it happens; the step only once it
+has run.
 
 ### Measured
 

@@ -276,6 +276,12 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             var (r, g, b) = inPicture ?? (1f, 1f, 1f);
             starScreen = laidOver.Balanced(new ColourCalibration(shown.R * r, shown.G * g, shown.B * b, ColourCalibrationSource.Spcc));
         }
+        // The dust lanes, looked for in the picture as its stretch and its reduced sky show it, so after both are settled.
+        if (maskedBoost is { DustAmount: > 0f and var dustAmount })
+        {
+            uniforms = uniforms with { DustAmount = dustAmount, Dust = DustMap.Of(master, stars: null, uniforms, finishBackground) };
+            logger.LogInformation("  [dust] dark structures drawn {Amount:F2} deeper", dustAmount);
+        }
         master.RenderStretchedRgba16(uniforms, rgba, curvesMidpoint: finishBackground, starScreen: starScreen);
         // Ultra HDR (gain-map JPEG) emit -- taken from the sRGB `rgba` here, BEFORE any PQ
         // re-encode below mutates it in place. Shares the one stretch solve with the PNG,

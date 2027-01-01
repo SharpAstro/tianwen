@@ -179,7 +179,7 @@ namespace TianWen.UI.Abstractions
             // Ask the shader's own input whether the content moved. A changed uniform invalidates EVERY
             // slot, not just this one: the change is global to the document being displayed, and a slot
             // left marked valid would be blitted on its next turn showing the old dials.
-            var rendition = DisplayRendition.FromState(_preparedStretch, state);
+            var rendition = DisplayRendition.FromState(_preparedStretch, state, _source?.ChannelCount ?? 0);
             if (TryWriteImageUniforms(_source, state, rendition, _preparedGridWcs, RenditionSlot.Live)
                 && ImageShaderInputChanged(RenditionSlot.Live))
             {

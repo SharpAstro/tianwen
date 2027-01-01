@@ -26,7 +26,7 @@ public class ViewerDisplayMemoryTests(ITestOutputHelper output) : IDisposable
     /// <see cref="ViewerState.ForAnnotatedExport"/> goes here, into <see cref="Changed"/> and into the record, or the tests below fail.
     /// <c>WaveletDerived</c> and <c>WaveletLimb</c> are deliberately absent (a capture's own, not writable).
     /// </summary>
-    private static readonly (string Name, Func<ViewerState, object?> Read)[] DisplayFields =
+    internal static readonly (string Name, Func<ViewerState, object?> Read)[] DisplayFields =
     [
         (nameof(ViewerState.StretchMode), s => s.StretchMode),
         (nameof(ViewerState.StretchParameters), s => s.StretchParameters),
@@ -47,6 +47,7 @@ public class ViewerDisplayMemoryTests(ITestOutputHelper output) : IDisposable
         (nameof(ViewerState.HdrKnee), s => s.HdrKnee),
         (nameof(ViewerState.FinishContrast), s => s.FinishContrast),
         (nameof(ViewerState.FinishSaturation), s => s.FinishSaturation),
+        (nameof(ViewerState.DustAmount), s => s.DustAmount),
         (nameof(ViewerState.StarStretch), s => s.StarStretch),
         (nameof(ViewerState.StarSaturation), s => s.StarSaturation),
         (nameof(ViewerState.StarMethod), s => s.StarMethod),
@@ -77,6 +78,7 @@ public class ViewerDisplayMemoryTests(ITestOutputHelper output) : IDisposable
         HdrKnee = 0.61f,
         FinishContrast = 0.29f,
         FinishSaturation = 1.37f,
+        DustAmount = 0.66f,
         StarStretch = 0.77f,
         StarSaturation = 0.83f,
         StarMethod = StarStretchMethod.StarStretch,
