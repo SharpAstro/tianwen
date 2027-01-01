@@ -384,8 +384,9 @@ public sealed class CanvasRenderCostTests(TianWenWebFixture fixture, ITestOutput
         try
         {
             // Without the ground. The markers under it are left out of the buffer and it moves with the sky, so the buffer is
-            // rightly made again at every 30 s of sidereal time; a pan that met such a step, about one in thirty, was charged
-            // with an upload that was not its own (measured: two in 68 s of nudging, each 0.2 s after a step or less).
+            // rightly made again at every 30 s of sidereal time, and the pan was charged with that upload whenever such a step
+            // fell into it or into the quiet wait before it. About one run in six, for the pan alone takes over four seconds
+            // in a headless browser (replayed: 3 of 3 pans with a step in them, 0 of 6 without, 0 of 9 without the ground).
             await SetLayerAsync(page, canvas, "h", static stats => stats.Horizon, on: false);
 
             // One upload has to have happened before the pan, or "it did not upload" is vacuous.
