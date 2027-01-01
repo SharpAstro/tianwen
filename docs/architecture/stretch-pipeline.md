@@ -402,7 +402,8 @@ numbers that the viewer takes once it has found the stars, so a mosaic changed i
 `Statistics`, the luminance's, and with `EstimateNoiseProfile` the noise that an enhance records (`NOISERED`) and that
 NoiseXTerminator's strength goes by. The canvas is what `Image.AbsentPixels` says it is, zero in every channel and joined to the
 border. Its zeros all fall in one bin, and are taken out of that after the walk, so the walk itself is as it was. `Histogram` counts
-what it is asked to.
+what it is asked to. The histograms a person looks at (the viewer's, `tianwen image histogram`) are made from `Statistics`, so they have
+no column at nought for the canvas either.
 
 - **The sides are asked first**: only where 16 pixels in a row along one of them are empty is the canvas looked for, which takes some
   30 ms for nine megapixels in three colours. A few dead pixels at an edge are none.

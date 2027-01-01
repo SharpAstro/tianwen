@@ -111,7 +111,8 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
 
     /// <summary>
     /// A bluish picture, a level for each channel and a soft bright patch: its histogram is three humps that overlap. And a picture of one channel, with its one curve.
-    /// A strip of either is black and one is white, which are a column at the very left of the histogram and one at its very right.
+    /// A strip of either is black and one is white, which are a column at the very left of the histogram and one at its very right. Neither lies at a side of the picture: black there is the empty canvas
+    /// round a picture, which no histogram counts.
     /// </summary>
     [Theory(Timeout = 60_000)]
     [InlineData(3, 1f)]
@@ -129,9 +130,9 @@ public sealed class ViewerNightGpuTests(VkViewerGpuFixture gpu, ITestOutputHelpe
         var random = new Random(38);
         var document = await DocumentAsync(channels, imageW, imageH, (c, x, y) =>
         {
-            if (y is < 20 or >= imageH - 20)
+            if (y is (>= 10 and < 30) or (>= imageH - 30 and < imageH - 10))
             {
-                return y < 20 ? 0f : 1f;
+                return y < 30 ? 0f : 1f;
             }
 
             var noise = MathF.Sqrt(-2f * MathF.Log(1f - random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle());

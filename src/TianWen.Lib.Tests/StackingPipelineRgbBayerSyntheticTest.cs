@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
+using TianWen.Lib.Stat;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -91,19 +93,10 @@ public class StackingPipelineRgbBayerSyntheticTest(ITestOutputHelper output)
         master.Width.ShouldBeGreaterThanOrEqualTo(RgbBayerSyntheticFixture.FrameSize);
         master.Height.ShouldBeGreaterThanOrEqualTo(RgbBayerSyntheticFixture.FrameSize);
 
-        // 3) Every channel carries signal AND the per-channel medians
-        //    match the gain ratio baked into BuildBayerMosaic (R=1.0,
-        //    G=0.7, B=0.4). A "median > epsilon" check alone passes even
-        //    when Bayer dispatch is fully broken (e.g. R<->B swapped)
-        //    because every channel still ends up with SOME signal. The
-        //    ratio check is the actual guard.
-        //
-        //    The debayer path interpolates the missing 2/3 of channels at
-        //    every pixel, which softens the raw ratio toward 1.0 (each
-        //    output pixel is a weighted blend of nearby R/G/B Bayer
-        //    cells). Tolerance is therefore wider than the drizzle test's:
-        //    expected R/G in ~[0.8, 1.7] and B/G in ~[0.5, 1.0], still
-        //    plenty of margin to catch an R<->B swap.
+        // 3) Every channel carries signal, and the stack brought the sky of
+        //    each colour to the same level. So nothing in the master says
+        //    which colour is which: with R and B swapped it would look the
+        //    same (see StackingPipelineRgbBayerDrizzleTest). 3b asks that.
         var medians = new float[master.ChannelCount];
         for (var c = 0; c < master.ChannelCount; c++)
         {
@@ -112,12 +105,31 @@ public class StackingPipelineRgbBayerSyntheticTest(ITestOutputHelper output)
             median.ShouldBeGreaterThan(1e-4f,
                 $"channel {c} median {median:F6} is too close to zero -- debayer / calibration likely zeroed it");
         }
-        var rRatio = medians[0] / medians[1];
-        var bRatio = medians[2] / medians[1];
-        rRatio.ShouldBeInRange(0.8f, 1.7f,
-            $"R/G ratio {rRatio:F2} outside [0.8, 1.7] -- channels likely swapped (debayer Bayer dispatch regression)");
-        bRatio.ShouldBeInRange(0.5f, 1.0f,
-            $"B/G ratio {bRatio:F2} outside [0.5, 1.0] -- channels likely swapped (debayer Bayer dispatch regression)");
+        (medians[0] / medians[1]).ShouldBe(1f, tolerance: 0.01f, "the sky in red and in green");
+        (medians[2] / medians[1]).ShouldBe(1f, tolerance: 0.01f, "the sky in blue and in green");
+
+        // 3b) Bayer dispatch (R<->B not swapped): one of the lights through
+        //     the very step that demosaics each light of the stack and lays
+        //     it on the canvas, before any colour is brought to a level. The
+        //     gains baked into BuildBayerMosaic (R=1.0, G=0.7, B=0.4) are
+        //     still in it, over the dark's level, which no gain changes and
+        //     which is taken off first.
+        Image.TryReadFitsFile(Path.Combine(workspace.LightsDir, "light_00.fits"), out var light).ShouldBeTrue();
+        light.ShouldNotBeNull();
+        var mosaic = light.GetChannelArray(0);
+        for (var y = 0; y < light.Height; y++)
+        {
+            for (var x = 0; x < light.Width; x++)
+            {
+                mosaic[y, x] -= RgbBayerSyntheticFixture.DarkLevel;
+            }
+        }
+        var laid = await FrameRegistration.AdoptOntoCanvasAsync(light, Matrix3x2.Identity, options.StackDebayerAlg, light.Width, light.Height,
+            options.WarpInterpolation, ChannelShifts.None, knownBad: null, ct);
+        laid.ChannelCount.ShouldBe(3);
+        float[] sky = [.. Enumerable.Range(0, 3).Select(c => StatisticsHelper.MedianFast(laid.GetChannelSpan(c).ToArray()))];
+        (sky[0] / sky[1]).ShouldBe(1f / 0.7f, tolerance: 0.03f, "red against green, as the sensor's gains have it");
+        (sky[2] / sky[1]).ShouldBe(0.4f / 0.7f, tolerance: 0.03f, "blue against green, as the sensor's gains have it");
 
         // 4) Calibration master cache populated. The 2-dark group should
         //    have built one master_*.fits under output/masters/. Calibration
