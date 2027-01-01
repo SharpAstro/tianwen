@@ -17,8 +17,10 @@ internal static class MeeusMoon
     /// so that <see cref="VSOP87a.Reduce"/> can subtract Earth and convert to topocentric.
     /// </summary>
     /// <param name="et">Julian millennia from J2000 (same as VSOP87a uses).</param>
+    /// <param name="earth">The Earth's heliocentric XYZ in AU at <paramref name="et"/>: the Moon's is added to it. It is the
+    /// costly half (VSOP87's whole series), and the caller mostly needs it as well.</param>
     /// <param name="body">Output: heliocentric XYZ in AU.</param>
-    public static void GetHeliocentricXYZ(double et, Span<double> body)
+    public static void GetHeliocentricXYZ(double et, ReadOnlySpan<double> earth, Span<double> body)
     {
         // Convert Julian millennia to Julian centuries (Meeus uses T in centuries)
         var T = et * 10.0;
@@ -146,9 +148,6 @@ internal static class MeeusMoon
 
         // Add Earth's heliocentric position to get the Moon's heliocentric position
         // (Reduce() will subtract Earth to get back to geocentric)
-        Span<double> earth = stackalloc double[3];
-        Earth.GetBody3d(et, earth);
-
         // geoXYZ is in ecliptic frame, Earth from VSOP87 is also ecliptic → just add
         body[0] = earth[0] + geoX;
         body[1] = earth[1] + geoY;

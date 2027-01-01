@@ -53,6 +53,13 @@ public readonly record struct NightSummary(
     /// </summary>
     internal static readonly TimeSpan Step = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The fastest the Moon's altitude can change at a latitude, in degrees an hour: the sky's turning there, and 1.0 for what the
+    /// Moon adds to it (its own way among the stars, up to 0.66, and the shift of its near place as the site turns, up to 0.25).
+    /// A Moon 30 degrees up is therefore still up two hours later, and nobody has to ask.
+    /// </summary>
+    internal static double MoonFastestDegreesPerHour(double latitude) => (15.05 * Math.Cos(latitude * Constants.DEGREES2RADIANS)) + 1.0;
+
     /// <summary>The length of the dark window.</summary>
     public TimeSpan Dark => DarkEnd > DarkStart ? DarkEnd - DarkStart : TimeSpan.Zero;
 
@@ -84,14 +91,24 @@ public readonly record struct NightSummary(
         var precipitation = 0.0;
         List<SeeingClass>? seeing = null;
 
+        // Which side of the horizon the Moon is on, and until when it cannot have changed it.
+        var moonFastest = MoonFastestDegreesPerHour(transform.SiteLatitude);
+        var moonDown = true;
+        var moonStaysUntil = DateTimeOffset.MinValue;
+
         for (var t = start; t < end; t += Step)
         {
             var slice = end - t < Step ? end - t : Step;
             var sample = t + (slice / 2);
 
-            var moonDown = !VSOP87a.Reduce(CatalogIndex.Moon, sample, transform.SiteLatitude, transform.SiteLongitude,
-                    out _, out _, out _, out var moonAlt, out _)
-                || moonAlt < 0.0;
+            if (sample >= moonStaysUntil)
+            {
+                var placed = VSOP87a.Reduce(CatalogIndex.Moon, sample, transform.SiteLatitude, transform.SiteLongitude,
+                    out _, out _, out _, out var moonAlt, out _);
+                moonDown = !placed || moonAlt < 0.0;
+                moonStaysUntil = placed ? sample + TimeSpan.FromHours(Math.Abs(moonAlt) / moonFastest) : sample;
+            }
+
             if (moonDown)
             {
                 moonFree += slice;
