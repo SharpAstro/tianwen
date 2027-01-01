@@ -198,7 +198,7 @@ public class EmptyCanvasStatsTests
         }
     }
 
-    private static ChannelStretchStats Numbers((float Pedestal, float Median, float Mad) of) => new(of.Pedestral, of.Median, of.Mad);
+    private static ChannelStretchStats Numbers((float Pedestal, float Median, float Mad) of) => new(of.Pedestal, of.Median, of.Mad);
 
     private static byte[] Drawn(Image picture, StretchMode mode)
     {
