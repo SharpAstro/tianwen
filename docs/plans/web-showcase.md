@@ -707,6 +707,12 @@ Measured on the site, eleven minutes after the first load: 55 of 116 files sent 
 - **A file named by its content is taken from the cache whatever its age** (`force-cache`): the boot files in
   `index.html`'s `loadBootResource`, the sky's data files through `ContentNamedFilesHandler`. An answer that is not OK is
   asked for again past the cache, or a 404 from the minute of a deploy would be kept for good. The smoke test checks it.
+  With that, the same visit eleven minutes later was sent 16 files on the site, 3.0 MB, and had its stars after 4.9 s. The
+  Milky Way's and the planets' pictures were 2.6 MB of it, so they have such names as well: `data/index.txt` lists them with
+  `when-asked`, and they are fetched as the atlas first opens, not with the catalogue (`HttpDataFiles`). The drawing library
+  loads a picture with a fetch of its own, which cannot be told to trust the cache, so the page fetches the Milky Way and
+  hands it an address (`tianwenKeptFile` in `index.html`). What is still asked about are the page and what it names without a
+  hash: fonts, a few scripts, the comets.
 - **What the boot asks for one after the other is asked for at once**: scripts, fonts and the data index by the links
   after the import map in `index.html`, the drawing library's three scripts by the program as it starts (`WebGlScripts`),
   because their address carries the library's version. Each was a round trip of its own behind the one before. A link

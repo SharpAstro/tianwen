@@ -1545,7 +1545,7 @@
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var png = await Http.GetByteArrayAsync(TianWen.Lib.Imaging.Planetary.PlanetTextureAtlas.FileName);
+            var png = await ReadPlanetAtlasAsync();
             Console.WriteLine($"[tianwen-web] planet atlas fetched: {png.Length} bytes in {sw.ElapsedMilliseconds} ms");
             sw.Restart();
             _skyTab.SubmitPlanetAtlas(png, new TianWen.UI.Web.SkyMap.BrowserPlanetMapStore(Http));
@@ -1556,6 +1556,23 @@
         {
             Console.WriteLine($"[tianwen-web] no planet textures: {ex.Message}");
         }
+    }
+
+    // From the data folder where the site was published, under a name the browser may keep for good; beside the page on a dev
+    // server, whose folder carries nothing.
+    async Task<byte[]> ReadPlanetAtlasAsync()
+    {
+        const string Name = TianWen.Lib.Imaging.Planetary.PlanetTextureAtlas.FileName;
+        if (Services.GetService<HttpDataFiles>() is { } files && await files.OpenAsync(Name) is { } stream)
+        {
+            await using (stream)
+            {
+                var png = new byte[stream.Length];
+                await stream.ReadExactlyAsync(png);
+                return png;
+            }
+        }
+        return await Http.GetByteArrayAsync(Name);
     }
 
     // First Sky-Atlas open: fetch the Milky Way background, which pages.yml bakes into milkyway.png from
@@ -1573,10 +1590,24 @@
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            // Repeat across right ascension: the equirectangular texture has no edge at 0h/24h, and
-            // linear filtering across that seam must blend both sides.
-            var texture = await _webGl.LoadTextureAsync("milkyway.png", TextureWrap.Repeat, TextureWrap.ClampToEdge);
-            _skyTab.SubmitMilkyWay(texture);
+            // By the name its content gave it, where the site was published, the browser may keep it for good, which the
+            // drawing library's own fetch cannot say: so the page fetches it and hands over an address of its own.
+            var published = Services.GetService<HttpDataFiles>() is { } files ? await files.AddressOfAsync("milkyway.png") : null;
+            var kept = published is null ? null : await JS.InvokeAsync<string>("tianwenKeptFile", published.AbsoluteUri);
+            try
+            {
+                // Repeat across right ascension: the equirectangular texture has no edge at 0h/24h, and
+                // linear filtering across that seam must blend both sides.
+                var texture = await _webGl.LoadTextureAsync(kept ?? "milkyway.png", TextureWrap.Repeat, TextureWrap.ClampToEdge);
+                _skyTab.SubmitMilkyWay(texture);
+            }
+            finally
+            {
+                if (kept is not null)
+                {
+                    await JS.InvokeVoidAsync("URL.revokeObjectURL", kept);
+                }
+            }
             Console.WriteLine($"[tianwen-web] milky way texture loaded in {sw.ElapsedMilliseconds} ms");
             RenderFrame();
         }

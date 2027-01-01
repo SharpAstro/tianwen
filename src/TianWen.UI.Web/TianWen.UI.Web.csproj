@@ -79,7 +79,27 @@
       </_SkyDataFileOnDisk>
     </ItemGroup>
     <Copy SourceFiles="@(_SkyDataFileOnDisk)" DestinationFiles="@(_SkyDataFileOnDisk->'$(PublishDir)wwwroot\data\%(PublishedName)')" />
-    <WriteLinesToFile File="$(PublishDir)wwwroot\data\index.txt" Lines="@(_SkyDataFileOnDisk->'%(DataFileName) %(PublishedName)')" Overwrite="true" />
+
+    <!-- And the atlas's two pictures, 2.6 MB that a visitor was sent again after the host's ten minutes. "when-asked": they are
+         fetched as the atlas first opens, and never by someone who stays on the planner. Under their own names they stay where
+         the publish put them, for a page that was loaded before the deploy. The Milky Way is there only where it was staged
+         (.github/actions/publish-web). -->
+    <ItemGroup>
+      <_SkyPicture Include="$(PublishDir)wwwroot\planet-textures.png;$(PublishDir)wwwroot\milkyway.png" />
+      <_SkyPicture Remove="@(_SkyPicture)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SkyPicture)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SkyPictureOnDisk" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SkyPictureOnDisk>
+        <PublishedName>%(Filename).$([System.String]::Copy('%(FileHash)').Substring(0, 10).ToLowerInvariant())%(Extension)</PublishedName>
+      </_SkyPictureOnDisk>
+      <_SkyIndexLine Include="@(_SkyDataFileOnDisk->'%(DataFileName) %(PublishedName)')" />
+      <_SkyIndexLine Include="@(_SkyPictureOnDisk->'%(Filename)%(Extension) %(PublishedName) when-asked')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SkyPictureOnDisk)" DestinationFiles="@(_SkyPictureOnDisk->'$(PublishDir)wwwroot\data\%(PublishedName)')" />
+    <WriteLinesToFile File="$(PublishDir)wwwroot\data\index.txt" Lines="@(_SkyIndexLine)" Overwrite="true" />
   </Target>
 
   <!-- The planets' offline texture atlas, served beside the page (Planner.razor's LoadPlanetAtlasAsync); one file, kept in
