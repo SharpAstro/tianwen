@@ -27,14 +27,14 @@ public class SlewLessSessionTests(ITestOutputHelper output)
     private static readonly Target M42 = new(5.588, -5.391, "M42", null);
 
     private async Task<(SessionTestContext Ctx, FakeSgpMountDriver Mount)> ArrangeRigAsync(
-        double placedRaJ2000, double placedDecJ2000, double moveRateError, CancellationToken ct)
+        double placedRaJ2000, double placedDecJ2000, double moveRateError, CancellationToken ct, MountLimitConfiguration? mountLimits = null)
     {
         var solverLogger = LoggerFactory
             .Create(b => b.SetMinimumLevel(LogLevel.Information).AddProvider(new XUnitLoggerProvider(output, false)))
             .CreateLogger<CatalogPlateSolver>();
         var ctx = await SessionTestHelper.CreateSessionAsync(
             output, SessionTestHelper.DefaultConfiguration, observations: null,
-            now: WinterNightStart, focalLength: 480, mountPort: "SGP",
+            now: WinterNightStart, focalLength: 480, mountPort: "SGP", mountLimits: mountLimits,
             plateSolverOverride: new CatalogPlateSolver(await SharedCatalogDB.InitAsync(ct), solverLogger),
             coupleCameraToMount: true, withCatalogStarField: true, cancellationToken: ct);
 
@@ -164,5 +164,39 @@ public class SlewLessSessionTests(ITestOutputHelper output)
         centred.ShouldBeTrue();
         prompts.ShouldBe(0, "a target at the rig's Dec needs only the RA motor");
         mount.SerialDevice.ShouldNotBeNull().MovesStarted.ShouldBeGreaterThanOrEqualTo(1, "RA moved by the motor");
+    }
+
+    /// <summary>
+    /// The motor takes the rig over the meridian to the next target, and the tube stays on the side it was on: nobody swung Dec over the pole. The driver's report
+    /// is worked out from the hour angle, so it reads as after a flip there. No goto chose that side, so the meridian limit does not go by it, and says that the
+    /// mount is past its limit (<c>docs/plans/mount-safety-limits.md</c>, "The limit takes the session's VERIFIED pointing state").
+    /// </summary>
+    [Fact(Timeout = 300_000)]
+    public async Task ATargetThatTheMotorReachesOverTheMeridianDoesNotSilenceTheLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // The sidereal time is about 4.74 h then, from Vienna: a quarter of an hour east of the meridian, and as far west of it at the same Dec.
+        var target = new Target(4.44, 20.0, "PastTheMeridian", null);
+        var (ctx, mount) = await ArrangeRigAsync(
+            placedRaJ2000: 4.94, placedDecJ2000: target.Dec, moveRateError: 0.03, ct,
+            new MountLimitConfiguration(Enabled: true, MeridianWarnMinutes: 5, MeridianActionExtraMinutes: 5));
+        await using var session = ctx;
+        ctx.Camera.Target = target;
+        var serial = mount.SerialDevice.ShouldNotBeNull();
+        var sideBefore = serial.MechanicalPointingState;
+        var observation = new ScheduledObservation(target, WinterNightStart, TimeSpan.FromHours(1), AcrossMeridian: false,
+            FilterPlan: FilterPlanBuilder.BuildSingleFilterPlan(TimeSpan.FromSeconds(30)), Gain: 0, Offset: 0);
+
+        (await ctx.Mount.GetHourAngleAsync(ct)).ShouldBeLessThan(0.0, "premise: it sets out from east of the meridian");
+
+        var outcome = await ctx.Session.GotoForObservationAsync(observation, target, ct);
+        await ctx.Session.PollDeviceStatesAsync(ct);
+
+        outcome.ShouldNotBe(Session.GotoOutcome.NotPossible, "premise: the motor took it to the target");
+        (await ctx.Mount.GetHourAngleAsync(ct)).ShouldBeGreaterThan(10.0 / 60.0, "premise: which is past where the limit acts");
+        serial.MechanicalPointingState.ShouldBe(sideBefore, "premise: and the tube is on the side it was on");
+        (await ctx.Mount.GetSideOfPierAsync(ct)).ShouldBe(PointingState.Normal, "premise: while the driver reports the side of a mount that has flipped");
+        ctx.Session.MountLimitVerdict.Kind.ShouldBe(MountLimitKind.Meridian, ctx.Session.MountLimitVerdict.Describe());
     }
 }

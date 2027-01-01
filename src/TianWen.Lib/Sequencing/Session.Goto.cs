@@ -67,8 +67,12 @@ internal partial record Session
 
         // Arm the pier-side latch once the slew is under way so even a very short goto that
         // finishes before the first slewing poll is latched when WaitWhileSlewingAsync polls at
-        // the landing (#3021).
-        _pierSideMayHaveMoved = true;
+        // the landing (#3021). Not on a mount that cannot goto: its motor has turned RA alone, so the tube
+        // is on the side it was on, whatever the mount works out from the hour angle.
+        if (!MountPointsWithoutGoto)
+        {
+            _pierSideMayHaveMoved = true;
+        }
 
         var stands = await WaitForSlewAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -102,7 +106,7 @@ internal partial record Session
     /// To <paramref name="target"/> for <paramref name="observation"/>: a goto on a mount that has one, else the slew-less routine, which has arrived by the time
     /// it answers (<see cref="PointForObservationAsync"/>).
     /// </summary>
-    private ValueTask<GotoOutcome> GotoForObservationAsync(ScheduledObservation observation, Target target, CancellationToken cancellationToken)
+    internal ValueTask<GotoOutcome> GotoForObservationAsync(ScheduledObservation observation, Target target, CancellationToken cancellationToken)
         => GotoAsync(
             ct => MountPointsWithoutGoto ? PointForObservationAsync(observation, target, ct) : BeginGotoAsync(target, ct),
             leavesTheLimits: false, cancellationToken);
