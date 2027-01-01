@@ -674,7 +674,11 @@ published with `-p:WasmNativeStrip=false`. That is where the largest item came f
   called `tycho2-cross-ref-join:packed` if a build ever unpacks them again, which the deploy's smoke test looks for.
 - **The search list was made before the sky's first picture and sorted twice more** before the stars were in, without the
   comets and with them. It is made once, after the stars, or when somebody types first; the comets and the showers are
-  merged into the catalogue's sorted list (`SortedNames`), not sorted together with it.
+  merged into the catalogue's sorted list (`SortedNames`), not sorted together with it. And it is made in parts that give
+  the thread back (`PrepareAutoCompleteListAsync`), for in one piece it was the longest standstill left, just when the
+  stars had come and somebody drags the sky.
+- **The sky's first picture walked every object of the catalogue** to pick the 9,000 bright stars, and built the set of
+  all indices for it. It takes them by their numbers.
 - **The comets were written to a file that dies with the page** (`IExternal.AppDataIsKept`).
 - **The star tiles were read one by one**, now eight at a time.
 - **The page waited for the browser's position** (up to ten seconds) before it read the catalogue, with the last site in
@@ -689,8 +693,10 @@ Measured on the site, eleven minutes after the first load: 55 of 116 files sent 
 - **A file named by its content is taken from the cache whatever its age** (`force-cache`): the boot files in
   `index.html`'s `loadBootResource`, the sky's data files through `ContentNamedFilesHandler`. An answer that is not OK is
   asked for again past the cache, or a 404 from the minute of a deploy would be kept for good. The smoke test checks it.
-- **What the boot asks for one after the other is asked for at once** (the links after the import map in `index.html`):
-  scripts, fonts, the data index. Each was a round trip of its own behind the one before.
+- **What the boot asks for one after the other is asked for at once**: scripts, fonts and the data index by the links
+  after the import map in `index.html`, the drawing library's three scripts by the program as it starts (`WebGlScripts`),
+  because their address carries the library's version. Each was a round trip of its own behind the one before. A link
+  with another address than the import's fetches the file twice and gains nothing; the smoke test looks for that.
 
 **Cloudflare changes nothing here as the domain is set up** (`cloud-ops`, `sharpastro.app/README.md`): the records are "DNS
 only", so a visitor reaches GitHub directly and Cloudflare caches nothing. Hosting the files there would bring headers of our
