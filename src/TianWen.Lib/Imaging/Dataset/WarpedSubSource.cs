@@ -28,7 +28,7 @@ namespace TianWen.Lib.Imaging.Dataset;
 /// interpolation kernel and canvas the warp pass used;
 /// both go through <see cref="FrameRegistration.AdoptOntoCanvasAsync(Image, System.Numerics.Matrix3x2, DebayerAlgorithm, int, int, WarpInterpolation, ChannelShifts, BitMatrix[], CancellationToken)"/>,
 /// so re-warping reproduces it. Pinned by
-/// <c>WarpedSubSourceTests.ARewarpedSubIsTheSubTheWarpPassWouldHaveWritten</c>.</para>
+/// <c>DatasetSessionRegistrarTests.ARewarpedSubIsTheSubTheWarpPassWouldHaveWritten</c>.</para>
 ///
 /// <para>The caller owns what it gets back and must not hold it beyond the frame it is working on:
 /// a canvas-sized float32 image is hundreds of MB, which is the whole reason the sub-major loop in

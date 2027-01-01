@@ -26,6 +26,10 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// yet five strategies copied the first frame's onto it and the post-processor wrote that, scaled, as
 /// <c>PEDESTAL</c>, which the display subtracts before its curve. Only the strategy knows whether its
 /// frames went through the normaliser, so it says so.</item>
+/// <item><b>What a sample of 1 stands for, where the strategy divided by it.</b> A drizzle whose frames were not normalised divides
+/// them by the first one's full scale, or by its peak where it states none, and only the strategy knows. A star that stands more than twice as high in the
+/// frames that follow, the first one's sky being hazy, would have the master taken for counts by its peak, and no star would be found in it
+/// (<see cref="Image.IsUnitReferred"/>).</item>
 /// </list>
 /// <para>
 /// <b>The black point (<see cref="Image.MinValue"/>) is the strategy's stated zero, deliberately NOT the
@@ -54,7 +58,8 @@ internal static class IntegratedMaster
     /// Every frame went through the normaliser, which maps its pedestal to zero. False keeps the
     /// pedestal and black point the strategy stated, which must then already be in the master's units.
     /// </param>
-    internal static Image Labelled(Image master, bool normalised)
+    /// <param name="onUnitScale">The strategy divided its frames by a full scale, so the master says that 1 is its own (<see cref="ImageMeta.UnitReferred"/>).</param>
+    internal static Image Labelled(Image master, bool normalised, bool onUnitScale = false)
     {
         var planes = Planes(master);
         RefuseAnEmptyChannel(planes);
@@ -66,7 +71,7 @@ internal static class IntegratedMaster
         return new Image(planes, master.BitDepth, maxValue,
             normalised ? 0f : master.MinValue,
             normalised ? 0f : master.Pedestal,
-            master.ImageMeta with { SensorFullScaleAdu = null });
+            master.ImageMeta with { SensorFullScaleAdu = null, UnitReferred = onUnitScale || master.ImageMeta.UnitReferred });
     }
 
     /// <summary>

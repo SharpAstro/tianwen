@@ -62,36 +62,27 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>
-        /// The half-master floor is per master strategy, because the two answer different constraints:
-        /// a drizzled half needs per-Bayer-position R/B coverage (2x the strategy's own frame
-        /// minimum), while a rejection-integrated half needs enough frames for a real rejector, which
-        /// <c>StackingPipeline.BuildRejector</c> puts far lower. Measured over the current 50-session
-        /// dataset the difference is 26 sessions qualifying versus 48, so collapsing the two to one
-        /// number is not a rounding decision.
+        /// A half needs 20 subs, drizzled or not: enough for a real rejector, and few enough that a half's noise is a master's still. Whether a drizzled half's
+        /// cells are all fed is asked of where its subs lie, not of how many they are (<see cref="AllOfASessionsMastersAreDrizzledOrNone"/>).
         /// </summary>
         [Fact]
-        public void MinSubsForHalfMasters_IsPerStrategy_AndEachFloorSplitsEvenly()
+        public void AHalfHasARealRejector_AndTheFloorSplitsEvenly()
         {
-            var drizzled = SessionRegistrar.MinSubsForHalfMasters(drizzled: true);
             var rejected = SessionRegistrar.MinSubsForHalfMasters(drizzled: false);
 
-            // Drizzle's floor IS twice its own coverage minimum, not a number of its own.
-            drizzled.ShouldBe(2 * DrizzleStrategy.AutoSelectMinFrameCount);
-            // A rejected half only needs a real rejector, so its floor is well below drizzle's, and
-            // above the count at which BuildRejector gives up and returns null (no rejection at all,
+            SessionRegistrar.MinSubsForHalfMasters(drizzled: true).ShouldBe(rejected);
+            // Above the count at which BuildRejector gives up and returns null (no rejection at all,
             // the very defect that makes an uncalibrated drizzle unacceptable).
-            rejected.ShouldBeLessThan(drizzled);
             StackingPipeline.BuildRejector(rejected / 2).ShouldNotBeNull();
-            // Both split evenly, or one half is systematically deeper than the other and the pair is
+            // Even, or one half is systematically deeper than the other and the pair is
             // no longer two samples of the same noise level.
-            (drizzled % 2).ShouldBe(0);
             (rejected % 2).ShouldBe(0);
         }
 
-        /// <summary>#1996: a bake that drizzles shallower sessions splits them at the depth it drizzles from, but never under what a
-        /// rejected half needs, and at the stacker's own minimum nothing moves.</summary>
+        /// <summary>#1996: a bake that drizzles only deeper sessions splits them at the depth it drizzles from, and never under what a
+        /// rejected half needs, as at the stacker's own minimum.</summary>
         [Theory]
-        [InlineData(DrizzleStrategy.AutoSelectMinFrameCount, 2 * DrizzleStrategy.AutoSelectMinFrameCount)]
+        [InlineData(DrizzleStrategy.AutoSelectMinFrameCount, 2 * SessionRegistrar.MinFramesPerRejectedHalfMaster)]
         [InlineData(30, 60)]
         [InlineData(20, 2 * SessionRegistrar.MinFramesPerRejectedHalfMaster)]
         [InlineData(13, 2 * SessionRegistrar.MinFramesPerRejectedHalfMaster)]
@@ -138,8 +129,8 @@ namespace TianWen.Lib.Tests
 
         /// <summary>
         /// The per-session drizzle gate, both halves of it. The stacker's own
-        /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count, frames that lie
-        /// apart and RAM; the extra condition here is a MATCHED DARK, and it is not the stacker's business.
+        /// <see cref="DrizzleStrategy.Evaluate"/> covers sensor pattern, frame count, frames that were
+        /// moved and RAM; the extra condition here is a MATCHED DARK, and it is not the stacker's business.
         ///
         /// <para>Why the dark is load-bearing: the bad-pixel mask holds only the photosites it flags.
         /// Dark subtraction also removes the offset of a warm one below the mask's threshold, and
@@ -154,9 +145,9 @@ namespace TianWen.Lib.Tests
             var logger = new XunitLogger(output);
             Directory.CreateDirectory(_dir);
 
-            IntegrationProbe Probe(int frameCount, SensorType sensor, float? inOnePlace = null) => IntegrationProbe.Snapshot(
+            IntegrationProbe Probe(int frameCount, SensorType sensor, DrizzleFeed? feed = null) => IntegrationProbe.Snapshot(
                 frameCount: frameCount, frameWidth: 512, frameHeight: 512, channelCount: 3,
-                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor, inOnePlace: inOnePlace);
+                canvasWidth: 520, canvasHeight: 520, stagingDir: _dir, sensorType: sensor, feed: feed);
 
             var deep = Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.RGGB);
             SessionRegistrar.TryDrizzle(deep, calibrator, logger, "deep+dark").ShouldBeTrue();
@@ -168,19 +159,21 @@ namespace TianWen.Lib.Tests
             SessionRegistrar.TryDrizzle(deep, new Calibrator(Bias: calibrator.Dark), logger, "deep+nodark")
                 .ShouldBeFalse();
 
-            // The strategy's own gate still applies with a dark present: too few frames to fill the
-            // per-Bayer-position R/B coverage, and a mono sensor has no CFA to drizzle at all.
-            SessionRegistrar.TryDrizzle(Probe(8, SensorType.RGGB), calibrator, logger, "shallow").ShouldBeFalse();
+            // The strategy's own gate still applies with a dark present: too few frames for a
+            // clip, and a mono sensor has no CFA to drizzle at all.
+            SessionRegistrar.TryDrizzle(Probe(DrizzleStrategy.AutoSelectMinFrameCount - 1, SensorType.RGGB), calibrator, logger, "shallow").ShouldBeFalse();
             // A bake's own minimum moves the frame count alone: a dark is still needed (#1996).
-            SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), calibrator, logger, "45 at 60").ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), calibrator, logger, "45 at 60", minFrames: 60).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), calibrator, logger, "45 at 20", minFrames: 20).ShouldBeTrue();
             SessionRegistrar.TryDrizzle(Probe(19, SensorType.RGGB), calibrator, logger, "19 at 20", minFrames: 20).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(45, SensorType.RGGB), null, logger, "45 at 20, no dark", minFrames: 20).ShouldBeFalse();
             SessionRegistrar.TryDrizzle(Probe(DrizzleStrategy.AutoSelectMinFrameCount, SensorType.Monochrome),
                 calibrator, logger, "mono").ShouldBeFalse();
-            // Frames that lie in one place leave a hole wherever a photosite is left out.
-            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, inOnePlace: 0.12f), calibrator, logger, "moved").ShouldBeTrue();
-            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, inOnePlace: 0.5f), calibrator, logger, "two clumps").ShouldBeFalse();
+            // Frames that were hardly moved leave a hole wherever a photosite is left out, and those that lie in a few places
+            // give a star's edge pixels of other colours.
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.004f, 0.07f)), calibrator, logger, "moved").ShouldBeTrue();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.75f, 0.2f)), calibrator, logger, "two clumps").ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0f, 0.32f)), calibrator, logger, "a few places").ShouldBeFalse();
         }
 
         /// <summary>
@@ -206,9 +199,9 @@ namespace TianWen.Lib.Tests
             var session = WriteLightSession();
             var calibrator = await BuildDarkCalibratorAsync(ct);
 
-            // No override: an 8-light fixture integrates by rejection, so the floor that applies is
-            // the rejected one (40), and the pair must be absent rather than degenerate.
-            SessionRegistrar.MinSubsForHalfMasters(drizzled: false)
+            // No override: the fixture's 8 lights are far under the floor (40), and the pair must be
+            // absent rather than degenerate.
+            SessionRegistrar.MinSubsForHalfMasters(drizzled: true)
                 .ShouldBeGreaterThan(RgbBayerSyntheticFixture.LightCount);
             var withoutPair = await SessionRegistrar.RegisterAsync(
                 session, calibrator, Path.Combine(_dir, "scratch-nopair"), minSubs: 4,
@@ -285,8 +278,9 @@ namespace TianWen.Lib.Tests
             var calibrator = await BuildDarkCalibratorAsync(ct);
             var scratch = Path.Combine(_dir, "scratch");
 
+            // Demosaiced and warped, which is the path this follows.
             var result = await SessionRegistrar.RegisterAsync(
-                session, calibrator, scratch, minSubs: 4, logger: new XunitLogger(output), cancellationToken: ct);
+                session, calibrator, scratch, minSubs: 4, drizzleMinFrames: DatasetSyntheticFixtures.DrizzlesNothing, logger: new XunitLogger(output), cancellationToken: ct);
 
             result.ShouldNotBeNull();
 
@@ -430,9 +424,9 @@ namespace TianWen.Lib.Tests
         public async Task ARewarpedSubIsTheSubTheWarpPassWouldHaveWritten()
         {
             var ct = TestContext.Current.CancellationToken;
-            var registered = await DatasetSyntheticFixtures.RegisterAsync(_dir, ct);
+            var registered = await DatasetSyntheticFixtures.RegisterAsync(_dir, ct, drizzleMinFrames: DatasetSyntheticFixtures.DrizzlesNothing);
 
-            registered.MasterStrategy.ShouldBe(IntegrationStrategyKind.Float16Staged, "8 subs is far under drizzle's floor");
+            registered.MasterStrategy.ShouldBe(IntegrationStrategyKind.Float16Staged);
             registered.WarpedSubs.ShouldNotBeNull();
             var source = registered.WarpedSubs;
 
@@ -588,12 +582,7 @@ namespace TianWen.Lib.Tests
         [Fact]
         public void TheFieldRotationSplitSeesHalfATurn_AndNothingLess()
         {
-            static SessionRegistrar.RegisteredSub Sub(float degrees)
-            {
-                var m = Matrix3x2.CreateRotation(degrees * MathF.PI / 180f);
-                return new SessionRegistrar.RegisteredSub(
-                    new FrameInfo("x.fits", 1, 1, 1, BitDepth.Int16, new ImageMeta()), null, m, default);
-            }
+            static Matrix3x2 Sub(float degrees) => Matrix3x2.CreateRotation(degrees * MathF.PI / 180f);
 
             // A night that never flipped: every frame within a degree of the first, however it drifted.
             var (first, second) = SessionRegistrar.SplitByFieldRotation(
@@ -612,6 +601,34 @@ namespace TianWen.Lib.Tests
             (first, second) = SessionRegistrar.SplitByFieldRotation([Sub(0f), Sub(359.5f), Sub(-359.6f)]);
             first.Length.ShouldBe(3);
             second.ShouldBeEmpty();
+        }
+
+        /// <summary>
+        /// All of a session's masters are drizzled or none: its halves train a model for its master, and each side of a meridian flip is tiled beside it. Here the first eight subs were never moved
+        /// and the others were. Together they feed every cell. Where the flip parts them, the first side by itself would have each cell from one photosite, so nothing of that session is drizzled.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task AllOfASessionsMastersAreDrizzledOrNone(bool flipped)
+        {
+            const int Side = 8;
+            var ct = TestContext.Current.CancellationToken;
+            var lightsDir = Path.Combine(_dir, "LIGHT");
+            Directory.CreateDirectory(lightsDir);
+            // Half of the subs lie on each other, and the rest by whole pixels round about, two for each place in the pattern: together they feed every cell in its middle, whichever is the reference. None
+            // lies more than 9 px from another, so that all of them reach every place that the drizzle is asked about: without one of two a cell would hang on the other.
+            RgbBayerSyntheticFixture.WriteSyntheticLights(lightsDir, 2 * Side, flipped ? Side : int.MaxValue,
+                static f => f < Side ? (0, 0) : ((2 * ((f * 3 % 5) - 2)) + (f & 1), (2 * ((f * 2 % 5) - 2)) + ((f >> 1) & 1)));
+            var calibrator = await BuildDarkCalibratorAsync(ct);
+            var session = new ImagingSession(lightsDir, "synth/rggb-half-moved", "SynthBayer", "SynthRgb", "", [.. ReadFrames(lightsDir, "light_*.fits")]);
+
+            var registered = await SessionRegistrar.RegisterAsync(session, calibrator, Path.Combine(_dir, "scratch"), minSubs: 4, logger: new XunitLogger(output), cancellationToken: ct);
+
+            registered.ShouldNotBeNull();
+            registered.FlipSides.Length.ShouldBe(flipped ? 2 : 0);
+            registered.MasterStrategy.ShouldBe(flipped ? IntegrationStrategyKind.Float16Staged : IntegrationStrategyKind.BayerDrizzle);
+            registered.FlipSides.ShouldAllBe(side => side.MasterStrategy == registered.MasterStrategy);
         }
 
         /// <summary>

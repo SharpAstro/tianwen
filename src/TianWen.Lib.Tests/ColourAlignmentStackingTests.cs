@@ -305,7 +305,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Only AHD has a form for a strip of a frame. Asked for another demosaic, the strip strategy registered every light and then ended in an unhandled
+    /// VNG has no form for a strip of a frame. Asked for it, the strip strategy registered every light and then ended in an unhandled
     /// exception (#2929). Stated by hand it is refused now, before a light is read.
     /// </summary>
     [Fact]
