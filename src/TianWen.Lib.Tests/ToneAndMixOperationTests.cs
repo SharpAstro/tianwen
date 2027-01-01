@@ -140,7 +140,7 @@ public sealed class ToneAndMixOperationTests : IDisposable
     [Theory]
     [InlineData(1f, LinePalette.Foraxx)]
     [InlineData(60000f, LinePalette.Foraxx)]
-    [InlineData(1f, LinePalette.OrangeAzure)]
+    [InlineData(1f, LinePalette.NaturalMix)]
     public async Task ThePaletteStepMixesTheColoursOfTheTwoLinesAndTakesTheChoiceOffTheHeader(float scale, LinePalette palette)
     {
         var meta = new ImageMeta { Colours = PictureColours.Foraxx, Instrument = "SVBONY SV605CC", SensorType = SensorType.Color, Filter = Filter.FromName("Optolong L-Ultimate 3nm") };

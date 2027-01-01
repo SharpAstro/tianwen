@@ -57,7 +57,7 @@ public sealed class ViewerPaletteTests : IDisposable
     /// <summary>A master that says it is to be shown in the palette is, from the first frame that shows it: not first with its lines mixed, and then another picture.</summary>
     [Theory(Timeout = 120_000)]
     [InlineData(PictureColours.Foraxx, LinePalette.Foraxx)]
-    [InlineData(PictureColours.GoldBlue, LinePalette.GoldBlue)]
+    [InlineData(PictureColours.NaturalMix, LinePalette.NaturalMix)]
     public async Task APictureThatOpensInThePaletteHasTheWholeLookFromItsFirstFrame(PictureColours asked, LinePalette palette)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -77,7 +77,7 @@ public sealed class ViewerPaletteTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
         await OpenAsync(e2e, await WriteAsync(e2e.Folder), ct);
-        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.GoldBlue);
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.NaturalMix);
         var mono = Path.Combine(e2e.Folder, "mono.fits");
         new Image([(await PaletteLookTests.LinearAsync(PaletteLookTests.Osc(isBalanced: true))).GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f,
             PaletteLookTests.Osc(isBalanced: true) with { SensorType = SensorType.Monochrome }).WithObservedRange().WriteToFitsFile(mono);

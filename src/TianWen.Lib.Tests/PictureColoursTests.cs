@@ -123,7 +123,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Auto, false, StretchMode.Unlinked)]
     [InlineData(PictureColours.Measured, false, StretchMode.Unlinked)] // with no balance there is nothing measured to show
     [InlineData(PictureColours.Foraxx, false, StretchMode.Foraxx)]
-    [InlineData(PictureColours.OrangeAzure, true, StretchMode.OrangeAzure)]
+    [InlineData(PictureColours.NaturalMix, true, StretchMode.NaturalMix)]
     public void AChoiceIsAStretchAndAStretchPickedByHandWins(PictureColours colours, bool calibrated, StretchMode expected)
     {
         StretchMode.Auto.ResolveAuto(isColour: true, calibrated, colours: colours).ShouldBe(expected);
@@ -297,7 +297,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [Theory]
     [InlineData(PictureColours.Foraxx, false)]
     [InlineData(PictureColours.Foraxx, true)]
-    [InlineData(PictureColours.GoldBlue, false)]
+    [InlineData(PictureColours.NaturalMix, false)]
     public async Task ThePictureHoldsWhatTheStepsMakeOneAfterTheOther(PictureColours asked, bool isAGuess)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -353,7 +353,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     /// <summary>The picture Explorer shows of a master is drawn in the colours the master asks for, like every other.</summary>
     [Theory]
     [InlineData(PictureColours.Foraxx, 0.03f, 0.05f, 0.01f)]
-    [InlineData(PictureColours.GoldBlue, 0.05f, 0.02f, 0.02f)]
+    [InlineData(PictureColours.NaturalMix, 0.05f, 0.02f, 0.02f)]
     public async Task AThumbnailIsDrawnInTheColoursItsMasterStates(PictureColours colours, float red, float green, float blue)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -492,8 +492,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Separate, "SEPARATE")]
     [InlineData(PictureColours.Foraxx, "FORAXX")]
     [InlineData(PictureColours.RedTeal, "REDTEAL")]
-    [InlineData(PictureColours.OrangeAzure, "ORANGEAZURE")]
-    [InlineData(PictureColours.GoldBlue, "GOLDBLUE")]
+    [InlineData(PictureColours.NaturalMix, "NATURALMIX")]
     public void TheHeaderStatesTheChoiceAndTheWhiteAndBothReadPathsKnowThem(PictureColours colours, string? card)
     {
         var path = Path.Combine(_folders.Create("colours-").FullName, "master.fits");
@@ -536,7 +535,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
 
     [Theory]
     [InlineData(LineSelective, PictureColours.Foraxx, PictureColours.Foraxx)]
-    [InlineData(Broadband, PictureColours.GoldBlue, PictureColours.Measured)]
+    [InlineData(Broadband, PictureColours.NaturalMix, PictureColours.Measured)]
     [InlineData(Broadband, PictureColours.Foraxx, PictureColours.Measured)] // a run may hold both kinds, and the palette is for lines
     [InlineData("", PictureColours.Foraxx, PictureColours.Foraxx)] // a header that names no filter does not overrule the person
     [InlineData(Broadband, PictureColours.Separate, PictureColours.Separate)]
@@ -649,7 +648,7 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     [InlineData(PictureColours.Measured, true, StretchMode.Linked)]
     [InlineData(PictureColours.Separate, true, StretchMode.Unlinked)]
     [InlineData(PictureColours.Foraxx, false, StretchMode.Foraxx)]
-    [InlineData(PictureColours.OrangeAzure, true, StretchMode.OrangeAzure)]
+    [InlineData(PictureColours.NaturalMix, true, StretchMode.NaturalMix)]
     [InlineData(PictureColours.Auto, false, StretchMode.Auto)] // nothing was chosen, so the file decides
     public void TheViewersRenderTakesTheColoursAskedForOverTheFiles(PictureColours colours, bool hasBalance, StretchMode expected)
         => PictureColoursOption.ViewerStretch(colours, hasBalance, StretchMode.Auto).ShouldBe(expected);

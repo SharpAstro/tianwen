@@ -855,8 +855,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
     [Theory]
     [InlineData(LinePalette.Foraxx)]
     [InlineData(LinePalette.RedTeal)]
-    [InlineData(LinePalette.OrangeAzure)]
-    [InlineData(LinePalette.GoldBlue)]
+    [InlineData(LinePalette.NaturalMix)]
     public async Task GpuMatchesCpuForAPalette(LinePalette palette)
     {
         if (!_gpu.VulkanAvailable)

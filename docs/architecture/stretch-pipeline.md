@@ -269,7 +269,7 @@ a nebula's own lines fill, and one for two channels that are one plane.
 | mono | Linked | there is nothing to link |
 | colour + `COLOURS` / `--colours` says so | `separate` Unlinked, a palette's word that palette, `measured` as the rows above | the person's choice |
 
-**A palette for two lines (`StretchMode.Foraxx`, `RedTeal`, `OrangeAzure`, `GoldBlue`) is Unlinked and one word more**: `StretchSolver` builds
+**A palette for two lines (`StretchMode.Foraxx`, `RedTeal`, `NaturalMix`) is Unlinked and one word more**: `StretchSolver` builds
 the uniforms of Unlinked with `Palette` set, and the palette mixes green and blue anew right after the stretch, before anything else touches
 the pixel (`linesMixed` in `image.frag`, `Image.LayPalette` in `StretchedPixel` and in the console's renderer). Each is two numbers, how much
 of the hydrogen goes into green and into blue (`LineMix`), and `LinePalette`'s extensions are the one table of them, of their stretch modes and
@@ -293,7 +293,10 @@ is one plane in the viewer: `ReadPaletteLookAsync` demosaics it for the read alo
 **A palette is chosen from small pictures of the one on show** (ADR-19 there; `PalettePreviews`, drawn beside the frames, and `PaletteTiles`, the
 tiles that the viewer's popover and the workbench's palette step share). The small ones are drawn by the same pixel kernel with the same
 numbers as the picture, so each is what the picture will be, but for the dust lanes, which have to be looked for under each stretch. The popover
-keeps one small copy, under a megabyte, and lets go of it when it closes.
+keeps one small copy, under a megabyte, and lets go of it when it closes. A raw Bayer sub's holds the means of each block's red, green and blue
+photosites (`Image.DownsampleMosaic`). Which tile is on is asked of the document (`AstroImageDocument.PaletteUnder`), never of the stretch alone: a
+master that asks for a palette itself is in it under Auto, and "No palette" shows that one in the stretch Auto would take without the request
+(`InNoPalette`).
 
 **"Normalize" goes by the picture's own units** (`Image.PredictPostStretchMaxScale`). It read a histogram's top bin as a part of 65535 and
 divided by the picture's peak once more, so for a picture in a camera's units it found nothing to bring up and did nothing.

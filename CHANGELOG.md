@@ -224,8 +224,8 @@ in its middle, and that ends on all sides, is taken for a disc. A nebula round a
 
 **How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for
-emission lines has looked until now. `foraxx`, `redteal`, `orangeazure` and `goldblue` are palettes for a filter that passes hydrogen and oxygen. In Foraxx
-oxygen turns teal, hydrogen red, and where both are strong it is gold; the other three are named after the colours they give hydrogen and oxygen. The two lines
+emission lines has looked until now. `foraxx`, `redteal` and `naturalmix` are palettes for a filter that passes hydrogen and oxygen. In Foraxx
+oxygen turns teal, hydrogen red, and where both are strong it is gold; *Red and teal* is the plain one without the gold (HOO), and in the *Natural mix* hydrogen is orange and oxygen azure. The two lines
 are taken apart for them and made equally bright (see the next paragraph). They are looks and no measurement; Foraxx's formula is from
 [The Coldest Nights](https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/). `--white galaxy` or `--white sun` says what the
 balance holds to be white, an average spiral galaxy or a star like the Sun. The stack's header keeps both, so the viewer and the thumbnails draw it

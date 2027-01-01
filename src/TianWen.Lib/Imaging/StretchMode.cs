@@ -37,11 +37,8 @@ public enum StretchMode
     /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.RedTeal"/>.</summary>
     RedTeal,
 
-    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.OrangeAzure"/>.</summary>
-    OrangeAzure,
-
-    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.GoldBlue"/>.</summary>
-    GoldBlue,
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.NaturalMix"/>.</summary>
+    NaturalMix,
 }
 
 /// <summary>

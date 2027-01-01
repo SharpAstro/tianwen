@@ -8,7 +8,7 @@ means the familiar red-dominated HOO.
 
 **A colour camera behind a filter for lines has one since 2026-12-31** (#3062): the balance measured from its
 stars is shown and goes into the pixels (ADR-14), or each colour is stretched by itself, or the picture is coloured by
-one of four palettes, Foraxx first (ADR-15, ADR-19). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
+one of three palettes, Foraxx first (ADR-15, ADR-19). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
 the workbench's White balance and palette steps. Before the palette its two lines can be taken apart, by what the camera's
 colours see of each other's line (ADR-16, `image separate-lines`), and made equally bright (ADR-17, `image normalize-lines`).
 Choosing the palette does all of it at once (ADR-18), and a workflow of the workbench, *Narrowband, colour camera*, has the steps one by one.
@@ -183,7 +183,7 @@ why).
 |-------|------|-------|--------|
 | **0** | **Continuum subtraction.** Remove the broadband starlight a narrowband filter also passes, via a photometric star-flux fit against a matched broadband frame. Prerequisite for everything below: without it the "line" images are line + continuum. #874 | `TianWen.Lib/Imaging/` `ContinuumSubtractor`, `MasterAlignment`; `tianwen image align`, `tianwen image continuum` | BUILT 2026-10-05, first light on LDN 1622 ("Phase 0 as built" below) |
 | 1 | **Robust plane normalization.** Align each weak line plane to the reference plane (usually Ha) by median offset then MAD/percentile gain, about the background. No catalog, no spectra, no new data. Works for any N. | `TianWen.Lib/Imaging/`, new `NarrowbandNormalizer` | NOT STARTED on linear planes; on a stretched picture BUILT 2026-12-31 by technique F's curve (`image normalize-lines`, ADR-17) |
-| 2 | **Palette mixer + named presets.** `Ha`/`OIII` to RGB as a per-channel lerp, applied globally. Presets name which effect they apply (H-beta vs hue rotation). | same; `NarrowbandCombination`, `tianwen image combine` | HaRGB case BUILT 2026-10-05 ("Phase 0 as built" below); Foraxx and three more palettes for a colour camera's two lines BUILT 2026-12-31 and 2027-01-02, after the stretch (ADR-15, ADR-19); OIII and the presets of mono masters NOT STARTED |
+| 2 | **Palette mixer + named presets.** `Ha`/`OIII` to RGB as a per-channel lerp, applied globally. Presets name which effect they apply (H-beta vs hue rotation). | same; `NarrowbandCombination`, `tianwen image combine` | HaRGB case BUILT 2026-10-05 ("Phase 0 as built" below); Foraxx and two more palettes for a colour camera's two lines BUILT 2026-12-31 and 2027-01-02, after the stretch (ADR-15, ADR-19); OIII and the presets of mono masters NOT STARTED |
 | 3 | **Line unmixing: the OSC on-ramp only.** Recovers mono line planes from one dual/tri-band RGB frame, via DBXtract algebra + per-sensor crosstalk coefficients. **Mono imagers skip this entirely** and start at phase 1. **3a: the three-line Ha/Hb/OIII solve is the high-value variant** (exactly determined, the only source of *measured* blue). Gated on a known sensor. | same, plus a coefficient table asset | NOT STARTED |
 | **3b** | **DUO-BAND PAIR: the OSC path to real SHO, and the one to build.** Two sessions of one target through `Ha/OIII` and `SII/OIII`, paired by target across filters, normalised to each other through the **shared OIII** plane. Over-determined (6 channels, 3 lines) and the Ha-vs-SII separation is optical, so phase 3's crosstalk table and sensor gating do not apply. Needs: both curves digitised, a filter-pair declaration, and phase 1 extended across masters. | same, plus a filter-pair asset | NOT STARTED |
 | 4 | **SPCC narrowband mode.** Declared passbands convolved against real star spectra. Needs a Gaia DR3 spectra source. | `Astrometry/`, extends `Tycho2ColorCalibration` | NOT STARTED (blocked, see ADR-3; #536, data: #684). Until then the broadband fit stands behind a line filter too, with its error known (ADR-14) |
@@ -792,7 +792,8 @@ Its help asks for the leak between the lines to be taken out first (phase 3), wh
 **The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): ~~the leak out on the linear picture
 (phase 3 for two lines)~~ (ADR-16), ~~the normalization~~ (ADR-17), ~~both in the stretch itself, so that `--colours foraxx`, the
 viewer and the thumbnails show such a picture without a step, and a workflow for a colour camera behind a filter for lines~~ (ADR-18),
-~~the palettes of I beside Foraxx, chosen by preview in the viewer and the workbench~~ (ADR-19), then J.
+~~the palettes of I beside Foraxx, chosen by preview in the viewer and the workbench~~ (ADR-19). J was among the five that the owner looked at
+on six open nights on 2027-01-02, and is not one of their pick.
 
 **What was tried on real nights** (six stacks of open nights, 2026-12-31): the palette alone; with the leak taken out before it; with
 oxygen lifted by a straight gain too; with it lifted by technique F's curve. The leak makes the largest difference: pale reds become red
@@ -1841,15 +1842,15 @@ stretched picture, so it is worked out again, from the blocks alone, whenever th
 
 ### ADR-19: A palette for two lines is two numbers, and it is chosen from small pictures of one's own
 
-**Decision (2027-01-02, after the palette pickers the owner pointed to, technique I).** Beside Foraxx a colour camera's two lines have three more
-palettes. All keep the hydrogen in red and differ in how much of it goes into green and into blue beside the oxygen, `O = (2 G + B) / 3`:
+**Decision (2027-01-02, after the palette pickers the owner pointed to, technique I).** Beside Foraxx a colour camera's two lines have two more
+palettes, the owner's pick from a sheet of six open nights in five of them ("My pick for now is natural, hydrogen red oxy teal"). All keep the
+hydrogen in red and differ in how much of it goes into green and into blue beside the oxygen, `O = (2 G + B) / 3`:
 
 | `LinePalette` | Hydrogen in green | In blue | Hydrogen alone | Oxygen alone |
 |---|---|---|---|---|
 | `Foraxx` | `(O H)^(1 - O H)`, pixel by pixel | 0 | red | teal, and gold where both are strong |
 | `RedTeal` (HOO) | 0 | 0 | red | teal |
-| `OrangeAzure` (the pickers' natural mix, without sulphur) | 0.3 | 0.1 | orange | azure |
-| `GoldBlue` | 0.75 | 0 | gold | blue |
+| `NaturalMix` (the pickers', without sulphur) | 0.3 | 0.1 | orange | azure |
 
 `LinePalette`'s extensions are the one table. The stretch, the shader, the console, the step `image palette`, `tianwen stack --colours` and the
 `COLOURS` card ask it, so one more palette of this kind is one more line there. In each, what holds as much of one line as of the other stays grey.
@@ -1867,8 +1868,9 @@ with the numbers the picture itself is drawn with.
   live preview's frames go to the graphics card as they come and are not kept: their tiles show a strip of the palette's colours, from hydrogen
   alone to oxygen alone.
 - The step `image foraxx` is `image palette --palette foraxx` now, and `foraxx` in a project is `palette`. Neither was in a release.
-- **Left out:** the pickers' palettes with a third line, a sulphur that is made up of the other two, and technique J. On six open nights J's rule,
-  where the stronger line wins, coloured the empty sky blue and red, so it needs its floor first.
+- **Left out:** the pickers' palettes with a third line, a sulphur that is made up of the other two. Two more were on the sheet and not picked: gold
+  and blue, with 0.75 of the hydrogen in green, came out olive (less of it would be more golden), and technique J, where the stronger line wins,
+  coloured the empty sky blue and red, so it needs its floor first.
 
 ## Invariants
 

@@ -72,7 +72,7 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         var picture = Nebula(scale);
-        var folder = await ProjectAsync(picture, LinePalette.OrangeAzure);
+        var folder = await ProjectAsync(picture, LinePalette.NaturalMix);
         await using var e2e = WorkbenchE2E.Start(dpi, Runner(), Catalog(), width: 2000, height: 1500);
         await e2e.OpenProjectAsync(folder, ct);
 
@@ -94,9 +94,9 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         var panel = e2e.Host.Screen.PanelRect;
         LinePalette.All.Select(palette => Tile(e2e, palette)).ShouldAllBe(tile => tile.X >= panel.X && tile.X + tile.Width <= panel.X + panel.Width);
 
-        e2e.Click(Tile(e2e, LinePalette.GoldBlue));
-        await e2e.PumpUntilAsync(() => e2e.Actions.SettingControls().Single().Value == nameof(LinePalette.GoldBlue), "the other palette in the project", ct);
-        File.ReadAllText(Path.Combine(folder, "project.json")).ShouldContain("\"GoldBlue\"");
+        e2e.Click(Tile(e2e, LinePalette.RedTeal));
+        await e2e.PumpUntilAsync(() => e2e.Actions.SettingControls().Single().Value == nameof(LinePalette.RedTeal), "the other palette in the project", ct);
+        File.ReadAllText(Path.Combine(folder, "project.json")).ShouldContain("\"RedTeal\"");
 
         // The middle of the block of nine pixels that the small picture's middle is the mean of.
         float PlaneAt(int colour) => picture.GetChannelArray(colour)[301, 451] / scale;
@@ -124,7 +124,7 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
     public async Task AnotherStepsTilesAreOfItsOwnInput()
     {
         var ct = TestContext.Current.CancellationToken;
-        var folder = await ProjectAsync(Nebula(), LinePalette.OrangeAzure, LinePalette.RedTeal);
+        var folder = await ProjectAsync(Nebula(), LinePalette.NaturalMix, LinePalette.RedTeal);
         await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
         await e2e.OpenProjectAsync(folder, ct);
         e2e.Actions.SelectStep(0);
@@ -133,7 +133,7 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         e2e.Actions.SelectStep(1);
         e2e.Settle();
         (e2e.Actions.HasPalettePictures, e2e.Actions.PalettePictureOf(LinePalette.Foraxx)).ShouldBe((false, null), "its input is the result of a step that has not run");
-        Tile(e2e, LinePalette.GoldBlue).Width.ShouldBeGreaterThan(100f);
+        Tile(e2e, LinePalette.NaturalMix).Width.ShouldBeGreaterThan(100f);
 
         e2e.Actions.SelectStep(0);
         await e2e.PumpWhenAskedAsync(() => e2e.Actions.PalettePictureOf(LinePalette.Foraxx) is not null, "the small pictures again", ct);
@@ -144,7 +144,7 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
     public async Task APressOnThePaletteThatIsOnWritesNothing()
     {
         var ct = TestContext.Current.CancellationToken;
-        var folder = await ProjectAsync(Nebula(), LinePalette.OrangeAzure);
+        var folder = await ProjectAsync(Nebula(), LinePalette.NaturalMix);
         var project = Path.Combine(folder, "project.json");
         await using var e2e = WorkbenchE2E.Start(1f, Runner(), Catalog());
         await e2e.OpenProjectAsync(folder, ct);
@@ -152,7 +152,7 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         await e2e.PumpUntilAsync(() => e2e.Actions.PalettePictureOf(LinePalette.Foraxx) is not null, "the small pictures", ct);
         var written = File.GetLastWriteTimeUtc(project);
 
-        e2e.Click(Tile(e2e, LinePalette.OrangeAzure));
+        e2e.Click(Tile(e2e, LinePalette.NaturalMix));
         await e2e.PumpUntilAsync(static () => true, "what the press began", ct);
         File.GetLastWriteTimeUtc(project).ShouldBe(written);
 

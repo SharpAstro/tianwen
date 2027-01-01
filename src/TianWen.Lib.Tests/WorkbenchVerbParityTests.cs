@@ -410,7 +410,7 @@ public sealed class WorkbenchVerbParityTests(ITestOutputHelper output) : IDispos
                 WorkbenchFixtures.Edit(SeparateLinesOperation.Id),
                 WorkbenchFixtures.Edit(StretchOperation.Id),
                 WorkbenchFixtures.Edit(NormalizeLinesOperation.Id, new JsonObject { ["strength"] = 0.8 }),
-                WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = nameof(LinePalette.GoldBlue) })),
+                WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = nameof(LinePalette.NaturalMix) })),
             WorkbenchFixtures.Picture("lines-mixed", stated, WorkbenchFixtures.Edit(SeparateLinesOperation.Id, new JsonObject { ["optional"] = true })),
             WorkbenchFixtures.Picture("red-mixed", red,
                 WorkbenchFixtures.Edit(MixOperation.Id, null, "green"),

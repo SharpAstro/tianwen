@@ -21,10 +21,7 @@ public enum LinePalette
     RedTeal,
 
     /// <summary>Hydrogen orange, oxygen azure: a little of the hydrogen goes into green, and less into blue. The palette pickers' natural mix, without their sulphur.</summary>
-    OrangeAzure,
-
-    /// <summary>Hydrogen gold, oxygen blue: three parts in four of green are the hydrogen. The colours of a Hubble palette, with no sulphur in it.</summary>
-    GoldBlue,
+    NaturalMix,
 }
 
 /// <summary>
@@ -54,8 +51,7 @@ public static class LinePaletteExtensions
         public LineMix Mix => palette switch
         {
             LinePalette.Foraxx => new LineMix(LineMix.ByThePixel, 0f),
-            LinePalette.OrangeAzure => new LineMix(0.3f, 0.1f),
-            LinePalette.GoldBlue => new LineMix(0.75f, 0f),
+            LinePalette.NaturalMix => new LineMix(0.3f, 0.1f),
             _ => default,
         };
 
@@ -63,8 +59,7 @@ public static class LinePaletteExtensions
         public StretchMode Mode => palette switch
         {
             LinePalette.RedTeal => StretchMode.RedTeal,
-            LinePalette.OrangeAzure => StretchMode.OrangeAzure,
-            LinePalette.GoldBlue => StretchMode.GoldBlue,
+            LinePalette.NaturalMix => StretchMode.NaturalMix,
             _ => StretchMode.Foraxx,
         };
 
@@ -72,8 +67,7 @@ public static class LinePaletteExtensions
         public string Name => palette switch
         {
             LinePalette.RedTeal => "Red and teal",
-            LinePalette.OrangeAzure => "Orange and azure",
-            LinePalette.GoldBlue => "Gold and blue",
+            LinePalette.NaturalMix => "Natural mix",
             _ => "Foraxx",
         };
 
@@ -81,8 +75,7 @@ public static class LinePaletteExtensions
         public string Words => palette switch
         {
             LinePalette.RedTeal => "hydrogen red, oxygen teal (HOO)",
-            LinePalette.OrangeAzure => "hydrogen orange, oxygen azure: softer colours, a natural look",
-            LinePalette.GoldBlue => "hydrogen gold, oxygen blue: the colours of a Hubble palette, with no sulphur in it",
+            LinePalette.NaturalMix => "hydrogen orange, oxygen azure: softer than red and teal",
             _ => "hydrogen red, oxygen teal, gold where both are strong (the formula of thecoldestnights.com)",
         };
     }
@@ -94,8 +87,7 @@ public static class LinePaletteExtensions
         {
             StretchMode.Foraxx => LinePalette.Foraxx,
             StretchMode.RedTeal => LinePalette.RedTeal,
-            StretchMode.OrangeAzure => LinePalette.OrangeAzure,
-            StretchMode.GoldBlue => LinePalette.GoldBlue,
+            StretchMode.NaturalMix => LinePalette.NaturalMix,
             _ => null,
         };
     }
@@ -107,8 +99,7 @@ public static class LinePaletteExtensions
         {
             PictureColours.Foraxx => LinePalette.Foraxx,
             PictureColours.RedTeal => LinePalette.RedTeal,
-            PictureColours.OrangeAzure => LinePalette.OrangeAzure,
-            PictureColours.GoldBlue => LinePalette.GoldBlue,
+            PictureColours.NaturalMix => LinePalette.NaturalMix,
             _ => null,
         };
     }

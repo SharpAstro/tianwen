@@ -219,8 +219,7 @@ public class PaletteLookTests(ITestOutputHelper output)
     [InlineData(false, 60000f, 1, LinePalette.Foraxx)]
     [InlineData(true, 1f, 0.5, LinePalette.Foraxx)]
     [InlineData(false, 1f, 1, LinePalette.RedTeal)]
-    [InlineData(false, 1f, 1, LinePalette.OrangeAzure)]
-    [InlineData(false, 1f, 1, LinePalette.GoldBlue)]
+    [InlineData(false, 1f, 1, LinePalette.NaturalMix)]
     public async Task OneClickShowsWhatTheStepsWrite(bool isBalanced, float unit, double leaks, LinePalette palette)
     {
         var ct = TestContext.Current.CancellationToken;
@@ -364,7 +363,7 @@ public class PaletteLookTests(ITestOutputHelper output)
     /// <summary>A picture for a bright screen keeps the light that an ordinary one shows as white, and how much of it is told by the palette's colours with the lines apart.</summary>
     [Theory]
     [InlineData(LinePalette.Foraxx)]
-    [InlineData(LinePalette.GoldBlue)]
+    [InlineData(LinePalette.NaturalMix)]
     public async Task ThePictureForBrightScreensIsThePalettes(LinePalette chosen)
     {
         var ct = TestContext.Current.CancellationToken;

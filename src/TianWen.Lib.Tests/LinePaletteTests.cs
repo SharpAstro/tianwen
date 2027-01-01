@@ -42,8 +42,7 @@ public class LinePaletteTests
     // 0.45 of both, and 0.45^0.55 = 0.6446 of the green is the hydrogen.
     [InlineData(LinePalette.Foraxx, 0f, 0f, 1f, 1f, 0.7578f, 0.5f)]
     [InlineData(LinePalette.RedTeal, 0f, 0f, 1f, 1f, 0.5f, 0.5f)]
-    [InlineData(LinePalette.OrangeAzure, 0.3f, 0.1f, 0.7f, 0.9f, 0.62f, 0.54f)]
-    [InlineData(LinePalette.GoldBlue, 0.75f, 0f, 0.25f, 1f, 0.8f, 0.5f)]
+    [InlineData(LinePalette.NaturalMix, 0.3f, 0.1f, 0.7f, 0.9f, 0.62f, 0.54f)]
     public void EachLineHasTheColourItsNameSays(LinePalette palette, float hydrogensGreen, float hydrogensBlue, float oxygensGreen, float oxygensBlue, float bothGreen, float bothBlue)
     {
         Laid(palette, 1f, 0f).ShouldBe((1f, hydrogensGreen, hydrogensBlue));

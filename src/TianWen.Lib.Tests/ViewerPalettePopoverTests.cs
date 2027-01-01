@@ -57,7 +57,7 @@ public class ViewerPalettePopoverTests
     [InlineData(1.5f)]
     public async Task TheLastRowOfTheStretchMenuOpensThem(float dpiScale)
     {
-        await using var e2e = await OpenedAsync(dpiScale, PictureColours.GoldBlue);
+        await using var e2e = await OpenedAsync(dpiScale, PictureColours.NaturalMix);
 
         var rows = OpenTheMenu(e2e);
         rows.ShouldBe(["Auto", "Linked", "Unlinked", "Luma", "Planetary", "Two-line palettes..."]);
@@ -71,7 +71,9 @@ public class ViewerPalettePopoverTests
         var tiles = Offered.Select(palette => Tile(e2e, palette)).ToArray();
         tiles.ShouldAllBe(tile => tile.Y >= button.Y + button.Height && tile.Y + tile.Height <= e2e.Renderer.Surface.Height && tile.X >= 0f && tile.X + tile.Width <= e2e.Renderer.Surface.Width, "under the button, whole");
         tiles.Select(static tile => (MathF.Round(tile.Width), MathF.Round(tile.Height))).Distinct().Count().ShouldBe(1, "all of one size");
-        tiles[0].Width.ShouldBeLessThan(180f * dpiScale, "the popover is as wide as three small pictures, not as the window");
+        tiles[0].Width.ShouldBeLessThan(240f * dpiScale, "the popover is as wide as two small pictures, not as the window");
+        (tiles[1].Y, tiles[2].X, tiles[3].X, tiles[3].Y).ShouldBe((tiles[0].Y, tiles[0].X, tiles[1].X, tiles[2].Y), "two beside two");
+        (tiles[1].X > tiles[0].X + tiles[0].Width, tiles[2].Y > tiles[0].Y + tiles[0].Height).ShouldBe((true, true));
 
         e2e.Key(InputKey.Escape);
         e2e.State.PalettePopover.IsOpen.ShouldBeFalse();
@@ -137,18 +139,18 @@ public class ViewerPalettePopoverTests
     }
 
     /// <summary>
-    /// A master that asks for a palette itself (<c>stack --colours goldblue</c>) is shown in it under Auto: its tile is the one that is on, and the tile for none is the
+    /// A master that asks for a palette itself (<c>stack --colours naturalmix</c>) is shown in it under Auto: its tile is the one that is on, and the tile for none is the
     /// picture in none.
     /// </summary>
     [Fact(Timeout = 120_000)]
     public async Task APictureThatAsksForAPaletteCanBeShownInNone()
     {
-        await using var e2e = await OpenedAsync(colours: PictureColours.GoldBlue);
+        await using var e2e = await OpenedAsync(colours: PictureColours.NaturalMix);
         var previews = await WithThePicturesAsync(e2e);
         e2e.State.StretchMode.ShouldBe(StretchMode.Auto, "premise: nobody chose a stretch");
-        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.GoldBlue, "premise: it is shown as it asks");
-        Offered.Where(one => LooksChosen(e2e, one)).ShouldBe([LinePalette.GoldBlue]);
-        Apart(previews.For(null).ShouldNotBeNull().Rgba, previews.For(LinePalette.GoldBlue).ShouldNotBeNull().Rgba).ShouldBeGreaterThan(0.1);
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.NaturalMix, "premise: it is shown as it asks");
+        Offered.Where(one => LooksChosen(e2e, one)).ShouldBe([LinePalette.NaturalMix]);
+        Apart(previews.For(null).ShouldNotBeNull().Rgba, previews.For(LinePalette.NaturalMix).ShouldNotBeNull().Rgba).ShouldBeGreaterThan(0.1);
 
         e2e.Click(Tile(e2e, null));
         e2e.Settle();
@@ -212,17 +214,19 @@ public class ViewerPalettePopoverTests
         document.ResidentPlaneBytes.ShouldBe(0, "premise: its pixels are on the card and in the file alone, as a big picture's are");
     }
 
-    /// <summary>Cut to a part of it, the picture is that part in the tiles too.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task OfACroppedPictureTheyShowThePartOnShow()
+    /// <summary>Cut to a part of it, the picture is that part in the tiles too. A raw photo's smallest blocks are its pattern's cells of two by two.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData(false, 300, 200)]
+    [InlineData(true, 150, 100)]
+    public async Task OfACroppedPictureTheyShowThePartOnShow(bool isRaw, int width, int height)
     {
-        await using var e2e = await OpenedAsync();
+        await using var e2e = await OpenedAsync(isRaw: isRaw);
         e2e.State.DisplayCrop = new TianWen.Lib.Geometry.PixelRect(200, 120, 300, 200);
 
         var previews = await WithThePicturesAsync(e2e);
 
         var small = previews.For(LinePalette.RedTeal).ShouldNotBeNull();
-        (small.Width, small.Height).ShouldBe((300, 200));
+        (small.Width, small.Height).ShouldBe((width, height));
         var tile = e2e.Viewer.Rasters[PaletteTiles.PictureKey(LinePalette.RedTeal)];
         (tile.Width / tile.Height).ShouldBe(1.5f, 0.02f, "and a tile has its shape");
     }
@@ -254,10 +258,10 @@ public class ViewerPalettePopoverTests
         var previews = await WithThePicturesAsync(e2e);
 
         e2e.State.StatusMessage.ShouldNotBeNull().ShouldStartWith("The small pictures of the palettes could not be drawn: ");
-        previews.For(LinePalette.GoldBlue).ShouldBeNull();
+        previews.For(LinePalette.NaturalMix).ShouldBeNull();
         e2e.Viewer.PalettePreviewsForTest.ShouldBeSameAs(previews);
-        e2e.Click(Tile(e2e, LinePalette.GoldBlue));
-        e2e.State.StretchMode.ShouldBe(StretchMode.GoldBlue);
+        e2e.Click(Tile(e2e, LinePalette.NaturalMix));
+        e2e.State.StretchMode.ShouldBe(StretchMode.NaturalMix);
     }
 
     /// <summary>A video's frames go to the graphics card as they come, so there is nothing to draw a small picture from. Its tiles show a sample of each palette's colours, and they work.</summary>
@@ -285,10 +289,10 @@ public class ViewerPalettePopoverTests
 
         e2e.Viewer.PalettePreviewsForTest.ShouldBeNull();
         var colours = e2e.Viewer.PaletteLayoutForTest.Select(static arranged => arranged.Node.Background).OfType<RGBAColor32>().ToArray();
-        colours.ShouldContain(RGBAColor32.FromFloat(1f, 0.3f, 0.1f, 1f), "hydrogen alone in orange and azure");
-        colours.ShouldContain(RGBAColor32.FromFloat(0f, 0.25f, 1f, 1f), "oxygen alone in gold and blue");
-        e2e.Click(Tile(e2e, LinePalette.OrangeAzure));
-        e2e.State.StretchMode.ShouldBe(StretchMode.OrangeAzure);
+        colours.ShouldContain(RGBAColor32.FromFloat(1f, 0.3f, 0.1f, 1f), "hydrogen alone in the natural mix");
+        colours.ShouldContain(RGBAColor32.FromFloat(0f, 1f, 1f, 1f), "oxygen alone in red and teal");
+        e2e.Click(Tile(e2e, LinePalette.NaturalMix));
+        e2e.State.StretchMode.ShouldBe(StretchMode.NaturalMix);
     }
 
     private static Image OneColour(ImageMeta meta)

@@ -35,19 +35,16 @@ public enum PictureColours
     /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.RedTeal"/>.</summary>
     RedTeal,
 
-    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.OrangeAzure"/>.</summary>
-    OrangeAzure,
-
-    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.GoldBlue"/>.</summary>
-    GoldBlue,
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.NaturalMix"/>.</summary>
+    NaturalMix,
 }
 
 /// <summary>What a choice of colours is called in a FITS header.</summary>
 public static class PictureColoursExtensions
 {
     /// <summary>
-    /// The card that says how a master's picture is coloured: <c>MEASURED</c>, <c>SEPARATE</c>, or a palette by its name, <c>FORAXX</c>, <c>REDTEAL</c>,
-    /// <c>ORANGEAZURE</c> or <c>GOLDBLUE</c>. Absent where nothing was chosen.
+    /// The card that says how a master's picture is coloured: <c>MEASURED</c>, <c>SEPARATE</c>, or a palette by its name, <c>FORAXX</c>, <c>REDTEAL</c> or
+    /// <c>NATURALMIX</c>. Absent where nothing was chosen.
     /// </summary>
     public const string Card = "COLOURS";
 
@@ -60,8 +57,7 @@ public static class PictureColoursExtensions
             PictureColours.Separate => "SEPARATE",
             PictureColours.Foraxx => "FORAXX",
             PictureColours.RedTeal => "REDTEAL",
-            PictureColours.OrangeAzure => "ORANGEAZURE",
-            PictureColours.GoldBlue => "GOLDBLUE",
+            PictureColours.NaturalMix => "NATURALMIX",
             _ => null,
         };
     }
@@ -75,8 +71,7 @@ public static class PictureColoursExtensions
             "SEPARATE" => PictureColours.Separate,
             "FORAXX" => PictureColours.Foraxx,
             "REDTEAL" => PictureColours.RedTeal,
-            "ORANGEAZURE" => PictureColours.OrangeAzure,
-            "GOLDBLUE" => PictureColours.GoldBlue,
+            "NATURALMIX" => PictureColours.NaturalMix,
             _ => PictureColours.Auto,
         };
     }

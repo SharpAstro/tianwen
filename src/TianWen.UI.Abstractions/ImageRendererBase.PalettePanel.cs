@@ -22,11 +22,11 @@ partial class ImageRendererBase<TSurface>
     private const string PalettesHeading = "Hydrogen and oxygen, taken through a two-line filter";
 
     /// <summary>The popover's one width, in design units, whatever it says under the pictures (as the Enhance popover's).</summary>
-    private const float PalettePopoverWidth = 496f;
-    private const int PaletteColumns = 3;
+    private const float PalettePopoverWidth = 438f;
+    private const int PaletteColumns = 2;
 
     /// <summary>About the width that leaves a picture, which its height goes by.</summary>
-    private const float PalettePictureWidth = 148f;
+    private const float PalettePictureWidth = 200f;
 
     private PalettePreviews? _palettePreviews;
     private Task? _palettesDrawn;
