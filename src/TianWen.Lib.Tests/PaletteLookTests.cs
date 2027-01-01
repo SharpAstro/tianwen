@@ -259,6 +259,32 @@ public class PaletteLookTests(ITestOutputHelper output)
         Apart(Drawn(drawn, stretch), written).Largest.ShouldBeLessThan(0.2);
     }
 
+    /// <summary>
+    /// A raw photo's palette is worked out in colours that are made for that alone, and laid over the photo, whose sky begins at its own darkest value. A demosaic goes below that in the grain of
+    /// a sky, and says the photo's range all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(DebayerAlgorithm.VNG)]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    public async Task TheColoursOfARawPhotoSayThePhotosOwnRange(DebayerAlgorithm demosaic)
+    {
+        var (mosaic, grain) = (new float[40, 40], new Random(3));
+        for (var i = 0; i < mosaic.Length; i++)
+        {
+            mosaic[i / 40, i % 40] = (float)(0.1 + (0.02 * grain.NextDouble()));
+        }
+
+        var photo = new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, Osc(isBalanced: true) with { SensorType = SensorType.RGGB }).WithObservedRange();
+        var colours = await photo.DebayerAsync(demosaic, cancellationToken: TestContext.Current.CancellationToken);
+
+        var (least, most) = Image.ObservedRange([colours.GetChannelArray(0), colours.GetChannelArray(1), colours.GetChannelArray(2)]);
+        output.WriteLine($"{demosaic}: {least} to {most}, the photo {photo.MinValue} to {photo.MaxValue}");
+        (least, most).ShouldNotBe((photo.MinValue, photo.MaxValue), "premise: its values go elsewhere");
+        (colours.MinValue, colours.MaxValue).ShouldBe((photo.MinValue, photo.MaxValue));
+    }
+
     /// <summary>A night of hydrogen alone: what there is of oxygen is noise, and lifting that to the brightness of the hydrogen would be all there is to see.</summary>
     [Fact]
     public async Task HardlyAnyOxygenIsNotLifted()

@@ -37,7 +37,8 @@ public class ViewerPalettePopoverTests
     {
         e2e.State.PalettePopover.Open();
         e2e.State.NeedsRedraw = true;
-        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.PalettePreviewsForTest is not null, "the small pictures", TestContext.Current.CancellationToken);
+        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.PalettePreviewsForTest is { } small
+            && Offered.All(palette => small.For(palette) is null || e2e.Viewer.Rasters.ContainsKey(PaletteTiles.PictureKey(palette))), "the small pictures into the tiles", TestContext.Current.CancellationToken);
         e2e.Settle();
         return e2e.Viewer.PalettePreviewsForTest.ShouldNotBeNull();
     }

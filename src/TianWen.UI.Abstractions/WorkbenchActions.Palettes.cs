@@ -47,7 +47,6 @@ public sealed partial class WorkbenchActions
             if (file == _palettesOf)
             {
                 (_palettesAreRead, _palettePictures) = (true, pictures);
-                state.NeedsRedraw = true;
             }
         }
     }

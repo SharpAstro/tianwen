@@ -626,7 +626,7 @@ public sealed class AstroImageDocument : IPreviewSource
             {
                 // The lines are told apart in colours, which a raw mosaic has once it is demosaiced: for this read alone, as the white balance's is.
                 var colours = picture.IsCfaMosaic ? await picture.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken).ConfigureAwait(false) : picture;
-                of._paletteLook = new LookRead(await PaletteLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken, picture.MinValue).ConfigureAwait(false), balance);
+                of._paletteLook = new LookRead(await PaletteLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance);
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

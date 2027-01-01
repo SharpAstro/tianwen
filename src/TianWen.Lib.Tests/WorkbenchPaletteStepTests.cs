@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using DIR.Lib;
@@ -56,6 +57,20 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         await WorkbenchProjectFile.WriteAsync(folder, WorkbenchFixtures.Project(WorkbenchFixtures.Picture("m", file,
             [.. palettes.Select(static palette => WorkbenchFixtures.Edit(PaletteOperation.Id, new JsonObject { ["palette"] = palette.ToString() }))])), TestContext.Current.CancellationToken);
         return folder;
+    }
+
+    // Takes cards out of a file's header. A card is eighty bytes, and one of spaces says nothing.
+    private static void Blank(string file, params string[] cards)
+    {
+        var bytes = File.ReadAllBytes(file);
+        foreach (var card in cards)
+        {
+            var at = bytes.AsSpan(0, 2880 * 2).IndexOf(Encoding.ASCII.GetBytes(card));
+            (at >= 0 && at % 80 == 0).ShouldBeTrue($"premise: the file has a card {card}");
+            bytes.AsSpan(at, 80).Fill((byte)' ');
+        }
+
+        File.WriteAllBytes(file, bytes);
     }
 
     private static RectF32 Tile(WorkbenchE2E e2e, LinePalette palette)
@@ -160,16 +175,23 @@ public sealed class WorkbenchPaletteStepTests : IDisposable
         await e2e.PumpUntilAsync(() => File.GetLastWriteTimeUtc(project) != written, "premise: another one is written", ct);
     }
 
-    /// <summary>A file's picture made small piece by piece is the one that is made small in memory, and its values are on the same scale.</summary>
+    /// <summary>A file's picture made small piece by piece is the one that is made small in memory, and its values are on the same scale: where the file does not say how far they reach, as far as all its colours do.</summary>
     [Theory]
-    [InlineData(3, 1f, 320)]
-    [InlineData(1, 60000f, 320)]
-    [InlineData(3, 1f, 2000)]
-    public void AFilesPictureIsMadeSmallWithoutHoldingItAll(int colours, float scale, int longSide)
+    [InlineData(3, 1f, 320, true)]
+    [InlineData(1, 60000f, 320, true)]
+    [InlineData(3, 1f, 2000, true)]
+    [InlineData(3, 1f, 320, false)]
+    public void AFilesPictureIsMadeSmallWithoutHoldingItAll(int colours, float scale, int longSide, bool saysItsRange)
     {
         var file = Path.Combine(_folders.Create("small-").FullName, "picture.fits");
         var picture = Nebula(scale, colours);
         new Image([.. Enumerable.Range(0, colours).Select(picture.GetChannelArray)], BitDepth.Float32, scale, 0f, 0.05f * scale, picture.ImageMeta).WriteToFitsFile(file);
+        if (!saysItsRange)
+        {
+            Blank(file, "DATAMIN ", "DATAMAX ");
+            picture.GetChannelArray(0).Cast<float>().Max().ShouldBeGreaterThan(picture.GetChannelArray(2).Cast<float>().Max() + 0.1f, "premise: the last colour does not reach as far as the first");
+        }
+
         Image.TryReadFitsFile(file, out var whole).ShouldBeTrue();
         whole.ShouldNotBeNull().Pedestal.ShouldBe(0.05f * scale, 1e-3f * scale, "premise: it states one");
 

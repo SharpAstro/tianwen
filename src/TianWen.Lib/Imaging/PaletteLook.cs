@@ -44,11 +44,10 @@ internal sealed class PaletteLook
     /// <param name="picture">A linear picture of three colours, in the units and with the pedestal the stretch will find it in.</param>
     /// <param name="meta">What is known of it: its camera, its filter and the balance measured on its stars, which says how strongly its colours stand beside each other.</param>
     /// <param name="cancellationToken">Cancels the wait for the curves of cameras and filters.</param>
-    /// <param name="darkest">The value that whoever draws the picture measures its sky above: the picture's own darkest, unless <paramref name="picture"/> was
-    /// made from the one that is drawn, as a raw mosaic's colours are.</param>
-    public static async ValueTask<PaletteLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default, float? darkest = null)
+    public static async ValueTask<PaletteLook> OfAsync(Image picture, ImageMeta meta, CancellationToken cancellationToken = default)
     {
-        var zero = picture.AsPedestal(darkest ?? picture.MinValue);
+        // Where the sky of the picture on show is measured from. The colours of a raw mosaic say the mosaic's own darkest value, as its stretch does.
+        var zero = picture.AsPedestal(picture.MinValue);
         var (leak, why) = await LineLeak.OfAsync(meta, picture.ChannelCount, cancellationToken);
         if (leak is not { } curves)
         {
