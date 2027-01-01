@@ -153,6 +153,15 @@ public class StretchFinishTests
         MaskedBoostOptions.ToFinishContrast(0.25f).ShouldBe(0.25f);
     }
 
+    /// <summary>A render skips options that change nothing, and any one of the three changes something.</summary>
+    [Theory]
+    [InlineData(1f, 0f, 0f, true)]
+    [InlineData(1.2f, 0f, 0f, false)]
+    [InlineData(1f, 0.3f, 0f, false)]
+    [InlineData(1f, 0f, 0.5f, false)]
+    public void OptionsThatChangeNothingAreTheIdentity(float saturation, float contrast, float dust, bool isNoOp)
+        => new MaskedBoostOptions(saturation, contrast) { DustAmount = dust }.IsNoOp.ShouldBe(isNoOp);
+
     [Fact]
     public void StretchedImageFromRgba16RoundTripsColourAndMono()
     {

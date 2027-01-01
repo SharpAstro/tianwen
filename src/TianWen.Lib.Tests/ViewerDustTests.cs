@@ -164,6 +164,33 @@ public sealed class ViewerDustTests : IDisposable
         (document.PinCount, document.ResidentPlaneBytes, document.PlaneReloads).ShouldBe((0, 0L, 1));
     }
 
+    /// <summary>While the lanes are being looked for no second search begins, however many frames are drawn meanwhile: each would read the picture for itself.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task OneSearchIsUnderWayAtATime()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = Start();
+        var document = await OpenAsync(e2e, Write(e2e.Folder), ct);
+        document.PlaneBudgetBytes = 0;
+        document.ReleasePlanesAfterLoad();
+        // Its pixels are in its file alone, and nobody may read them yet.
+        await document.ReloadGate.WaitAsync(ct);
+        (e2e.State.DustAmount, e2e.State.NeedsRedraw) = (1f, true);
+        e2e.Frame();
+        var search = e2e.Viewer.DustSearch;
+        search.IsCompleted.ShouldBeFalse("premise");
+
+        for (var frame = 0; frame < 3; frame++)
+        {
+            e2e.Frame();
+            e2e.Viewer.DustSearch.ShouldBeSameAs(search);
+        }
+
+        document.ReloadGate.Release();
+        await e2e.PumpWhenAskedAsync(() => !LacksDust(e2e), "the lanes", ct);
+        document.PlaneReloads.ShouldBe(1);
+    }
+
     /// <summary>A picture whose pixels cannot be read, for its file has gone since, is drawn without, which is said once: it is not tried again in every frame.</summary>
     [Fact(Timeout = 120_000)]
     public async Task APictureThatCannotBeReadIsNotTriedAgainInEveryFrame()
