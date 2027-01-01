@@ -31,8 +31,9 @@ public class SortedNamesTests
 
         var merged = SortedNames.With(inOrder, [.. added]);
 
-        merged.Order(StringComparer.Ordinal).ShouldBe(inOrder.Concat(added).Order(StringComparer.Ordinal), "every name is there, and no other");
-        merged.ShouldBe(merged.OrderBy(name => name, StringComparer.OrdinalIgnoreCase), "and they are in order");
+        string[] everyName = [.. inOrder.Concat(added).Order(StringComparer.Ordinal)];
+        merged.Order(StringComparer.Ordinal).ToArray().ShouldBe(everyName, "every name is there, and no other");
+        OutOfOrder(merged).ShouldBe(0);
     }
 
     /// <summary>The list of the planner's search box, over the real catalogue.</summary>
