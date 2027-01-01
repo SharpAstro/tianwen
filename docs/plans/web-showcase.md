@@ -707,13 +707,15 @@ Measured on the site, eleven minutes after the first load: 55 of 116 files sent 
 - **A file named by its content is taken from the cache whatever its age** (`force-cache`): the boot files in
   `index.html`'s `loadBootResource`, the sky's data files through `ContentNamedFilesHandler`. An answer that is not OK is
   asked for again past the cache, or a 404 from the minute of a deploy would be kept for good. The smoke test checks it.
-- **What that is worth**, against a server that behaves as GitHub's (HTTP/2, 250 ms an answer, 50 Mbit/s, half the ETags
-  changed), medians: the sky's first picture after 3.1 s instead of 8.0 s, its stars after 4.6 s instead of 12.4 s, with
-  3 to 4 MB sent instead of 23 to 25 MB (the build measured had the function names in it, which the site's has not).
 - **What the boot asks for one after the other is asked for at once**: scripts, fonts and the data index by the links
   after the import map in `index.html`, the drawing library's three scripts by the program as it starts (`WebGlScripts`),
   because their address carries the library's version. Each was a round trip of its own behind the one before. A link
   with another address than the import's fetches the file twice and gains nothing; the smoke test looks for that.
+
+What the two are worth, with the work saved above, against a local server that behaves as GitHub's (HTTP/2, 250 ms an
+answer, 50 Mbit/s, half the ETags changed): the sky's first picture comes after 3.1 s instead of 8.0 s and its stars after
+4.6 s instead of 12.4 s, with 3 to 4 MB sent instead of 23 to 25 MB. (The builds measured have the function names in them,
+which the site's has not, so the megabytes are larger there than on the site.)
 
 **Cloudflare changes nothing here as the domain is set up** (`cloud-ops`, `sharpastro.app/README.md`): the records are "DNS
 only", so a visitor reaches GitHub directly and Cloudflare caches nothing. Hosting the files there would bring headers of our
