@@ -841,8 +841,12 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
         // synchronisation with the rest of init; it runs in parallel with the (possibly
         // already-finished) Tycho-2 bulk wait. First caller of CreateAutoCompleteList awaits
         // the result; if init was kicked off well before search opens, the bake is done by
-        // then and the await is a no-op.
-        _autoCompleteListTask = Task.Run(BuildSortedAutoCompleteList, cancellationToken);
+        // then and the await is a no-op. Not in a browser: its page has one thread, so there the
+        // bake would stand in front of the sky's first picture, and the first caller makes it.
+        if (!OperatingSystem.IsBrowser())
+        {
+            _autoCompleteListTask = Task.Run(BuildSortedAutoCompleteList, cancellationToken);
+        }
 
         phaseSw.Restart();
         _articles = await articlesTask;
@@ -1230,14 +1234,28 @@ internal sealed partial class CelestialObjectDB : ICelestialObjectDB
     /// <see cref="_autoCompleteListTask"/>) once it has completed; while the bake is still
     /// in flight it builds the list synchronously on the calling thread rather than blocking
     /// on the task. Once the bake has finished, subsequent calls return the same baked array.
+    /// In a browser init starts no bake, and the first call after it makes the array the later
+    /// ones return.
     /// <para>
-    /// Building inline is also the fallback for the pre-init / not-yet-started case (defensive
-    /// only: init always starts the bake) so unit tests that construct a partially-populated
-    /// db can still call this without depending on init internals.
+    /// Building inline is also the fallback before init, so unit tests that construct a
+    /// partially-populated db can still call this without depending on init internals; that one
+    /// is not kept, since such a db may yet grow.
     /// </para>
     /// </summary>
     public string[] CreateAutoCompleteList()
-        => _autoCompleteListTask is { IsCompletedSuccessfully: true } t ? t.Result : BuildSortedAutoCompleteList();
+    {
+        if (_autoCompleteListTask is { IsCompletedSuccessfully: true } baked)
+        {
+            return baked.Result;
+        }
+
+        var names = BuildSortedAutoCompleteList();
+        if (_isInitialized && _autoCompleteListTask is null)
+        {
+            _autoCompleteListTask = Task.FromResult(names);
+        }
+        return names;
+    }
 
     /// <summary>
     /// Pure CPU bake: enumerates <see cref="AllObjectIndices"/> + <see cref="CommonNames"/>

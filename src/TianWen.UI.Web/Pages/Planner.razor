@@ -307,21 +307,24 @@
 
         // Last-used site loads first (localStorage) so a reload shows it immediately instead of
         // flashing the built-in default while geolocation resolves.
-        await LoadSavedSiteAsync();
+        var hasLastSite = await LoadSavedSiteAsync();
 
         // Stage the UI font into the WASM in-memory FS so ManagedFontRasterizer's file loader finds
         // it. The await here also yields once so Blazor performs the first render (mounting the
         // <canvas>) BEFORE we measure it / WebGlRenderer.CreateAsync runs getElementById on it.
         await LoadFontAsync();
 
-        // Site resolution, two-phase: if geolocation is ALREADY granted, fetch it now (no prompt,
-        // fast) so the first compute uses the real site. If it would prompt, don't block init -
-        // compute with the default site and apply the position in the background whenever the user
-        // answers (see ApplyGeolocationLaterAsync).
+        // Site resolution, two-phase: if geolocation is ALREADY granted, ask for the position now (no
+        // prompt) and go on. The answer can take seconds (a scan for Wi-Fi networks), and a returning
+        // visitor's last site is in hand; the first compute takes the position if it is there by then,
+        // and only a visitor without a last site waits for it. If it would prompt, compute with the
+        // default site. Either way a position still to come is applied in the background when it arrives
+        // (see ApplyGeolocationLaterAsync).
         var geoGranted = await JS.InvokeAsync<string>("tianwenGeoState") == "granted";
-        if (geoGranted)
+        var position = geoGranted ? LocateAsync(waitForPrompt: false) : null;
+        if (position is not null && !hasLastSite)
         {
-            await TryGeolocateAsync(waitForPrompt: false);
+            await position;
         }
 
         // Dirty-flag driven persistence, mirroring AppSignalHandler's subscriber on desktop.
@@ -387,7 +390,8 @@
         _state.Search = new PlannerSearchInteraction(
             _state, Db,
             createTransform: CreateSiteTransform,
-            autoComplete: () => _autoComplete,
+            // Typed in before BuildSearchListAsync came to it: made there and then.
+            autoComplete: () => _ready ? _autoComplete ??= PlannerActions.BuildAutoCompleteList(Db, Comets) : null,
             ensureVisible: idx => _tab?.EnsureVisible(idx),
             deactivate: DeactivateTextInput,
             requestRedraw: RenderFrame);
@@ -448,6 +452,11 @@
         // (Edge's enhanced security, which no page can switch off; index.html says so when it measures it), and a sky link
         // used to spend that on a blank canvas. The planner's first picture is the list itself, so it still waits for it.
         // _busy holds Recompute, Locate and a date change until the list has landed.
+        if (position is { IsCompleted: true })
+        {
+            TryTakePosition(await position);
+            position = null;
+        }
         var siteChanged = await ReadCatalogForSiteAsync();
         _loading = "tonight's best…";
         _busy = true;
@@ -477,11 +486,11 @@
         // Comets load after first paint, off the critical path (logs its own failures).
         _tracker.Run(() => LoadCometsInBackgroundAsync(), "Load comets");
 
-        // First visit (permission prompt pending): wait for the user's decision in the background
-        // and recompute for their real site once granted.
-        if (!geoGranted)
+        // A position still on its way, or a first visit (permission prompt pending): wait for it in the
+        // background and recompute if it is another place.
+        if (position is not null || !geoGranted)
         {
-            _tracker.Run(() => ApplyGeolocationLaterAsync(), "Apply geolocation");
+            _tracker.Run(() => ApplyGeolocationLaterAsync(position ?? LocateAsync(waitForPrompt: true)), "Apply geolocation");
         }
     }
 
@@ -545,33 +554,45 @@
     // Best-effort browser geolocation: if granted, use the real lat/lon instead of the default.
     // Denied / unavailable / dismissed -> keep the default. A manual lat/lon edit + Recompute
     // overrides this for the session (cross-reload persistence is a follow-up - localStorage).
-    // Returns true when a position was applied.
-    async Task<bool> TryGeolocateAsync(bool waitForPrompt)
+    // Answers the position, or null for none.
+    async Task<(double Lat, double Lon)?> LocateAsync(bool waitForPrompt)
     {
         try
         {
             var pos = await JS.InvokeAsync<double[]?>("tianwenGeo", waitForPrompt);
             if (pos is { Length: 2 } && !double.IsNaN(pos[0]) && !double.IsNaN(pos[1]))
             {
-                _lat = Math.Round(pos[0], 4);
-                _lon = Math.Round(pos[1], 4);
-                return true;
+                return (Math.Round(pos[0], 4), Math.Round(pos[1], 4));
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"[tianwen-web] geolocation unavailable, using default site: {ex.Message}");
         }
-        return false;
+        return null;
     }
 
-    // First-visit path: the permission prompt is open (or about to be). Wait for the user's
-    // decision with NO timeout - the initial plan for the default site renders meanwhile - and when
-    // a position arrives, recompute for the real site. Runs strictly after the initial compute
-    // (single-threaded WASM queues the continuation), so it never races _busy.
-    async Task ApplyGeolocationLaterAsync()
+    // Makes the position the site. False, and nothing changed, for no position, or for one within a hundredth of a
+    // degree of the site (a kilometre: no altitude in the plan moves by more than that angle), so that a position that
+    // wanders by a street at every visit does not have the same plan worked out twice.
+    bool TryTakePosition((double Lat, double Lon)? position)
     {
-        if (await TryGeolocateAsync(waitForPrompt: true))
+        if (position is not { } there || (Math.Abs(there.Lat - _lat) < 0.01 && Math.Abs(there.Lon - _lon) < 0.01))
+        {
+            return false;
+        }
+
+        (_lat, _lon) = there;
+        return true;
+    }
+
+    // The position came after the first plan. On a first visit the permission prompt is open (or about to be): wait for
+    // the user's decision with NO timeout - the initial plan for the default site renders meanwhile - and when a position
+    // arrives, recompute for the real site. Runs strictly after the initial compute (single-threaded WASM queues the
+    // continuation), so it never races _busy.
+    async Task ApplyGeolocationLaterAsync(Task<(double Lat, double Lon)?> position)
+    {
+        if (TryTakePosition(await position))
         {
             Console.WriteLine($"[tianwen-web] geolocation granted late - recomputing for {_lat}, {_lon}");
             StateHasChanged();
@@ -584,8 +605,9 @@
     {
         RestoreCanvasFocus(); // the button click took the keyboard; give it straight back
         if (_busy) return;
-        if (await TryGeolocateAsync(waitForPrompt: true))
+        if (await LocateAsync(waitForPrompt: true) is { } there)
         {
+            (_lat, _lon) = there;
             StateHasChanged();
             await RecomputeAsync();
         }
@@ -1025,7 +1047,8 @@
 
     // --- Site persistence: last-used lat/lon survives F5 via localStorage --------------------
 
-    async Task LoadSavedSiteAsync()
+    // Whether there was one.
+    async Task<bool> LoadSavedSiteAsync()
     {
         try
         {
@@ -1035,6 +1058,7 @@
                 && double.TryParse(lon, CultureInfo.InvariantCulture, out var lo))
             {
                 (_lat, _lon) = (la, lo);
+                return true;
             }
         }
         catch (Exception ex)
@@ -1042,6 +1066,7 @@
             // Best-effort: localStorage can throw in private-browsing / storage-blocked modes.
             Console.WriteLine($"[tianwen-web] saved site unavailable: {ex.Message}");
         }
+        return false;
     }
 
     async Task SaveSiteAsync()
@@ -1441,27 +1466,18 @@
         await Task.Delay(30);
     }
 
-    // Comet ephemerides + the search autocomplete cache load off the critical path (mirrors the
-    // desktop, where the tracker loads them in the background and markers appear when ready).
-    // Best-effort: CORS/network failure leaves the session DSO-only. The autocomplete build walks
-    // every catalog designation (interpreter-expensive on a dev run), so it must never sit on the
-    // first-paint path; search commit works without it, suggestions just come online later.
+    // Comet ephemerides load off the critical path (mirrors the desktop, where the tracker loads them
+    // in the background and markers appear when ready), and the search fields' list after them.
+    // Best-effort: CORS/network failure leaves the session DSO-only.
     async Task LoadCometsInBackgroundAsync()
     {
         try
         {
             // This "background" task runs inline on the single browser thread until its first
-            // await - yield so the first paint lands before the heavy build below.
+            // await - yield so the first paint lands before the work below.
             await Task.Delay(30);
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            _autoComplete = PlannerActions.BuildAutoCompleteList(Db, null);
-            Console.WriteLine($"[tianwen-web] search autocomplete: {sw.ElapsedMilliseconds} ms");
-
-            sw.Restart();
             await Comets.EnsureLoadedAsync();
-            // Fold comet designations/names into the search autocomplete (desktop parity:
-            // AppSignalHandler rebuilds the cache on comet load).
-            _autoComplete = PlannerActions.BuildAutoCompleteList(Db, Comets);
             Console.WriteLine($"[tianwen-web] comets loaded: {sw.ElapsedMilliseconds} ms");
 
             // A "?object=<comet>" deep link could not resolve until the repository was populated.
@@ -1489,6 +1505,27 @@
                 _pendingOrrery = null;
             }
         }
+
+        await BuildSearchListAsync();
+    }
+
+    // The atlas's stars are drawn, or were given up.
+    readonly TaskCompletionSource _starsSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // What the search fields complete from: every designation of the catalogue, with the comets and the showers among them.
+    // Made once and last. It is the longest straight run of work after the plan, everything else would wait behind it on the
+    // page's one thread, and nobody needs it before they type; a search is found without it.
+    async Task BuildSearchListAsync()
+    {
+        if (_tycho2Requested)
+        {
+            await _starsSettled.Task;
+        }
+
+        await Task.Delay(1); // the frame with the stars in it first
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        _autoComplete = PlannerActions.BuildAutoCompleteList(Db, Comets);
+        Console.WriteLine($"[tianwen-web] search autocomplete: {sw.ElapsedMilliseconds} ms");
     }
 
     // First Sky-Atlas open: fetch the planets' offline texture atlas (planet-textures.png, beside the page; A4 of
@@ -1622,6 +1659,11 @@
             // permanently overlaid and unnavigable.
             SetAtlasBusy(false);
             RenderFrame();
+            // Members that landed are packed by a settle still to come, which says it then.
+            if (!_tyc2FlattenPending)
+            {
+                _starsSettled.TrySetResult();
+            }
         }
     }
 
@@ -2115,6 +2157,7 @@
             + $"pack {packMs} ms, submit {submitMs} ms, render {sw.ElapsedMilliseconds} ms, "
             + $"accumulate {_tyc2AccumulateMs} ms since last");
         _tyc2AccumulateMs = 0;
+        _starsSettled.TrySetResult();
     }
 
     // Time spent keying arriving members into the accumulator since the last settle. Aggregated

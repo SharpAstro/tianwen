@@ -286,13 +286,18 @@
             loadBootResource: function (type, name, defaultUri, integrity) {
                 if (type === "dotnetjs") return null;
 
-                // The FIRST attempt uses default caching, so a warm repeat visit still serves ~100
-                // assets from the browser cache. Only a RETRY forces revalidation, which is what
-                // clears a poisoned cache entry -- the shape that explains the same URL failing
-                // repeatedly in one browser while another loads it fine, since the caches are
-                // separate. Sending no-cache on every asset every boot would trade a hundred
-                // conditional requests for a fault that happens rarely.
+                // The FIRST attempt takes what the browser has, however old (force-cache): a published
+                // asset carries its content's hash in its name, so a kept copy is the right one for ever.
+                // GitHub Pages says ten minutes of everything and no header of ours can say otherwise;
+                // past them the browser asked again for each of a hundred files, and was sent many of
+                // them anew, since the host's servers do not agree on an unchanged file's ETag (10.6 MB
+                // and 3.4 s of a visit, measured 2027-01-01: docs/plans/web-showcase.md). A name without
+                // a hash (a dev server's) keeps the default. The integrity check is made of a kept copy
+                // as well, and only a RETRY goes past it, which is what clears a poisoned cache entry --
+                // the shape that explains the same URL failing repeatedly in one browser while another
+                // loads it fine, since the caches are separate.
                 var base = integrity ? { integrity: integrity } : {};
+                if (/\.[a-z0-9]{10}\.[a-z]+$/.test(defaultUri)) base.cache = "force-cache";
                 var reload = integrity ? { integrity: integrity, cache: "reload" } : { cache: "reload" };
                 // 0 then ~200 ms then ~600 ms: enough for a CDN edge to settle, short enough that a
                 // genuinely missing asset still fails fast rather than hanging the boot spinner.
