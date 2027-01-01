@@ -10,8 +10,6 @@ name: Browser tests (web)
 #   gh workflow run web-e2e.yml --ref <branch> -f filter='FullyQualifiedName~Orrery'
 
 on:
-  push:   # TEMPORARY: a workflow that is not on main yet cannot be started by hand
-    branches: [web-e2e-by-hand]
   workflow_dispatch:
     inputs:
       filter:
