@@ -1,0 +1,129 @@
+name: Publish the web build
+description: >
+  Builds TianWen.UI.Web as GitHub Pages serves it, into publish/wwwroot: compiled ahead of time, trimmed, with the comets,
+  the star tiles and the Milky Way baked beside it, under /tianwen/. The deploy (pages.yml) and the browser tests started by
+  hand (web-e2e.yml) both build through here, so what is tested is what is served. It needs the checkout, the LFS objects
+  '*.lz,*.ttf,*.bin.gz' (./.github/actions/lfs-pull) and a .NET SDK before it. What it writes decides what the site serves,
+  so pages.yml lists this folder among the paths that deploy.
+
+inputs:
+  comet-fetches:
+    description: >
+      How many comets' orbits are asked of JPL anew, at most. 0 takes the deployed site's as they are, which is enough for a
+      page that is only tested.
+    required: false
+    default: '120'
+
+runs:
+  using: composite
+  steps:
+    # AOT compilation (and the Release relink) need the Emscripten/LLVM toolchain.
+    - name: Install wasm-tools workload
+      shell: bash
+      run: dotnet workload install wasm-tools
+
+    # Bake the comet assets BEFORE publish so they ride the static-web-assets pipeline.
+    #
+    # JPL sends no CORS headers from EITHER host it serves comets from, so BOTH have to be baked:
+    # the bulk SBDB query (comets-sbdb.json) and the per-object Horizons current-apparition overlay
+    # (comets-apparitions.json). Baking only the first is what left the deployed atlas retrying a
+    # request that could never succeed -- 45 attempts and 50 s of request time for a single comet in
+    # one four-minute session. The overlay is written sealed, so the browser does not try at all.
+    #
+    # This runs our own code rather than curl+jq because both halves need it: staleness is
+    # CometElements.IsElementSetStale and the Horizons reply needs HorizonsCometSource's parser. It
+    # also takes the SBDB query string from SbdbCometSource.DefaultQueryUrl instead of restating it
+    # here, which is one fewer pair of things that have to agree.
+    #
+    # --seed is the CURRENTLY DEPLOYED overlay, which makes the published site its own incremental
+    # state: only entries past their per-comet TTL are re-resolved (~30 requests on a day that
+    # deploys, against ~520 for a full bake). A 404 on the first ever run is a cold bake, which the
+    # cap turns into "as much as fits, the rest next run" rather than a stall.
+    - name: Bake comet assets (JPL sends no CORS headers, for SBDB or Horizons)
+      shell: bash
+      env:
+        COMET_FETCHES: ${{ inputs.comet-fetches }}
+      run: |
+        set -euo pipefail
+        # No --nologo here: dotnet run forwards it PAST the -- separator to the app, whose parser
+        # rightly rejects an unknown argument (exit 2). DOTNET_NOLOGO is set in env: anyway.
+        dotnet run --project tools/bake-comets/BakeComets.csproj -c Release -- \
+          --out src/TianWen.UI.Web/wwwroot \
+          --seed https://sharpastro.app/tianwen/comets-apparitions.json \
+          --max-fetches "$COMET_FETCHES"
+
+    # Stage the full Tycho-2 catalog as same-origin static assets. Lightweight strips the ~30 MB
+    # tyc2.bin.lz from the WASM bundle (keeps the bundle small); the atlas fetches it on first open
+    # and decodes it in-browser (web-tycho2.md). The .lz source is an LFS object pulled above.
+    #
+    # TWO shapes are staged, and both are wanted:
+    #   tyc2.bin.lz   the whole catalog, one request. Still the fallback, and what a client uses
+    #                 when it wants everything.
+    #   tyc2/*.lz     166 region-aligned members + a manifest, so a view fetches only the sky it
+    #                 is looking at: a 10-degree field costs 9 files / 1.40 MiB against 28.7 MiB.
+    #
+    # The members are DERIVED from the same .lz, not baked from the upstream catalog, so they
+    # cannot drift into disagreeing about the sky; bake-tycho2 verifies the concatenated members
+    # decode back to the identical bytes and refuses to write if they do not.
+    #
+    # These are FILES rather than byte ranges of the one asset because ranges are unusable on both
+    # candidate hosts: GitHub Pages answers 206 over the GZIP representation (Fastly compresses
+    # every content type, and Accept-Encoding is a forbidden header so no browser can ask for
+    # identity), and Cloudflare Pages ignores Range outright. Do NOT re-test this with curl and
+    # conclude otherwise -- curl's default headers are exactly what hides it.
+    - name: Stage Tycho-2 for the Sky Atlas (whole catalog + region-aligned members)
+      shell: bash
+      run: |
+        set -euo pipefail
+        src="src/TianWen.Lib/Astrometry/Catalogs/tyc2.bin.lz"
+        # Guard against a stale LFS pointer sneaking through (a pointer is <200 bytes of text).
+        [ "$(stat -c%s "$src")" -gt 1000000 ] || { echo "tyc2.bin.lz looks like an LFS pointer, not the object"; exit 1; }
+        cp "$src" src/TianWen.UI.Web/wwwroot/tyc2.bin.lz
+        echo "staged tyc2.bin.lz ($(du -h src/TianWen.UI.Web/wwwroot/tyc2.bin.lz | cut -f1))"
+        # No --nologo: dotnet run forwards an unrecognised flag to the APP, which rightly rejects
+        # it (exit 2). DOTNET_NOLOGO is set in env: anyway. Same trap as the bake-comets run.
+        dotnet run --project tools/bake-tycho2/BakeTycho2.csproj -c Release -- \
+          "$src" src/TianWen.UI.Web/wwwroot/tyc2
+        echo "staged $(ls src/TianWen.UI.Web/wwwroot/tyc2 | wc -l) member files"
+
+    # Stage the Milky Way background as a PNG the browser decodes natively (skymap-milkyway.md Phase 6).
+    # DERIVED from the committed desktop texture, not re-baked from the catalogues, so the desktop and
+    # the web draw the same sky; the tool decodes its own PNG back and refuses to write on a mismatch.
+    # A PNG rather than the .lz because the browser's decoder runs off the main thread, where an lzip
+    # decode and a byte-order swap of 8 MB would run in WebAssembly on it. The .lz is an LFS object
+    # pulled above; the size check turns a pointer stub into a message that names the cause.
+    - name: Stage the Milky Way texture for the Sky Atlas (PNG the browser decodes)
+      shell: bash
+      run: |
+        set -euo pipefail
+        src="src/TianWen.UI.Gui/Resources/milkyway.bgra.lz"
+        [ "$(stat -c%s "$src")" -gt 100000 ] || { echo "milkyway.bgra.lz looks like an LFS pointer, not the object"; exit 1; }
+        # No --nologo, for the same reason as the bake-comets and bake-tycho2 runs above.
+        dotnet run --project tools/bake-milkyway/BakeMilkyWay.csproj -c Release -- "$src" src/TianWen.UI.Web/wwwroot/milkyway.png
+
+    # No sibling checkouts in CI: WebGl.Renderer + DIR.Lib resolve from NuGet
+    # (UseLocalSiblings=false). Lightweight strips the 30 MB tyc2 catalog; AOT is the
+    # measured 24-42x compute win (docs/plans/web-showcase.md).
+    - name: Publish TianWen.UI.Web (Release, Lightweight, AOT)
+      shell: bash
+      run: dotnet publish src/TianWen.UI.Web/TianWen.UI.Web.csproj -c Release -o publish -p:UseLocalSiblings=false -p:Lightweight=true -p:RunAOTCompilation=true --nologo
+
+    - name: Rewrite base href for the /tianwen/ project-site subpath
+      shell: bash
+      run: |
+        set -euo pipefail
+        idx="publish/wwwroot/index.html"
+        # github.io serves this project site under /tianwen/, not root. Local dev
+        # keeps <base href="/" />; patch only the published copy.
+        sed -i 's|<base href="/" />|<base href="/tianwen/" />|' "$idx"
+        grep -q '<base href="/tianwen/" />' "$idx" || { echo "base href not rewritten"; exit 1; }
+
+    - name: SPA 404 fallback + .nojekyll
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Jekyll strips _framework/ (leading underscore) - .nojekyll disables Jekyll.
+        touch publish/wwwroot/.nojekyll
+        # Static hosts 404 on client-side deep links; GitHub Pages serves 404.html
+        # for unknown paths, so a copy of index.html makes routes resolve.
+        cp publish/wwwroot/index.html publish/wwwroot/404.html

@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.Playwright;
 using Shouldly;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -114,10 +113,8 @@ public sealed class OrrerySelectedDiscTests(TianWenWebFixture fixture, ITestOutp
         page.PageError += (_, e) => console.Enqueue($"[pageerror] {e}");
 
         // The scene of the report: Saturn selected and focused, its panel open, the camera where the screenshot had it.
-        await page.GotoAsync(fixture.BaseUrl + "?e2e=1&view=sky&object=Saturn&orrery=1&focus=Saturn&az=-71.6&el=52.6&dist=23.897",
-            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
-        await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        await AtlasPage.OpenAsync(page, fixture.BaseUrl + "?e2e=1&view=sky&object=Saturn&orrery=1&focus=Saturn&az=-71.6&el=52.6&dist=23.897",
+            BootTimeout);
         output.WriteLine($"{clock.Elapsed.TotalSeconds:F0} s: the catalogue has loaded");
 
         await WaitAsync(page, "s.planetTextures > 0 && s.orreryOpen && s.orreryPanelOpen && s.orreryFocusDisc && s.orreryFocusDrawn",
