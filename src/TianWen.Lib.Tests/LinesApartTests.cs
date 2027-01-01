@@ -226,7 +226,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         var meta = Osc(s_balance);
         var leak = await LeakAsync(meta);
 
-        var (outcome, result, said) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(Picture(Squares(leak), meta)));
+        var (outcome, result, said) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(Picture(Squares(leak), meta)));
 
         outcome.ShouldBe(OperationOutcome.Done);
         said.ShouldContain(static line => line.Contains("hydrogen taken out of green (13"));
@@ -235,7 +235,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         apart.ImageMeta.LinesApart.ShouldBeTrue("the file says so");
         apart.ImageMeta.ColourCalibration.ShouldNotBeNull().White.ShouldBe(ColourWhite.SunLikeStar);
 
-        var (again, _, _) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), result);
+        var (again, _, _) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), result);
         again.Message.ShouldContain("apart already");
     }
 
@@ -247,16 +247,48 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
         var leak = await LeakAsync(meta);
 
         var mosaic = new Image([new float[64, 64]], BitDepth.Float32, 1f, 0f, 0f, meta with { SensorType = SensorType.RGGB, ColourCalibration = null });
-        (await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(mosaic))).Outcome.Message.ShouldContain("debayer it first");
+        (await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(mosaic))).Outcome.Message.ShouldContain("debayer it first");
 
-        var (_, _, asItShouldBe) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(Picture(Squares(leak), meta)));
+        var (_, _, asItShouldBe) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(Picture(Squares(leak), meta)));
         asItShouldBe.ShouldNotContain(static line => line.Contains("not quite right") || line.Contains("looks stretched"));
 
-        var (_, _, less) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(HalfTheGreen(leak, meta)));
+        var (_, _, less) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(HalfTheGreen(leak, meta)));
         less.ShouldContain(static line => line.Contains("its white balance is not quite right"));
 
-        var (_, _, stretched) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(Stretched(oxygen: 0.15, meta)));
+        var (_, _, stretched) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(Stretched(oxygen: 0.15, meta)));
         stretched.ShouldContain(static line => line.Contains("looks stretched"));
+    }
+
+    /// <summary>Where it is not known what the colours see of each other's line the step stops, or writes the picture as it is where that is asked for.</summary>
+    [Fact]
+    public async Task APictureWhoseLinesCannotBeToldApartGoesOnOnlyWhereThatIsAskedFor()
+    {
+        var master = Picture(Squares(await LeakAsync(Osc(s_balance))), Osc(null));
+        for (var c = 0; c < 3; c++)
+        {
+            master.GetChannelArray(c).AsSpan2D()[.., ..24].Clear();
+        }
+        var input = Write(master);
+
+        var (stopped, _, _) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), input);
+        var (went, result, said) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings { Optional = true }, input);
+
+        stopped.Message.ShouldContain("no white balance measured from its stars");
+        stopped.Message.ShouldContain("switch \"Go on with them mixed\" on (--optional)");
+        went.ShouldBe(OperationOutcome.Done);
+        said.ShouldContain(static line => line.Contains("goes on with its lines mixed: it states no white balance"));
+        Image.TryReadFitsFile(result, out var written).ShouldBeTrue();
+        var picture = written.ShouldNotBeNull();
+        picture.ImageMeta.LinesApart.ShouldBeFalse();
+        var border = picture.AbsentPixels().ShouldNotBeNull("a border without data, as the step leaves it that takes the lines apart");
+        (border[300, 0], border[300, 23], border[300, 24]).ShouldBe((true, true, false));
+        for (var c = 0; c < 3; c++)
+        {
+            for (var y = 0; y < Size; y++)
+            {
+                picture.GetChannelSpan(c).Slice((y * Size) + 24, Size - 24).SequenceEqual(master.GetChannelSpan(c).Slice((y * Size) + 24, Size - 24)).ShouldBeTrue($"colour {c} as it was, row {y}");
+            }
+        }
     }
 
     /// <summary>A master is exactly zero where no frame reached, and every step after this one knows its border by that. A share of the skies stood there once.</summary>
@@ -270,7 +302,7 @@ public class LinesApartTests(ITestOutputHelper output) : IDisposable
             master.GetChannelArray(c).AsSpan2D()[.., ..24].Clear();
         }
 
-        var (_, result, _) = await RunAsync(new SeparateLinesOperation(), new NoSettings(), Write(master));
+        var (_, result, _) = await RunAsync(new SeparateLinesOperation(), new SeparateLinesSettings(), Write(master));
 
         Image.TryReadFitsFile(result, out var apart).ShouldBeTrue();
         var border = apart.ShouldNotBeNull().AbsentPixels().ShouldNotBeNull("a border without data");

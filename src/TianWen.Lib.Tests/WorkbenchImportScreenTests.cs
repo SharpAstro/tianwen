@@ -57,11 +57,14 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         new AddStarsOperation(),
         // The comet workflow ends in Blend: without it the preview drew its id ("blend") where the app draws its title.
         new BlendOperation(),
+        new SeparateLinesOperation(),
+        new NormalizeLinesOperation(),
+        new ForaxxOperation(),
     ]);
 
     private static WorkbenchRunner Runner() => new(Catalog());
 
-    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600, string? target = null)
+    private void Write(string folder, string name, FrameType type, double exposure, double level, float temperature = -5f, bool stars = false, short gain = 1600, string? target = null, string? filter = null)
     {
         Directory.CreateDirectory(folder);
         var pixels = new float[Size, Size];
@@ -106,6 +109,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             Latitude = 48f,
             Longitude = 11f,
             SensorFullScaleAdu = FullScale,
+            Filter = filter is null ? default : Filter.FromName(filter),
         };
         new Image(data: [pixels], bitDepth: BitDepth.Int16, maxValue: FullScale, minValue: 0f, pedestal: 0f, imageMeta: meta)
             .WriteToFitsFile(Path.Combine(folder, name));
@@ -533,7 +537,7 @@ public sealed class WorkbenchImportScreenTests : IDisposable
         var ct = TestContext.Current.CancellationToken;
         var capture = await CaptureAsync(ct);
         File.Delete(Path.Combine(capture, "10P.track.json"));
-        await using var e2e = await StartAtImportAsync(dpi, capture, ct);
+        await using var e2e = await StartAtImportAsync(dpi, capture, ct, height: 1700);
         await GoToWorkflowAsync(e2e, ct);
 
         // A comet folder with no track still fits the comet workflow (the project's making fetches it); a mono workflow does not fit these colour frames.
@@ -921,6 +925,39 @@ public sealed class WorkbenchImportScreenTests : IDisposable
             e2e.State.Import.Workflows.First(static w => w.Answer.Fit.Fits).Id.ShouldBe(BuiltInWorkflows.CometColour, "and it is listed first");
             string.Concat(e2e.Texts().Select(static t => t.Text)).ShouldContain("Horizons");
             Keep(e2e, $"workbench-workflow-comet-{width}x{height}-{theme}");
+            AssertNothingCutSilently(e2e);
+        }
+        finally
+        {
+            GuiTheme.Apply(UiThemeState.Dark, desktopIsDark: true);
+        }
+    }
+
+    // A night through a filter for hydrogen and oxygen: the Workflow page puts the workflow for its two lines first, preselected, says why it fits, and previews its steps with
+    // the lines apart after the balance and the palette at the end. Both sizes in every palette, kept to be looked at.
+    [Theory(Timeout = 180_000)]
+    [MemberData(nameof(InventoryCases))]
+    public async Task ANightThroughAFilterForTwoLinesIsOfferedTheNarrowbandWorkflowFirstAtBothSizesInEveryPalette(uint width, uint height, UiThemeState theme)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = Path.Combine(_folders.Create("capture-").FullName, "m8");
+        for (var i = 1; i <= 5; i++)
+        {
+            Write(folder, $"M8_light_60s_{i:0000}.fits", FrameType.Light, 60, 300, stars: true, target: "M 8", filter: "Optolong L-Ultimate 3nm");
+        }
+
+        GuiTheme.Apply(theme, desktopIsDark: true);
+        try
+        {
+            await using var e2e = await StartAtImportAsync(1f, folder, ct, width, height);
+            await GoToWorkflowAsync(e2e, ct);
+
+            e2e.State.Import.ShouldNotBeNull().ChosenWorkflow.ShouldBe(BuiltInWorkflows.NarrowbandColour);
+            var texts = e2e.Texts().Select(static t => t.Text).ToList();
+            string.Concat(texts).ShouldContain("which passes hydrogen");
+            texts.ShouldContain("Lines apart");
+            texts.IndexOf("White balance").ShouldBeLessThan(texts.IndexOf("Lines apart"));
+            Keep(e2e, $"workbench-workflow-narrowband-{width}x{height}-{theme}");
             AssertNothingCutSilently(e2e);
         }
         finally

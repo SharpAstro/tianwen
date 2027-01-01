@@ -27,8 +27,8 @@ public enum PictureColours
     Separate,
 
     /// <summary>
-    /// Each colour stretched by itself and green then mixed from hydrogen and oxygen pixel by pixel (<see cref="StretchMode.Foraxx"/>): a
-    /// look, and no measurement.
+    /// Hydrogen and oxygen taken apart, each colour stretched by itself, the oxygen made as bright as the hydrogen and green then mixed of the two
+    /// pixel by pixel (<see cref="StretchMode.Foraxx"/>): a look, and no measurement.
     /// </summary>
     Foraxx,
 }

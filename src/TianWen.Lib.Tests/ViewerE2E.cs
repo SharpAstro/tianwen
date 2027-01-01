@@ -448,6 +448,7 @@ internal sealed class ViewerE2E : IAsyncDisposable
         {
             (sampleBeforeChannels ? ref _beforeQuad : ref _pictureQuad) = new RectF32(left, top, right - left, bottom - top);
             (sampleBeforeChannels ? ref _beforeGrid : ref _pictureGrid) = wcs;
+            (sampleBeforeChannels ? ref _beforeStretch : ref _pictureStretch) = rendition.Stretch;
             if (PaintsPicture && source is not null)
             {
                 var surface = Renderer.Surface;
@@ -474,6 +475,12 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
         /// <summary>The plate solutions whose grid was last drawn over the picture on show and over the one from before; null for a picture drawn without one.</summary>
         internal (WCS? Picture, WCS? Before) Grids => (_pictureGrid, _beforeGrid);
+
+        private StretchUniforms _pictureStretch;
+        private StretchUniforms _beforeStretch;
+
+        /// <summary>What the picture was last stretched with, and what a split last stretched the one from before with.</summary>
+        internal (StretchUniforms Picture, StretchUniforms Before) Stretches => (_pictureStretch, _beforeStretch);
 
         /// <summary>The graphics card: what the viewer uploaded and has not freed.</summary>
         internal CardStandIn Card { get; } = new();

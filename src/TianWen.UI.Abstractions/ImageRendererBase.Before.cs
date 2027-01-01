@@ -216,13 +216,27 @@ namespace TianWen.UI.Abstractions
             return true;
         }
 
+        /// <summary>The picture the before half shows; null where the two halves do not differ by their pixels.</summary>
+        private AstroImageDocument? Compared => Split.IsOn && Split.Mode is SplitCompare.BeforePixels ? Split.BeforeDocument : null;
+
+        private static (StretchMode Mode, bool Balanced) BeforeIsShownIn(AstroImageDocument before, AstroImageDocument? shown, ViewerState state) =>
+        (
+            // One of the two can be stretched already and the other not (the workbench's stretch step): each is then shown as it opens by itself.
+            // An enhance's result is of its original's kind, whatever its statistics look like.
+            shown is { IsEnhanceResult: false } && shown.IsPreStretched != before.IsPreStretched
+                ? ViewerActions.StretchModeOnOpen(before, state.StretchMode)
+                : state.StretchMode,
+            // The switch for the balance does nothing to pixels that hold it, so it leaves the other half balanced as well.
+            state.ColorCalibrationEnabled || shown is { IsColourInPixels: true }
+        );
+
         /// <summary>
         /// The stretch of the before half: what the viewer would show that picture with under the dials as they stand now. So a dial still moves
         /// both halves, and each is solved from its own pixels.
         /// </summary>
         private StretchUniforms? PrepareBeforeStretch(AstroImageDocument? shown, ViewerState state)
         {
-            if (!Split.IsOn || Split.Mode is not SplitCompare.BeforePixels || Split.BeforeDocument is not { } before)
+            if (Compared is not { } before)
             {
                 return null;
             }
@@ -232,18 +246,12 @@ namespace TianWen.UI.Abstractions
                 before.TakeBalanceOf(shown);
             }
 
-            // The switch for the balance does nothing to pixels that hold it, so it leaves the other half balanced as well.
-            var balanced = state.ColorCalibrationEnabled || shown is { IsColourInPixels: true };
+            var (mode, balanced) = BeforeIsShownIn(before, shown, state);
             if (state.BackgroundNeutralizationEnabled)
             {
                 before.ComputeBackgroundNeutralization(state.BackgroundNeutralizationMethod, balanced);
             }
 
-            // One of the two can be stretched already and the other not (the workbench's stretch step): each is then shown as it opens by itself.
-            // An enhance's result is of its original's kind, whatever its statistics look like.
-            var mode = shown is { IsEnhanceResult: false } && shown.IsPreStretched != before.IsPreStretched
-                ? ViewerActions.StretchModeOnOpen(before, state.StretchMode)
-                : state.StretchMode;
             return before.ComputeStretchUniforms(mode, state.StretchParameters,
                 bgNeutralizationStrength: state.BackgroundNeutralizationStrength,
                 manualWhiteBalance: state.ManualWhiteBalance,

@@ -347,6 +347,12 @@ public static class CaptureDetection
             groups.Add(new DetectedGroup(DetectedGroupKind.NotStacked, "Not stacked", string.Empty, notStacked));
         }
 
+        // What the filter of a colour camera passes is said by its curve (WorkflowFacts.TwoLines), and that is asked where nothing can be waited for.
+        if (lights.Any(static each => each.File is { Colour: true, Filter.Length: > 0 }))
+        {
+            await FilterCurveDatabase.LoadAsync(cancellationToken);
+        }
+
         return new DetectedCapture(root, [.. groups], notes, [.. lights.Select(static each => each.Frame)]);
     }
 

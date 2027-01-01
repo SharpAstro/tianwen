@@ -30,6 +30,18 @@ public readonly record struct StretchUniforms(
     /// </summary>
     public bool IsForaxx { get; init; }
 
+    /// <summary>
+    /// What takes the lines of hydrogen and oxygen apart before the stretch, none by default (<see cref="ForaxxLook"/>, whose stretch is solved from the picture with its
+    /// lines apart). The render and the shader's <c>linesApart</c> must agree. Ignored on a mono frame.
+    /// </summary>
+    public LinesTakenApart Lines { get; init; }
+
+    /// <summary>
+    /// What lifts the oxygen to the brightness of the hydrogen between the stretch and the palette, none by default (<see cref="ForaxxLook"/>). Part of
+    /// <see cref="IsForaxx"/>, so ignored without it.
+    /// </summary>
+    public OxygenCurve Oxygen { get; init; }
+
     /// <summary>The mode as a person chooses it: <see cref="Mode"/>, but for the Foraxx palette, which the shader reads as an unlinked stretch and a word beside it.</summary>
     public StretchMode ShownMode => IsForaxx ? StretchMode.Foraxx : Mode;
 

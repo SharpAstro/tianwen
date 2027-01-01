@@ -272,21 +272,59 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
         (palette with { IsForaxx = false }).ShouldBe(separate, "the noise of the data counts once, not twice");
     }
 
-    [Fact]
-    public async Task ThePictureHoldsWhatThePaletteMakesOfEachColourByItself()
+    // A picture as it is drawn, its values where a file would hold them.
+    private static Image Drawn(Image image, StretchUniforms uniforms)
     {
-        await FilterCurveDatabase.LoadAsync(TestContext.Current.CancellationToken);
-        var image = Nebula(Osc(LineSelective), red: 0.02f, green: 0.05f, blue: 0.05f);
-        var separate = Shown(image, (await RenderAsync(Renderer(PictureColours.Separate), image, Stated.Gains)).Uniforms);
-        var palette = Shown(image, (await RenderAsync(Renderer(PictureColours.Foraxx), image, Stated.Gains)).Uniforms);
+        var picture = new ushort[image.Width * image.Height * 4];
+        image.RenderStretchedRgba16(uniforms, picture);
+        var planes = new[] { new float[image.Height, image.Width], new float[image.Height, image.Width], new float[image.Height, image.Width] };
+        for (var i = 0; i < image.Width * image.Height; i++)
+        {
+            for (var c = 0; c < 3; c++)
+            {
+                planes[c][i / image.Width, i % image.Width] = picture[(i * 4) + c] / 65535f;
+            }
+        }
 
-        var (r, g, b) = separate;
-        Image.Foraxx(ref r, ref g, ref b);
-        output.WriteLine($"each by itself {separate}, palette {palette}");
-        palette.R.ShouldBe(r, 0.01f);
-        palette.G.ShouldBe(g, 0.01f);
-        palette.B.ShouldBe(b, 0.01f);
-        MathF.Abs(palette.G - separate.G).ShouldBeGreaterThan(0.01f, "premise: the palette changes this colour");
+        return new Image(planes, BitDepth.Float32, 1f, 0f, 0f, image.ImageMeta);
+    }
+
+    /// <summary>
+    /// The picture of a stack shows in one go what the steps make one after the other: its lines taken apart, each colour stretched by itself, the oxygen as bright as the
+    /// hydrogen, and the palette. Where the balance is not one measured from stars, nothing says how much of one line the other's colour sees, and the lines stay as they are.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThePictureHoldsWhatTheStepsMakeOneAfterTheOther(bool isAGuess)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await FilterCurveDatabase.LoadAsync(ct);
+        var image = Nebula(Osc(LineSelective), red: 0.05f, green: 0.02f, blue: 0.02f);
+        var apart = image;
+        if (!isAGuess)
+        {
+            var (leak, why) = await LineLeak.OfAsync(image.ImageMeta with { ColourCalibration = Stated }, 3, ct);
+            apart = image.WithLinesApart(leak.ShouldNotBeNull(why).NoMoreThanIn(image));
+        }
+
+        var stretched = Drawn(apart, await UniformsAsync(PictureColours.Separate, apart));
+        var steps = stretched.WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts).WithForaxxPalette();
+        var atOnce = Drawn(image, await UniformsAsync(PictureColours.Foraxx, image));
+
+        var middle = (Size / 2) - 8;
+        foreach (var (c, tolerance) in ((int, float)[])[(0, 0.005f), (1, 0.01f), (2, 0.01f)])
+        {
+            var (expected, shown, plain) = (Level(steps, c), Level(atOnce, c), Level(image, c));
+            output.WriteLine($"colour {c}: {plain:F4} in the master, {Level(stretched, c):F4} stretched, {expected:F4} by the steps, {shown:F4} at once");
+            shown.ShouldBe(expected, tolerance);
+        }
+        lifts[0].Lift.ShouldBeGreaterThan(1.1, "premise: the oxygen is the fainter line here");
+
+        float Level(Image of, int colour) => Enumerable.Range(0, 16 * 16).Average(i => of[colour, middle + (i / 16), middle + (i % 16)]);
+
+        async Task<StretchUniforms> UniformsAsync(PictureColours colours, Image of)
+            => (await Renderer(colours).RenderAsync(of, of.ImageMeta, wcs: null, statsSource: null, outputPath: string.Empty, whiteBalanceOverride: Stated.Gains, colourIsAGuess: isAGuess, ct: ct)).Uniforms;
     }
 
     /// <summary>A place one colour is missing from has nothing to mix it with, so the other two stay as they are.</summary>
@@ -315,19 +353,18 @@ public sealed class PictureColoursTests(ITestOutputHelper output) : IDisposable
     public async Task AThumbnailIsDrawnInTheColoursItsMasterStates()
     {
         var ct = TestContext.Current.CancellationToken;
-        var separate = await ThumbnailAsync(PictureColours.Auto);
-        var palette = await ThumbnailAsync(PictureColours.Foraxx);
+        await FilterCurveDatabase.LoadAsync(ct);
+        var master = Nebula(Osc(LineSelective) with { ColourCalibration = Stated, Colours = PictureColours.Foraxx }, red: 0.03f, green: 0.05f, blue: 0.01f);
 
-        var (r, g, b) = separate;
-        Image.Foraxx(ref r, ref g, ref b);
-        output.WriteLine($"each by itself {separate}, palette {palette}");
-        palette.R.ShouldBe(r, 0.02f);
-        palette.G.ShouldBe(g, 0.02f);
-        palette.B.ShouldBe(b, 0.02f);
+        var rendered = Shown(master, (await RenderAsync(Renderer(), master)).Uniforms);
+        var separate = Shown(master, (await RenderAsync(Renderer(PictureColours.Separate), master)).Uniforms);
+        var palette = await ThumbnailShownAsync(master);
+
+        output.WriteLine($"each by itself {separate}, rendered in the palette {rendered}, the thumbnail {palette}");
+        palette.R.ShouldBe(rendered.R, 0.02f);
+        palette.G.ShouldBe(rendered.G, 0.02f);
+        palette.B.ShouldBe(rendered.B, 0.02f);
         (palette.B - separate.B).ShouldBeGreaterThan(0.05f, "premise: the palette changes this colour, its blue is mostly the camera's green");
-
-        Task<(float R, float G, float B)> ThumbnailAsync(PictureColours colours)
-            => ThumbnailShownAsync(Nebula(Osc(LineSelective) with { Colours = colours }, red: 0.03f, green: 0.05f, blue: 0.01f));
     }
 
     /// <summary>A balance the master states, or holds in its pixels, is in the thumbnail as it is in the render.</summary>

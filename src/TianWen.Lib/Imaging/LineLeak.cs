@@ -130,6 +130,24 @@ public readonly record struct LineLeak(Bandpass RedLine, double InGreen, double 
         FilterCurve Behind(FilterCurve colour) => FilterCurve.Combine(colour.Name, [colour, filter]);
     }
 
+    /// <summary>The numbers that take this out of a picture whose skies stand at <paramref name="skies"/>, in the picture's own units.</summary>
+    internal LinesTakenApart From(ReadOnlySpan<float> skies)
+    {
+        var red = Out(OxygenInRed, Gains.G / Gains.R, skies[0], skies[1]);
+        var green = Out(InGreen, Gains.R / Gains.G, skies[1], skies[0]);
+        var blue = Out(InBlue, Gains.R / Gains.B, skies[2], skies[0]);
+        return new LinesTakenApart((red.Own, green.Own, blue.Own), (red.Other, green.Other, blue.Other), (red.Added, green.Added, blue.Added));
+
+        // own' = sky + ((own - sky) - share * unit * (other - its sky)) / (1 - share), as one line in the two.
+        static (float Own, float Other, float Added) Out(double share, double unit, float sky, float skyOfOther)
+        {
+            var (own, other) = ((float)(1 / (1 - share)), (float)(-share * unit / (1 - share)));
+            return (own, other, Finite(sky) - (own * Finite(sky)) - (other * Finite(skyOfOther)));
+        }
+
+        static float Finite(float sky) => float.IsFinite(sky) ? sky : 0f;
+    }
+
     /// <summary>What a person calls the line at the red end.</summary>
     public string RedLineName => RedLine is Bandpass.SII ? "sulphur" : "hydrogen";
 

@@ -19,10 +19,13 @@ namespace TianWen.Lib.Imaging.Workbench;
 /// It works on the linear picture, where one colour's light adds to another's, so it stands before the stretch. It needs the camera, a filter whose curve is
 /// known and the white balance measured on the stars, and says which of them is missing.
 /// </remarks>
-public sealed class SeparateLinesOperation : Operation<NoSettings>
+public sealed class SeparateLinesOperation : Operation<SeparateLinesSettings>
 {
     /// <summary>The operation's id.</summary>
     public const string Id = "separate-lines";
+
+    /// <summary>What a panel calls <see cref="SeparateLinesSettings.Optional"/>, and a refusal names.</summary>
+    public const string OptionalLabel = "Go on with them mixed";
 
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
@@ -32,20 +35,27 @@ public sealed class SeparateLinesOperation : Operation<NoSettings>
         Verb: "image separate-lines",
         OperationOutputKind.Stored,
         ExtraInputs: [],
-        Settings: [])
+        Settings:
+        [
+            new OperationSetting("optional", "Where it is not known what its colours see of each other's line (a camera or a filter with no known curve, no white balance "
+                + "measured from its stars), leave the picture as it is and go on. Off, the step says what is missing and stops.") { Label = OptionalLabel, Everyday = true },
+        ])
     {
         Summary = "Takes out of each colour what the camera saw of the other line, for a linear picture taken through a filter that passes hydrogen (or sulphur) and oxygen.",
     };
 
     /// <inheritdoc/>
-    protected override JsonTypeInfo<NoSettings> SettingsInfo => OperationSettingsJsonContext.Default.NoSettings;
+    protected override JsonTypeInfo<SeparateLinesSettings> SettingsInfo => OperationSettingsJsonContext.Default.SeparateLinesSettings;
 
     /// <inheritdoc/>
-    public override ImmutableArray<string> CommandLine(NoSettings settings, IReadOnlyList<string> inputs, string output)
-        => [StepCommandLine.Program, "image", "separate-lines", inputs[0], "-o", output];
+    public override ImmutableArray<string> CommandLine(SeparateLinesSettings settings, IReadOnlyList<string> inputs, string output)
+    {
+        ImmutableArray<string> line = [StepCommandLine.Program, "image", "separate-lines", inputs[0], "-o", output];
+        return settings.Optional ? line.Add("--optional") : line;
+    }
 
     /// <inheritdoc/>
-    public override async ValueTask<OperationOutcome> RunAsync(NoSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
+    public override async ValueTask<OperationOutcome> RunAsync(SeparateLinesSettings settings, IReadOnlyList<OperationInput> inputs, string outputPath, Action<string>? say,
         CancellationToken cancellationToken)
     {
         var input = inputs[0];
@@ -63,8 +73,17 @@ public sealed class SeparateLinesOperation : Operation<NoSettings>
         var (read, why) = await LineLeak.OfAsync(picture.ImageMeta, picture.ChannelCount, cancellationToken);
         if (read is not { } curves)
         {
+            if (settings.Optional)
+            {
+                OperationOutput.WriteWithCounts(picture, outputPath, wcs, input);
+                say?.Invoke($"{input.Name} goes on with its lines mixed: {why}");
+                say?.Invoke($"wrote {outputPath}");
+            }
+
             picture.Release();
-            return OperationOutcome.BadInput($"{input.Name}: {why}");
+            return settings.Optional
+                ? OperationOutcome.Done
+                : OperationOutcome.BadInput($"{input.Name}: {why}. To go on with the picture as it is, switch \"{OptionalLabel}\" on (--optional)");
         }
 
         var leak = curves.NoMoreThanIn(picture);

@@ -11,6 +11,7 @@ stars is shown and goes into the pixels (ADR-14), or each colour is stretched by
 the Foraxx palette (ADR-15). It is a choice of the person's, `tianwen stack --colours`, the viewer's Stretch menu and
 the workbench's White balance and Foraxx steps. Before the palette its two lines can be taken apart, by what the camera's
 colours see of each other's line (ADR-16, `image separate-lines`), and made equally bright (ADR-17, `image normalize-lines`).
+Choosing the palette does all of it at once (ADR-18), and a workflow of the workbench, *Narrowband, colour camera*, has the steps one by one.
 
 Research source: five saved videos plus their transcripts, which turned out to cover **seven
 different techniques** rather than one. Investigated 2026-08-02. Only one of the seven has published
@@ -164,7 +165,8 @@ composition around it whose every step is its own `image` verb and whose recipe 
 ([Every step is a verb of its own](#every-step-is-a-verb-of-its-own-and-image-combine-runs-them-in-order)). Built 2026-12-31 for a
 colour camera behind a filter for lines: how its picture gets its colours is a choice, with the balance measured from its stars
 (ADR-14) and the Foraxx palette for two lines (ADR-15); then phase 3 for its two lines (ADR-16) and technique F's
-normalization for a stretched picture (ADR-17), each a step of its own. Not started: phase 1 on linear planes, the palettes of
+normalization for a stretched picture (ADR-17), each a step of its own; and 2027-01-01 all of it with one choice, and as a
+workflow (ADR-18). Not started: phase 1 on linear planes, the palettes of
 mono masters beyond HaRGB, phase 3 for three lines and for a pair of filters, phases 4 and 5.
 
 Tracked by #874, #875, #876, #534, #535, #536, #684, and #3062 for the choice.
@@ -788,13 +790,15 @@ is divided by its largest value.
 Its help asks for the leak between the lines to be taken out first (phase 3), which is right: green sees a fifth of the hydrogen.
 
 **The order of work** (the owner's yes of 2026-12-31 to "narrowband normalization as its own step"): ~~the leak out on the linear picture
-(phase 3 for two lines)~~ (ADR-16), ~~the normalization~~ (ADR-17), then the palettes of I and J beside Foraxx, chosen by preview in
-the workbench; the leak as a matrix in the stretch itself, so that `--colours foraxx`, the viewer and the thumbnails show a picture
-with its lines apart without a step; and a workflow for a colour camera behind a filter for lines.
+(phase 3 for two lines)~~ (ADR-16), ~~the normalization~~ (ADR-17), ~~both in the stretch itself, so that `--colours foraxx`, the
+viewer and the thumbnails show such a picture without a step, and a workflow for a colour camera behind a filter for lines~~ (ADR-18),
+then the palettes of I and J beside Foraxx, chosen by preview in the workbench.
 
 **What was tried on real nights** (six stacks of open nights, 2026-12-31): the palette alone; with the leak taken out before it; with
 oxygen lifted by a straight gain too; with it lifted by technique F's curve. The leak makes the largest difference: pale reds become red
 and gold. A straight gain lifts the sky's own unevenness with the oxygen (Orion's sky turned teal), which the curve does not.
+The owner chose the last of the four on 2027-01-01 ("oxygen lifted with curve looks really great"): that is what the palette shows
+since (ADR-18).
 
 **The leak can be taken off by the camera's curves** (measured 2027-01-01 on 13 drizzled stacks of open nights through the 3 nm
 L-Ultimate, two cameras). What pure hydrogen shows in green and blue beside red follows from the curves (0.19 and 0.06) and from how
@@ -1789,6 +1793,34 @@ what the script does, not from its text (ADR-2).
 
 **Consequence.** It measures nothing: a picture with twice the oxygen comes out no bluer, and nothing is to call it a measurement. The step
 says it when the lines were not taken apart before the stretch, for then it lifts green's share of the hydrogen with the oxygen.
+
+### ADR-18: Choosing the palette shows what the steps show, worked out in the stretch
+
+**Decision (2027-01-01, the owner's choice among four looks at six nights: "oxygen lifted with curve looks really great").** A linear
+picture shown in the Foraxx palette (`tianwen stack --colours foraxx`, `image render`, the viewer, the thumbnails) gets all four steps
+at once: `separate-lines`, `stretch`, `normalize-lines`, `foraxx` (ADR-16, ADR-17, ADR-15). On made-up pictures it is the steps' own result
+to within 0.3 of 255 brightness levels (`ForaxxLookTests`).
+
+**How.** `ForaxxLook` reads the picture once, one colour after the other through one plane: what is taken off each colour, the statistics
+each colour has then, which the stretch is solved from, and the levels of its small blocks, half a megabyte for nine megapixels. The
+stretch carries the result to every pixel as numbers (`StretchUniforms.Lines` before it, `Oxygen` between it and the palette), in the
+shader and its CPU twin alike. So no second copy of the picture is kept, and nothing is written into it. The oxygen's curve goes by the
+stretched picture, so it is worked out again, from the blocks alone, whenever the stretch changes.
+
+**Consequence.**
+
+- **What is missing does not stop a picture that is only looked at.** The step refuses a picture with no balance measured from its stars, or
+  behind a filter whose curve is not known. Here its lines stay as they are, the rest is done, and the log says why.
+- The stretch takes a picture's darkest value off first. With the lines apart that is the darkest of the three separated colours, not of the
+  mixed ones; and nothing where the picture states zero, as a master with an empty border does, which stays exactly black.
+- Reading takes some hundred milliseconds. A viewer does it with the load where the file opens in the palette, so its first frame is the
+  whole look; else beside the frames, which show the palette alone until then. It reads again when the picture's balance changes, and for
+  each half of a comparison from that half's own pixels.
+- A picture whose lines are apart already (`LINESEP`) is not taken apart a second time. One that is stretched already gets the steps, not this.
+- Each step can be changed in the workbench: the workflow *Narrowband, colour camera* is Deep sky with them in their places, the lines
+  apart right after the white balance, the other three after the stars are back. It is offered first for a colour camera behind a filter
+  whose curve passes the two lines and no other light (`WorkflowFacts.TwoLines`), and Deep sky beside it. Where a field cannot be solved
+  there is no balance to go by, so there `separate-lines` is `optional` and goes on with the picture as it is.
 
 ## Invariants
 

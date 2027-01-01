@@ -113,9 +113,7 @@ internal sealed class ConsoleImageRenderer
                 float rv, gv, bv;
                 if (isColor)
                 {
-                    var rRaw = ch0[sampleIdx];
-                    var gRaw = ch1[sampleIdx];
-                    var bRaw = ch2[sampleIdx];
+                    var (rRaw, gRaw, bRaw) = stretch.Lines.Of(ch0[sampleIdx], ch1[sampleIdx], ch2[sampleIdx]);
 
                     if (stretch.Mode is StretchMode.Luma)
                     {
@@ -138,7 +136,7 @@ internal sealed class ConsoleImageRenderer
 
                     if (stretch.IsForaxx)
                     {
-                        Image.Foraxx(ref rv, ref gv, ref bv);
+                        Image.Foraxx(ref rv, ref gv, ref bv, stretch.Oxygen);
                     }
                 }
                 else

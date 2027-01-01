@@ -44,6 +44,12 @@ public sealed record WorkflowFacts(
     public int? StackedLights { get; init; }
 
     /// <summary>
+    /// The main light group is of a colour camera behind a filter that passes one red line and oxygen and no other light, by the filter's curve
+    /// (<see cref="LineLeak.PassesTwoLines"/>): an L-Ultimate, an L-eXtreme. Null where no curve is known of its filter.
+    /// </summary>
+    public bool? TwoLines { get; init; }
+
+    /// <summary>
     /// The facts of <paramref name="capture"/>: the lights are those taken for lights after any reassignment, and the main group is the one the
     /// stack makes the most lights of (<see cref="StackCalibration.PlanLightGroups"/>, the stack's own plan at the settings a workflow writes).
     /// The stack parts a target's lights by temperature too, which the detected groups do not, so a night that cooled down has more than one
@@ -75,6 +81,9 @@ public sealed record WorkflowFacts(
             main?.IsComet ?? false)
         {
             StackedLights = capture.LightFrames.IsDefaultOrEmpty ? null : stacked?.Frames.Count ?? 0,
+            TwoLines = stacked is null ? null
+                : LineLeak.PassesTwoLines(stacked.Frames[0].Meta) ? true
+                : FilterCurveDatabase.TryMatchFilter(stacked.Frames[0].Meta.Filter.FilterNameForFits, out _) ? false : null,
         };
     }
 
@@ -167,6 +176,9 @@ public static class BuiltInWorkflows
     /// <summary>Comet, colour camera.</summary>
     public const string CometColour = "comet-colour";
 
+    /// <summary>Narrowband, colour camera.</summary>
+    public const string NarrowbandColour = "narrowband-colour";
+
     /// <summary>Deep sky, colour camera.</summary>
     public const string DeepSkyColour = "deep-sky-colour";
 
@@ -192,6 +204,16 @@ public static class BuiltInWorkflows
             Summary = "Stacks the night on the comet; the same run gives the stars, trailed. Crops and finishes the stars and the comet each, then blends the comet onto the stars.",
             Fit = CometFit,
             Build = BuildComet,
+            DoesWithout = [DeblurOperation.Id, DenoiseOperation.Id],
+        },
+        new WorkflowTemplate
+        {
+            Id = NarrowbandColour,
+            Title = "Narrowband, colour camera",
+            Summary = "For a colour camera behind a filter for hydrogen and oxygen. Like Deep sky, with the two lines taken apart; then stretches it, makes the lines equally bright "
+                + "and colours it with the Foraxx palette.",
+            Fit = NarrowbandColourFit,
+            Build = BuildNarrowbandColour,
             DoesWithout = [DeblurOperation.Id, DenoiseOperation.Id],
         },
         new WorkflowTemplate
@@ -348,6 +370,16 @@ public static class BuiltInWorkflows
         => ColourRefusal(facts) ?? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}."
             + (facts.IsCometFolder ? SmearsText : string.Empty));
 
+    // Before Deep sky in the list, for it fits fewer nights and those better.
+    private static WorkflowFit NarrowbandColourFit(WorkflowFacts facts)
+        => ColourRefusal(facts) ?? (facts.TwoLines == true
+            ? new WorkflowFit(true, $"Fits: {CameraText(facts)}, {FilterText(facts)}, which passes hydrogen (or sulphur) and oxygen and no other light. Hydrogen comes out red to gold, oxygen blue."
+                + (facts.IsCometFolder ? SmearsText : string.Empty))
+            : new WorkflowFit(false, "Needs a filter that passes hydrogen (or sulphur) and oxygen and no other light; "
+                + (facts.Filters.Length == 0 ? "no filter is named in these frames."
+                    : facts.TwoLines == false ? $"{facts.Filters[0]} is not one."
+                    : $"what {facts.Filters[0]} passes is not known here.")));
+
     private static string BaseName(WorkflowFacts facts)
     {
         var name = Path.GetFileName(facts.FramesFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
@@ -376,9 +408,19 @@ public static class BuiltInWorkflows
         ];
     }
 
+    private static ImmutableArray<ProjectImage> BuildDeepSky(WorkflowFacts facts) => BuildColourPlate(facts, [], []);
+
+    // The lines are taken apart where one colour's light adds to another's, in the linear picture, and by its balance; the palette goes onto a stretched one
+    // (docs/plans/narrowband-colour.md, ADR-16 and ADR-17).
+    private static ImmutableArray<ProjectImage> BuildNarrowbandColour(WorkflowFacts facts)
+        => BuildColourPlate(facts,
+            // A picture with no balance measured from its stars, as the step before leaves one that cannot be solved, cannot have them told apart, and goes on.
+            [Edit(SeparateLinesOperation.Id, new JsonObject { ["optional"] = true })],
+            [Edit(StretchOperation.Id), Edit(NormalizeLinesOperation.Id), Edit(ForaxxOperation.Id)]);
+
     // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
     // The stars the split gives need no step of their own, so their image has none.
-    private static ImmutableArray<ProjectImage> BuildDeepSky(WorkflowFacts facts)
+    private static ImmutableArray<ProjectImage> BuildColourPlate(WorkflowFacts facts, ImmutableArray<ProjectEdit> balanced, ImmutableArray<ProjectEdit> finished)
     {
         var name = BaseName(facts);
         var starless = EnhanceChain.StarlessOf(name);
@@ -395,13 +437,14 @@ public static class BuiltInWorkflows
                     Edit(GradientOperation.Id),
                     // A night through a line-selective filter, or one that cannot be solved, has no balance to take and is still a picture.
                     Edit(WhiteBalanceOperation.Id, new JsonObject { ["optional"] = true }),
+                    .. balanced,
                     Edit(DeblurOperation.Id),
                     Edit(RemoveStarsOperation.Id, new JsonObject { ["catalogue"] = "none" }),
                     Edit(DenoiseOperation.Id),
                 ],
             },
             new ProjectImage { Name = stars, From = starless, Result = RemoveStarsOperation.Stars },
-            new ProjectImage { Name = name, From = starless, Edits = [Edit(AddStarsOperation.Id, null, stars)] },
+            new ProjectImage { Name = name, From = starless, Edits = [Edit(AddStarsOperation.Id, null, stars), .. finished] },
         ];
     }
 

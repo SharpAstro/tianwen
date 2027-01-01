@@ -93,6 +93,7 @@ class Component extends DCLogic {
         tree: [T('Calibrate', 0), T('Grade', 0), T('Stack', 0), T('Crop', 1), T('Stretch and save', 1)] }
     ];
     const nofit = [
+      { name: 'Narrowband, colour camera', why: 'Needs a filter that passes hydrogen (or sulphur) and oxygen and no other light; LPS-D3 is not one.' },
       { name: 'Mono LRGB', why: 'Needs a mono camera and L, R, G, B filters; these frames are colour.' },
       { name: 'Narrowband SHO', why: 'Needs Ha, OIII and SII frames; these are through one broadband filter.' }
     ];

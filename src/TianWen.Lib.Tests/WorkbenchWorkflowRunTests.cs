@@ -17,8 +17,8 @@ using Scaling = TianWen.Lib.Tests.WorkbenchEnhanceParityTests.Scaling;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The two colour workflows run to their finished picture, on a computer that has everything and on one without a deblurrer. Until 2026-12-22
-/// neither could: the stack's master states no white balance, which the deep-sky workflow's White balance step refused, and a Deblur nothing
+/// The colour workflows run to their finished picture, on a computer that has everything and on one without a deblurrer. Until 2026-12-22
+/// the two there were could not: the stack's master states no white balance, which the deep-sky workflow's White balance step refused, and a Deblur nothing
 /// served blocked every step after it in both.
 /// </summary>
 public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDisposable
@@ -27,7 +27,7 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
 
     public void Dispose() => _folders.Dispose();
 
-    // The real operations of the two workflows, with fakes for what a model serves; no deblurrer is a computer without BlurXTerminator.
+    // The real operations of the workflows, with fakes for what a model serves; no deblurrer is a computer without BlurXTerminator.
     private static OperationCatalog Catalog(IImageDeblurrer? deblurrer)
     {
         var gradient = new ClassicalBackgroundExtractor();
@@ -44,6 +44,10 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
             new DenoiseOperation(new Scaling("Test/Denoiser", 0.8f)),
             new AddStarsOperation(),
             new BlendOperation(),
+            new SeparateLinesOperation(),
+            new StretchOperation(),
+            new NormalizeLinesOperation(),
+            new ForaxxOperation(),
         ]);
     }
 
@@ -98,6 +102,63 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
         // This catalog of operations has no star catalogue, so no balance can be measured; the workflow asks for the picture all the same, and
         // says so.
         said.ShouldContain(static line => line.Contains("goes on with its colours as they are: there is no star catalogue here to measure one against"));
+    }
+
+    /// <summary>
+    /// A colour camera's night through a filter for two lines is known by the filter's curve, is offered its own workflow first, and that ends with the coloured picture, here
+    /// without the lines taken apart: no balance can be measured with no star catalogue, and the workflow goes on.
+    /// </summary>
+    [Fact(Timeout = 600_000)]
+    public async Task TheNarrowbandWorkflowOfAColourNightMakesItsFinishedPicture()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var capture = Capture("narrowband-", "Optolong L-Ultimate 3nm");
+        var facts = WorkflowFacts.From(await CaptureDetection.DetectAsync(capture, cancellationToken: ct));
+        BuiltInWorkflows.Answer(facts).Single(static answer => answer.Best).Template.Id.ShouldBe(BuiltInWorkflows.NarrowbandColour, "the workflow offered first");
+        var catalog = Catalog(new Scaling("Test/Deblurrer", 0.95f));
+        (await WorkbenchWorkflows.ApplyAsync(capture, BuiltInWorkflows.NarrowbandColour, facts, catalog, ct)).Refusal.ShouldBeNull();
+        var said = new ConcurrentQueue<string>();
+
+        var report = await new WorkbenchRunner(catalog).RunAsync(WorkbenchProjects.WorkdirOf(capture),
+            new WorkbenchRunOptions
+            {
+                Say = line =>
+                {
+                    said.Enqueue(line);
+                    output.WriteLine(line);
+                },
+            }, ct);
+
+        report.Succeeded.ShouldBeTrue(Said(report));
+        var finished = report.Images.Single(static image => image.Name == "night").Steps;
+        finished.Select(static step => step.Operation).ShouldBe([AddStarsOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, ForaxxOperation.Id]);
+        finished.ShouldAllBe(static step => step.State == StepState.Ran, Said(report));
+        said.ShouldContain(static line => line.Contains("goes on with its lines mixed: it states no white balance measured from its stars"));
+    }
+
+    private string Capture(string folder, string? filter, int count = 6)
+    {
+        var capture = Path.Combine(_folders.Create(folder).FullName, "night");
+        var lights = Path.Combine(capture, "LIGHT");
+        Directory.CreateDirectory(lights);
+        StackingCloudEmptiedGroupTest.WriteFrames(lights, FrameType.Light, skyBackground: 100.0, count, SensorType.RGGB, filter: filter);
+        return capture;
+    }
+
+    /// <summary>Whether a night is one of two lines goes by its filter's curve, which the look into the folder has at hand by the time the workflows are asked.</summary>
+    [Theory(Timeout = 120_000)]
+    [InlineData("Optolong L-Ultimate 3nm", true)]
+    [InlineData("IDAS LPS-D3", false)]
+    [InlineData("My duo band", null)]
+    [InlineData(null, null)]
+    public async Task ANightsFilterIsLookedUpByItsCurve(string? filter, bool? twoLines)
+    {
+        var capture = Capture("filter-", filter, count: 4);
+
+        var facts = WorkflowFacts.From(await CaptureDetection.DetectAsync(capture, cancellationToken: TestContext.Current.CancellationToken));
+
+        facts.StackedLights.ShouldBe(4);
+        facts.TwoLines.ShouldBe(twoLines);
     }
 
     private static Image Placed(Image source, string basis, int x)

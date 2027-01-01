@@ -552,6 +552,53 @@ public sealed class AstroImageDocument : IPreviewSource
             : null;
 
     /// <summary>
+    /// The balance that was measured on this picture's stars, in its pixels or still to be applied, and whether or not it is switched on: it says how strongly the
+    /// picture's colours stand beside each other.
+    /// </summary>
+    private ColourCalibration? BalanceOfItsStars => IsColourInPixels ? UnstretchedImage.ImageMeta.ColourCalibration : PhotometricColorCalibration;
+
+    // What the Foraxx palette has to know of this picture, and the balance it was read with. Without a look where reading it failed, which is not tried again.
+    private ForaxxRead? _foraxx;
+
+    private sealed record ForaxxRead(ForaxxLook? Look, ColourCalibration? Balance);
+
+    /// <summary>
+    /// Whether this picture is shown in the Foraxx palette under <paramref name="mode"/> and what the palette has to know of it is still to be read off its pixels
+    /// (<see cref="ReadForaxxLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
+    /// </summary>
+    internal bool LacksForaxxLook(StretchMode mode, bool applyColorCalibration = true)
+        => Resolved(mode, applyColorCalibration) is StretchMode.Foraxx && Basis.LacksForaxxLook();
+
+    private bool LacksForaxxLook() => UnstretchedImage.ChannelCount >= 3 && (_foraxx is not { } read || read.Balance != BalanceOfItsStars);
+
+    /// <summary>
+    /// Reads what the Foraxx palette has to know of this picture (<see cref="ForaxxLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
+    /// known for the balance the picture has. Whoever draws a picture once, into a file or a terminal, awaits this first. Some hundred milliseconds, so never on
+    /// the thread that draws.
+    /// </summary>
+    public async Task ReadForaxxLookAsync(StretchMode mode, bool applyColorCalibration = true, CancellationToken cancellationToken = default)
+    {
+        if (!LacksForaxxLook(mode, applyColorCalibration))
+        {
+            return;
+        }
+
+        var of = Basis;
+        var balance = of.BalanceOfItsStars;
+        try
+        {
+            using var pin = await of.EnsurePlanesAsync(cancellationToken).ConfigureAwait(false);
+            var picture = of.UnstretchedImage;
+            of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(picture, picture.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            of._foraxx = new ForaxxRead(null, balance);
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Whether <see cref="ColorCalibration"/> was made through a LINE-SELECTIVE filter, i.e. one that
     /// passes emission lines only. The stars shine through its windows too, so a fit on them is a measurement
     /// there as well (<c>docs/plans/narrowband-colour.md</c>, ADR-14); a guess from the sky is not
@@ -1373,18 +1420,15 @@ public sealed class AstroImageDocument : IPreviewSource
             return WithDisplayOptions(planetary, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
         }
 
-        // Resolve the Auto intent here, where both inputs are known: whether this frame is colour, and
-        // whether a calibration is actually being applied to it. A calibrated colour frame renders
-        // Linked so the WB shows; an uncalibrated one Unlinked so each channel's background neutralises.
-        // A balance already IN the pixels (an enhanced master, IsColourInPixels) is a calibration being
-        // shown, as the headless render counts it: rendered Unlinked, each channel's own curve undid it,
-        // and the enhanced L-Quad Sculptor master came out olive where the CLI rendered it balanced.
-        var isColour = UnstretchedImage.ChannelCount >= 3
-            || UnstretchedImage.ImageMeta.SensorType is SensorType.RGGB;
-        mode = mode.ResolveAuto(isColour, autoWb is not null || IsColourInPixels, ColourIsNotPhotometric,
-            ChannelsAlreadyAgree, UnstretchedImage.ImageMeta.Colours);
+        mode = Resolved(mode, applyColorCalibration);
 
-        if (UseIterativeConvergence && Basis.StarMaskedStats is { } masked)
+        // The Foraxx palette is laid on lines that are apart, so its stretch goes by the statistics they have then (ForaxxLook).
+        var foraxx = mode is StretchMode.Foraxx ? Basis._foraxx?.Look : null;
+        if (foraxx is not null)
+        {
+            stats = foraxx.Stats;
+        }
+        else if (UseIterativeConvergence && Basis.StarMaskedStats is { } masked)
         {
             // Star-masked stats have a lower median (stars excluded), so a fixed
             // stretchFactor under-stretches. Convergence compensates by adjusting
@@ -1442,7 +1486,21 @@ public sealed class AstroImageDocument : IPreviewSource
         var uniforms = ComputeStretchUniforms(mode, new StretchParameters(factor, clipping), stats, luma,
             Basis.UnstretchedImage.MaxValue, autoWb, weights, shaderWb, bgNeut, Basis.UnstretchedImage.ImageMeta.NoiseReduction,
             Basis.UnstretchedImage.IsUnitReferred);
-        return WithDisplayOptions(uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
+        return WithDisplayOptions(foraxx?.On(uniforms) ?? uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
+    }
+
+    // Resolve the Auto intent here, where both inputs are known: whether this frame is colour, and
+    // whether a calibration is actually being applied to it. A calibrated colour frame renders
+    // Linked so the WB shows; an uncalibrated one Unlinked so each channel's background neutralises.
+    // A balance already IN the pixels (an enhanced master, IsColourInPixels) is a calibration being
+    // shown, as the headless render counts it: rendered Unlinked, each channel's own curve undid it,
+    // and the enhanced L-Quad Sculptor master came out olive where the CLI rendered it balanced.
+    private StretchMode Resolved(StretchMode mode, bool applyColorCalibration)
+    {
+        var isColour = UnstretchedImage.ChannelCount >= 3
+            || UnstretchedImage.ImageMeta.SensorType is SensorType.RGGB;
+        return mode.ResolveAuto(isColour, (applyColorCalibration && ColorCalibration is not null) || IsColourInPixels, ColourIsNotPhotometric,
+            ChannelsAlreadyAgree, UnstretchedImage.ImageMeta.Colours);
     }
 
     // The luma blend and the post-stretch normalisation, which apply to any stretch's uniforms alike.

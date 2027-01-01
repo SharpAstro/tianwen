@@ -130,7 +130,7 @@ namespace TianWen.Lib.Imaging
             var small = rgb.Downsample(factor);
             (channels, width, height) = small.Shape;
 
-            var uniforms = Uniforms(small, image.ImageMeta);
+            var uniforms = await UniformsAsync(small, image.ImageMeta, cancellationToken);
 
             var rgba = new byte[width * height * 4];
             small.RenderStretchedRgba(uniforms, rgba);
@@ -154,7 +154,7 @@ namespace TianWen.Lib.Imaging
         // in the auto-stretch, resolved as the viewer resolves it. The calibration it has is the one the header states: a balance
         // measured from stars, multiplied in here, or one already in the pixels. A guess from the sky that is still to be applied
         // is none, as the viewer adopts none. A calibrated frame has its sky neutralised too, as every renderer of one does.
-        private static StretchUniforms Uniforms(Image small, ImageMeta meta)
+        private static async ValueTask<StretchUniforms> UniformsAsync(Image small, ImageMeta meta, CancellationToken cancellationToken)
         {
             if (StretchMode.ForFrame(meta, StretchMode.Auto) is StretchMode.Planetary)
             {
@@ -170,7 +170,8 @@ namespace TianWen.Lib.Imaging
             // A calibrated frame's statistics are taken with a zero pedestal, so the neutralisation and the shader share one
             // coordinate space (MasterPreviewRenderer says why).
             var statsImage = calibrated ? small.WithZeroPedestal() : small;
-            var stats = StretchSolver.CollectPerChannelStats(statsImage, channels);
+            var foraxx = mode is StretchMode.Foraxx ? await ForaxxLook.OfAsync(statsImage, meta, cancellationToken) : null;
+            var stats = foraxx?.Stats ?? StretchSolver.CollectPerChannelStats(statsImage, channels);
             (float R, float G, float B)? neutralisation = null;
             if (calibrated)
             {
@@ -188,7 +189,8 @@ namespace TianWen.Lib.Imaging
                 whiteBalance: toApply,
                 noiseScale: meta.NoiseReduction,
                 imageUnitReferred: small.IsUnitReferred);
-            return neutralisation is { } bg ? uniforms with { BackgroundNeutralization = bg } : uniforms;
+            uniforms = neutralisation is { } bg ? uniforms with { BackgroundNeutralization = bg } : uniforms;
+            return foraxx?.On(uniforms) ?? uniforms;
         }
 
         /// <summary>Sniffs the container and decodes one frame; internal so the tests can pin the dispatch.</summary>

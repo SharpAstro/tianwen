@@ -114,6 +114,14 @@ public sealed record WhiteBalanceSettings
     public bool Optional { get; set; }
 }
 
+/// <summary>The settings of <see cref="SeparateLinesOperation"/>.</summary>
+public sealed record SeparateLinesSettings
+{
+    /// <summary>Go on with the picture as it is where it is not known what its colours see of each other's line, rather than stop with the reason
+    /// (<c>--optional</c>).</summary>
+    public bool Optional { get; set; }
+}
+
 /// <summary>The settings of <see cref="ScnrOperation"/>.</summary>
 public sealed record ScnrSettings
 {
@@ -378,6 +386,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(ResizeSettings))]
 [JsonSerializable(typeof(RotateSettings))]
 [JsonSerializable(typeof(SaturateSettings))]
+[JsonSerializable(typeof(SeparateLinesSettings))]
 [JsonSerializable(typeof(NormalizeLinesSettings))]
 [JsonSerializable(typeof(CompressHighlightsSettings))]
 [JsonSerializable(typeof(DarkenDustSettings))]
