@@ -658,6 +658,7 @@ internal partial record Session(
             // one moment the report is certainly right -- on a mount that merely COMPUTES the state it
             // drifts from then on, turning over as the POINTING crosses the meridian while the tube
             // stays put. Holding the landed value is what makes Session.GetSideOfPierAsync canonical.
+            // A flip that the image confirmed is taken like such a landing (CompleteMeridianFlipAsync).
             //
             // Deliberately NOT seeded from the first poll. A seed looks harmless and is not: with no
             // goto behind it, it is just the driver's own answer wearing the word "verified", and the

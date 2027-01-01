@@ -639,7 +639,9 @@ now and tracks again for the next target. One that cannot be stopped is watched,
 from the east to the west or a meridian flip could end one on other mounts, and so did a mount that merely stood past its limit as the run began, parked or stopped
 there earlier. A goto that did go past the limit was not stopped by it. Now a goto is judged where it lands, or on its way where the mount tells the angle of its
 axis, and is ended where it goes past; a mount at rest is reported and left alone; and a stop command that gets lost is sent again. A run does not send its mount
-out again once a limit has stopped it, whatever it was waiting for just then.
+out again once a limit has stopped it, whatever it was waiting for just then. A mount that works out its side of the pier from the hour angle, such as an LX200, is
+asked for it as a goto lands (#3021). Asked only after its target had crossed the meridian, it said that it had flipped, and no limit stopped it on that target. One that
+flips by itself, and is seen to slew, no longer ends its run at the limit after a good flip.
 
 **An LX200 or an OnStep on its cable or its Wi-Fi takes the command after the guiding.** The built-in guider stopped in the middle of a correction and
 left the mount carrying it out, and neither takes a goto or a stop of its tracking meanwhile, nor an OnStep a park. A change of target that fell into a
