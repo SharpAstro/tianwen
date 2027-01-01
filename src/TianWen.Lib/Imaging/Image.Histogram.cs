@@ -671,7 +671,7 @@ public partial class Image
 
     // And the picture's unbroken pieces along a row are on average at least this much of the width, so a narrower picture is still counted with its canvas. A picture on a canvas is mostly a few large pieces (a fifth of the width
     // or more, turned, in two panels corner to corner or as an upright strip), the stars of a stars plate, as a star remover writes them on black, are many short ones. Black that the stars enclose counts as picture and makes
-    // the pieces longer: with 70 % of the frame lit it is taken for a canvas, where the median is a lit pixel either way.
+    // the pieces longer: a densely lit stars plate can be taken for a canvas, where the median is a lit pixel either way.
     private const double LeastPieceOnACanvas = 0.1;
 
     /// <summary>

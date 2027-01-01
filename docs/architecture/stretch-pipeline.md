@@ -410,7 +410,7 @@ no column at nought for the canvas either.
 - **Stars on black are a picture as they are.** A canvas is left out only where the picture's unbroken pieces along a row average a
   tenth of the frame's width or more, so a narrower picture is still counted with its canvas. A picture with a margin, turned, in
   two panels corner to corner or as an upright strip mostly has a fifth of the width or more; the pieces of a stars plate are short.
-  Black that the stars enclose counts as picture and makes the pieces longer: with 70 % of a stars plate lit it is taken for a
+  Black that the stars enclose counts as picture and makes the pieces longer: a densely lit stars plate can be taken for a
   canvas, where the median is a lit pixel either way.
 - **A frame off a camera has no canvas.** Its zeros are what the sensor read, and how many of them join would change from one frame to
   the next. So none is looked for in a mosaic of photosites or in a walk with a stride, and the live preview and the node's previews
