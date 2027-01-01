@@ -9,7 +9,7 @@
     write unless every sample matches.
 
     Not part of the solution; not packed; not shipped. See tools/bake-milkyway/README.md, the "Stage the
-    Milky Way texture" step in .github/workflows/pages.yml, and docs/plans/skymap-milkyway.md Phase 6.
+    Milky Way texture" step in .github/actions/publish-web/action.yml, and docs/plans/skymap-milkyway.md Phase 6.
     Sibling of bake-tycho2 and bake-comets.
   -->
 

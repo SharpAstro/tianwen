@@ -114,6 +114,8 @@ Full rules: `docs/architecture/testing.md`, `docs/architecture/session-test-harn
 - **A test that reads the star catalogue takes `SharedCatalogDB.InitAsync`** (`OneStarCatalogueForAllTests`); what the code asks often is a stand-in
   written by hand (`FakeCelestialObjectDB`), never a substitute, which keeps every call (#2895).
 - **A zero-allocation bound is asserted on the least of several readings** (`AllocationReadings.Least`), never on one.
+- **The web build's browser tests run in CI when started by hand** (`gh workflow run web-e2e.yml --ref <branch>`); a test opens the atlas through `AtlasPage`, for
+  the page drops every press while its star tiles load (#3076).
 - **Any test that drives a `Session` is `[Collection("Session")]`** (it calls `SessionTestHelper.CreateSessionAsync`).
 - **A test class joins a collection only where its definition says what it guards** (`EveryTestCollectionSaysWhatItGuardsTests`, #2950): a collection runs its classes one after another.
 - **No wall-clock timeout inside a test**: `[Fact(Timeout = ...)]` plus `TestContext.Current.CancellationToken`. A

@@ -10,7 +10,7 @@ namespace TianWen.UI.Web.E2E;
 /// (<c>CanvasInputBlocked</c> in <c>Planner.razor</c>) and says so in <c>[data-atlas-loading]</c>. A test that presses before
 /// that notice has gone loses its press and then waits for something that never comes. It is easy to miss: a dev server has
 /// no star tiles, so the notice hardly shows there, and a published page shows it for seconds (#3076, where a test failed
-/// two runs of three).</para>
+/// three runs of six).</para>
 /// </summary>
 internal static partial class AtlasPage
 {

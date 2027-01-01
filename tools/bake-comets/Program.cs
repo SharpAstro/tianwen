@@ -18,7 +18,7 @@ namespace BakeComets;
 
 /// <summary>
 /// Bakes the two comet assets the browser build serves same-origin. See the csproj header for what and
-/// the pages.yml step for when; this file carries the WHY of the incremental scheme.
+/// the step in .github/actions/publish-web/action.yml for when; this file carries the WHY of the incremental scheme.
 /// </summary>
 internal static class Program
 {

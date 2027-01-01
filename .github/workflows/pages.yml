@@ -6,14 +6,15 @@ name: pages
 # (WebGl.Renderer) - a fully static site, no server. It publishes to
 # https://sharpastro.app/tianwen/. Design + findings: docs/plans/web-showcase.md.
 # It is IN TianWen.slnx, so dotnet.yml's build job compiles it on every push and PR with the rest of
-# the solution, but only the QUICK interpreted way. This workflow is still the only thing that AOTs it,
-# trims it, bakes its assets or deploys it, so an AOT or trimming regression is visible here and
-# nowhere else.
+# the solution, but only the QUICK interpreted way. This workflow is the only thing that deploys it and the
+# only one that AOTs it, trims it and bakes its assets without being asked, so an AOT or trimming
+# regression shows here and not on the PR. web-e2e.yml builds the same page (.github/actions/publish-web,
+# which both go through) and runs every browser test on it, started by hand.
 # It is under the repo's Central Package Management: CPM resolves by walking
 # directories, so solution membership never had any bearing on it. While the project opted out,
 # its inline WebGl.Renderer pin was invisible to a sibling-family sweep and fell two minors behind.
 #
-# Two deploy-only concerns handled here (neither applies to local dev on :5099):
+# Two concerns of the published page (neither applies to local dev on :5099), both handled in .github/actions/publish-web:
 #  - Mono WASM AOT (RunAOTCompilation=true): measured 24-42x on the catalog init + planner
 #    sweep - the interpreted build is unshippable. ubuntu-x64 runs the mainstream AOT
 #    toolchain, so no WasmDedup=false / extra interpret-excludes beyond the csproj's
@@ -118,11 +119,12 @@ jobs:
         uses: ./.github/actions/publish-web
 
       # Open the published site in a browser before it is served: the Sky Atlas must build its star buffer and the
-      # WebAssembly runtime must not trap on the way. This workflow is the only place the site is AOT-compiled, and an
+      # WebAssembly runtime must not trap on the way. No PR check compiles the site ahead of time, and an
       # AOT build can trap where the interpreted one dotnet.yml compiles cannot: #2598 was a "function signature mismatch"
       # the first time the object panel was drawn, which left the atlas on "Loading star catalog..." for days while every
       # deploy went green. The published folder is served under /tianwen/, as Pages serves it, so the rewritten base href
-      # resolves. DeployedAtlasSmokeTests says what it checks, and prints the browser's console when it fails.
+      # resolves. DeployedAtlasSmokeTests says what it checks, and prints the browser's console when it fails. These are the four
+      # tests that say whether the site may be served; the others are web-e2e.yml's.
       - name: Smoke test the published site (the atlas builds its stars, no runtime error)
         uses: ./.github/actions/web-browser-tests
         with:
