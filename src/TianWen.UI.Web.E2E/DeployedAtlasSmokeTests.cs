@@ -165,6 +165,8 @@ public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, I
             var kept = asked.Where(static a => NamedByItsContent.IsMatch(a)).ToArray();
             Assert.Contains(kept, static a => a.Contains("/_framework/TianWen.Lib.", StringComparison.Ordinal));
             Assert.Contains(kept, static a => a.Contains("/data/NGC.gs.", StringComparison.Ordinal));
+            Assert.Contains(kept, static a => a.Contains("/data/milkyway.", StringComparison.Ordinal));
+            Assert.Contains(kept, static a => a.Contains("/data/planet-textures.", StringComparison.Ordinal));
             Assert.All(kept, static a => Assert.StartsWith("force-cache ", a, StringComparison.Ordinal));
             Assert.Contains(asked, static a => a.StartsWith("no-cache ", StringComparison.Ordinal) && a.EndsWith("/data/index.txt", StringComparison.Ordinal));
 

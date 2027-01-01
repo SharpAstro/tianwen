@@ -76,15 +76,18 @@ namespace TianWen.UI.Abstractions
                 statusParts.Add(ViewerState.AutoShowsFramesWording);
             }
 
-            if (state.StatusMessage is { } msg)
-            {
-                statusParts.Add(msg);
-            }
+            // What was just done is said last, where it moves nothing. A bar too narrow for all of it says that first, for it is
+            // what a person looks for, and ends in an ellipsis, with the whole of it on hover.
+            const string between = "  |  ";
+            var reports = string.Join(between, statusParts);
+            var (whole, messageFirst) = state.StatusMessage is not { Length: > 0 } message ? (reports, reports)
+                : reports.Length == 0 ? (message, message)
+                : ($"{reports}{between}{message}", $"{message}{between}{reports}");
+            RenderLayout(Layout.Builder.HStack(Line(whole).OrWhenNarrow(Line(messageFirst).WithTooltip(whole)))
+                .Pad(BasePanelPadding, 0f).Stretch().Bg(ViewerTheme.StatusBarBg), sb);
 
-            var statusText = string.Join("  |  ", statusParts);
-            RenderTextBar(statusText.AsSpan(), FontPath, sb.X, sb.Y, sb.Width, sb.Height,
-                FontSize, ViewerTheme.StatusBarBg, ViewerTheme.Palette.BodyText,
-                horizontalPadding: PanelPadding, alignX: TextAlign.Near, alignY: TextAlign.Near);
+            static Layout.Node Line(string words)
+                => Layout.Builder.Text(words, BaseFontSize, ViewerTheme.Palette.BodyText, TextAlign.Near, TextAlign.Center, trim: TextTrim.End).WStar().HStar();
         }
 
     }

@@ -141,11 +141,15 @@ public sealed class AstroImageDocument : IPreviewSource
     internal IReadoutTileSource? ReadoutTiles { get; private set; }
 
     /// <summary>
-    /// The file's length and write time when it was opened, set only where this document may release its float planes
-    /// and read them back from that file (<see cref="ReleasePlanesAfterLoad"/>): a plain FITS the readout tiles serve,
-    /// so the readout needs no plane either.
+    /// The file's length and write time when it was opened, set where that file can give the float planes back
+    /// (<see cref="EnsurePlanesAsync"/>): every document opened from a file but one whose 8-bit raster rebuilds them in memory.
+    /// A document on show may release them only where the readout needs no plane either (<see cref="CanReadBack"/>); one that is
+    /// off the screen always may (<see cref="LetPlanesGo"/>).
     /// </summary>
     private (long Length, DateTime LastWriteUtc)? _reloadStamp;
+
+    private static (long Length, DateTime LastWriteUtc)? StampOf(string path)
+        => new FileInfo(path) is { Exists: true } info ? (info.Length, info.LastWriteTimeUtc) : null;
 
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
 
@@ -186,16 +190,15 @@ public sealed class AstroImageDocument : IPreviewSource
             if (image.PlanesNeedReload)
             {
                 var path = FilePath;
-                var source = ReadoutTiles ?? throw new InvalidOperationException("Planes were released from a document with no readout source to read them back through.");
+                var tiles = ReadoutTiles;
                 await Task.Run(() =>
                 {
-                    var info = new FileInfo(path);
-                    if (!info.Exists || info.Length != stamp.Length || info.LastWriteTimeUtc != stamp.LastWriteUtc)
+                    if (StampOf(path) != stamp)
                     {
                         throw new IOException($"{Path.GetFileName(path)} changed on disk since it was opened; open it again to see its pixels.");
                     }
 
-                    if (!image.TryReloadPlanes(() => source.TryReadImage(out var read) ? read : null))
+                    if (!image.TryReloadPlanes(() => tiles is null ? ReadAgain(path) : tiles.TryReadImage(out var read) ? read : null))
                     {
                         throw new IOException($"{Path.GetFileName(path)} could not be read back.");
                     }
@@ -227,37 +230,111 @@ public sealed class AstroImageDocument : IPreviewSource
 
     /// <summary>Bytes the float planes hold right now: zero once they are released, or where a raster rebuilds them.</summary>
     internal long ResidentPlaneBytes
-        => UnstretchedImage.PlanesResident && !UnstretchedImage.PlanesNeedReload ? EnhanceRevertPolicy.FootprintBytes(UnstretchedImage) : 0;
+        => UnstretchedImage.PlanesResident && !UnstretchedImage.PlanesNeedReload ? PlaneResidencyPolicy.FootprintBytes(UnstretchedImage) : 0;
 
     /// <summary>Whether the file could give the planes back: one a readout source serves (a plain FITS or a .fz), unchanged since it was opened.</summary>
     internal bool CanReadBack => _reloadStamp is not null && ReadoutTiles is { IsStale: false };
 
+    /// <summary>
+    /// Whether the planes can go to the file and come back from it, so that who reads them has to ask for them first. Not those of a document made in
+    /// memory, which stay, nor of one whose raster is there to make them again.
+    /// </summary>
+    internal bool ReadsItsPlanesBack => _reloadStamp is not null;
+
+    /// <summary>Whether the planes went back to a file that is another one by now, so that nothing can show this document any more. Asks the disk: never on the render thread.</summary>
+    internal bool HasLostItsPixels() => UnstretchedImage.PlanesNeedReload && StampOf(FilePath) != _reloadStamp;
+
+    // The file's image as the open made it: the same steps over the same file give the same samples, a drizzle's filled holes included.
+    private static Image? ReadAgain(string path)
+    {
+        if (!IsFits(path))
+        {
+            return Image.TryReadImageFile(path, out var picture) ? picture : null;
+        }
+
+        if (!Image.TryReadFitsFile(path, out var image) || image is null)
+        {
+            return null;
+        }
+
+        var unit = image.IsUnitReferred ? image : image.ScaleFloatValuesToUnitInPlace();
+        unit.FillInteriorHolesInPlace();
+        return unit;
+    }
+
     /// <summary>A test seam: the gate a pin and a release take turns on, so a test can stand in for a consumer arriving.</summary>
     internal SemaphoreSlim ReloadGate => _reloadGate;
 
-    internal void Unpin() =>Interlocked.Decrement(ref _pins);
+    internal void Unpin()
+    {
+        if (Interlocked.Decrement(ref _pins) == 0 && _isOffTheScreen)
+        {
+            GivePlanesBack();
+        }
+    }
 
     /// <summary>
     /// Releases the float planes to the file for the sake of the TOTAL budget, whatever this document's own size: false when
     /// it cannot be read back, is pinned, is being pinned right now, or has no planes resident to give.
     /// </summary>
-    internal bool TryReleaseForBudget()
+    internal bool TryReleaseForBudget() => CanReadBack && TryReleasePlanes();
+
+    // Whether the document is off the screen, so that its planes stay no longer than somebody has a pin on them.
+    private volatile bool _isOffTheScreen;
+
+    /// <summary>
+    /// The document goes off the screen, and its float planes back to where they came from: its raster in memory, else its file. Now, or when the last
+    /// pin on them is let go. Nothing reads a pixel of it any more but an upload or a run, which awaits <see cref="EnsurePlanesAsync"/>, so its size
+    /// does not matter, nor whether a readout could do without them. One made in memory keeps them: nothing could give them back.
+    /// </summary>
+    internal void LetPlanesGo()
     {
-        if (!CanReadBack || !_reloadGate.Wait(0))
+        _isOffTheScreen = true;
+        GivePlanesBack();
+    }
+
+    /// <summary>The document is shown again, so planes that are read back from now on stay. To be said before they are asked for.</summary>
+    internal void ComesOnShow() => _isOffTheScreen = false;
+
+    /// <summary>A test seam: done once the planes have gone that a document off the screen was last asked to let go.</summary>
+    internal Task PlanesGoing { get; private set; } = Task.CompletedTask;
+
+    private void GivePlanesBack()
+    {
+        if (UnstretchedImage.TryEvictFloatPlanes() || _reloadStamp is null || UnstretchedImage.PlanesNeedReload)
+        {
+            return;
+        }
+
+        // On a thread of the pool: this one may be the one that draws, and what a draw can still ask of them is taken first, which reads every pixel.
+        // The gate is waited for, since whoever holds it may release nothing.
+        PlanesGoing = Task.Run(async () =>
+        {
+            await _reloadGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (_isOffTheScreen)
+                {
+                    ReleaseUnpinnedPlanes();
+                }
+            }
+            finally
+            {
+                _reloadGate.Release();
+            }
+        });
+    }
+
+    private bool TryReleasePlanes()
+    {
+        if (!_reloadGate.Wait(0))
         {
             return false;
         }
 
         try
         {
-            var image = UnstretchedImage;
-            if (PinCount > 0 || image.PlanesNeedReload || !image.PlanesResident)
-            {
-                return false;
-            }
-
-            _ = _planetaryStretch.Value;
-            return image.TryEvictForReload();
+            return ReleaseUnpinnedPlanes();
         }
         finally
         {
@@ -265,12 +342,26 @@ public sealed class AstroImageDocument : IPreviewSource
         }
     }
 
+    // To be called with the gate held. A consumer that reads the planes now keeps them; the next release looks again.
+    private bool ReleaseUnpinnedPlanes()
+    {
+        var image = UnstretchedImage;
+        if (PinCount > 0 || image.PlanesNeedReload || !image.PlanesResident)
+        {
+            return false;
+        }
+
+        // The one lazy reader of pixels the render thread could reach: taken now, while they are here.
+        _ = _planetaryStretch.Value;
+        return image.TryEvictForReload();
+    }
+
     /// <summary>A test seam: the budget <see cref="ReleasePlanesAfterLoad"/> measures against, the policy's own by default.</summary>
-    internal long PlaneBudgetBytes { get; set; } = EnhanceRevertPolicy.RetainBudgetBytes;
+    internal long PlaneBudgetBytes { get; set; } = PlaneResidencyPolicy.BudgetBytes;
 
     /// <summary>
     /// Drops the float planes once the load-time readers are done, where the size policy says so
-    /// (<see cref="EnhanceRevertPolicy.DecidePlanes"/>) and the file can give them back: false for everything else, which
+    /// (<see cref="PlaneResidencyPolicy.Decide"/>) and the file can give them back: false for everything else, which
     /// keeps its planes. A raster-backed document is evicted the cheaper way and never reaches here.
     /// </summary>
     internal bool ReleasePlanesAfterLoad()
@@ -290,20 +381,8 @@ public sealed class AstroImageDocument : IPreviewSource
 
         try
         {
-            // A consumer reading the planes now keeps them; the next release looks again.
-            if (PinCount > 0)
-            {
-                return false;
-            }
-
-            if (EnhanceRevertPolicy.DecidePlanes(image, canReload: ReadoutTiles is { IsStale: false }, PlaneBudgetBytes) is not PlaneResidency.Release)
-            {
-                return false;
-            }
-
-            // The one lazy reader of pixels the render thread could reach: taken now, while they are here.
-            _ = _planetaryStretch.Value;
-            return image.TryEvictForReload();
+            return PlaneResidencyPolicy.Decide(image, canReload: ReadoutTiles is { IsStale: false }, PlaneBudgetBytes) is PlaneResidency.Release
+                && ReleaseUnpinnedPlanes();
         }
         finally
         {
@@ -578,6 +657,18 @@ public sealed class AstroImageDocument : IPreviewSource
     }
 
     /// <summary>
+    /// Takes over the balance of the enhance's result made from this document, where that was measured, or brought to another white, after the
+    /// enhance: the stars and the filter are this one's too. A balance that is in the result's pixels came from here, where it still multiplies.
+    /// </summary>
+    internal void TakeBalanceOf(AstroImageDocument result)
+    {
+        if (result is { IsEnhanceResult: true, IsColourInPixels: false } && result.ColorCalibration != ColorCalibration)
+        {
+            InheritColorCalibration(result);
+        }
+    }
+
+    /// <summary>
     /// Whether this document is the output of the AI enhance, rather than a frame read off disk. Set
     /// by the enhance path beside <see cref="InheritColorCalibration"/>.
     /// </summary>
@@ -606,15 +697,15 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </summary>
     public StarSplit? StarSplit { get; private set; }
 
-    /// <summary>Keeps an enhance's star split for the render (<see cref="StarSplit"/>), the plates on this document's grid.</summary>
-    public void AttachStarSplit(StarSplit split)
+    /// <summary>Keeps an enhance's stars plate for the render (<see cref="StarSplit"/>), on this document's grid: the starless one is this
+    /// document's own image less those stars, so it is not held as well.</summary>
+    public void AttachStars(Image stars)
     {
-        if (split.Starless.Width != UnstretchedImage.Width || split.Starless.Height != UnstretchedImage.Height
-            || split.Stars.Width != UnstretchedImage.Width || split.Stars.Height != UnstretchedImage.Height)
+        if (stars.Width != UnstretchedImage.Width || stars.Height != UnstretchedImage.Height || stars.ChannelCount != UnstretchedImage.ChannelCount)
         {
-            throw new System.ArgumentException("A star split's plates must be on the document's own grid.", nameof(split));
+            throw new System.ArgumentException("A star split's stars must be on the document's own grid.", nameof(stars));
         }
-        StarSplit = split;
+        StarSplit = new StarSplit(UnstretchedImage, stars);
     }
 
     /// <summary>Marks this document as the AI enhance's output. One-way; an enhance result never
@@ -1005,12 +1096,7 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </summary>
     public static async Task<AstroImageDocument?> OpenAsync(string filePath, DebayerAlgorithm algorithm = DebayerAlgorithm.VNG, CancellationToken cancellationToken = default)
     {
-        var ext = Path.GetExtension(filePath);
-
-        if (ext.Equals(".fits", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".fit", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".fts", StringComparison.OrdinalIgnoreCase)
-            || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase))
+        if (IsFits(filePath))
         {
             return await OpenFitsAsync(filePath, algorithm, cancellationToken);
         }
@@ -1019,6 +1105,13 @@ public sealed class AstroImageDocument : IPreviewSource
         // FC.SDK.Raw for CR2/CR3. No Magick.NET fallback.
         return await OpenImageFileAsync(filePath, cancellationToken);
     }
+
+    private static bool IsFits(string filePath)
+        => Path.GetExtension(filePath) is { } ext
+            && (ext.Equals(".fits", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".fit", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".fts", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".fz", StringComparison.OrdinalIgnoreCase));
 
     private static async Task<AstroImageDocument?> OpenFitsAsync(string filePath, DebayerAlgorithm algorithm, CancellationToken cancellationToken)
     {
@@ -1042,14 +1135,13 @@ public sealed class AstroImageDocument : IPreviewSource
         float? unitScale = rawImage.IsUnitReferred || rawImage.UnitScaleDivisor <= 0f ? null : 1.0f / rawImage.UnitScaleDivisor;
 
         var document = await AdoptImageAsync(rawImage, algorithm, fileWcs, filePath, cancellationToken: cancellationToken);
+        document._reloadStamp = StampOf(filePath);
+        // A source only opens a plain or tile-compressed FITS with no fill, which is exactly what a reload reads back the same.
         if (document.InteriorHolesFilled == 0 && ReadoutTileSources.TryOpen(filePath, unitScale, out var tiles)
             && tiles.ChannelCount == document.UnstretchedImage.ChannelCount
             && tiles.Width == document.UnstretchedImage.Width && tiles.Height == document.UnstretchedImage.Height)
         {
             document.ReadoutTiles = tiles;
-            // A source only opens a plain or tile-compressed FITS with no fill, which is exactly what a reload reads back the same.
-            var info = new FileInfo(filePath);
-            document._reloadStamp = (info.Length, info.LastWriteTimeUtc);
         }
 
         return document;
@@ -1083,14 +1175,17 @@ public sealed class AstroImageDocument : IPreviewSource
         // already evicts its planes the cheaper way and rebuilds them in memory, so it never takes the file route.
         var ext = Path.GetExtension(filePath);
         var doc = document.UnstretchedImage;
+        if (doc.TryGetSourceRaster(0, out _))
+        {
+            return document;
+        }
+
+        document._reloadStamp = StampOf(filePath);
         if ((ext.Equals(".tif", StringComparison.OrdinalIgnoreCase) || ext.Equals(".tiff", StringComparison.OrdinalIgnoreCase))
-            && !doc.TryGetSourceRaster(0, out _)
             && TiffReadoutTiles.TryOpen(filePath, unitScale: null, out var tiles)
             && tiles.ChannelCount == doc.ChannelCount && tiles.Width == doc.Width && tiles.Height == doc.Height)
         {
             document.ReadoutTiles = tiles;
-            var info = new FileInfo(filePath);
-            document._reloadStamp = (info.Length, info.LastWriteTimeUtc);
         }
 
         return document;

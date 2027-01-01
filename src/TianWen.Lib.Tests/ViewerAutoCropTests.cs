@@ -1,5 +1,6 @@
 using System;
 using TianWen.Lib.Geometry;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -63,7 +64,15 @@ namespace TianWen.Lib.Tests
 
             public override (int Width, int Height) BeforeImageSize => BeforeSize;
 
-            public (int Width, int Height) BeforeSize { get; set; }
+            private (int Width, int Height) BeforeSize { get; set; }
+
+            public override bool TryUploadBeforeImageChannel(ReadOnlySpan<float> data, int slot, int width, int height)
+            {
+                BeforeSize = (width, height);
+                return true;
+            }
+
+            public override void ReleaseBeforeImageTextures() => BeforeSize = default;
 
             protected override void RenderHistogramQuad(StretchUniforms stretch, HistogramDisplay histogram,
                 ViewerState state, float left, float top, float right, float bottom, uint projW, uint projH) { }
@@ -408,15 +417,7 @@ namespace TianWen.Lib.Tests
             var (viewer, state) = NewViewer();
             var crop = new PixelRect(8, 6, ImageW - 16, ImageH - 18);
 
-            // The live document is the crop; the retained textures are the frame it came from.
-            var baked = await AstroImageDocument.AdoptImageAsync(SyntheticFrame(crop.Width, crop.Height),
-                DebayerAlgorithm.None, filePath: "master.fits", sourceCrop: crop, cancellationToken: ct);
-            viewer.UploadChannelTexture(ReadOnlySpan<float>.Empty, 0, crop.Width, crop.Height);
-            viewer.BeforeSize = (ImageW, ImageH);
-            viewer.Split.Mode = SplitCompare.BeforePixels;
-            viewer.Split.Toggle(hasBeforePixels: true);
-
-            viewer.Render(baked, state);
+            await CompareWithTheWholeFrameAsync(viewer, state, crop, ct);
 
             viewer.ComparisonSampledBefore.ShouldBeTrue("the left half is the retained pixels");
             var scale = state.Zoom;
@@ -504,14 +505,7 @@ namespace TianWen.Lib.Tests
             var (viewer, state) = NewViewer();
             var crop = new PixelRect(8, 6, ImageW - 16, ImageH - 18);
 
-            var baked = await AstroImageDocument.AdoptImageAsync(SyntheticFrame(crop.Width, crop.Height),
-                DebayerAlgorithm.None, filePath: "master.fits", sourceCrop: crop, cancellationToken: ct);
-            viewer.UploadChannelTexture(ReadOnlySpan<float>.Empty, 0, crop.Width, crop.Height);
-            viewer.BeforeSize = (ImageW, ImageH);
-            viewer.Split.Mode = SplitCompare.BeforePixels;
-            viewer.Split.Toggle(hasBeforePixels: true);
-
-            viewer.Render(baked, state);
+            await CompareWithTheWholeFrameAsync(viewer, state, crop, ct);
 
             // The comparison half stops at the live quad: no part of it shows frame the After half lacks.
             var compare = viewer.LastComparisonHalfClipForTest;
@@ -521,6 +515,20 @@ namespace TianWen.Lib.Tests
             compare.Y.ShouldBeGreaterThanOrEqualTo(viewer.QuadTop - Tolerance);
             (compare.X + compare.Width).ShouldBeLessThanOrEqualTo(viewer.QuadLeft + viewer.QuadWidth + Tolerance);
             (compare.Y + compare.Height).ShouldBeLessThanOrEqualTo(viewer.QuadTop + viewer.QuadHeight + Tolerance);
+        }
+
+        // The live picture is the crop an enhance baked in; the one from before is the whole frame it came from.
+        private static async Task CompareWithTheWholeFrameAsync(CropViewer viewer, ViewerState state, PixelRect crop, CancellationToken ct)
+        {
+            var whole = await AstroImageDocument.AdoptImageAsync(SyntheticFrame(), DebayerAlgorithm.None, filePath: "master.fits", cancellationToken: ct);
+            var baked = await AstroImageDocument.AdoptImageAsync(SyntheticFrame(crop.Width, crop.Height),
+                DebayerAlgorithm.None, filePath: "master.fits", sourceCrop: crop, cancellationToken: ct);
+            viewer.UploadDocumentTextures(whole, state);
+            state.NotifySourceReplaced();
+            state.RetainBeforePixelsRequested = true;
+            viewer.UploadDocumentTextures(baked, state);
+            viewer.Split.Toggle(viewer.Split.HasBefore);
+            viewer.Render(baked, state);
         }
 
         private static Image SyntheticFrame(int width = ImageW, int height = ImageH)

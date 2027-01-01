@@ -12,7 +12,7 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The sources a load replaces are handed from the load's pool thread to the frame thread, which disposes them in
+/// The sources a load replaces are handed over, from whatever thread, and the frame thread disposes them in
 /// <see cref="ViewerController.ReleaseCompletedTasks"/> (#2118).
 /// </summary>
 [Collection("Viewer")]
@@ -20,7 +20,7 @@ public class ViewerReplacedSourcesHandOverTests
 {
     /// <summary>
     /// The defect itself, which only two threads at the same moment show: one hands over replaced sources, as a file load
-    /// does from the pool, while the other releases them, as the frame does post-frame. A plain <c>List</c> bumps its count
+    /// did from the pool, while the other releases them, as the frame does post-frame. A plain <c>List</c> bumps its count
     /// before it stores the element, so the walk met an empty slot and disposed null (a NullReferenceException in
     /// <c>StandaloneViewerHost.AfterFrame</c> on CI), and an add racing the walk's removal lost entries. Every source handed
     /// over is disposed exactly once, none is lost, and the frame never throws. A thread stress test, so off CI and on threads

@@ -81,7 +81,8 @@ uniform pipeline, not a mess of if else"):
   noise) and every pixel above the sky went toward white, its colour noise with it. A frame no enhance touched carries
   no card and stretches exactly as before.
 - **An enhanced frame keeps its star split for the render** (`AstroImageDocument.StarSplit`, #1771): the enhance's
-  starless plate is the picture every display lever acts on, and its stars plate is kept LINEAR and stretched as it is
+  starless plate is the picture every display lever acts on (not held: it is the recombined picture less its stars, made as it
+  is uploaded), and its stars plate is kept LINEAR and stretched as it is
   drawn by the CLI's colour asinh (`Image.AsinhStretch`, `Image.AsinhLumaScale`: every channel times the one factor its
   Rec.709 luminance gives, no black point, unclipped) at the Tone popover's Stars dial (`ViewerState.StarStretch`, carried
   in `DisplayRendition`, `image render --star-stretch`). **The dial is PixInsight's ArcsinhStretch stretch factor, the

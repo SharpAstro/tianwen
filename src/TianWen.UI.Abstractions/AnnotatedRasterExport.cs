@@ -156,7 +156,7 @@ namespace TianWen.UI.Abstractions
             var split = isComposite ? document.StarSplit : null;
             if (split is not null)
             {
-                pixels = split.Starless;
+                pixels = split.Starless();
             }
 
             var (_, width, height) = pixels.Shape;

@@ -1,3 +1,6 @@
+using System;
+using System.Numerics.Tensors;
+using System.Runtime.InteropServices;
 using TianWen.Lib.Imaging;
 
 namespace TianWen.UI.Abstractions;
@@ -8,10 +11,27 @@ namespace TianWen.UI.Abstractions;
 /// and screened over the result (<see cref="Image.ScreenStars"/>). The stars take no display lever, so the stretch, the boost
 /// and the finish cannot lift their wings; only their own strength (<see cref="ViewerState.StarStretch"/>) moves them.
 /// </summary>
-/// <param name="Starless">The starless plate, linear, on the document's scale.</param>
+/// <remarks>The starless plate is not held: the enhance's recombine is a sum, so it is the picture less its stars, made where it is read.
+/// A picture, its starless plate and its stars were three copies in memory of what two hold.</remarks>
+/// <param name="Picture">The recombined picture, linear: the document's own image.</param>
 /// <param name="Stars">The stars plate, linear, on the document's scale.</param>
-public sealed record StarSplit(Image Starless, Image Stars)
+public sealed record StarSplit(Image Picture, Image Stars)
 {
+    /// <summary>Writes one colour of the starless plate into <paramref name="plane"/>.</summary>
+    public void StarlessPlane(int channel, Span<float> plane)
+        => TensorPrimitives.Subtract(Picture.GetChannelSpan(channel), Stars.GetChannelSpan(channel), plane);
+
+    /// <summary>The whole starless plate, for a render on the processor: made anew at each call, and the caller's to let go.</summary>
+    public Image Starless()
+    {
+        var planes = Image.CreateChannelData(Picture.ChannelCount, Picture.Height, Picture.Width);
+        for (var c = 0; c < planes.Length; c++)
+        {
+            StarlessPlane(c, MemoryMarshal.CreateSpan(ref planes[c][0, 0], planes[c].Length));
+        }
+        return new Image(planes, BitDepth.Float32, Picture.MaxValue, Picture.MinValue, Picture.Pedestal, Picture.ImageMeta);
+    }
+
     /// <summary>
     /// The stars' default strength, PixInsight's ArcsinhStretch "stretch factor" at black point 0: the curve's slope at black,
     /// <c>beta / asinh(beta)</c> (<see cref="BetaFor"/>). 1000 is PixInsight's own maximum and the owner's choice on the enhanced

@@ -48,7 +48,7 @@ internal sealed class ViewerE2E : IAsyncDisposable
 
     private ViewerE2E(uint width, uint height, float dpiScale, IExternal? external)
     {
-        _renderer = new RgbaImageRenderer(width, height);
+        _renderer = new ClipRecordingRenderer(width, height);
         Bus = new SignalBus();
         Bus.Subscribe<RequestExitSignal>(_ => _exitRequests++);
         State = new ViewerState();
@@ -135,6 +135,52 @@ internal sealed class ViewerE2E : IAsyncDisposable
     internal void Frame()
     {
         _ = Host.WantsFrame();
+        Draw();
+    }
+
+    /// <summary>
+    /// Runs the loop as the program does, with a frame only where the redraw question asks for one, until <paramref name="done"/> holds: what would come on
+    /// show with the next move of the mouse alone is waited for in vain. Waits as long as the test's own <c>Timeout</c> allows (its token).
+    /// </summary>
+    /// <returns>How many frames were drawn.</returns>
+    internal async Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+    {
+        var frames = 0;
+        while (!done())
+        {
+            if (Host.WantsFrame())
+            {
+                frames++;
+                Draw();
+            }
+
+            try
+            {
+                // On time, where a Task.Delay of 5 ms lasts a whole tick of Windows' timer, 15.6 ms.
+                await HighResolutionWait.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"no frame was asked for that brought {what}; last status: '{State.StatusMessage}'");
+            }
+        }
+
+        return frames;
+    }
+
+    /// <summary>Frames until none is asked for any more. Fails where each asks for the next, which a window does that is left alone and never rests.</summary>
+    internal void Settle()
+    {
+        Frame();
+        for (var frames = 1; Host.WantsFrame(); frames++)
+        {
+            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
+            Draw();
+        }
+    }
+
+    private void Draw()
+    {
         Host.BeforeFrame();
         _renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 255));
         Viewer.Render(Controller.Source, State);
@@ -400,57 +446,65 @@ internal sealed class ViewerE2E : IAsyncDisposable
             float left, float top, float right, float bottom, uint projW, uint projH,
             RenditionSlot slot, bool sampleBeforeChannels)
         {
-            if (PaintsPicture && source is AstroImageDocument document)
+            (sampleBeforeChannels ? ref _beforeQuad : ref _pictureQuad) = new RectF32(left, top, right - left, bottom - top);
+            (sampleBeforeChannels ? ref _beforeGrid : ref _pictureGrid) = wcs;
+            if (PaintsPicture && source is not null)
             {
-                PaintPicture(document.UnstretchedImage, in rendition, left, top, right, bottom);
+                var surface = Renderer.Surface;
+                var clip = Renderer is ClipRecordingRenderer { CurrentClip: { } applied } ? applied : new RectInt(new PointInt(surface.Width, surface.Height), new PointInt(0, 0));
+                Card.Draw(surface, clip, source, TexturesOf(sampleBeforeChannels, state), rendition, new RectF32(left, top, right - left, bottom - top), sampleBeforeChannels,
+                    StarScreenActive && !sampleBeforeChannels && source is AstroImageDocument { StarSplit: { } split } ? split.ScreenFor(rendition) : null);
             }
         }
 
         /// <summary>
-        /// Paint the picture behind the chrome, and the overlays' ellipses on it: for a capture someone looks at. Off by default;
-        /// a test needs neither, and the picture is read from the document's planes, which must be at hand.
+        /// Paint the picture behind the chrome, and the overlays' ellipses on it: for a capture someone looks at, and for a test of what each half
+        /// of a split shows. Off by default: most tests need neither, and a pixel at a time it takes a while.
         /// </summary>
         internal bool PaintsPicture { get; set; }
 
-        private (Image Image, StretchUniforms Stretch, byte[] Rgba)? _picture;
+        private RectF32 _pictureQuad;
+        private RectF32 _beforeQuad;
 
-        // Each screen pixel takes the mean of the image's pixels under it, so a fitted frame keeps its faint stars.
-        private void PaintPicture(Image image, in DisplayRendition rendition, float left, float top, float right, float bottom)
+        /// <summary>Where the picture was last drawn, all of it, and where a split last drew the one from before.</summary>
+        internal (RectF32 Picture, RectF32 Before) Quads => (_pictureQuad, _beforeQuad);
+
+        private WCS? _pictureGrid;
+        private WCS? _beforeGrid;
+
+        /// <summary>The plate solutions whose grid was last drawn over the picture on show and over the one from before; null for a picture drawn without one.</summary>
+        internal (WCS? Picture, WCS? Before) Grids => (_pictureGrid, _beforeGrid);
+
+        /// <summary>The graphics card: what the viewer uploaded and has not freed.</summary>
+        internal CardStandIn Card { get; } = new();
+
+        protected override void ReleaseUnusedChannelTextures(int liveSlotCount) => Card.ReleaseUnused(liveSlotCount);
+
+        protected override void UploadStarTexture(ReadOnlySpan<float> data, int channel, int imageWidth, int imageHeight) => Card.UploadStars(data, channel, imageWidth, imageHeight);
+
+        protected override void ReleaseStarTextures() => Card.ReleaseStars();
+
+        public override bool HasBeforeImageTextures => Card.HasBefore;
+
+        public override (int Width, int Height) BeforeImageSize => Card.BeforeSize;
+
+        public override bool TryRetainImageTexturesAsBefore() => Card.TryRetainAsBefore();
+
+        public override bool TryUploadBeforeImageChannel(ReadOnlySpan<float> data, int slot, int width, int height)
         {
-            if (_picture is not { } kept || !ReferenceEquals(kept.Image, image) || kept.Stretch != rendition.Stretch)
+            if (Split.BeforeDocument is { ReadsItsPlanesBack: true, PinCount: 0 })
             {
-                var rgba = new byte[image.Width * image.Height * 4];
-                image.RenderStretchedRgba(rendition.Stretch, rgba, rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveSpan,
-                    hdrAmount: rendition.HdrAmount, hdrKnee: rendition.HdrKnee);
-                _picture = kept = (image, rendition.Stretch, rgba);
+                // A race that is lost once in a while, so it is looked at, not waited for.
+                throw new InvalidOperationException("the picture from before is uploaded from planes that nobody holds: they can go to their file meanwhile");
             }
 
-            var surface = Renderer.Surface;
-            var scale = (right - left) / image.Width;
-            var area = ImageAreaRect;
-            for (var y = (int)MathF.Max(MathF.Max(top, area.Y), 0f); y < MathF.Min(MathF.Min(bottom, area.Y + area.Height), surface.Height); y++)
-            {
-                for (var x = (int)MathF.Max(MathF.Max(left, area.X), 0f); x < MathF.Min(MathF.Min(right, area.X + area.Width), surface.Width); x++)
-                {
-                    var (x0, y0) = (Math.Clamp((int)((x - left) / scale), 0, image.Width - 1), Math.Clamp((int)((y - top) / scale), 0, image.Height - 1));
-                    var (x1, y1) = (Math.Clamp((int)((x + 1 - left) / scale), x0 + 1, image.Width), Math.Clamp((int)((y + 1 - top) / scale), y0 + 1, image.Height));
-                    var to = ((y * surface.Width) + x) * 4;
-                    for (var c = 0; c < 3; c++)
-                    {
-                        var sum = 0;
-                        for (var iy = y0; iy < y1; iy++)
-                        {
-                            for (var ix = x0; ix < x1; ix++)
-                            {
-                                sum += kept.Rgba[(((iy * image.Width) + ix) * 4) + c];
-                            }
-                        }
-                        surface.Pixels[to + c] = (byte)(sum / ((x1 - x0) * (y1 - y0)));
-                    }
-                    surface.Pixels[to + 3] = byte.MaxValue;
-                }
-            }
+            return Card.TryUploadBefore(data, slot, width, height);
         }
+
+        public override void ReleaseBeforeImageTextures() => Card.ReleaseBefore();
+
+        // The default reads the machine-wide GC memory load, so a run of many classes on a loaded machine would decline a comparison.
+        protected override bool ShouldSkipBeforePixelCache(long bytes) => Card.HasNoRoom;
 
         protected override void RenderHistogramQuad(StretchUniforms stretch, HistogramDisplay histogram,
             ViewerState state, float left, float top, float right, float bottom, uint projW, uint projH) { }
@@ -479,7 +533,7 @@ internal sealed class ViewerE2E : IAsyncDisposable
         protected override void OnResize(uint width, uint height) { }
 
         public override void UploadImageTexture(ReadOnlySpan<float> data, int channel,
-            int width, int height) { }
+            int width, int height) => Card.Upload(data, channel, width, height);
 
         private HistogramDisplay? _histogram;
 

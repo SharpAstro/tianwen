@@ -107,7 +107,8 @@ public sealed class OrrerySunTests(TianWenWebFixture fixture, ITestOutputHelper 
         var atlasResponse = new TaskCompletionSource<IResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         page.Response += (_, r) =>
         {
-            if (r.Url.EndsWith("/" + "planet-textures.png", StringComparison.Ordinal))
+            // Beside the page on a dev server, in data/ under a name with its content's hash on a published one.
+            if (r.Url.Contains("/planet-textures.", StringComparison.Ordinal) && r.Url.EndsWith(".png", StringComparison.Ordinal))
             {
                 atlasResponse.TrySetResult(r);
             }

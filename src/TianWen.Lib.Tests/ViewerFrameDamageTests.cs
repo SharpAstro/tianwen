@@ -34,40 +34,64 @@ namespace TianWen.Lib.Tests
         private const int ImageW = 400;
         private const int ImageH = 300;
 
+        // The info panel lists the values under the pointer and nothing else of the viewer's shows them: the status bar did once, and was repainted on every
+        // pixel crossed for long after they had left it.
         [Fact]
-        public async Task AMoveOverTheImageDamagesOnlyWhereAReadoutIsShown()
+        public async Task AMoveOverTheImageRepaintsTheReadoutAlone()
         {
-            var (viewer, state, document) = await NewViewerAsync();
-            state.ShowInfoPanel = false;
-            viewer.Render(document, state);
-            var statusBar = viewer.StatusBar;
-
-            // Inside the pane, so the readout changes.
-            viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeTrue();
-
-            var damage = Take(viewer);
-            damage.ShouldNotBeNull("a readout change must NOT ask for a full repaint");
-            damage.Count.ShouldBe(1);
-            damage[0].ShouldBe(statusBar);
-        }
-
-        [Fact]
-        public async Task WithTheInfoPanelOpenTheReadoutDamagesThatToo()
-        {
-            // The info panel lists the per-channel pixel values. Damaging only the status bar would
-            // leave those frozen at whatever the pointer last touched while the bar beside them kept
-            // counting -- a stale readout that looks like a value bug, not a repaint bug.
             var (viewer, state, document) = await NewViewerAsync();
             state.ShowInfoPanel = true;
             viewer.Render(document, state);
 
+            // Inside the pane, so the readout changes.
             viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeTrue();
 
-            var damage = Take(viewer);
-            damage.ShouldNotBeNull();
-            damage.Count.ShouldBe(2);
-            damage.ShouldContain(viewer.StatusBar);
-            damage.ShouldContain(viewer.InfoPanel);
+            Take(viewer).ShouldNotBeNull("a readout change must NOT ask for a full repaint").ShouldBe([viewer.InfoPanel]);
+        }
+
+        [Fact]
+        public async Task WithNoReadoutOnShowAMoveOverTheImageAsksForNoFrame()
+        {
+            var (viewer, state, document) = await NewViewerAsync();
+            state.ShowInfoPanel = false;
+            viewer.Render(document, state);
+
+            viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeFalse("nothing that anybody sees has changed");
+
+            state.CursorPixelInfo.ShouldNotBeNull("the menu of a right click still knows the pixel");
+            viewer.TryTakeFrameDamage([]).ShouldBeFalse();
+        }
+
+        // A host that shows the values in a place of its own, and for a while does not.
+        [Fact]
+        public async Task AHostsOwnReadoutIsWhatAMoveRepaints()
+        {
+            var (viewer, state, document) = await NewViewerAsync();
+            state.ShowInfoPanel = false;
+            viewer.Render(document, state);
+            var strip = new RectF32(0f, 576f, 1000f, 24f);
+            viewer.HostReadout = strip;
+
+            viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeTrue();
+            Take(viewer).ShouldNotBeNull().ShouldBe([strip]);
+
+            viewer.HostReadout = default(RectF32);
+            viewer.HandleInput(new InputEvent.MouseMove(520f, 310f)).ShouldBeFalse("its place is not on show");
+        }
+
+        // The workbench has a pixel strip of its own, and `I` opens the info panel beside it: both show the values under the pointer.
+        [Fact]
+        public async Task AHostsReadoutAndTheOpenInfoPanelAreBothRepainted()
+        {
+            var (viewer, state, document) = await NewViewerAsync();
+            state.ShowInfoPanel = true;
+            viewer.Render(document, state);
+            var strip = new RectF32(0f, 576f, 1000f, 24f);
+            viewer.HostReadout = strip;
+
+            viewer.HandleInput(new InputEvent.MouseMove(500f, 300f)).ShouldBeTrue();
+
+            Take(viewer).ShouldNotBeNull().ShouldBe([strip, viewer.InfoPanel]);
         }
 
         [Fact]
@@ -201,7 +225,6 @@ namespace TianWen.Lib.Tests
             }
 
             /// <summary>The arranged rects the damage assertions compare against.</summary>
-            public RectF32 StatusBar => StatusBarRect;
 
             public RectF32 InfoPanel => InfoPanelRect;
 

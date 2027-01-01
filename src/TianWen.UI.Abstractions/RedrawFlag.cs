@@ -22,6 +22,8 @@ namespace TianWen.UI.Abstractions;
 /// <see cref="ClearAfterFrame"/> says that it was, so a host that cannot vouch for every such raise can still give it a
 /// frame of its own.</item>
 /// </list>
+/// <para>What another thread asked for nobody has described, whenever it did, and <see cref="BeginDraw"/> says so: a host that
+/// repaints only what the input of a moment changed (a mouse move, the readout) then repaints everything.</para>
 /// <para>A host that never calls <see cref="BeginDraw"/> has a plain flag.</para>
 /// </remarks>
 public sealed class RedrawFlag(bool raised = false)
@@ -32,6 +34,9 @@ public sealed class RedrawFlag(bool raised = false)
     private volatile bool _raisedBehindFrame;
     private volatile bool _raisedByTheDraw;
     private volatile int _frameThread;
+    // The thread of the last frame, which goes on standing between two of them; and whether another one has raised the flag since a frame began.
+    private volatile int _drawThread;
+    private int _raisedElsewhere;
 
     // A host whose loop sleeps until something changes, and the thread it runs on. One per process, as its window's
     // loop is.
@@ -64,6 +69,12 @@ public sealed class RedrawFlag(bool raised = false)
     /// <summary>Asks for a frame: something changed.</summary>
     public void Raise()
     {
+        if (_drawThread != 0 && Environment.CurrentManagedThreadId != _drawThread)
+        {
+            // Before the frame's thread is read: BeginDraw writes that first and takes this last, so the frame this raise falls to is told of it.
+            Interlocked.Exchange(ref _raisedElsewhere, 1);
+        }
+
         var frameThread = _frameThread;
         if (frameThread != 0)
         {
@@ -81,6 +92,19 @@ public sealed class RedrawFlag(bool raised = false)
         WakeHost();
     }
 
+    /// <summary>The flag as a state's own property sets it: true asks for a frame (<see cref="Raise"/>), false is the clear after one (<see cref="ClearAfterFrame"/>).</summary>
+    public void Set(bool raised)
+    {
+        if (raised)
+        {
+            Raise();
+        }
+        else
+        {
+            ClearAfterFrame();
+        }
+    }
+
     /// <summary>
     /// Asks for the frame AFTER the one being drawn, from inside its draw. Not for a standing reason to draw: each call
     /// buys one frame. Outside a draw it is a plain raise.
@@ -96,11 +120,14 @@ public sealed class RedrawFlag(bool raised = false)
     /// Called as a frame starts to draw, on the thread that draws it: what was raised before now is this frame's to
     /// draw, and what is raised from here until the host's clear is judged as the remarks say.
     /// </summary>
-    public void BeginDraw()
+    /// <returns>Whether another thread has asked for this frame. Nobody has described what changed there, so a host that repaints a part of its
+    /// window alone repaints all of it.</returns>
+    public bool BeginDraw()
     {
         _raisedBehindFrame = false;
         _raisedByTheDraw = false;
-        _frameThread = Environment.CurrentManagedThreadId;
+        _drawThread = _frameThread = Environment.CurrentManagedThreadId;
+        return Interlocked.Exchange(ref _raisedElsewhere, 0) != 0;
     }
 
     /// <summary>

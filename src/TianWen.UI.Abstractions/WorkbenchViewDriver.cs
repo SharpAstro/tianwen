@@ -8,9 +8,11 @@ namespace TianWen.UI.Abstractions;
 /// <see cref="SplitCompareController"/> compares them.
 /// </summary>
 /// <remarks>
-/// A comparison opens the step's input and waits until the viewer has loaded and uploaded it; only then does it ask the viewer
-/// to retain the pixels on show (<see cref="ViewerState.RetainBeforePixelsRequested"/>, consumed by the upload that replaces
-/// them) and open the result. Once that result is up the split is turned on, in the pixel mode the retained pixels give. What
+/// A comparison opens the step's input and waits until the viewer has loaded and uploaded it; only then does it turn the split on, ask the
+/// viewer to keep the picture on show as its left half (<see cref="ViewerState.RetainBeforePixelsRequested"/>, consumed by the upload that
+/// replaces it) and open the result. The split is on first because that upload then moves the input's textures aside; for a split that is off it
+/// lets them go, and they would be read and uploaded once more. No divider is drawn until there is something on either side of it, and where
+/// there cannot be, the screen says why. What
 /// the viewer has been given is remembered by file, so a status that changes nothing about the picture asks for nothing.
 /// </remarks>
 internal sealed class WorkbenchViewDriver<TSurface>(
@@ -44,45 +46,46 @@ internal sealed class WorkbenchViewDriver<TSurface>(
 
         if (_stage == 1 && want.File is { } result)
         {
+            if (!viewer.Split.IsOn)
+            {
+                viewer.Split.Toggle(hasBeforePixels: true);
+            }
+
             viewerState.RetainBeforePixelsRequested = true;
             Request(result);
             _stage = 2;
         }
-        else if (_stage == 2)
+        else if (viewer.BeforeRefusal is { } why)
         {
+            // The person gets the result alone, so say so instead of leaving a Comparison that shows nothing to compare.
             _stage = 0;
-            if (viewer.HasBeforeImageTextures && !viewer.Split.IsOn)
-            {
-                viewer.Split.Toggle(hasBeforePixels: true);
-                viewerState.NeedsRedraw = true;
-            }
-            else if (!viewer.HasBeforeImageTextures)
-            {
-                // The viewer declined to keep the before pixels (it does when memory is short): the person gets the result
-                // alone, so say so instead of leaving a Comparison that shows nothing to compare.
-                actions.NoteComparisonDeclined(true);
-            }
+            actions.NoteComparisonRefused(why);
         }
     }
 
+    /// <summary>
+    /// True when <see cref="Advance"/> has the next step of a comparison to take: its input is on the card, so the result can be asked for, or the viewer has said
+    /// that it cannot compare.
+    /// </summary>
+    /// <remarks>The upload that ends the first step is a frame's own work and asks for no other frame, so an idle window took the second step with the next move of
+    /// the mouse, or when the input's stars had been counted.</remarks>
+    public bool WantsFrame => _stage != 0 && ViewerIdle && _shown is { } shown && Equals(actions.Wanted(), shown)
+        && (viewer.BeforeRefusal is not null || (_stage == 1 && shown.File is not null));
+
     // Loaded, uploaded and nothing asked for: the pixels on show are the ones last requested.
-    private bool ViewerIdle => viewerState.RequestedFilePath is null && !controller.IsLoadPending && !controller.TextureUploadWantsFrame;
+    private bool ViewerIdle => viewerState.RequestedFilePath is null && !controller.IsLoadPending && !controller.IsUploadOwed;
 
     private void Begin(WorkbenchShown want)
     {
         _shown = want;
         _stage = 0;
-        actions.NoteComparisonDeclined(false);
+        actions.NoteComparisonRefused(null);
         if (viewer.Split.IsOn)
         {
             viewer.Split.Toggle(hasBeforePixels: false);
         }
 
-        if (viewer.HasBeforeImageTextures)
-        {
-            viewer.ReleaseBeforeImageTextures();
-        }
-
+        viewer.DropBefore();
         viewerState.RetainBeforePixelsRequested = false;
         if (want.Kind is WorkbenchViewKind.Comparison)
         {

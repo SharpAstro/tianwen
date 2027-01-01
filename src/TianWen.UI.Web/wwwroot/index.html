@@ -294,6 +294,17 @@
          can import(), not a Response, so returning null leaves it on the default path. It is the
          loader itself; if it fails there is nothing to retry into. -->
     <script>
+        // A file whose name carries its content's hash, as an address on this page that something which fetches by itself can
+        // load: the drawing library asks for a picture with the browser's default, which is to ask the host again after its ten
+        // minutes. Taken from what the browser kept, however old, and asked for past the cache where that was a refusal, as
+        // for the boot files below. Whoever asks for it gives the address back (URL.revokeObjectURL).
+        window.tianwenKeptFile = async function (url) {
+            var response = await fetch(url, { cache: "force-cache" });
+            if (!response.ok) response = await fetch(url, { cache: "reload" });
+            if (!response.ok) throw new Error(url + " answered " + response.status);
+            return URL.createObjectURL(await response.blob());
+        };
+
         Blazor.start({
             loadBootResource: function (type, name, defaultUri, integrity) {
                 if (type === "dotnetjs") return null;

@@ -55,10 +55,42 @@ namespace TianWen.UI.Abstractions
         public DisplayRendition? Pinned { get; private set; }
 
         /// <summary>
-        /// The <see cref="ViewerState.SourceGeneration"/> the retained before-pixels belong to, or
-        /// <c>null</c> when nothing is retained.
+        /// The picture the left half of <see cref="SplitCompare.BeforePixels"/> shows: the one the last change of pixels replaced, or null. It is
+        /// shown as the viewer showed it then, by its OWN statistics and its own colour balance: under those of the picture that replaced it, a
+        /// master whose balance an enhance put into the pixels lost its colours. It holds no pixels for the split's sake
+        /// (<see cref="AstroImageDocument.LetPlanesGo"/>); its file gives them where the card has none.
         /// </summary>
-        public int? PixelsGeneration { get; set; }
+        public AstroImageDocument? BeforeDocument { get; private set; }
+
+        /// <summary>The <see cref="ViewerState.SourceGeneration"/> it is the before of.</summary>
+        public int BeforeGeneration { get; private set; }
+
+        /// <summary>Whether there is a picture from before the last change of pixels to compare with.</summary>
+        public bool HasBefore => BeforeDocument is not null;
+
+        /// <summary>Says what <see cref="SplitCompare.BeforePixels"/> compares with from now on, as of the source that just replaced it.</summary>
+        public void KeepBefore(int sourceGeneration, AstroImageDocument document)
+        {
+            BeforeGeneration = sourceGeneration;
+            BeforeDocument = document;
+        }
+
+        /// <summary>Lets go of it, and takes down a split that shows it.</summary>
+        public void DropBefore()
+        {
+            BeforeDocument = null;
+            if (Mode is SplitCompare.BeforePixels)
+            {
+                TurnOff();
+            }
+        }
+
+        /// <summary>Takes the split down, whatever it shows; nothing to do where it is off.</summary>
+        public void TurnOff()
+        {
+            Fraction = null;
+            IsDragging = false;
+        }
 
         // One-shot: the live uniforms are solved per frame during rendering and are not stored anywhere,
         // so an input handler has nothing to copy and can only ask for the pin to happen next paint.
@@ -221,8 +253,7 @@ namespace TianWen.UI.Abstractions
         {
             if (IsOn)
             {
-                Fraction = null;
-                IsDragging = false;
+                TurnOff();
                 return;
             }
 
@@ -318,8 +349,8 @@ namespace TianWen.UI.Abstractions
         public DisplayControls PinnedControls { get; private set; } = DisplayControls.Defaults;
 
         /// <summary>
-        /// Drops retained before-pixels that no longer belong to what is displayed, and takes the split
-        /// down with them. Returns true when something was dropped, so the caller can free the pixels.
+        /// Drops a before that no longer belongs to what is displayed, and takes the split
+        /// down with it. Returns true when something was dropped, so the caller can free the pixels.
         /// </summary>
         /// <remarks>
         /// This is INVALIDATION, not eviction: the pixels are the before of a source that is gone, so
@@ -328,17 +359,12 @@ namespace TianWen.UI.Abstractions
         /// </remarks>
         public bool DropIfStale(int sourceGeneration)
         {
-            if (PixelsGeneration is not { } generation || generation == sourceGeneration)
+            if (!HasBefore || BeforeGeneration == sourceGeneration)
             {
                 return false;
             }
 
-            PixelsGeneration = null;
-            if (Mode is SplitCompare.BeforePixels)
-            {
-                Fraction = null;
-                IsDragging = false;
-            }
+            DropBefore();
             return true;
         }
 
@@ -352,7 +378,7 @@ namespace TianWen.UI.Abstractions
             {
                 SplitCompare.BeforePixels => hasBeforePixels
                     ? (true, null)
-                    : (false, "Nothing to compare: no pre-enhance pixels are kept. Enhance the image first."),
+                    : (false, "Nothing to compare: the image is not enhanced. Enhance it first."),
                 SplitCompare.CropExtent => hasCrop
                     ? (true, null)
                     : (false, "Nothing to compare: the image is not cropped. Crop it first (Shift+C)."),

@@ -28,6 +28,8 @@ The pieces it holds:
   It asks the runner off the render thread and its answer is adopted in `BeforeFrame`, where the document may change.
 - `WorkbenchJobs`: one run at a time (see "Jobs and cancel").
 - `WorkbenchViewDriver`: gives the viewer the file for the chosen view.
+- `FrameDemand`: when the window draws, and how much of it: the rule `tianwen-fits` has too ([damage-based-repaint.md](../plans/damage-based-repaint.md),
+  "One rule for the viewer's two windows"). The host says what waits for a frame and nothing else.
 - `WorkbenchScreen<TSurface>`: the layout.
 
 ## The screen and the layout
@@ -767,11 +769,13 @@ filter group), by `WorkbenchStepPanel.Masters`.
   the dimmed buttons). `WorkbenchCaptureTests` renders one master and several long group names at 1280x800 and 2000x1100
   in Dark and Night, and at DPI 1.5.
 
-## A comparison the viewer could not keep
+## A comparison the viewer cannot show
 
-A Comparison keeps the step's input pixels as the before half. When the viewer declines (it does under memory pressure,
-`ShouldSkipBeforePixelCache`) the person gets the result alone, and the panel says "The comparison was not kept for
-want of memory" (`WorkbenchState.ComparisonDeclined`, set by `WorkbenchViewDriver`, cleared when another picture is asked for).
+A Comparison opens the step's input, turns the split on and opens the result, whose upload moves the input's textures aside
+(`WorkbenchViewDriver`). Each half is the picture as the Input and the Output view show it, also where one is linear and the other stretched, or
+where the step turned or resized the picture ([before-after-slider.md](../plans/before-after-slider.md#the-workbench-compares-pictures-of-other-kinds-and-sizes)). Where
+the graphics card has no room for the second picture, or the input's file cannot be read, the split goes off and the person gets the result
+alone, and the panel says so with the viewer's reason (`WorkbenchState.ComparisonRefusal`, cleared when another picture is asked for).
 
 ## What W2 leaves out
 

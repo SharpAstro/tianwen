@@ -103,21 +103,56 @@ public class RedrawFlagTests
         flag.IsRaised.ShouldBeTrue();
     }
 
-    // The three flags that were plain. Each is raised from thread-pool callbacks (a run's progress, a mirror's reading),
+    // What another thread changed nobody has described, so a host that repaints only what a mouse move changed has to be told.
+    [Fact(Timeout = 10_000)]
+    public async Task AFrameIsToldOnceThatAnotherThreadAskedForIt()
+    {
+        var flag = new RedrawFlag();
+        flag.BeginDraw();
+        flag.ClearAfterFrame();
+        flag.Raise();
+        flag.BeginDraw().ShouldBeFalse("raised on the thread that draws");
+        flag.ClearAfterFrame();
+
+        await OnAnotherThreadAsync(flag.Raise);
+        flag.BeginDraw().ShouldBeTrue("raised between two frames");
+
+        await OnAnotherThreadAsync(flag.Raise);
+        flag.ClearAfterFrame();
+        flag.IsRaised.ShouldBeTrue();
+        flag.BeginDraw().ShouldBeTrue("raised while a frame was drawn: the next one's");
+        flag.ClearAfterFrame();
+        flag.BeginDraw().ShouldBeFalse("once");
+    }
+
+    private static async Task OnAnotherThreadAsync(Action act)
+    {
+        var other = new Thread(() => act());
+        other.Start();
+        await Task.Run(other.Join, TestContext.Current.CancellationToken);
+    }
+
+    // The flags that were plain: the GUI's three, then the viewer's and the workbench's. Each is raised from thread-pool callbacks (a run's progress, a mirror's reading),
     // and each one's clear after a frame now leaves such a raise standing.
     [Theory(Timeout = 10_000)]
     [InlineData("app")]
     [InlineData("planner")]
     [InlineData("live session")]
+    [InlineData("viewer")]
+    [InlineData("workbench")]
     public async Task AStatesFlagKeepsWhatAnotherThreadRaisedWhileAFrameWasDrawn(string which)
     {
         var app = new GuiAppState();
         var planner = new PlannerState();
         var live = new LiveSessionState();
+        var viewer = new ViewerState();
+        var workbench = new WorkbenchState();
         (Action BeginDraw, Action Raise, Func<bool> Clear, Func<bool> IsRaised) flag = which switch
         {
             "app" => (app.BeginDraw, () => app.NeedsRedraw = true, app.ClearRedrawAfterFrame, () => app.NeedsRedraw),
             "planner" => (planner.BeginDraw, () => planner.NeedsRedraw = true, planner.ClearRedrawAfterFrame, () => planner.NeedsRedraw),
+            "viewer" => (() => viewer.Redraw.BeginDraw(), () => viewer.NeedsRedraw = true, () => viewer.NeedsRedraw = false, () => viewer.NeedsRedraw),
+            "workbench" => (() => workbench.Redraw.BeginDraw(), () => workbench.NeedsRedraw = true, () => workbench.NeedsRedraw = false, () => workbench.NeedsRedraw),
             _ => (live.BeginDraw, () => live.NeedsRedraw = true, live.ClearRedrawAfterFrame, () => live.NeedsRedraw),
         };
 

@@ -277,7 +277,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
         RenditionSlot slot, bool sampleBeforeChannels)
     {
         // The pre-enhance pixels the split's left half can show have no stars plate of theirs to screen.
-        WriteImageUniforms(source, state, rendition, gridWcs, slot, starScreen: StarScreenActive && !sampleBeforeChannels);
+        WriteImageUniforms(source, state, rendition, gridWcs, slot, TexturesOf(sampleBeforeChannels, state), starScreen: StarScreenActive && !sampleBeforeChannels);
 
         _fitsPipeline.RecordImageDraw(
             _renderer.CurrentCommandBuffer,
@@ -300,7 +300,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
     protected override bool TryWriteImageUniforms(IPreviewSource? source, ViewerState state,
         in DisplayRendition rendition, WCS? gridWcs, RenditionSlot slot)
     {
-        WriteImageUniforms(source, state, rendition, gridWcs, slot, starScreen: StarScreenActive);
+        WriteImageUniforms(source, state, rendition, gridWcs, slot, TexturesOf(before: false, state), starScreen: StarScreenActive);
         return true;
     }
 
@@ -314,7 +314,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
     /// <param name="gridModeOverride">2 for the grid-only pass; -1 to derive it from
     /// <paramref name="gridWcs"/> as an image draw does.</param>
     private void WriteImageUniforms(IPreviewSource? source, ViewerState state,
-        in DisplayRendition rendition, WCS? gridWcs, RenditionSlot slot,
+        in DisplayRendition rendition, WCS? gridWcs, RenditionSlot slot, in TextureLayout textures,
         int uboSlotOverride = -1, int gridModeOverride = -1, bool starScreen = false)
     {
         // Everything below reads the RENDITION, never state.Curves*/Hdr* directly: the split's
@@ -364,7 +364,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
 
         _fitsPipeline.UpdateStretchUBO(
             cmd,
-            channelCount: ChannelTextureCount,
+            channelCount: textures.ChannelCount,
             stretchMode: (int)stretch.Mode,
             normFactor: stretch.NormFactor,
             curvesBoost: rendition.CurvesBoost,
@@ -385,21 +385,21 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
             gridSpacingRA: gridSpacingRA,
             gridSpacingDec: gridSpacingDec,
             gridLineWidth: gridLineWidth,
-            imageW: ImageWidth,
-            imageH: ImageHeight,
+            imageW: textures.Width,
+            imageH: textures.Height,
             crPix1: crPix1,
             crPix2: crPix2,
             crValRA: crValRA,
             crValDec: crValDec,
             cdMatrix: cdMatrix,
-            imageSource: (VkFitsImagePipeline.ImageSource)ImageSourceMode,
-            bayerOffsetX: BayerOffsetX,
-            bayerOffsetY: BayerOffsetY,
+            imageSource: (VkFitsImagePipeline.ImageSource)textures.SourceMode,
+            bayerOffsetX: textures.BayerOffsetX,
+            bayerOffsetY: textures.BayerOffsetY,
             lumaWeights: (stretch.LumaWeights.R, stretch.LumaWeights.G, stretch.LumaWeights.B),
             lumaStretch: (stretch.LumaStretch.Shadow, stretch.LumaStretch.Midtones, stretch.LumaStretch.Rescale),
             lumaBlend: stretch.LumaBlend,
             normalizeScale: stretch.NormalizeScale,
-            debayerMode: RawBayerDebayerMode,
+            debayerMode: textures.DebayerMode,
             // Zoom is screen pixels per image pixel in the quad's own coordinates, so its inverse is
             // how many mosaic texels a screen pixel covers -- what the shader demosaics per below 100%.
             texelsPerPixel: state.Zoom > 0f ? 1f / state.Zoom : 1f,
@@ -484,7 +484,7 @@ public class VkImageRenderer : ImageRendererBase<VulkanContext>, IDisposable
         // The rendition's stretch fields are written and never read: mode 2 returns before any of the
         // image path runs. Passing the live one anyway costs nothing and keeps this a plain call.
         WriteImageUniforms(CurrentPreviewSource, state, DisplayRendition.FromState(default, state), wcs,
-            RenditionSlot.Live,
+            RenditionSlot.Live, TexturesOf(before: false, state),
             uboSlotOverride: VkFitsImagePipeline.UboSlotPaneGrid,
             gridModeOverride: 2);
 

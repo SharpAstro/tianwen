@@ -24,6 +24,16 @@ result); those steps now run in `loop.OnBeforeFrame`, before `BeginFrame`, and a
 there. **Never call `UploadDocumentTextures` from a render callback again; `PrepareFrame` is the one
 path.** Pinned by `ANewDocumentIsUploadedBeforeTheLayerPassThatSamplesIt`.
 
+**A file load was the exception until 2027-01-01.** It made its document the one on show from its own pool thread, at whatever
+moment it ended. Inside a frame that did two things. Between `PrepareFrame` and `Render` it asked for the upload in the middle
+of the frame, which is the crash above. And where the host had taken `controller.Source` already and then drew something else
+first, as the workbench draws its tree, the frame uploaded the picture from before and cleared `NeedsTextureUpdate`, so the
+loaded one never reached the card: the canvas kept the old picture under the new one's name and statistics. A file that is in
+the cache is there within a millisecond, which is inside the very frame that asked for it, so *Before / after* in the workbench
+showed the result on both sides more often than not. Now a load ends with what it has to show (`ViewerController.LoadedFile`),
+and the next `HandleFileRequest`, which every host calls before its frame, puts it on show; `IsLoadPending` holds until then.
+What reads a file stays in the load. Pinned by `WhatWasLoadedComesOnShowAtTheStartOfTheNextFrameAndNoSooner`.
+
 Two more things that validation round found:
 
 - The earlier `nvlddmkm 153`s that month were TianWen GPU benchmarks (08-09) and the sleep transition
