@@ -173,7 +173,7 @@ namespace TianWen.Lib.Tests
             // give a star's edge pixels of other colours.
             SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.004f, 0.07f)), calibrator, logger, "moved").ShouldBeTrue();
             SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0.75f, 0.2f)), calibrator, logger, "two clumps").ShouldBeFalse();
-            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0f, 0.32f)), calibrator, logger, "a few places").ShouldBeFalse();
+            SessionRegistrar.TryDrizzle(Probe(100, SensorType.RGGB, new DrizzleFeed(0f, 0.42f)), calibrator, logger, "a few places").ShouldBeFalse();
         }
 
         /// <summary>

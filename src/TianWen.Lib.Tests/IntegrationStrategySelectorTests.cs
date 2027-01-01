@@ -143,7 +143,7 @@ public class IntegrationStrategySelectorTests
     /// </summary>
     [Theory]
     [InlineData(0.75f, 0.70f, "needs frames that were moved from one to the next (75 % of the red and blue would come from one photosite alone, at most 1 % may)")]
-    [InlineData(0f, 0.32f, "needs more frames, or frames that were moved further (a pixel's red and blue would come from 0.32 px beside it, at most 0.25 may)")]
+    [InlineData(0f, 0.42f, "needs more frames, or frames that were moved further (a pixel's red and blue would come from 0.42 px beside it, at most 0.35 may)")]
     public void FramesThatFeedTheCellsPoorlyAreNotDrizzledUnasked(float thinShare, float offMiddle, string because)
     {
         var probe = BigGroup(ramBytes: 16L * 1024 * 1024 * 1024, sensor: SensorType.RGGB);

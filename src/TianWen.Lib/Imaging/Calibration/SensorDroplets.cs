@@ -40,6 +40,12 @@ public readonly record struct SensorPlace(double X, double Y, double Radius)
     /// </summary>
     public bool IsReachedByADrizzle { get; init; }
 
+    /// <summary>
+    /// Whether the sky that lies at the place on any of the lights, those that show nothing there too, is shown by many others with photosites that nothing lies on. Then a light on which nobody can tell whether the place still
+    /// takes light has no data there either (<see cref="SensorDroplets.Without"/>).
+    /// </summary>
+    public bool IsGivenUpInDoubt { get; init; }
+
     internal double From(double x, double y) => Math.Sqrt(((x - X) * (x - X)) + ((y - Y) * (y - Y)));
 }
 
@@ -61,6 +67,9 @@ public readonly record struct SensorPlace(double X, double Y, double Radius)
 /// reaches. An integration that is not drizzled writes 0 there, which is no NaN, so no reader fills it.</para>
 /// <para><b>What is done.</b> Each light is asked for itself, for a droplet fades: where the place is still darker than what lies round it, its photosites get no data (<see cref="Without"/>), before anything is demosaiced. The clean
 /// lights keep theirs, so the sky under a droplet comes from them.</para>
+/// <para><b>Where nobody can tell, the place goes too</b>, if many other lights show that sky (<see cref="SensorPlace.IsGivenUpInDoubt"/>). When the telescope had moved on, one droplet of that night lay before the brightest flank
+/// of the nebula. Its ring still took 15 to 39 % of the light on seven lights there, and was brighter than the dark bay next to it, so it was not seen: in the stack stood a small star with a ring of coloured dots that is not in
+/// the sky. A light that is asked in vain loses a few photosites that others have (2027-01-01).</para>
 /// </remarks>
 internal static class SensorDroplets
 {
@@ -104,6 +113,11 @@ internal static class SensorDroplets
     // that hold a rest of a tenth each, which can hardly be seen on one, a stack has a dot of eighteen noises.
     private const double Margin = 2.0, RoundIt = 10.0;
     private const float NoisesUnder = 5f, QuadNoisesUnder = 1.5f * 3f;
+
+    // Nobody can tell where a place that lets this part of the light through would not be seen: round it the sky is too uneven, or too noisy. It is given up there if one in so many lights of each integration shows that sky with
+    // photosites that nothing lies on, so that the stack has no more than twice its grain at the place.
+    private const float ARest = 0.9f;
+    private const int OneInSoMany = 4;
 
     // All places together take no more than this part of the sensor, or they are not dew.
     private const double MostOfTheSensor = 0.03;
@@ -166,11 +180,12 @@ internal static class SensorDroplets
             found.Add((place, [.. track.Select(static t => t.Light)]));
         }
         IReadOnlyList<ImmutableArray<int>> parts = integrations ?? [[.. Enumerable.Range(0, lights.Count)]];
+        var pixfrac = (drizzle ?? new DrizzleOptions()).Pixfrac;
         foreach (var (place, shownBy) in found)
         {
-            if (run.EveryPartShowsTheSkyUnder(place, shownBy, found, parts, (drizzle ?? new DrizzleOptions()).Pixfrac) is { } isReached)
+            if (run.EveryPartShowsTheSkyUnder(place, shownBy, found, parts, pixfrac) is { } isReached)
             {
-                places.Add(place with { IsReachedByADrizzle = isReached });
+                places.Add(place with { IsReachedByADrizzle = isReached, IsGivenUpInDoubt = isReached && run.ManyOthersShowTheSkyUnder(place, found, parts, pixfrac) });
             }
             else
             {
@@ -203,7 +218,10 @@ internal static class SensorDroplets
         return reached;
     }
 
-    /// <summary><paramref name="light"/> without data at those of <paramref name="places"/> that still show something, in a new plane; the same instance where none does. The caller keeps <paramref name="light"/>.</summary>
+    /// <summary>
+    /// <paramref name="light"/> without data at those of <paramref name="places"/> that still show something, or might (<see cref="SensorPlace.IsGivenUpInDoubt"/>), in a new plane; the same instance where none does. The caller keeps
+    /// <paramref name="light"/>.
+    /// </summary>
     /// <param name="light">The light.</param>
     /// <param name="places">What lay on the sensor.</param>
     /// <param name="inPlace">Whether the light's plane loses the data itself, for one that nobody else reads: then the same instance either way.</param>
@@ -214,7 +232,7 @@ internal static class SensorDroplets
             return light;
         }
         var levels = LevelsOf(light);
-        SensorPlace[] shown = [.. places.Where(p => IsShown(light, levels, p, places))];
+        SensorPlace[] shown = [.. places.Where(p => IsShown(light, levels, p, places) ?? p.IsGivenUpInDoubt)];
         if (shown.Length == 0)
         {
             return light;
@@ -388,8 +406,7 @@ internal static class SensorDroplets
         private bool? OthersShowTheSkyUnder(SensorPlace place, int[] shownBy, ImmutableArray<int> among, List<(SensorPlace Place, HashSet<int> ShownBy)> all, float pixfrac)
         {
             var (shown, hidden, isReached) = (0, 0, true);
-            // Lights that look at one sky, to a pixel, hide the same, and are asked about once.
-            foreach (var alike in shownBy.Select(light => SkyUnder(place, light)).GroupBy(static sky => (MathF.Round(sky[0].X), MathF.Round(sky[0].Y))))
+            foreach (var alike in SkiesUnder(place, shownBy))
             {
                 var sky = alike.First();
                 Matrix3x2[] others = [.. among.Where(i => Shows(i, sky, place.Radius, all)).Select(i => lights[i].ToReference)];
@@ -404,6 +421,22 @@ internal static class SensorDroplets
             return shown > hidden ? isReached : null;
         }
 
+        /// <summary>
+        /// Whether on every light of each of <paramref name="parts"/>, whatever it shows at <paramref name="place"/>, the sky there is also shown by one in <see cref="OneInSoMany"/> of that part's lights, and every cell of a drizzle
+        /// reached by those. None of <paramref name="all"/> may lie there on one of them, seen on that light or not: it may turn out that nobody can tell.
+        /// </summary>
+        public bool ManyOthersShowTheSkyUnder(SensorPlace place, List<(SensorPlace Place, HashSet<int> ShownBy)> all, IReadOnlyList<ImmutableArray<int>> parts, float pixfrac)
+            => parts.All(part => SkiesUnder(place, part).All(alike =>
+            {
+                var sky = alike.First();
+                Matrix3x2[] others = [.. part.Where(i => Shows(i, sky, place.Radius, all, seenOrNot: true)).Select(i => lights[i].ToReference)];
+                return OneInSoMany * others.Length >= part.Length && Array.TrueForAll(sky, at => DrizzleCoverage.ReachesEveryCell(at, others, pixfrac));
+            }));
+
+        // Lights that look at one sky, to a pixel, have the same under a place, and are asked about once.
+        private IEnumerable<IGrouping<(float X, float Y), Vector2[]>> SkiesUnder(SensorPlace place, IEnumerable<int> of)
+            => of.Select(light => SkyUnder(place, light)).GroupBy(static sky => (MathF.Round(sky[0].X), MathF.Round(sky[0].Y)));
+
         // The sky under a place on a light: its middle, and four points about it. Beyond the edge of the sensor it hides none, and its own margin is no shadow.
         private Vector2[] SkyUnder(SensorPlace place, int light)
         {
@@ -413,10 +446,10 @@ internal static class SensorDroplets
             Vector2 At(double x, double y) => OnTheSky(light, Math.Clamp(place.X + x, Margin, width - 1 - Margin), Math.Clamp(place.Y + y, Margin, height - 1 - Margin));
         }
 
-        // All of that sky lies on the sensor of the light, and nothing on it there.
-        private bool Shows(int light, Vector2[] sky, double radius, List<(SensorPlace Place, HashSet<int> ShownBy)> all)
+        // All of that sky lies on the sensor of the light, and nothing on it there that was seen on this light, or on any.
+        private bool Shows(int light, Vector2[] sky, double radius, List<(SensorPlace Place, HashSet<int> ShownBy)> all, bool seenOrNot = false)
             => Array.TrueForAll(sky, at => OnTheSensorOf(light, at) is not null) && OnTheSensorOf(light, sky[0]) is { } here
-                && !all.Exists(other => other.Place.From(here.X, here.Y) <= other.Place.Radius + radius && other.ShownBy.Contains(light));
+                && !all.Exists(other => other.Place.From(here.X, here.Y) <= other.Place.Radius + radius && (seenOrNot || other.ShownBy.Contains(light)));
 
         private ImmutableArray<DarkPatch> PatchesOf(int light) => _patches[light];
 
@@ -428,8 +461,8 @@ internal static class SensorDroplets
         private static double Far(in DarkPatch patch, double x, double y) => Math.Sqrt(((patch.X - x) * (patch.X - x)) + ((patch.Y - y) * (patch.Y - y)));
     }
 
-    // Whether a place is darker on a light than what lies round it. A slope of the sky has as dark a place beside it.
-    private static bool IsShown(Image light, ReadOnlySpan<float> levels, SensorPlace place, ImmutableArray<SensorPlace> all)
+    // Whether a place is darker on a light than what lies round it, or null where nobody can tell. A slope of the sky has as dark a place beside it, and as bright a one on the other side.
+    private static bool? IsShown(Image light, ReadOnlySpan<float> levels, SensorPlace place, ImmutableArray<SensorPlace> all)
     {
         var reach = place.Radius + Margin + RoundIt;
         var (left, top) = (Math.Max(0, (int)((place.X - reach) / Quad)), Math.Max(0, (int)((place.Y - reach) / Quad)));
@@ -437,7 +470,7 @@ internal static class SensorDroplets
         var (columns, rows) = (right - left + 1, bottom - top + 1);
         if (columns < 3 || rows < 3)
         {
-            return false;
+            return null;
         }
         var quads = new float[columns * rows];
         for (var i = 0; i < quads.Length; i++)
@@ -447,27 +480,47 @@ internal static class SensorDroplets
         var means = new float[quads.Length];
         MeansOf(quads, means, columns, rows);
         var (round, darkest, inside) = (new List<float>(), float.PositiveInfinity, new List<float>());
+        // Each quad together with the one across the place: a slope's dark side and its bright one.
+        var (pairs, darkestPair) = (new List<float>(), float.PositiveInfinity);
+        var (acrossX, acrossY) = (Across(place.X) - (2 * left), Across(place.Y) - (2 * top));
         for (var i = 0; i < quads.Length; i++)
         {
             var (x, y) = (MiddleOfQuad(left + (i % columns)), MiddleOfQuad(top + (i / columns)));
+            var (column, row) = (acrossX - (i % columns), acrossY - (i / columns));
+            var pair = column >= 0 && column < columns && row >= 0 && row < rows ? 0.5f * (means[i] + means[(row * columns) + column]) : float.NaN;
             if (place.From(x, y) <= place.Radius)
             {
                 darkest = Math.Min(darkest, means[i]);
+                darkestPair = float.MinNumber(darkestPair, pair);
                 inside.Add(quads[i]);
             }
             else if (all.All(p => p.From(x, y) >= p.Radius + Margin))
             {
                 round.Add(means[i]);
+                if (float.IsFinite(pair))
+                {
+                    pairs.Add(pair);
+                }
             }
         }
         if (round.Count < 2 * LeastQuads || inside.Count < LeastQuads)
         {
-            return false;
+            return null;
         }
         var usual = StatisticsHelper.PercentileFast(round.ToArray(), DarkestTenth);
         var noise = NoiseOf(means, columns, rows, 1);
         inside.Sort();
-        return darkest < usual - (NoisesUnder * noise) || inside.Take(DarkestQuads).Average() + ((DarkestQuadsUnder + QuadNoisesUnder) * noise) < usual;
+        if (darkest < usual - (NoisesUnder * noise) || inside.Take(DarkestQuads).Average() + ((DarkestQuadsUnder + QuadNoisesUnder) * noise) < usual)
+        {
+            return true;
+        }
+        if (pairs.Count < LeastQuads)
+        {
+            return null;
+        }
+        var its = pairs.ToArray();
+        var least = StatisticsHelper.PercentileFast(its, DarkestTenth) - (NoisesUnder * noise);
+        return darkestPair >= least && ARest * StatisticsHelper.MedianFast(its) < least ? false : null;
     }
 
     // The level of each of the four photosites of a quad, over the whole light. A photo of one colour has four alike.
@@ -551,6 +604,9 @@ internal static class SensorDroplets
     }
 
     private static double MiddleOfQuad(double at) => (Quad * at) + (0.5 * (Quad - 1));
+
+    // The quad as far beyond a place's middle as quad n lies before it is this less n.
+    private static int Across(double middle) => (int)Math.Round(((2 * middle) - (Quad - 1)) / Quad);
 
     // Each quad and the eight round it.
     internal static void MeansOf(ReadOnlySpan<float> quads, Span<float> means, int columns, int rows)

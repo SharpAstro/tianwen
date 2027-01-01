@@ -276,6 +276,20 @@ for all of them**, since a block that some frames read and others did not would 
 that back. With those blocks read a photo stood 11 to 14 of its grain off the truth 42 to 50 px from a drawn giant whose seeing changes by 12
 percent; a plain drizzle stands 5 off, and one without them 4 (`AGiantStarKeepsItsLightInADrizzle`).
 
+**Both greens of a block are read, or neither** (2027-01-01, #2787). The sky is read for each of the four places of the mosaic's pattern, and a master is given one level back for each colour. In the dark bay before the core of
+the Orion Nebula the photosites of one block spread by just about five times the usual, one green over that line and one under it. So one was held from the blocks beside it and the other read, green got the mean of the two
+back, and its cells of even rows stood as far under their surroundings as those of odd rows stood over them: a grid of dots, strongest in the middle of the block and gone at its neighbours', up to 15 times the master's
+noise. Red and blue had none of it there, which told the cause (`BothGreensOfABlockAreReadOrNeither`).
+
+**And the top of something steep is not read** (2027-01-01, #2787). Burnt-out photosites are all alike, so a block in the middle of a burnt-out core looks like the calmest sky there is. In the core of the Orion Nebula one block
+had 176 of its 289 red photosites burnt out and was read as a sky of 0.96 of white. The blocks round it were left out for being steep, and where a block is left out it takes the mean of its read neighbours (`BlockGrid.Hold`):
+three of them had that one alone. So the sky that was taken off the dark hole beside the core climbed from 0.12 to 0.96 of white from one block to the next. A light's sky is taken off where each photosite lies and the master
+gets it back at the cell's middle, which is a third of a pixel from there, in even rows and columns to one side and in odd ones to the other: a grid of red dots, 19 times the noise in the typical cell and up to 63. So read blocks
+that hang together with no other read one, because only steep ones lie round them, are left out with those where they stand over them by more than those spread: here by five times as much. The calm inside of a bright ring does not,
+and is read. So are more blocks than there are steep ones, which is the far side of an edge that crosses the picture (`TheTopOfSomethingSteepIsNoSky`). It is the first frame's to say, as above.
+  - *On that night's own lights*: a copy of these steps, run on a crop of the 31 raw lights, draws the stack's grid as it is (1.00 to 1.01 of its height, correlation 1.00). In noises, with both repairs and each cell put back to its middle
+    (`DrizzlePlaces`): in the dark hole the typical cell goes from 19, 13 and 3 in red, green and blue to 3, 3 and 2, and in the dark bay the worst hundredth of the green cells from 27 to 4. What is left there is the nebula's own fine structure.
+
 **What goes back is a mean of the frames' skies in which each frame has one weight for the whole picture** (`BlockSurface.LevelOf`). A frame's sky is
 one height and a shape about it, and the weight says how near the shape lies to the one the frames have together, counted in what is usual at each block:
 whole up to three times as far as in the better quarter of the frames, none from six times that on. So nearly every frame of a clear night has the same one.
@@ -1261,7 +1275,7 @@ each. Pinned bit for bit by `DrizzleParallelBitIdentityTests`, which fail with t
 
 **The processor deposits one colour at a time, and many photosites at once** (2026-12-30). Each colour has planes of its own, so
 one after the other leaves every cell its contributions in the frame's order. A row of a mosaic holds two colours and a clipped
-deposit reaches into nine planes for each: by itself, a colour moves through half as many places in memory. A cell is one number
+deposit reaches into eleven planes for each: by itself, a colour moves through half as many places in memory. A cell is one number
 for all planes of a colour (`IDropSink`), where each looked its row and column up again. And where drops lie side by side, which
 is nearly everywhere in a frame that lies straight or upside down, as many are taken at once as the processor has lanes, four or
 eight (`DrizzleKernel.DepositLanes`); what does not (the edges, a rounding that falls the other way, a masked photosite, a frame
@@ -1278,7 +1292,7 @@ change to both.** Both passes of a photo of 4 megapixels, on 12 cores with four 
 | 45 degrees | 88 ms | 30 ms |
 | 180.2 degrees | 52 ms | 22 ms |
 
-What limits it now at small angles is how fast the planes come from memory and go back: for every colour the first pass adds to three of them, and the second reads four and adds to five.
+What limits it now at small angles is how fast the planes come from memory and go back: for every colour the first pass adds to three of them, and the second reads four and adds to seven.
 
 **Several frames are prepared at once, and each of their steps is done once** (2026-12-30). Since the deposit runs on all cores, what comes before it
 is most of a drizzle's time: a frame is loaded and calibrated, and its colours' medians and its own sky are read off it. `DrizzleStrategy` does that for several
@@ -1734,19 +1748,27 @@ per rule and points here.
 - **Whether a night moved is asked of how many of its frames show the sky in one place** (`BadPixelAccumulator.InOnePlace`, within 2 px, at the frame's middle, corners and sides), never of how far
   they spread. A few frames far off, or two clumps, spread far while every star stands on one photosite in half of the frames. The lights' own map of bad photosites asks it.
 - **A colour camera's lights are drizzled where hardly a cell would hang on one photosite** (`DrizzleCoverage.Of`, `DrizzleFeed.ThinShare`, at most one in a hundred, `DrizzleStrategy.MostThinlyCovered`; asked for by name they always
-  are; 2027-01-01, #2787) **and red and blue would come from at most a quarter of a pixel beside its middle** (the next point). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
+  are; 2027-01-01, #2787) **and red and blue would come from at most 0.35 px beside its middle** (the next point but one). A cell's red comes from one photosite in four, so lights that lie on each other feed it from the same one: a defect there is a hole or a dot, and the four cells of the mosaic are drawn from
   unequal parts of the lights. Of the dataset's 138 stacks the Lobster of 2022-05-29 (21 subs within a pixel) had 6,085 pixels without data inside the picture, and red's coverage ran from 1.9 to 10.6 over
   the four cells. So of the photosites that reach a cell the best is taken away, and the others have to give it a tenth of one's light. That is worked out from the lights' places before any is added up, at 15 by 15
   places of the canvas. Until then the question was how many show the sky in one place, at most 0.4 of them, and it refused most small nights with ordinary dithers though every cell was well fed: of drawn nights of 5, 6, 8 and
   12 lights dithered by 3 px it let 25 to 56 % through, where this one lets 94, 99, 100 and 100 % through, and 0 to 7 % of those that only drift by up to a pixel. Those are demosaiced, with their known defects repaired
   first, and the log says what kept them from a drizzle and which demosaic they got (`[drizzle] not used`). **All of a dataset session's masters are drizzled or none**, the one that is fed worst decides.
-- **A cell shows the place that its light comes from, not its middle** (`DrizzleFeed.OffMiddle`, at most 0.25 px, `DrizzleStrategy.MostOffMiddle`; 2027-01-01). Few lights, or lights in a few places, feed a cell from one side and
-  its neighbour from another, each colour from other sides again: on a smooth sky nobody sees it, and at the edge of a star single pixels come out purple, green or red. Drawn stars, 2.4 to 3.9 px wide, put through a drizzle
-  with the places of the lights of 29 nights of the archive (which the log of the October 2026 bake holds; no photo was opened), and with 5 to 30 lights of each: the error at a star, root mean square over the pixels
-  round it, was 13 % of its peak for each pixel that the cells' light came from beside their middles, whatever the night, the number of lights and the width of the stars. Held MHC was off by 2 % there wherever the lights lay, and by up to 11 % in the
-  light of the whole star, green most, where a drizzle keeps that to a tenth of a percent. To the eye a drizzle's stars are as they should be up to 0.25 px, and have single pixels of another colour from 0.3 on. So the
-  question is asked of the root mean square over the cells, by the same places as the one before. Of the archive's 68 nights of 5 lights and more 61 lie at 0.22 px or less and seven at 0.28 to 0.44: 5 lights of an ordinary night lie at
-  0.33, 10 at 0.20, 30 at 0.13.
+- **A cell shows how bright it is at its middle, though its light comes from beside it** (`DrizzlePlaces`; 2027-01-01, #2787). A drizzle's cell is the mean of the photosites that reached it, each where it landed. Few lights,
+  or lights in a few places, feed a cell from one side and its neighbour from another, each colour from other sides again: on a smooth sky nobody sees it, at the edge of a star single pixels came out purple, green or red, and
+  beside a steep glow there was a grid of dots. So two sums more are kept for each cell and colour, of how far its drops lie from its middle, across and down, weighted as its light is and of the same samples (what the outlier
+  test left out is in neither). After the divide the cell's light is carried back to its middle by the slope there: of the plane that fits it and the four cells beside it best, each standing where its own light comes from.
+  - *It is the same linear sum of five cells whatever they hold*, so noise stays noise: a fiftieth of its variance goes where the way is a quarter of a cell. A cell at the edge of the picture or beside a hole, whose slope is
+    known less well, is put back only where that adds no more than a fifth to its variance. A cell that `FillEmpty` filled has no place of its own and stays as it is.
+  - *What it does*, on drawn stars, 2.4 to 3.9 px wide, with the places of the lights of 29 nights of the archive (which the log of the October 2026 bake holds; no photo was opened), root mean square over the pixels round a
+    star, in percent of its peak, for red, green and blue: 2.81, 1.41, 2.88 before, 1.23, 0.66, 1.37 now, and 1.81, 0.78, 2.11 for held MHC. With the slope of all eight cells round it 1.32, 0.71, 1.44. A glow as steep as the
+    one round Orion's core, drawn without noise, was off by 1.7 % of its light in red and blue with 6 lights, and by 0.15 now.
+  - *What it cannot do*: it goes by a slope, and where the light is curved a cell that is fed from both sides still shows more or less than one that is fed in its middle. That is left where a night lies in two or three places.
+  - The sums are the processor's and the card's alike, to the bit; putting the cells back is done once, by the processor (`PutBack`), for a canvas that comes in strips too. The planetary drizzle does not do it.
+- **How far beside the middle that light may come from is asked before a stack is drizzled unasked** (`DrizzleFeed.OffMiddle`, at most 0.35 px, `DrizzleStrategy.MostOffMiddle`), for what is left at a star after the cells are put
+  back grows with it: 1.4 % of its peak in red from 0.25 to 0.35 px and 2.1 % beyond, where held MHC stands at 1.7 and 2.1 and makes the whole star up to 11 % too bright besides, green most, which a drizzle keeps to a tenth of a
+  percent. To the eye a drizzle's stars are as they should be up to 0.31 px, and have single pixels of another colour from 0.36 on. The question is asked of the root mean square over the cells, by the same places as the one
+  before. 5 lights of an ordinary night lie at 0.33, 10 at 0.20, 30 at 0.13. Of the archive's 68 nights of 5 lights and more 65 lie under the limit, three at 0.40 to 0.44. Until each cell was put back to its middle the limit was 0.25.
 - **Every light goes into a drizzle at the contrast that its stars show, and counts by its noise there** (`SharedContrast`, `FrameContrast`, `Image.BrightnessOf`; 2027-01-01, #2787). A drizzled light's sky has to go onto the
   stack's level, and one factor did that for sky and starlight: the level over the light's own sky. But a night's sky changes far more than what gets through it: over the 31 lights of Orion's night of 2022-12-03 it fell by 17 to
   20 %, and the stars and the nebula stayed as bright within 5. The last lights went in with a fifth more contrast than the first. Where every pixel is a mean of all lights nobody sees that. In a drizzle neighbouring
@@ -1799,7 +1821,12 @@ per rule and points here.
   Where a run is also integrated in parts (the halves and flip sides of a dataset's session, the panels of a mosaic), a place goes only if every part that holds it shows the sky by itself. No other panel reaches a
   panel's sky outside the overlap, and a vote of all panels' lights took the places out of a panel that had no light without them (`MosaicStackTests`). So one such panel keeps the ring in all of them. The rule goes by what most lights with the
   droplet hide: a light outside that majority whose own sky nobody else reaches has a black disc there, written as 0 by a stack that is not drizzled, which nothing fills. From there on the run's calibrator
-  carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. A star
+  carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. **Where
+  nobody can tell, the place goes too, if many others show that sky** (2027-01-01, #2787). After the telescope had moved on, one droplet of that night lay before the brightest flank of the nebula, beside the dark bay. Its ring took 39 % of
+  the light there at first and 15 % on the seventh light, and was brighter than the bay all the same, so nobody saw it: the stack had a small star there with a ring of coloured dots, and no star is in the sky. So a light says one of
+  three things of a place. It shows something: darker than a tenth of its surroundings. It shows nothing: a rest of a tenth would be seen, each quad taken together with the one across the place, so that a slope counts for nothing. Or it
+  cannot tell, because its sky is too uneven there or its noise too high, and then it has no data there as well, where of each integration a quarter of the lights and more show the sky that any of them has there, with photosites that
+  nothing lies on, and reach every cell of a drizzle (`SensorPlace.IsGivenUpInDoubt`). On a crop of that night's 31 raw lights the first 16 show that droplet and the others cannot tell, and in the stack the nebula goes on where the star was. A star
   remover reads whole frames, so its plates are made without, and lose the same places when they are stacked. A run without dew is stacked as before, to the bit.
 - **A light loses as much of its dark's unevenness as it has** (`DarkWarmth`, `Calibrator.Warmth`; #455, 2026-12-28). A photosite that is warm in the dark stands over its neighbours by its dark
   current, which roughly doubles with every 6 degrees and grows with the exposure. No header has to say how much of that a light has, and no bias is needed: what a photosite has over those of its own colour

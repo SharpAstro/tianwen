@@ -74,10 +74,10 @@ public class DrizzleLanesTests
                         if (pass == 0)
                         {
                             DrizzleKernel.Deposit(part, sums.Moments);
-                            DrizzleKernel.Deposit(part, sums.Plain, sums.PlainWeight);
+                            DrizzleKernel.Deposit(part, sums.Plain, sums.PlainWeight, sums.PlainPlaces);
                             continue;
                         }
-                        var (left, judged) = DrizzleKernel.Deposit(part, sums.Moments, clip, sums.Flux, sums.Weight, sums.Scatter, others);
+                        var (left, judged) = DrizzleKernel.Deposit(part, sums.Moments, clip, sums.Flux, sums.Weight, sums.Scatter, others, sums.Places);
                         sums.Left += left;
                         sums.Judged += judged;
                         DrizzleKernel.Deposit(part, sums.Moments, clip, sums.FluxAlone, sums.WeightAlone, null, others);
@@ -289,6 +289,10 @@ public class DrizzleLanesTests
 
         public DrizzleScatter Scatter { get; } = new(3, rows, columns);
 
+        public DrizzlePlaces Places { get; } = new(3, rows, columns);
+
+        public DrizzlePlaces PlainPlaces { get; } = new(3, rows, columns);
+
         public float[][,] Plain { get; } = Planes(rows, columns);
 
         public float[][,] PlainWeight { get; } = Planes(rows, columns);
@@ -308,6 +312,7 @@ public class DrizzleLanesTests
         public IEnumerable<(float[][,] Planes, string Name)> All() =>
         [
             (Moments.Sum, "sum"), (Moments.Weight, "weight"), (Moments.Squares, "squares"), (Plain, "plain flux"), (PlainWeight, "plain weight"), (Flux, "clipped flux"), (Weight, "clipped weight"),
+            (Places.Across, "across"), (Places.Down, "down"), (PlainPlaces.Across, "plain across"), (PlainPlaces.Down, "plain down"),
             (Scatter.AreaSquares, "area squared"), (Scatter.CentredSums, "deviation"), (Scatter.CentredSquares, "its square"), (FluxAlone, "flux without a scatter"), (WeightAlone, "weight without one"),
         ];
     }

@@ -1336,10 +1336,19 @@ from neighbours any more.
 
 **What it took.**
 - **Fewer photos** (`DrizzleStrategy.AutoSelectMinFrameCount`, 60 to 5; under 5 nothing finds an outlier).
-- **Two questions whether the photos feed every cell** (`DrizzleCoverage`; `docs/architecture/stacking-render-pipeline.md`, "A colour camera's lights are drizzled where hardly a cell would hang on one photosite" and "A cell
-  shows the place that its light comes from"). How many cells would hang on one photosite: a drawn drizzle whose worst cells got 0.1 to 0.25 of a photosite's light still gave a star's red to 1.6 %, and a grain that
-  differed between the four cells of the mosaic by a factor of 1.2 at most. And how far beside its middle a cell's red and blue would come from: over a quarter of a pixel, and the edges of stars get single pixels of other colours.
-  Of the archive's 68 nights of 5 registered photos and more from a colour camera (where each photo lies is in the October 2026 bake's log; no photo was opened for this) 61 are drizzled. The other seven:
+- **Every cell's light put back to its middle** (`DrizzlePlaces`; `docs/architecture/stacking-render-pipeline.md`, "A cell shows how bright it is at its middle"). With few photos it comes from a third of a pixel beside it, each
+  cell's from another side, and the edges of stars had pixels of other colours. Two sums more for each cell say where its light comes from, and the slope there brings it back: a drawn star's red is off by 1.2 % of its peak and
+  no longer by 2.8, where the held MHC demosaic is off by 1.8. Every drizzled stack has it, large ones too, where it does less.
+- **No grid of dots in the dark places beside a nebula's core** (`LocalSky`; the same document, "Both greens of a block are read, or neither" and "And the top of something steep is not read"). The 31 photos of the Orion Nebula of
+  2022-12-03 had two left after they went in at one contrast: a green one, for one green of a block had its own sky and the other a guess, and a red one, for the burnt-out middle of the core was taken for sky and the blocks beside it
+  took that over. On the night's own photos the typical pixel of the dark hole beside the core goes from 19 noises of grid in red and 13 in green to 3.
+- **No star where a drop of dew dried before the nebula** (`SensorDroplets`; the same document, "Where nobody can tell, the place goes too").
+- **Two questions whether the photos feed every cell** (`DrizzleCoverage`; the same document, "A colour camera's lights are drizzled where hardly a cell would hang on one photosite" and "How far beside the middle that light may
+  come from"). How many cells would hang on one photosite: a drawn drizzle whose worst cells got 0.1 to 0.25 of a photosite's light still gave a star's red to 1.6 %, and a grain that
+  differed between the four cells of the mosaic by a factor of 1.2 at most. And how far beside its middle a cell's red and blue would come from: over 0.35 px the edges of stars get single pixels of other colours although each
+  cell is put back; before they were it was a quarter of a pixel.
+  Of the archive's 68 nights of 5 registered photos and more from a colour camera (where each photo lies is in the October 2026 bake's log; no photo was opened for this) 65 are drizzled, the first three of these are not, and
+  the other four are since the limit went from 0.25 to 0.35:
 
   | Night | Photos | Light from beside the middle, px | Cells that hang on one photosite |
   |---|---|---|---|

@@ -105,7 +105,7 @@ internal static class CardCheck
     /// <summary>How many numbers of <paramref name="a"/> and <paramref name="b"/> are not the same to the bit.</summary>
     internal static long Apart(DrizzlePlanes a, DrizzlePlanes b)
     {
-        var apart = Planes(a.Flux, b.Flux) + Planes(a.Weight, b.Weight);
+        var apart = Planes(a.Flux, b.Flux) + Planes(a.Weight, b.Weight) + Planes(a.Places.Across, b.Places.Across) + Planes(a.Places.Down, b.Places.Down);
         if (a is { Moments: { } moments, Scatter: { } scatter } && b is { Moments: { } others, Scatter: { } spread })
         {
             apart += Planes(moments.Sum, others.Sum) + Planes(moments.Weight, others.Weight) + Planes(moments.Squares, others.Squares)

@@ -82,10 +82,12 @@ public static class DatasetSessionLedger
     /// of fewer than 30 subs a cell is judged together with its neighbours (<see cref="Stacking.DrizzleClip.WithNeighbours"/>); sessions of recipes 5 to 19 are kept.
     /// 21 (2027-01-01, #2573): one sub that shows the sky a droplet of dew lay over is enough to take it from, where the shadow stayed unless two did (<see cref="Calibration.SensorDroplets"/>); sessions of
     /// recipes 5 to 20 are kept.
+    /// 22 (2027-01-02, #2787): a drizzled master's pixel shows how bright it is at its middle, where it was how bright it is where its light came from (<see cref="Stacking.DrizzlePlaces"/>); sessions of recipes
+    /// 5 to 21 are kept.
     /// An entry adopted from a PSF record says 5 whatever recipe made its session.
     /// </summary>
     // The issue that took this number stays on the line: two branches that both take the next one then conflict here instead of merging silently.
-    public const int RecipeVersion = 21; // #2573: one sub is enough for the sky under a droplet
+    public const int RecipeVersion = 22; // #2787: a drizzled pixel's light put back to its middle
 
     /// <summary>
     /// The oldest recipe whose sessions a resume leaves as they are. A later one that betters some sessions and spoils none need not cost
