@@ -102,9 +102,9 @@ public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, I
             var scripts = new ConcurrentQueue<string>();
             page.Request += (_, request) =>
             {
-                if (new Uri(request.Url).AbsolutePath is var path && path.EndsWith(".js", StringComparison.Ordinal))
+                if (new Uri(request.Url).AbsolutePath.EndsWith(".js", StringComparison.Ordinal))
                 {
-                    scripts.Enqueue(path);
+                    scripts.Enqueue(request.Url);
                 }
             };
 
@@ -168,9 +168,12 @@ public sealed partial class DeployedAtlasSmokeTests(TianWenWebFixture fixture, I
             Assert.All(kept, static a => Assert.StartsWith("force-cache ", a, StringComparison.Ordinal));
             Assert.Contains(asked, static a => a.StartsWith("no-cache ", StringComparison.Ordinal) && a.EndsWith("/data/index.txt", StringComparison.Ordinal));
 
-            // A script asked for ahead by another address than the one it is then imported by is fetched twice, and nothing is gained.
-            Assert.Contains(scripts, static s => s.EndsWith("/webgl-renderer.js", StringComparison.Ordinal));
-            Assert.Equal(scripts.Distinct(), scripts);
+            // A script asked for ahead by another address than the one it is then imported by (the library's version is in its
+            // query) is fetched twice, and nothing is gained. By the same address the browser fetches it once, however often
+            // it is asked for.
+            var addresses = scripts.Distinct(StringComparer.Ordinal).ToLookup(static url => new Uri(url).AbsolutePath);
+            Assert.Contains(addresses, static script => script.Key.EndsWith("/webgl-renderer.js", StringComparison.Ordinal));
+            Assert.All(addresses, static script => Assert.Single(script));
 
             // A sky link draws the sky before tonight's best is worked out: the boot paints between the catalog and the
             // planner's list, which in a browser that interprets WebAssembly takes about 25 s.
