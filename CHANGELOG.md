@@ -178,7 +178,8 @@ a star's peak in place of 2.8. And it drizzles nights whose photos were moved le
 
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
 the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain; where there is none the ring stays, and
-the log says at how many places. Before a bright nebula a drop that is drying can hide, and looked like a small star in the stack. A photo on which nobody can tell gives those few pixels up, if a quarter of the photos show that sky.
+the log says at how many places. In a mosaic, every panel that has the drop needs such a photo of its own.
+Before a bright nebula a drop that is drying can hide, and looked like a small star in the stack. A photo on which nobody can tell gives those few pixels up, if a quarter of the photos show that sky.
 
 **A stack that is not drizzled takes less time.** From a mono camera, or where the photos were hardly moved, each photo is turned into colour and laid on the stack's grid by
 itself. Both steps work on many pixels at once now: on one laptop a photo of 9 megapixels takes 27 ms for the first instead of 358, and 83 ms for the second instead of 368.
@@ -222,6 +223,11 @@ it asked for, while TianWen held up to 31 GB, most of it pictures that it no lon
 back before RC-Astro starts. Where it is still too little the message says that in plain words. And **a run whose enhancing failed now fails**: its last lines say why and name the
 command that enhances the finished stack by itself, and it ends with exit code 1. Before, only the log said so. The stack itself is written first and is whole either way. A folder
 that holds fewer than four photos of one object is told so too, where the run used to end in "0 integrated / 0 groups".
+
+**The discs that a filter throws round bright stars can be taken off** (#1659). Through a 3 nm filter on a fast lens they are plain to see, most of all round red stars.
+`tianwen image remove-stars --remove-halos` takes them off once the stars are out, and so do `image sharpen`, `tianwen stack` and the workbench's Remove stars and Enhance steps
+("Take halos off"). The stars keep their own glow and the sky its grain, and the two pictures put together are the photo without its discs. Only light that is as high at its rim as
+in its middle, and that ends on all sides, is taken for a disc. A nebula round a star stays, and so does a soft glow without an edge, for nothing tells it from such a nebula.
 
 **How a picture gets its colours is your choice** (#3062). `tianwen stack --colours` makes it, and `image render` has it too. `measured` shows the colour balance
 that is measured from the stars, for everything in the picture. `separate` brightens each colour by itself, which is how a picture taken through a filter for

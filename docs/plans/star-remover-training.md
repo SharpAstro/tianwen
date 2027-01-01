@@ -5038,6 +5038,50 @@ nebula's light away from stars, against E6's 6.0 % and StarNet2's 7.6 %). In the
 part of the Milky Way into its stars layer too. E6 kept the nebula and the sky best, but left halos and a few faint stars,
 and took part of M31's nucleus (16.5 % of its red, where SXT and StarNet2 took about none).
 
+##### Built: a disc with an edge comes off both pictures, a soft glow stays (2027-01-01)
+
+The owner asked for it again on 2026-12-31, looking at a mosaic taken through a 3 nm filter: "I wonder if we should add this as an option to the star removal
+process that after removing it also removes the halos". It is `image remove-stars --remove-halos`, the same switch of `image sharpen` and of `tianwen stack`
+(where it implies `--enhance`), and "Take halos off" in the workbench's Remove stars and Enhance steps. Off unless asked for. A classical step with no model in
+it (`HaloRemoval`, `Imaging/StarRemoval/Halos`), the last one, on the finished pair of pictures of whichever remover ran.
+
+**What the discs are.** Flat round light with an edge, as wide round one star as round the next. A 135 mm lens with the 3 nm L-Ultimate shows one of 24 to 27 px
+radius (16 stacks), strongest round very red stars: a third of such a star's light can lie in it, of an orange one 2 to 10 %. The same lens and camera with a
+light pollution filter show none, so it comes from the filter. At 270 mm the 3 nm filter shows something that ends at 31 to 35 px, a four-band filter none.
+
+**Which picture holds one depends on the remover.** RC-Astro's leaves it in the starless picture. Ours puts it with the stars, and the sky's grain with it. Either
+can leave a part in the other picture. Both pictures go into the finished one, so a disc is looked for in each, and measured in the two together, where it is
+whole, over the star's own glow (read 6 to 8 px from the star, falling with the distance to the power 2.7).
+
+**How a disc is told from a nebula.** Read as on a dart board, rings about the star cut into twelve directions, the light has to step down on the weaker sides too,
+by a noise at least and by 2.5 times what the step differs from side to side; to be no higher in the middle than at the rim; to leave little beyond; and to be
+gone some 12 px beyond the edge. The last rule is what a nebula taught that is flat round its star, in the field of the Horsehead: 15 to 28 % of its light was still there
+at that distance, of the discs' 1 to 5 %. A disc that holds more than half of its star's light is not the star's, as a planetary nebula's is not. The middle is
+looked for up to 7 px beside the star. A bright neighbour in one or two directions has no say. Both rules on the sides are
+needed: on the eight stacks below three places show an edge, all of them discs. Without the rule on what the step differs from side to side 108 would, and 62 of those are gone further out as a disc is;
+without the one on the weaker sides 10 would, and 7 of them.
+
+**What it was judged on.** Eight stacks of open nights, split by our remover. Round 6,542 stars bright enough for a disc to be seen three were found, and all three are discs
+(orange and red stars, the 3 nm filter); in the starless pictures, 2,982 stars, none was. Of discs drawn round the 40 brightest stars of each stack it finds 124 of 155 that hold
+30 % of their star's light, 55 of 130 with 10 % and 8 of 67 with 3 %; the ones it does not find stay as they are. Of faint ones, 3 noises high in each colour, round 115 of the brightest
+stars 77 come off and of 1.5 noises 54; nearly all of the others stand in bright nebula. And the mosaic that the owner named as the test for it loses its discs in the pictures of both
+removers, while its brightest star, which has none, comes back as it was.
+
+**What comes off, and what goes back.** The light comes off the starless picture as far as it stands over the sky beyond, and then off the stars as far as it stands
+over the star's own glow, so neither is left with a hole. What the remover put into the wrong picture goes back at the same time: the glow that is the star's to the
+stars, the grain that went with the disc to the sky. The two put together do not change by that. A picture of 9 megapixels with 800 bright
+stars and four discs takes half a second (laptop, 12 threads).
+
+**What it leaves.** A soft glow without an edge, as E6 left one round the stars of Andromeda: nothing tells it from a nebula round the star, and "a halo option must
+not buy halo removal with nebula" (#1659). A disc brighter at its rim that lies with the stars loses
+a little too much, 0.7 noises of 22 where it was drawn 30 high: it is lower where the star's glow is read than inside its edge. A disc whose edge lies further out than some 40 px. A disc that lies with the stars and has a radius under some 19 px, however
+high it is: all of the middle it is held against then lies in the star's core, within 10 px, where nothing is read, and an edge whose middle cannot be read is not taken, for
+among the stars that middle is what tells a disc from the edge of the star's own glow. In the starless picture such a disc is found. The smallest disc of the 16 stacks with a
+3 nm filter was 24 px. One that is lower than the noise. And a faint one over a sky about as uneven as it is high:
+whether a tenth of it is still there further out is then not to be read. A floor of up to 0.7 noises for that question was tried on the eight stacks, and it brought next to nothing.
+And two bright stars close together that each have a disc. With the discs in the starless picture neither comes off up to 16 px between the stars, one from 20 px and both from 30 px on, the brighter
+one's first, for the other star is asked again without it. With the discs among the stars, whose glows run into each other there, both come off from 55 px on, and under that hardly one.
+
 #### R2n's read: the deeper net blew up at step 12,200 and never recovered, so reach is untested (2026-10-19)
 
 Trained on the 1070 from 19:40 to 23:51 on 2026-10-18 and scored by the same binary as R2i (`C:/temp/e2/read_r2no.py`).

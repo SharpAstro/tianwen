@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.Playwright;
 using Shouldly;
 using Xunit;
-using static Microsoft.Playwright.Assertions;
 
 namespace TianWen.UI.Web.E2E;
 
@@ -118,10 +117,8 @@ public sealed class OrrerySunTests(TianWenWebFixture fixture, ITestOutputHelper 
             }
         };
 
-        await page.GotoAsync(fixture.BaseUrl + "?e2e=1&view=sky", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Expect(page.Locator("[data-view=sky]")).ToBeVisibleAsync(new() { Timeout = BootTimeout });
-        // As OrreryPlaySpeedTests does: the catalogue's load and the planner's sweep hold the page's one thread for tens of seconds.
-        await Expect(page.Locator(".catalog-loading")).ToHaveCountAsync(0, new() { Timeout = BootTimeout });
+        // The catalogue's load and the planner's sweep hold the page's one thread, for tens of seconds where it is interpreted.
+        await AtlasPage.OpenAsync(page, fixture.BaseUrl + "?e2e=1&view=sky", BootTimeout);
         output.WriteLine($"{clock.Elapsed.TotalSeconds:F0} s: the catalogue has loaded");
         await page.WaitForFunctionAsync(RenderStatsWait.Script("s.frames > 0", "s.frames"),
             null, new PageWaitForFunctionOptions { Timeout = BootTimeout });

@@ -252,6 +252,29 @@ public class StackEnhanceTests(ITestOutputHelper output) : IDisposable
     }
 
     /// <summary>
+    /// A halo is taken off the starless plate, so without a star remover <c>--remove-halos</c> takes nothing off, and the log says so.
+    /// </summary>
+    [Fact]
+    public async Task WriteMasterAsync_RemoveHalosWithoutAStarRemover_SaysTheHalosStay()
+    {
+        var tmp = _folders.Create("StackEnhanceTests_");
+        var master = SyntheticRgb(64, 64, 0.05f);
+        var logger = new RecordingLogger();
+        var processor = new MasterPostProcessor(logger, catalogDb: null,
+            sharpenPipeline: new SharpenPipeline(denoiser: new CopyEnhancer("denoise"), gradientCorrector: new CopyEnhancer("gradient")));
+
+        await processor.WriteMasterAsync(
+            MakeResult(master), Path.Combine(tmp.FullName, "master_test.fits"), searchHint: null, imageDim: null, refMeta: master.ImageMeta,
+            autocropRect: new PixelRect(4, 4, 56, 56), strategy: IntegrationStrategyKind.InRamAllFrames,
+            enhance: true, enhanceBlend: 1.0f, splitPlates: false, enhanceOptions: EnhanceOptions.Default with { RemoveHalos = true },
+            outputs: MasterRenderOutputs.None, ct: TestContext.Current.CancellationToken);
+
+        logger.Entries.ShouldContain(
+            e => e.Level == LogLevel.Warning && e.Message.Contains("[remove-halos] skipped") && e.Message.Contains("no star remover"),
+            "a --remove-halos run with no star remover must say that the halos stay");
+    }
+
+    /// <summary>
     /// <c>--split-plates</c> exports the split program's stars / starless lineage, and without a star
     /// remover the program is whole-frame and has none. The enhanced master is still written, and the
     /// log SAYS why there are no plates: before, the flag wrote nothing and said nothing, which on a

@@ -116,6 +116,12 @@ public sealed record EnhanceOptions(
     public Image? StandardError { get; init; }
 
     /// <summary>
+    /// Take the discs round the bright stars off the two pictures that the star removal gives (<see cref="StarRemoval.HaloRemoval"/>, #1659): flat, round light with an edge, as a
+    /// filter throws it. Off unless asked for.
+    /// </summary>
+    public bool RemoveHalos { get; init; }
+
+    /// <summary>
     /// Parses an immutable <see cref="EnhanceOptions"/> from a backend string and per-product
     /// strength overrides. The single source of truth for the <c>auto</c>/<c>rc</c>/<c>tianwen</c>
     /// mapping and the "null override =&gt; enhancer default" tuning gate, shared by the CLI

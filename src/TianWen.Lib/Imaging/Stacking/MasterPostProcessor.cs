@@ -701,6 +701,10 @@ internal sealed class MasterPostProcessor(ILogger logger, ICelestialObjectDB? ca
             {
                 logger.LogWarning("  [split-plates] skipped: no star remover serves this master (RC-Astro StarXTerminator is not installed or not licensed, and TianWen's own remover's weights are not installed), so it is enhanced whole-frame and has no stars / starless plates");
             }
+            if (enhanceOptions.RemoveHalos && !program.SplitStars)
+            {
+                logger.LogWarning("  [remove-halos] skipped: no star remover serves this master, so it is enhanced whole-frame and keeps its halos (a halo is taken off the starless plate)");
+            }
             // --split-plates keeps the stars / starless lineage so the SAME pass
             // feeds the per-plate TIFF export; otherwise discard intermediates.
             // The stacker's own coverage plane, on the master's grid, for the denoise's bound (#2652); and the master's plate

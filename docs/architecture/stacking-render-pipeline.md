@@ -1817,7 +1817,8 @@ per rule and points here.
   one light does as well, save one whose photosites land on the very middle of cells, as the reference's own do. It has red for one cell in four, and the shadow stays
   (`SensorPlace.IsReachedByADrizzle`, `DrizzleCoverage.ReachesEveryCell`). A photosite of that one light which is known to be bad leaves a hole of four cells in the drizzle, as it does wherever one
   light alone reaches, and whoever reads a stack fills it (`Image.FillInteriorHolesInPlace`); the dataset's tiler fills nothing, so the dataset build fills its masters before they are tiled.
-  Where a run is also integrated in parts (the halves and flip sides of a dataset's session), a place goes only if every part that holds it shows the sky by itself. The rule goes by what most lights with the
+  Where a run is also integrated in parts (the halves and flip sides of a dataset's session, the panels of a mosaic), a place goes only if every part that holds it shows the sky by itself. No other panel reaches a
+  panel's sky outside the overlap, and a vote of all panels' lights took the places out of a panel that had no light without them (`MosaicStackTests`). So one such panel keeps the ring in all of them. The rule goes by what most lights with the
   droplet hide: a light outside that majority whose own sky nobody else reaches has a black disc there, written as 0 by a stack that is not drizzled, which nothing fills. From there on the run's calibrator
   carries the places, so every strategy, the tiler's lights and the comet's core have it: each light is asked for itself, for a droplet fades, and has NaN there before anything is demosaiced, as long as what is left of it can be told from the noise. **Where
   nobody can tell, the place goes too, if many others show that sky** (2027-01-01, #2787). After the telescope had moved on, one droplet of that night lay before the brightest flank of the nebula, beside the dark bay. Its ring took 39 % of

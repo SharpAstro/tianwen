@@ -59,8 +59,8 @@ public readonly record struct SensorPlace(double X, double Y, double Radius)
 /// <para><b>How one is told from the sky.</b> A dark cloud takes the light of what lies behind it. The glow of our own air is before it, so on two lights and more nothing in the sky has a third of the light's darkest sky,
 /// and the ring of a droplet has a twentieth of it. A cloud goes with the sky, and is there for as long as the sky is. So what stays on the sensor while the sky moves is on the sensor; and so is what comes or goes while the
 /// sky stands still, on lights whose sky is not so bright that it would hide a cloud. Nothing is, however dark, that the lights that look elsewhere show at its place on the sky too. What none of this holds for stays:
-/// nobody can tell. And so does one whose sky no other light shows: a hole would be no better than a shadow. Where the lights are also integrated in parts (the halves and sides of a dataset's session), each part that
-/// holds the droplet has to show that sky by itself.</para>
+/// nobody can tell. And so does one whose sky no other light shows: a hole would be no better than a shadow. Where the lights are also integrated in parts (the halves and sides of a dataset's session, the panels of a
+/// mosaic), each part that holds the droplet has to show that sky by itself.</para>
 /// <para><b>One other light is enough.</b> The sky there has the grain of one light. As long as two were asked for, thirteen of the thirty-seven stayed as black rings in the stack that is made of that night by
 /// itself: of the seventeen lights it takes, one alone looks elsewhere (2027-01-01).</para>
 /// <para><b>What counts is what most lights hide.</b> A light outside that majority whose own sky under the droplet nobody else reaches loses it all the same: a black disc stays there, out where that light alone

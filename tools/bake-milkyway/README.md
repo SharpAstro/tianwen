@@ -1,7 +1,7 @@
 # bake-milkyway
 
 Turns the committed Milky Way texture into the PNG the browser sky map loads. Run by the "Stage the
-Milky Way texture" step in `.github/workflows/pages.yml`. Design: Phase 6 of
+Milky Way texture" step in `.github/actions/publish-web/action.yml`. Design: Phase 6 of
 [`docs/plans/skymap-milkyway.md`](../../docs/plans/skymap-milkyway.md).
 
 ```bash
