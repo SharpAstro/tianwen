@@ -547,7 +547,7 @@ namespace TianWen.UI.Abstractions
                 return ("Before", "After");
             }
 
-            var pinned = OneColourOnShow ? PinnedControls with { DustAmount = 0f } : PinnedControls;
+            var pinned = OneColourOnShow ? PinnedControls.OfOneColour() : PinnedControls;
             if (_labelLive is not { } cached || !live.Equals(cached) || !pinned.Equals(_labelPinned)
                 || pixelsEnhanced != _labelEnhanced)
             {
