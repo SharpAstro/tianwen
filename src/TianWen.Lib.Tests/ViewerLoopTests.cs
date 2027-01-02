@@ -181,6 +181,8 @@ public class ViewerLoopTests
 
         held.SetResult();
         e2e.Viewer.Split.Toggle(e2e.Viewer.Split.HasBefore);
+        // A split switched on starts at the sharpening's before and after.
+        e2e.Viewer.Split.ChoosePlanetary(SplitCompare.LiveVsFull);
         e2e.State.NeedsRedraw = true;
         await e2e.PumpUntilAsync(() => e2e.Controller.FullPeerLayer is { HasMaster: true, IsSettled: true }, "the Full stack beside the Live one", ct);
     }
