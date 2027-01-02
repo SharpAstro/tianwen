@@ -101,8 +101,8 @@
     <PackageVersion Include="SharpAstro.Console" Version="7.4.*" />
     <PackageVersion Include="SharpAstro.Console.Debug" Version="7.4.*" />
 
-    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.9.*" />
-    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.9.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.10.*" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.10.*" />
     <!-- tools/BakeShaders only. Here rather than inline because this file now covers tools/ as well as
          src/, which is the whole point: a version the sweep cannot see is a version that drifts. -->
     <PackageVersion Include="Vortice.ShaderCompiler" Version="1.9.0" />

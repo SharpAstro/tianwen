@@ -306,8 +306,6 @@ loop.Run(cts.Token);
 
 // The window and the Vulkan context can only be destroyed on THIS thread, so the drain neither awaits nor blocks (ShutdownDrain says why).
 cts.Cancel();
-// The drain looks for the end of the work in the redraw question, which an idle window is hardly asked.
-loop.IdleCheckInterval = TimeSpan.Zero;
 ShutdownDrain.PumpUntilComplete(loop, controller.ShutdownAsync(), sp.GetRequiredService<TianWen.Lib.Devices.ITimeProvider>().System, logger);
 return 0;
 

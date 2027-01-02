@@ -708,8 +708,6 @@ loop.Run(cts.Token);
 // from there deadlocks) nor blocked on (the window would stop responding for the duration).
 // ShutdownDrain keeps the loop pumping instead; see its remarks for what each spelling breaks.
 cts.Cancel();
-// The drain looks for the end of the work in the redraw question, which an idle window is hardly asked.
-loop.IdleCheckInterval = TimeSpan.Zero;
 ShutdownDrain.PumpUntilComplete(loop, controller.ShutdownAsync(), sp.GetRequiredService<TianWen.Lib.Devices.ITimeProvider>().System, logger);
 instanceGate?.Dispose();
 // The GPU trio is disposed by `using var gpu` at scope end, top-down, ahead of sdlWindow's using.

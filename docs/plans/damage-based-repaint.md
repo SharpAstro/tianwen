@@ -535,7 +535,8 @@ rectangles that the viewer kept beside the loop's is gone, and with it the lines
   - In `tianwen-fits` nobody asked the sky map's layer palette whether it was fading. It stayed bright until something else was drawn.
   - In the GUI's viewer tab nobody took the viewer's list of rectangles, which grew with every move of the mouse. There is none now; what the tab draws is as it was, since its loop is not
     told the viewer's rectangles.
-- **The way out.** The loop that waits for the last work of a closing window (`ShutdownDrain`) asks a question of its own, so both programs set the interval back to zero before it.
+- **The way out.** The loop that waits for the last work of a closing window (`ShutdownDrain`) asks a question of its own, at every pass. Both programs had set the interval back to zero for it; since
+  SdlVulkan 9.10 `ShutdownDrain` does that itself (SharpAstro/SdlVulkan.Renderer#259), and the first pass of a `Run` no longer waits for the time worked out from the last interval.
 - **Tests.** `LoopStandIn` is the loop without a window: the library's own `FrameSchedule` decides what a frame repaints, and both harnesses draw through it. A frame that repaints a part leaves the rest
   as it was, so **every test of a harness that asks whether a frame is owed also checks that the window shows what it would if all of it were repainted**, and names the pixels where it does
   not. `ViewerLoopTests` holds the idle time, the palette and what keeps the display's pace (a seek, each stack of a capture, a planet's master, a blink), `FrameDemandTests` the rule itself and
