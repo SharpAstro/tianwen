@@ -89,6 +89,22 @@ public sealed class ViewerPaletteTests : IDisposable
         e2e.Viewer.Stretches.Picture.Palette.ShouldBeNull();
     }
 
+    /// <summary>A raw photo is one plane here and holds colours all the same, so the next one keeps the palette chosen on the one before.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ARawPhotoAfterOneInAPaletteKeepsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder, isRaw: true), ct);
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.NaturalMix);
+        var next = Directory.CreateDirectory(Path.Combine(e2e.Folder, "next")).FullName;
+
+        await e2e.OpenAsync(await WriteAsync(next, isRaw: true), ct);
+
+        e2e.State.StretchMode.ShouldBe(StretchMode.NaturalMix);
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.NaturalMix);
+    }
+
     /// <summary>Chosen for a picture that is on show, the palette comes at once, and what it has to know of the picture as soon as that is read, with no move of the mouse.</summary>
     [Fact(Timeout = 120_000)]
     public async Task ChosenThePaletteIsThereAtOnceAndTheLookFollowsByItself()

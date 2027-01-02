@@ -1855,7 +1855,9 @@ hydrogen in red and differ in how much of it goes into green and into blue besid
 | `NaturalMix` (the pickers', without sulphur) | 0.3 | 0.1 | orange | azure |
 
 `LinePalette`'s extensions are the one table. The stretch, the shader, the console, the step `image palette`, `tianwen stack --colours` and the
-`COLOURS` card ask it, so one more palette of this kind is one more line there. In each, what holds as much of one line as of the other stays grey.
+`COLOURS` card ask it. One more palette of this kind is a value in three enums (`LinePalette`, its `StretchMode`, its `PictureColours` with the word for
+the card, and an arm for each in the two `Palette` switches) and one row in the table, which throws for a palette it has none for. `LinePaletteTests`
+fails while one is missing. In each, what holds as much of one line as of the other stays grey.
 
 **How it is chosen.** Names do not say what a palette makes of a picture. So the viewer's stretch menu opens a popover with the picture on show in
 every palette and in none, and the workbench's palette step has the same tiles with its own input. A press takes one, and the popover stays, so

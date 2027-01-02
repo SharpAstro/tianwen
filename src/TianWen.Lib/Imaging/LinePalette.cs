@@ -39,6 +39,20 @@ public static class LinePaletteExtensions
 {
     private static readonly ImmutableArray<LinePalette> Every = [.. Enum.GetValues<LinePalette>()];
 
+    /// <summary>What one palette is: its row of the table.</summary>
+    private readonly record struct Row(LineMix Mix, StretchMode Mode, string Name, string Words);
+
+    /// <summary>The table. A palette without a row takes no other's.</summary>
+    private static Row RowOf(LinePalette palette) => palette switch
+    {
+        LinePalette.Foraxx => new(new LineMix(LineMix.ByThePixel, 0f), StretchMode.Foraxx, "Foraxx",
+            "hydrogen red, oxygen teal, gold where both are strong (the formula of thecoldestnights.com)"),
+        LinePalette.RedTeal => new(default, StretchMode.RedTeal, "Red and teal", "hydrogen red, oxygen teal (HOO)"),
+        LinePalette.NaturalMix => new(new LineMix(0.3f, 0.1f), StretchMode.NaturalMix, "Natural mix",
+            "hydrogen orange, oxygen azure: softer than red and teal"),
+        _ => throw new ArgumentOutOfRangeException(nameof(palette), palette, $"the palette {palette} has no row"),
+    };
+
     extension(LinePalette)
     {
         /// <summary>The palettes, in the order a menu shows them.</summary>
@@ -48,36 +62,16 @@ public static class LinePaletteExtensions
     extension(LinePalette palette)
     {
         /// <summary>What it puts into green and blue.</summary>
-        public LineMix Mix => palette switch
-        {
-            LinePalette.Foraxx => new LineMix(LineMix.ByThePixel, 0f),
-            LinePalette.NaturalMix => new LineMix(0.3f, 0.1f),
-            _ => default,
-        };
+        public LineMix Mix => RowOf(palette).Mix;
 
         /// <summary>The stretch that draws a picture in it.</summary>
-        public StretchMode Mode => palette switch
-        {
-            LinePalette.RedTeal => StretchMode.RedTeal,
-            LinePalette.NaturalMix => StretchMode.NaturalMix,
-            _ => StretchMode.Foraxx,
-        };
+        public StretchMode Mode => RowOf(palette).Mode;
 
         /// <summary>What a menu calls it.</summary>
-        public string Name => palette switch
-        {
-            LinePalette.RedTeal => "Red and teal",
-            LinePalette.NaturalMix => "Natural mix",
-            _ => "Foraxx",
-        };
+        public string Name => RowOf(palette).Name;
 
         /// <summary>What it makes of the two lines, for a hover text, a help text and a log.</summary>
-        public string Words => palette switch
-        {
-            LinePalette.RedTeal => "hydrogen red, oxygen teal (HOO)",
-            LinePalette.NaturalMix => "hydrogen orange, oxygen azure: softer than red and teal",
-            _ => "hydrogen red, oxygen teal, gold where both are strong (the formula of thecoldestnights.com)",
-        };
+        public string Words => RowOf(palette).Words;
     }
 
     extension(StretchMode mode)

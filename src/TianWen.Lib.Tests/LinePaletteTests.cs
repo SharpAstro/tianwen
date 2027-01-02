@@ -34,7 +34,10 @@ public class LinePaletteTests
     {
         Enum.GetValues<StretchMode>().Count(static mode => mode.Palette is not null).ShouldBe(LinePalette.All.Length);
         Enum.GetValues<PictureColours>().Count(static colours => colours.Palette is not null).ShouldBe(LinePalette.All.Length);
+        // A palette without a row of its own throws, so a new one that misses it fails here.
         LinePalette.All.Select(static palette => palette.Name).Distinct().Count().ShouldBe(LinePalette.All.Length);
+        LinePalette.All.Select(static palette => palette.Mix).Distinct().Count().ShouldBe(LinePalette.All.Length);
+        LinePalette.All.Select(static palette => palette.Words).Distinct().Count().ShouldBe(LinePalette.All.Length);
     }
 
     /// <summary>What a pixel of hydrogen alone, one of oxygen alone and one of much of both come to: what each palette is named after.</summary>

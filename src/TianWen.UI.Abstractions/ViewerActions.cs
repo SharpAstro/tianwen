@@ -80,8 +80,8 @@ public static class ViewerActions
     internal static StretchMode StretchModeOnOpen(AstroImageDocument document, StretchMode current)
         => document.IsPreStretched ? StretchMode.None
             : IsPlanetsFrame(document) ? StretchMode.Planetary
-            // Switch from color to mono: Linked, Luma and the palettes need 3+ channels
-            : (current is StretchMode.Linked or StretchMode.Luma || current.Palette is not null) && document.UnstretchedImage.ChannelCount < 3 ? StretchMode.Unlinked
+            // Switch from color to mono: Linked, Luma and the palettes need colours, which a raw mosaic holds in its one plane
+            : (current is StretchMode.Linked or StretchMode.Luma || current.Palette is not null) && !document.HoldsColours ? StretchMode.Unlinked
             : current is StretchMode.None or StretchMode.Planetary ? DefaultStretchMode
             : current;
 
