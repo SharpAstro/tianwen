@@ -59,7 +59,7 @@ internal sealed class RootedPlane
         var scale = NoisesPerScale * noise;
         var (height, width) = (plane.GetLength(0), plane.GetLength(1));
         var rooted = new float[height, width];
-        Parallel.For(0, height, y =>
+        ParallelFor.Run(height, y =>
         {
             var from = MemoryMarshal.CreateReadOnlySpan(ref plane[y, 0], width);
             var to = MemoryMarshal.CreateSpan(ref rooted[y, 0], width);

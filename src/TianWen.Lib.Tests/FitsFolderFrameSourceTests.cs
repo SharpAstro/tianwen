@@ -199,6 +199,75 @@ public class FitsFolderFrameSourceTests : IDisposable
         await Should.ThrowAsync<IOException>(async () => await frames[0].LoadFullAsync(ct));
     }
 
+    /// <summary>PR #3090: as many frames are worked on at once as there are threads, but at most four files are read at once. The
+    /// file is written only after the load was asked for, so a load that did not wait for a place has found none.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task AFrameIsReadOnlyWhenOneOfFourPlacesIsFree()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.Combine(CreateTempDir(), "late.fits");
+        var frame = new FrameInfo(path, 4, 4, 1, BitDepth.Float32, MakeSynthetic(FrameType.Light, 30f).ImageMeta);
+
+        var taken = 0;
+        try
+        {
+            for (; taken < 4; taken++)
+            {
+                await FrameInfo.FileReads.WaitAsync(ct);
+            }
+
+            var load = frame.LoadFullAsync(ct);
+            WriteFits(Path.GetDirectoryName(path) ?? "", "late.fits", MakeSynthetic(FrameType.Light, 30f));
+            FrameInfo.FileReads.Release();
+            taken--;
+
+            (await load).Width.ShouldBe(4);
+        }
+        finally
+        {
+            if (taken > 0)
+            {
+                FrameInfo.FileReads.Release(taken);
+            }
+        }
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task ALoadCancelledWhileItWaitsTakesNoPlace()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var frame = new FrameInfo(Path.Combine(CreateTempDir(), "never.fits"), 4, 4, 1, BitDepth.Float32, MakeSynthetic(FrameType.Light, 30f).ImageMeta);
+
+        var taken = 0;
+        try
+        {
+            for (; taken < 4; taken++)
+            {
+                await FrameInfo.FileReads.WaitAsync(ct);
+            }
+
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var load = frame.LoadFullAsync(cancel.Token);
+            cancel.Cancel();
+
+            await Should.ThrowAsync<OperationCanceledException>(async () => await load);
+        }
+        finally
+        {
+            if (taken > 0)
+            {
+                FrameInfo.FileReads.Release(taken);
+            }
+        }
+
+        // All four can be had again, so none was lost; one given back too many would have thrown above.
+        for (var i = 0; i < 4; i++)
+        {
+            await FrameInfo.FileReads.WaitAsync(ct);
+        }
+        FrameInfo.FileReads.Release(4);
+    }
+
     [Fact]
     public async Task CancellationStopsEnumeration()
     {

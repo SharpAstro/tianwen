@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Diagnostics.CodeAnalysis;
+using System.Collections.Immutable;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -72,9 +75,9 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     /// digest of that one's data, as a star remover's plates do.</param>
     /// <param name="remnant">The share of each star's light that a remover left on the plates, its red and blue moved the other way from the light's.</param>
     private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false, string? platesOf = null,
-        double remnant = 0d)
+        double remnant = 0d, bool emptySky = false)
     {
-        var stars = platesOf is null ? StarField()
+        var stars = emptySky ? [] : platesOf is null ? StarField()
             : remnant > 0d ? StarField().ConvertAll(s => (s.X, s.Y, Amplitude: s.Amplitude * remnant)) : [];
         var dither = new Random(7);
         var pattern = SensorType.RGGB.GetBayerPatternMatrix(0, 0);
@@ -614,11 +617,45 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         var light = new Image([mosaic], BitDepth.Float32, 1500f, 1000f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
         var spread = await light.DebayerAsync(algorithm, cancellationToken: ct);
         using var loops = new LoopsWhereThereIsOneThread();
+
+        var onOneThread = await OnOneThreadAsync(stop => light.DebayerAsync(algorithm, cancellationToken: stop), ct);
+
+        loops.Begun.ShouldBeEmpty();
+        for (var c = 0; c < spread.ChannelCount; c++)
+        {
+            onOneThread.GetChannelSpan(c).SequenceEqual(spread.GetChannelSpan(c)).ShouldBeTrue($"channel {c}, to the bit");
+        }
+    }
+
+    /// <summary>The same of a warp whose kernel makes a plane of its own first (<see cref="WarpInterpolation.Lanczos3Rooted"/>).</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARootedWarpTakesNoMoreThanItsThreads()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var random = new Random(3090);
+        var plane = new float[97, 129]; // wider than a block of the noise estimate, or the plane is not taken to its root
+        foreach (ref var value in MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length))
+        {
+            value = 1000f + (500f * random.NextSingle());
+        }
+        var light = new Image([plane], BitDepth.Float32, 1500f, 1000f, 0f, new ImageMeta { SensorType = SensorType.Monochrome });
+        Task<Image> WarpAsync(CancellationToken stop) => light.WarpToReferenceGridAsync(Matrix3x2.CreateTranslation(0.4f, 0.6f), 129, 97, WarpInterpolation.Lanczos3Rooted, stop);
+        RootedPlane.TryCreate(light, 0, plane).ShouldNotBeNull("premise: this plane is taken to its root");
+        using var loops = new LoopsWhereThereIsOneThread();
+
+        _ = await OnOneThreadAsync(WarpAsync, ct);
+
+        loops.Begun.ShouldBeEmpty();
+    }
+
+    /// <summary><paramref name="work"/>, done as the work on one of as many pictures as there are threads is, so that it has one thread.</summary>
+    private static async Task<T> OnOneThreadAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct) where T : class
+    {
         var all = Environment.ProcessorCount;
         var (begun, done) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         var atWork = 0;
 
-        var results = await SideBySide.SelectAsync([.. Enumerable.Range(0, all)], all, async (item, stop) =>
+        var results = await SideBySide.SelectAsync<int, T?>([.. Enumerable.Range(0, all)], all, async (item, stop) =>
         {
             if (Interlocked.Increment(ref atWork) == all)
             {
@@ -630,16 +667,54 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                 await done.Task.WaitAsync(stop);
                 return null;
             }
-            var made = await light.DebayerAsync(algorithm, cancellationToken: stop);
+            var made = await work(stop);
             done.SetResult();
             return made;
         }, ct).ToListAsync(ct);
 
-        loops.Begun.ShouldBeEmpty();
-        var onOneThread = results[0].ShouldNotBeNull();
-        for (var c = 0; c < spread.ChannelCount; c++)
+        return results[0].ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// A graphics card is looked for while the lights of a drizzle are measured, whether or not their colours are placed. Lights of an empty sky end the stack before anything is added up, so a card
+    /// that was asked for was asked for ahead.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADrizzlesCardIsLookedForWhileTheLightsAreMeasured(bool alignColours)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, emptySky: true);
+        var cards = new CardsAskedFor();
+        var options = new StackingOptions(
+            DataRoot: workspace.RootDir,
+            OutputDir: workspace.OutputDir,
+            ForcedStrategy: IntegrationStrategyKind.BayerDrizzle,
+            RejectCloud: false,
+            AlignColours: alignColours);
+
+        var results = await new StackingPipeline(options, new XunitLogger(output), catalogDb: null, graphicsCards: cards).RunAsync(ct).ToListAsync(ct);
+
+        results.ShouldHaveSingleItem().SkipReason.ShouldNotBeEmpty("premise: nothing is added up");
+        cards.Asked.ShouldBe(1);
+    }
+
+    /// <summary>Counts how often it was asked for a card, and has none.</summary>
+    private sealed class CardsAskedFor : IGraphicsCards
+    {
+        private int _asked;
+
+        public int Asked => Volatile.Read(ref _asked);
+
+        public ImmutableArray<string> Describe() => [];
+
+        public bool TryChoose(ComputeDevice device, [NotNullWhen(true)] out IGraphicsCard? card, [NotNullWhen(false)] out string? whyNot)
         {
-            onOneThread.GetChannelSpan(c).SequenceEqual(spread.GetChannelSpan(c)).ShouldBeTrue($"channel {c}, to the bit");
+            Interlocked.Increment(ref _asked);
+            (card, whyNot) = (null, "none here");
+            return false;
         }
     }
 

@@ -842,12 +842,13 @@ public sealed partial class StackingPipeline(
         // frames lie in one place, say) has it taken then (ReadWhatWaitedAsync): the same reading on the same lights, so no master depends
         // on when it was read. "The selector will probably pick drizzle" is a reason to wait, never one to leave the planes uncorrected.
         // A comet run reads at once where nothing is forced: as a rule one of its layers debayers.
-        var demosaicedWaits = demosaicedShifts is not null
+        var drizzleAhead = !options.MeasureOnly
             && (options.ForcedStrategy is not null ? options.StatesADrizzle
                 : options is { CometRatePxPerHour: null, CometTrack: null, CometDesignation: null } && ADrizzleIsLikely());
+        var demosaicedWaits = demosaicedShifts is not null && drizzleAhead;
         var waiting = new List<(FrameInfo Light, StarList Stars, ManifestFrame? Recorded)>();
         // And a graphics card is looked for while the lights are measured: once they are ready to be added up everything would wait for it.
-        await using var cardAhead = new Ahead(demosaicedWaits && options.Device.Kind != ComputeDeviceKind.Processor ? Task.Run(() => _card.Value, CancellationToken.None) : Task.CompletedTask);
+        await using var cardAhead = new Ahead(drizzleAhead && options.Device.Kind != ComputeDeviceKind.Processor ? Task.Run(() => _card.Value, CancellationToken.None) : Task.CompletedTask);
         // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
         var mosaicReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
         var demosaicedReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);

@@ -131,7 +131,7 @@ colour picture twice, and threw both away. The stars are found on the raw photo,
 more, since it places no photo. `--centroid-debayer` has changed nothing for a long time but how long a stack took; it is still taken, and no longer listed.
 
 **A stack measures several photos at the same time** (#3045, #3090). One photo by itself keeps only a few of a computer's threads busy, and photos that share all of
-them wait for one another. So as many are measured at once as the computer has threads, each on a thread of its own, and as many are made ready to be added up. With 16
+them wait for one another. So as many are measured at once as the computer has threads, each on a thread of its own. A drizzled stack also makes as many ready to be added up, any other at most four. With 16
 threads and the faster steps below, some 16 photos of 9 megapixels are measured in a second, where one took more than a second. A computer that is short of memory
 takes fewer at once, and the log says how many. A drizzled stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
 

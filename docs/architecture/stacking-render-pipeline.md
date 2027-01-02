@@ -960,6 +960,7 @@ the run, never into both.**
 
 How many at once (`LightsAtOnce`): one for each thread of the computer, and no more than fit into half of its free memory, since each one under way holds
 its picture several times over. The log says the number.
+At most four files are read at the same time, whoever asks (`FrameInfo.LoadFullAsync`), since a spinning disk or a network share gets slower with more; the computing goes on with as many lights as before.
 
 **Each light keeps to its part of the threads** (2027-01-02, `SideBySide.ThreadsForEach`): one each where there are as many lights as threads, a few each where the memory holds fewer lights, and all of them
 for up to four lights. Until then there were never more than four lights at once, and a loop inside the work on any of them went over all threads. So the lights waited for one another at the end of each loop, and
