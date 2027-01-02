@@ -6,6 +6,8 @@ vec3 sums;
 vec2 guide, place;
 float kept[5];
 uint leftOut = 0u, judged = 0u;
+// The group's, together: were every cell to add to the two numbers of the whole canvas, they would stand in line for them.
+shared uint ofTheGroup[2];
 void start(int colour, int cell) {
     int at = 9 * cell + 3 * colour;
     sums = vec3(s.sums.v[at], s.sums.v[at + 1], s.sums.v[at + 2]);
@@ -36,6 +38,12 @@ void finish(int colour, int cell) {
     s.places.v[at + 1] = place.y;
 }
 void done() {
-    if (leftOut != 0u) atomicAdd(s.counts.leftOut, leftOut);
-    if (judged != 0u) atomicAdd(s.counts.judged, judged);
+    if (gl_LocalInvocationIndex == 0u) { ofTheGroup[0] = 0u; ofTheGroup[1] = 0u; }
+    barrier();
+    atomicAdd(ofTheGroup[0], leftOut);
+    atomicAdd(ofTheGroup[1], judged);
+    barrier();
+    if (gl_LocalInvocationIndex != 0u) return;
+    if (ofTheGroup[0] != 0u) atomicAdd(s.counts.leftOut, ofTheGroup[0]);
+    if (ofTheGroup[1] != 0u) atomicAdd(s.counts.judged, ofTheGroup[1]);
 }
