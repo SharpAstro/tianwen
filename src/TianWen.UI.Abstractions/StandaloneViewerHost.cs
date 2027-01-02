@@ -323,7 +323,7 @@ public sealed class StandaloneViewerHost<TSurface>
         var tooltipDue = Router.TooltipNeedsFrame;
         var paletteMovesIn = _viewer.SkyPaletteMovesIn;
         var owed = playback || blinked || skyMoved || tooltipDue || paletteMovesIn == TimeSpan.Zero
-            || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
+            || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame || _controller.LookupWantsFrame
             || _controller.StarMarksWantFrame || _controller.FileWantsFrame || UploadWantsFrame
             || _state.PendingMark is { Rename.IsCompleted: true };
         // What the next frame waits for, where it is a time; and where it is the end of something that only this question sees, the display's pace.

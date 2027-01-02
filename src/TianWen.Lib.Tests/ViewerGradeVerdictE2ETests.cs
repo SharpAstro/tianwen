@@ -1,10 +1,14 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization.Metadata;
+using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TianWen.Lib.Astrometry.Catalogs;
+using TianWen.Lib.Devices;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Calibration;
 using TianWen.Lib.Imaging.Grading;
@@ -268,6 +272,54 @@ public class ViewerGradeVerdictE2ETests
 
         e2e.Frame();
         PaintedStripText(e2e).ShouldContain("transmits");
+    }
+
+    /// <summary>
+    /// The stored expected sky and the clear references are read beside the frames, and only a frame takes them in, so what they say of the file list and the info strip
+    /// asks for that frame itself, with no input in between. Each read is held until the window is at rest.
+    /// </summary>
+    [Fact(Timeout = 120_000)]
+    public async Task WhatTheStoreHoldsOfTheSkyComesOnShowWithNoInput()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var folders = new TempFolders();
+        var store = new HeldStore(TestContext.Current.TestOutputHelper ?? throw new InvalidOperationException("a test has its output"), folders.Create("store"));
+        await using var e2e = ViewerE2E.Start(1f, external: store);
+        await e2e.OpenAsync(e2e.WriteColourFits("light_0300.fits", level: 3f), ct);
+        await e2e.PumpUntilAsync(() => e2e.Controller is { Document.Findings.Stars: not null, IsMeasuringPicture: false }, "the opened frame's stars", ct);
+        e2e.Settle();
+        e2e.State.ExpectedSky.IsDefault.ShouldBeTrue("premise: its read is held");
+        e2e.State.GradeReferences.IsDefault.ShouldBeTrue("premise: its read is held");
+
+        store.ExpectedSky.SetResult();
+        var drawn = await e2e.PumpWhenAskedAsync(() => !e2e.State.ExpectedSky.IsDefault, "the stored expected sky", ct);
+        drawn.ShouldBe(1, "one read, one frame");
+        e2e.Loop.Ask().ShouldBeFalse();
+
+        store.References.SetResult();
+        drawn = await e2e.PumpWhenAskedAsync(() => !e2e.State.GradeReferences.IsDefault, "the clear references", ct);
+        drawn.ShouldBe(1, "one read, one frame");
+    }
+
+    /// <summary>A data root with nothing of the sky in it, whose two reads of the sky end when the test says so.</summary>
+    private sealed class HeldStore(ITestOutputHelper output, DirectoryInfo root) : FakeExternal(output, root), IExternal
+    {
+        internal TaskCompletionSource ExpectedSky { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource References { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<T?> TryReadJsonAsync<T>(string filePath, JsonTypeInfo<T> jsonTypeInfo, ILogger? logger = null, CancellationToken ct = default) where T : class
+        {
+            if (filePath == ExpectedSkyStore.PathFor(this))
+            {
+                await ExpectedSky.Task;
+            }
+            else if (filePath == LightGradeReferenceStore.PathFor(this))
+            {
+                await References.Task;
+            }
+            return null;
+        }
     }
 
     /// <summary>The info strip's painted words in reading order, joined by spaces: what the strip says, read off the captured layout.</summary>

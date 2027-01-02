@@ -292,7 +292,8 @@ public sealed class ViewerController(
     /// <summary>
     /// Whether something goes on whose next step nobody reports: a file that is read, a playback or a blink, a stack or a sharpening worked out for the picture on show.
     /// A host's loop has to ask its redraw question at the display's pace meanwhile, and draws nothing for that. All else that goes on beside the frames raises a redraw
-    /// flag as it ends, which wakes the loop.
+    /// flag as it ends, which wakes the loop, or is looked at by a <c>...WantsFrame</c> or a tick of the redraw question, which an idle window asks at most
+    /// <see cref="FrameDemand.IdleInterval"/> later. A new task does one of the two, or what it finds stays undrawn until the pointer moves.
     /// </summary>
     public bool HasToBeAsked => _loadTask is not null || state.IsBlinking || _playbackGoesOn;
 
@@ -1931,6 +1932,9 @@ public sealed class ViewerController(
     private AstroImageDocument? _enhanceChoicesDocument;
     private SharpenPipeline? _enhanceChoicesPipeline;
 
+    /// <summary>Holds the ask for the backends that serve until it ends. For tests.</summary>
+    internal Task? EnhanceChoicesGate { get; set; }
+
     private void TickEnhanceChoices()
     {
         if (_enhanceChoicesTask is { IsCompleted: true } done)
@@ -1959,7 +1963,15 @@ public sealed class ViewerController(
         _enhanceChoicesDocument = doc;
         _enhanceChoicesPipeline = pipeline;
         var image = doc.UnstretchedImage;
-        _enhanceChoicesTask = Task.Run(() => EnhanceChoices.For(pipeline, image));
+        var gate = EnhanceChoicesGate;
+        _enhanceChoicesTask = Task.Run(async () =>
+        {
+            if (gate is not null)
+            {
+                await gate;
+            }
+            return EnhanceChoices.For(pipeline, image);
+        });
     }
 
     // The clear references of the rigs (#1976): loaded off the render thread when the first folder opens, published to the state as
@@ -1996,6 +2008,12 @@ public sealed class ViewerController(
             _expectedSkyTask = Task.Run(() => ExpectedSkyStore.LoadAsync(store, CancellationToken.None));
         }
     }
+
+    /// <summary>
+    /// Whether a lookup that only a frame takes in has ended: the backends of the Enhance popover, the stored expected sky, the clear references (read or recorded).
+    /// No side effect, as <see cref="SelfFitWantsFrame"/>, so the loop's redraw gate asks it every iteration; the frame it asks for takes the result.
+    /// </summary>
+    public bool LookupWantsFrame => _enhanceChoicesTask is { IsCompleted: true } || _expectedSkyTask is { IsCompleted: true } || _referencesTask is { IsCompleted: true };
 
     private int _selfFitGeneration = LightGrading.SelfFitGeneration;
 
@@ -2434,6 +2452,9 @@ public sealed class ViewerController(
     // Whether the Full master of the capture on show sits beside it (PlanetaryAuto.OutputPaths), asked once per capture off the render thread.
     private (string Capture, Task<bool> Probe)? _fullBesideProbe;
 
+    /// <summary>Holds the look for the Full master until it ends. For tests.</summary>
+    internal Task? FullProbeGate { get; set; }
+
     // That master read as a layer of its own while the Auto view has built none, and the read in flight.
     private LiveStackPreviewSource? _fullFromFile;
     private string? _fullFromFileCapture;
@@ -2468,12 +2489,23 @@ public sealed class ViewerController(
         if (_fullBesideProbe is not { } probe || !string.Equals(probe.Capture, capture, StringComparison.OrdinalIgnoreCase))
         {
             var path = FullMasterBeside(capture);
-            _fullBesideProbe = (capture, Task.Run(() => File.Exists(path)));
+            var gate = FullProbeGate;
+            _fullBesideProbe = (capture, Task.Run(async () =>
+            {
+                if (gate is not null)
+                {
+                    await gate;
+                }
+                return File.Exists(path);
+            }));
         }
 
         var full = _auto.Layer ?? _fullFromFile;
         var besideKnown = _fullBesideProbe is { Probe: { IsCompletedSuccessfully: true, Result: true } };
+        var wasKnown = live.PeerKnown;
         live.AttachPeer(full, full is not null || besideKnown, "Live", "Full");
+        // The split offers Live | Full from the next paint on, which nothing else may ask for.
+        state.NeedsRedraw |= !wasKnown && live.PeerKnown;
         _auto.Layer?.AttachPeer(live, known: true, "Full", "Live");
 
         // Which one is wanted: the Live view on show wants the Full stack, the Full view on show the Live one.

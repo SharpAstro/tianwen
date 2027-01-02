@@ -1,9 +1,12 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DIR.Lib;
 using Shouldly;
+using TianWen.Lib.Imaging;
+using TianWen.Lib.Imaging.Enhancement;
 using TianWen.Lib.Imaging.Planetary;
 using TianWen.UI.Abstractions;
 using Xunit;
@@ -181,6 +184,61 @@ public class ViewerLoopTests
         await e2e.PumpWhenAskedAsync(() => stack.IsSettled, "the sharpened stack", ct);
         e2e.Settle();
         e2e.Loop.LeftAloneFor.ShouldBe(FrameDemand.IdleInterval, "it is on show, and nothing goes on any more");
+    }
+
+    /// <summary>The backends of the Enhance popover are asked for beside the frames, and only a frame takes the answer in.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheBackendsOfTheEnhancePopoverComeOnShowWithNoInputAfterThePress()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = await OpenAsync();
+        e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new PassThroughDenoiser());
+        var held = new TaskCompletionSource();
+        e2e.Controller.EnhanceChoicesGate = held.Task;
+        e2e.Settle();
+
+        e2e.OpenEnhancePopover();
+        // The frames the press itself owes are drawn while the answer is held, so none of them can take it in by chance.
+        e2e.Settle();
+        e2e.State.EnhanceChoices.IsDefaultOrEmpty.ShouldBeTrue("they are being asked for");
+
+        held.SetResult();
+        var drawn = await e2e.PumpWhenAskedAsync(() => !e2e.State.EnhanceChoices.IsDefaultOrEmpty, "the backends that serve", ct);
+
+        drawn.ShouldBe(1, "one answer, one frame");
+        e2e.Controller.LookupWantsFrame.ShouldBeFalse("that frame took it in");
+        // The buttons that came with the answer may slide into place, on a clock that only this test moves.
+        e2e.Clock.Advance(TimeSpan.FromSeconds(1));
+        e2e.Settle();
+        e2e.Viewer.PaintedRegions().Any(static r => r.Result is HitResult.ButtonHit { Action: "EnhanceBackendTianWen" }).ShouldBeTrue("the popover offers them");
+    }
+
+    /// <summary>The Full stack beside a video is looked for off the thread that draws, and the split offers it from the next paint on.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task TheFullStackBesideAVideoIsOfferedOnceItIsFoundWithNoInput()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f, 900, 600);
+        var held = new TaskCompletionSource();
+        e2e.Controller.FullProbeGate = held.Task;
+        ViewerPlanetaryMasterTests.WriteMaster(PlanetaryAuto.OutputPaths(e2e.Folder, Video).Master);
+        await PausedVideoAsync(e2e, ct);
+        var live = await LiveOnShowAsync(e2e, ct);
+        e2e.Settle();
+        e2e.Viewer.Split.PeerAvailable.ShouldBeFalse("premise: it is not found yet");
+
+        held.SetResult();
+        var drawn = await e2e.PumpWhenAskedAsync(() => e2e.Viewer.Split.PeerAvailable, "the offer of the Full stack", ct);
+
+        live.PeerKnown.ShouldBeTrue();
+        drawn.ShouldBe(1, "one answer, one frame");
+        e2e.Loop.Ask().ShouldBeFalse();
+    }
+
+    private sealed class PassThroughDenoiser : IDenoiseEnhancer
+    {
+        public string Name => "Test/PassThroughDenoiser";
+        public Task<Image> EnhanceAsync(Image input, CancellationToken cancellationToken = default) => Task.FromResult(input);
     }
 
     private const string Video = "2024-12-15-1256_7-Jupiter";
