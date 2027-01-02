@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
@@ -13,12 +12,13 @@ using TianWen.Lib.Devices;
 namespace TianWen.Lib.Tests
 {
     /// <summary>
-    /// What the SCREEN looks like after a narrowed repaint, as opposed to which rects were declared.
+    /// What the SCREEN looks like after a narrowed repaint, as opposed to which rects it repaints.
     /// </summary>
     /// <remarks>
     /// <para><b>The sibling suite <see cref="ViewerFrameDamageTests"/> asserts the declaration; this one
-    /// asserts the consequence, and only this one can catch a rect that is honestly declared and simply
-    /// too small.</b> Every residue bug found here passed there: the mouse-move narrowing really does
+    /// asserts the consequence, and so catches a rect that is honestly declared and simply
+    /// too small</b>, as every test does that draws through <see cref="LoopStandIn"/>; and a declared pixel
+    /// that nothing paints, which that one cannot see. Every residue bug found here passed there: the mouse-move narrowing really does
     /// declare the two rects a readout is shown in, and the split drag really does declare the strip its
     /// divider crossed. Neither covers the chrome that TRAVELS with the pointer.</para>
     /// <para>It models the real thing, and the model got one thing wrong for a while. The host preserves
@@ -54,7 +54,7 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task TwoFramesWithNoInputAreTheSameFrame()
         {
-            var (viewer, state, document) = await NewViewerAsync();
+            var (_, viewer, state, document) = await NewViewerAsync();
             Paint(viewer, document, state);
             var one = Snapshot(viewer);
             Paint(viewer, document, state);
@@ -77,7 +77,7 @@ namespace TianWen.Lib.Tests
         [InlineData(1.5f)]
         public async Task DraggingTheSplitDividerLeavesNoLabelBehind(float dpi)
         {
-            var (viewer, state, document) = await NewViewerAsync(dpi);
+            var (window, viewer, state, document) = await NewViewerAsync(dpi);
 
             // Both labels name what differs from the other half, so both are made long: pin one set of
             // controls, then move to a different one. A bare "Pinned"/"Live" pair fits inside any
@@ -91,16 +91,16 @@ namespace TianWen.Lib.Tests
             state.ManualWhiteBalance = (1.3f, 1f, 0.8f);
             state.BackgroundNeutralizationEnabled = true;
             Paint(viewer, document, state);
-            viewer.TryTakeFrameDamage([]);
 
             var track = viewer.ImageArea;
-            var router = PressTheSplitDivider(viewer);
+            PressTheSplitDivider(window, viewer);
             var before = Snapshot(viewer);
 
             // A slow, deliberate drag to the RIGHT -- the gesture the narrowing exists for.
-            router.Handle(new InputEvent.MouseMove(track.X + track.Width * 0.56f, track.Y + 40f));
+            window.Handle(new InputEvent.MouseMove(track.X + track.Width * 0.56f, track.Y + 40f));
 
-            LoadOpResidue(viewer, document, state, before, out _).ShouldBe(0);
+            LoadOpResidue(window, viewer, document, state, before, out _).ShouldBe(0);
+            window.Loop.Repainted.ShouldNotBeEmpty("only the strip that the line crossed");
         }
 
         /// <summary>
@@ -121,7 +121,7 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task DraggingTheSplitDividerLeavesNothingBehindWhereThePictureIsNot()
         {
-            var (viewer, state, document) = await NewViewerAsync();
+            var (window, viewer, state, document) = await NewViewerAsync();
 
             state.CurvesBoost = 0.6f;
             viewer.Split.Toggle(hasBeforePixels: false);
@@ -129,15 +129,15 @@ namespace TianWen.Lib.Tests
             state.CurvesBoost = 0f;
             state.ManualWhiteBalance = (1.3f, 1f, 0.8f);
             Paint(viewer, document, state);
-            viewer.TryTakeFrameDamage([]);
 
             var track = viewer.ImageArea;
-            var router = PressTheSplitDivider(viewer);
+            PressTheSplitDivider(window, viewer);
             var before = Snapshot(viewer);
 
-            router.Handle(new InputEvent.MouseMove(track.X + track.Width * 0.56f, track.Y + 40f));
+            window.Handle(new InputEvent.MouseMove(track.X + track.Width * 0.56f, track.Y + 40f));
 
-            LoadOpResidue(viewer, document, state, before, out var where).ShouldBe(0, where);
+            LoadOpResidue(window, viewer, document, state, before, out var where).ShouldBe(0, where);
+            window.Loop.Repainted.ShouldNotBeEmpty("only the strip that the line crossed");
         }
 
         /// <summary>
@@ -154,21 +154,20 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task LeavingAToolbarButtonForTheCanvasTakesItsTooltipWithIt()
         {
-            var (viewer, state, document) = await NewViewerAsync();
-            Paint(viewer, document, state);
+            var (window, viewer, state, document) = await NewViewerAsync();
+            window.Loop.Frame();
 
             // Onto a toolbar button, so its tooltip is up.
             var toolbar = viewer.Toolbar;
-            viewer.HandleInput(new InputEvent.MouseMove(toolbar.X + 60f, toolbar.Y + toolbar.Height / 2f));
-            Paint(viewer, document, state);
-            viewer.TryTakeFrameDamage([]);
+            window.Handle(new InputEvent.MouseMove(toolbar.X + 60f, toolbar.Y + toolbar.Height / 2f));
+            window.Loop.Frame();
             var before = Snapshot(viewer);
 
             // ... and off it, onto the image.
             var image = viewer.CurrentImageRect;
-            viewer.HandleInput(new InputEvent.MouseMove(image.Center.X, image.Center.Y));
+            window.Handle(new InputEvent.MouseMove(image.Center.X, image.Center.Y));
 
-            LoadOpResidue(viewer, document, state, before, out _).ShouldBe(0);
+            LoadOpResidue(window, viewer, document, state, before, out _).ShouldBe(0);
         }
 
         /// <summary>
@@ -183,20 +182,19 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task MovingIntoTheFileListBringsItsRowHighlightWithIt()
         {
-            var (viewer, state, document) = await NewViewerAsync();
+            var (window, viewer, state, document) = await NewViewerAsync();
             state.ShowInfoPanel = false;
-            Paint(viewer, document, state);
+            window.Loop.Frame();
 
             var image = viewer.CurrentImageRect;
-            viewer.HandleInput(new InputEvent.MouseMove(image.X + 20f, image.Center.Y));
-            Paint(viewer, document, state);
-            viewer.TryTakeFrameDamage([]);
+            window.Handle(new InputEvent.MouseMove(image.X + 20f, image.Center.Y));
+            window.Loop.Frame();
             var before = Snapshot(viewer);
 
             var list = viewer.FileList;
-            viewer.HandleInput(new InputEvent.MouseMove(list.X + list.Width / 2f, list.Y + 40f));
+            window.Handle(new InputEvent.MouseMove(list.X + list.Width / 2f, list.Y + 40f));
 
-            LoadOpResidue(viewer, document, state, before, out _).ShouldBe(0);
+            LoadOpResidue(window, viewer, document, state, before, out _).ShouldBe(0);
         }
 
         /// <summary>
@@ -206,22 +204,20 @@ namespace TianWen.Lib.Tests
         [Fact]
         public async Task AMoveWithinTheImageStillRepaintsOnlyTheReadout()
         {
-            var (viewer, state, document) = await NewViewerAsync();
-            Paint(viewer, document, state);
+            var (window, viewer, _, _) = await NewViewerAsync();
+            window.Loop.Frame();
 
             // ON the image, not merely in its pane: the picture is centred in the pane, so a point near
             // the pane's top edge resolves to no pixel at all and the readout never changes.
             var image = viewer.CurrentImageRect;
-            viewer.HandleInput(new InputEvent.MouseMove(image.X + image.Width * 0.4f, image.Y + image.Height * 0.4f))
+            window.Handle(new InputEvent.MouseMove(image.X + image.Width * 0.4f, image.Y + image.Height * 0.4f))
                 .ShouldBeTrue("the readout has to actually change for there to be anything to narrow");
-            viewer.TryTakeFrameDamage([]);
-            viewer.HandleInput(new InputEvent.MouseMove(image.X + image.Width * 0.6f, image.Y + image.Height * 0.6f))
+            window.Draw();
+            window.Handle(new InputEvent.MouseMove(image.X + image.Width * 0.6f, image.Y + image.Height * 0.6f))
                 .ShouldBeTrue();
 
-            var damage = new List<RectF32>();
-            viewer.TryTakeFrameDamage(damage).ShouldBeTrue(
+            window.Draw().ShouldBe([viewer.InfoPanel],
                 "a pointer travelling across the image is the 8%-GPU case this whole mechanism exists for");
-            damage.ShouldBe([viewer.InfoPanel]);
         }
 
         /// <summary>
@@ -246,17 +242,16 @@ namespace TianWen.Lib.Tests
         /// the first version of this file (150,307 pixels on a no-input frame) and swamps this measurement
         /// the same way.</para>
         /// </remarks>
-        private static int LoadOpResidue(ResidueViewer viewer, IPreviewSource source, ViewerState state,
+        private static int LoadOpResidue(ViewerInAWindow window, ResidueViewer viewer, IPreviewSource source, ViewerState state,
             byte[] before, out string where)
         {
             where = "none";
-            var damage = new List<RectF32>();
-            var narrow = viewer.TryTakeFrameDamage(damage);
+            var damage = window.Draw();
 
             // What a full repaint would show: the answer the partial frame has to match.
             Paint(viewer, source, state);
             var expected = Snapshot(viewer);
-            if (!narrow)
+            if (damage.Length == 0)
             {
                 return 0;
             }
@@ -335,7 +330,7 @@ namespace TianWen.Lib.Tests
         }
 
         /// <summary>The one scissor the host sets: a bounding box over every declared rect.</summary>
-        private static RectF32 BoundingBox(List<RectF32> rects)
+        private static RectF32 BoundingBox(RectF32[] rects)
         {
             float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
             foreach (var r in rects)
@@ -362,19 +357,17 @@ namespace TianWen.Lib.Tests
         private static byte[] Snapshot(ResidueViewer viewer) => [.. viewer.Pixels];
 
         /// <summary>
-        /// Presses the before/after divider on its line, through a router as a host does, and hands back that
-        /// router: the drag the press armed lives on it, so the moves that follow must go through the same one.
+        /// Presses the before/after divider on its line, and draws the frame of the press.
         /// </summary>
-        private static InputRouter PressTheSplitDivider(ResidueViewer viewer)
+        private static void PressTheSplitDivider(ViewerInAWindow window, ResidueViewer viewer)
         {
             var regions = viewer.GetRegisteredRegions();
             var index = Array.FindIndex(regions, r => r.Result is ResizeHandleHit { Id: "Split" });
             index.ShouldBeGreaterThanOrEqualTo(0, "the divider was not painted");
             var band = regions[index];
-            var router = UiRouting.RouterFor(viewer);
-            router.Handle(new InputEvent.MouseDown(band.X + band.Width / 2f, band.Y + band.Height / 2f,
-                MouseButton.Left));
-            return router;
+            window.Handle(new InputEvent.MouseDown(band.X + band.Width / 2f, band.Y + band.Height / 2f,
+                MouseButton.Left)).ShouldBeTrue();
+            window.Loop.Settle();
         }
 
         private static int Differences(byte[] shown, byte[] expected)
@@ -390,10 +383,11 @@ namespace TianWen.Lib.Tests
             return count;
         }
 
-        private static async Task<(ResidueViewer Viewer, ViewerState State, AstroImageDocument Document)>
+        private static async Task<(ViewerInAWindow Window, ResidueViewer Viewer, ViewerState State, AstroImageDocument Document)>
             NewViewerAsync(float dpi = 1.0f)
         {
-            var viewer = new ResidueViewer(new RgbaImageRenderer(SurfaceW, SurfaceH)) { DpiScale = dpi };
+            var renderer = new RgbaImageRenderer(SurfaceW, SurfaceH);
+            var viewer = new ResidueViewer(renderer) { DpiScale = dpi };
             var plane = new float[ImageH, ImageW];
             for (var y = 0; y < ImageH; y++)
             {
@@ -425,7 +419,7 @@ namespace TianWen.Lib.Tests
             state.ImageFileNames.Add("frame_01.fits");
             state.ImageFileNames.Add("frame_02.fits");
             state.ImageFileNames.Add("frame_03.fits");
-            return (viewer, state, document);
+            return (new ViewerInAWindow(viewer, renderer, document, state), viewer, state, document);
         }
 
         /// <summary>

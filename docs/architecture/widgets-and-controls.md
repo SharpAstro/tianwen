@@ -473,10 +473,10 @@ no code in tianwen. These are the rules for using them, and the places that do.
   none. `tianwen-fits` paints the Enhance popover's busy button and its running step's spinner, so its host sets the clock too
   (`StandaloneViewerHost.BeforeFrame`, off the controller's `ITimeProvider`) and asks for a frame while `IsMoving`, but twenty
   a second (`MotionFrameMilliseconds`), not the display's rate, since the enhance runs on the GPU the window draws with, and
-  over the two spinners' rects alone, the run control's and the step list's (`ImageRendererBase.RequestMotionDamage`, each
-  declared once however often the loop asks without drawing, as it does minimised). It asks only when nothing else wants the frame; a frame whose state changed after the ask
+  over the two spinners' rects alone, the run control's and the step list's (`ImageRendererBase.SayWhatMoves`, said to the
+  loop once however often it asks without drawing, as it does minimised). It asks only when nothing else wants the frame; a frame whose state changed after the ask
   (a progress report from the pool) repaints whole, and so does one the loop owes for a cause of its own (an expose, a
-  restore, a key), which `Program.cs` reads off the loop as it asks (`StandaloneViewerHost.LoopOwesAFrameOfItsOwn`). `tianwen-edit` and the web host
+  restore, a key), which is the loop's own rule. `tianwen-edit` and the web host
   paint none of the busy buttons (their info panels never set a
   goto or solve state), so none of them sets the clock; a host that starts to paint one wires it the same way.
 

@@ -113,7 +113,7 @@ public class InfoPanelLiveStackViewerTests
             for (var i = 0; quiet < 5; i++)
             {
                 i.ShouldBeLessThan(1000, "playback to settle");
-                quiet = e2e.Controller.TickPlayback() ? 0 : quiet + 1;
+                quiet = e2e.Controller.TickPlayback() || e2e.Controller.HasToBeAsked ? 0 : quiet + 1;
                 e2e.Frame();
                 await Task.Delay(10, ct);
             }

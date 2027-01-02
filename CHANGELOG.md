@@ -299,6 +299,9 @@ graphics card together. Now it is four, and five while you compare. The price: p
 **The viewer and the workbench draw only when something on the window changes.** While a file was read both drew at the display's rate, for a window on which
 nothing moved. And what had arrived in the background, an original read back or the second picture of a comparison, could wait for the next move of the mouse. A
 move of the mouse over the picture repaints the values under the pointer and nothing else, where the workbench repainted its whole window for each pixel crossed.
+Dragging the line of a before / after repaints the strip it crosses, and a window in which nothing happens asks itself four times a second whether to draw, not
+sixty. While the stack of a video is worked out or sharpened, nothing is drawn before there is something new; it was whole frames at the display's full rate.
+In the viewer with the sky round a picture, the small palette of the sky's layers fades by itself now.
 
 **A long message in the viewer's status line is no longer cut off at the window's edge.** It ends in an ellipsis, says what was just done first, and the whole of it
 is on hover.

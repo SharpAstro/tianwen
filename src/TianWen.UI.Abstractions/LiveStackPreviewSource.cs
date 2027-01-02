@@ -438,7 +438,7 @@ public sealed class LiveStackPreviewSource : IPreviewSource, IUnsharpenedPreview
     public bool IsSettled => _stackTask is null && !_sharpenDirty;
 
     /// <summary>A task every sharpen-only pass awaits before its work, so a test can hold a re-sharpen in flight (#2090). For tests.</summary>
-    internal Task? SharpenGate { get; init; }
+    internal Task? SharpenGate { get; set; }
 
     // --- Follow-the-playhead drive (render thread) ---
 

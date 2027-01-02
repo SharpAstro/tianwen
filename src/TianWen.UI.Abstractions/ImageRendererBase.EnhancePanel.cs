@@ -238,31 +238,23 @@ namespace TianWen.UI.Abstractions
         internal RectF32? EnhanceRunRectForTest => _enhanceRunRect;
 
         /// <summary>
-        /// The damage of a frame drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>), which a host
-        /// declares instead of a full frame. What the viewer paints that goes on moving is in the Enhance popover: its busy button's
+        /// Says what a frame changes that is drawn only because something painted moves (<see cref="WindowUiSettings.IsMoving"/>). What the
+        /// viewer paints that goes on moving is in the Enhance popover: its busy button's
         /// spinner and the running step's, so a motion frame repaints the run control's rect and the step list's (the step list is one
-        /// node from DIR.Lib, so its whole rect, a few rows); with neither painted the whole surface repaints, as every
-        /// undescribed frame does. That is so while a switch's knob slides, in a popover that stands without the Enhance one: a handful of
-        /// frames after a press that has changed the picture anyway. A host calls it only for a frame nothing else asked for: another
-        /// reason's change lies outside the rects.
+        /// node from DIR.Lib, so its whole rect, a few rows). False with neither painted: that is so while a switch's knob slides, in a popover
+        /// that stands without the Enhance one, a handful of
+        /// frames after a press that has changed the picture anyway, and each repaints everything. A host calls it only for a frame nothing else asked for, and
+        /// once for each that is drawn.
         /// </summary>
-        internal void RequestMotionDamage()
+        internal bool SayWhatMoves()
         {
-            if (_enhanceMotionRects.Count == 0)
-            {
-                RequestFullFrameDamage();
-                return;
-            }
-
+            var said = false;
             foreach (var rect in _enhanceMotionRects)
             {
-                // Once per drawn frame: while the window is minimised the loop still asks, every 50 ms, but draws nothing, so the
-                // same rects would otherwise pile up until the restore.
-                if (!_damage.Contains(rect))
-                {
-                    RequestDamage(rect);
-                }
+                said |= SayWhatChanged(rect);
             }
+
+            return said;
         }
 
         private void RenderEnhancePanel(ViewerState state)

@@ -85,6 +85,10 @@ public class ViewerBestStackTests
                 "the note is said only once the view's re-sharpen has landed: '" + e2e.State.StatusMessage + "'");
         }
 
+        // It is waited for, and nothing is drawn for that: every refresh of the display was, for as long as it took.
+        e2e.Settle();
+        e2e.Loop.LeftAloneFor.ShouldBe(TimeSpan.Zero, "nobody reports that it is done, so the window looks for it");
+
         gate.SetResult();
         await e2e.PumpUntilAsync(() => e2e.State.StatusMessage?.StartsWith("Full stack:", StringComparison.Ordinal) == true,
             "the Auto stack's note", ct, untilTimeout: true);

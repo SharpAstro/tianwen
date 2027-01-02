@@ -236,7 +236,10 @@ bus.Subscribe<OpenUrlSignal>(sig =>
     }
 });
 
-var frameDamage = new List<RectF32>();
+// The host tells the loop what each frame is for, and a redraw flag raised on another thread wakes the loop (tianwen-fits' Program.cs says more).
+host.Loop = new SdlFrameLoop(loop, renderer);
+RedrawFlag.WakeHostOnRaise(loop.Wake);
+
 var lastWindowTitle = DesktopAppIdentity.WorkbenchName;
 var lastTaskbarProgress = WindowProgress.None;
 loop.OnBeforeFrame = () =>
@@ -275,18 +278,6 @@ loop.OnBeforeFrame = () =>
 
         lastTaskbarProgress = shown;
     }
-    frameDamage.Clear();
-    if (imageRenderer.TryTakeFrameDamage(frameDamage))
-    {
-        foreach (var r in frameDamage)
-        {
-            renderer.AddFrameDamage(r.X, r.Y, r.Width, r.Height);
-        }
-    }
-    else
-    {
-        renderer.MarkFullFrameDamage();
-    }
 };
 loop.OnKeyDown = host.HandleKeyDown;
 loop.OnKeyUp = host.HandleKeyUp;
@@ -315,6 +306,8 @@ loop.Run(cts.Token);
 
 // The window and the Vulkan context can only be destroyed on THIS thread, so the drain neither awaits nor blocks (ShutdownDrain says why).
 cts.Cancel();
+// The drain looks for the end of the work in the redraw question, which an idle window is hardly asked.
+loop.IdleCheckInterval = TimeSpan.Zero;
 ShutdownDrain.PumpUntilComplete(loop, controller.ShutdownAsync(), sp.GetRequiredService<TianWen.Lib.Devices.ITimeProvider>().System, logger);
 return 0;
 

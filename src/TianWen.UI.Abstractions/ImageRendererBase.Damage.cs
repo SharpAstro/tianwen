@@ -1,37 +1,43 @@
-using System.Collections.Generic;
+using System;
 using DIR.Lib;
 
 namespace TianWen.UI.Abstractions
 {
-    // Which rects this frame changed, so the surface can repaint those instead of everything. The
+    // Which rects a gesture changed, so the window can repaint those instead of everything. The
     // measurement that justifies it: repainting the whole window to update one number in the status bar
     // costs 8% GPU on an Adreno X1-85 over a 4 Mpix pane, and a viewer's most common gesture by far is
     // moving the pointer across the image, which changes exactly that one number.
     //
-    // SAFE BY CONSTRUCTION, which is the only way this can be maintained. A frame that asks for a
-    // repaint without saying what changed gets a FULL one, so the default for any code path -- including
+    // SAFE BY CONSTRUCTION, which is the only way this can be maintained. A frame that is asked for
+    // without saying what changed is a FULL one, so the default for any code path -- including
     // one written later by someone who has never read this file -- is the old behaviour. Only a site
-    // that positively knows what moved may narrow it, and narrowing wrongly is the one failure mode that
-    // shows on screen (stale pixels), while failing to narrow merely costs what it always cost.
+    // that positively knows what moved may say so, and saying it wrongly is the one failure mode that
+    // shows on screen (stale pixels), while failing to say it merely costs what it always cost.
+    //
+    // The viewer keeps no list of its own. It says it to its host, in the moment of the change, and the
+    // host's event loop holds it against everything else the same frame was asked for (FrameDemand): a
+    // raised redraw flag, a handler that took an input and said nothing, each makes the frame full.
     public abstract partial class ImageRendererBase<TSurface>
     {
-        private readonly List<RectF32> _damage = [];
-        private bool _fullDamage;
-        private bool _narrowedThisEvent;
+        /// <summary>
+        /// What the host does with a rectangle that is all that has changed (<see cref="FrameDemand.OnlyThisChanged"/>). Null in a host that repaints everything
+        /// with every frame, as the GUI's window does where it shows the viewer.
+        /// </summary>
+        public Action<RectF32>? OnlyThisChanged { get; set; }
 
         /// <summary>
-        /// Declares that only <paramref name="rect"/> changed. Call ONLY where the full extent of the
-        /// change is known.
+        /// Says that only <paramref name="rect"/> changed. Call ONLY where the full extent of the
+        /// change is known. False where nobody listens, and for an empty rectangle.
         /// </summary>
-        protected void RequestDamage(RectF32 rect)
+        private bool SayWhatChanged(RectF32 rect)
         {
-            if (rect.Width <= 0f || rect.Height <= 0f)
+            if (OnlyThisChanged is not { } say || rect is not { Width: > 0f, Height: > 0f })
             {
-                return;
+                return false;
             }
 
-            _damage.Add(rect);
-            _narrowedThisEvent = true;
+            say(rect);
+            return true;
         }
 
         /// <summary>
@@ -42,9 +48,9 @@ namespace TianWen.UI.Abstractions
         /// </summary>
         public RectF32? HostReadout { get; set; }
 
-        // Declares the places a move over the picture changes: the host's own, and the info panel's list of values, each where it is on show. False where
+        // Says which places a move over the picture changes: the host's own, and the info panel's list of values, each where it is on show. False where
         // neither is, and where the host hands over an empty place.
-        private bool DamageReadouts(ViewerState state)
+        private bool SayReadoutsChanged(ViewerState state)
         {
             if (HostReadout is { } none && (none.Width <= 0f || none.Height <= 0f))
             {
@@ -53,61 +59,9 @@ namespace TianWen.UI.Abstractions
 
             var host = HostReadout ?? default;
             var panel = state.ShowInfoPanel ? _layout.InfoPanel : default;
-            RequestDamage(host);
-            RequestDamage(panel);
+            SayWhatChanged(host);
+            SayWhatChanged(panel);
             return host is { Width: > 0f, Height: > 0f } || panel is { Width: > 0f, Height: > 0f };
-        }
-
-        /// <summary>Declares that an unknown region changed, so the whole surface must be repainted.</summary>
-        public void RequestFullFrameDamage() => _fullDamage = true;
-
-        /// <summary>
-        /// Takes the damage accumulated for the frame about to be drawn. False means repaint everything,
-        /// which is also the answer when nothing was declared at all -- a frame being drawn for a reason
-        /// nobody described is not a frame to take chances with.
-        /// </summary>
-        public bool TryTakeFrameDamage(List<RectF32> into)
-        {
-            var narrow = !_fullDamage && _damage.Count > 0;
-            if (narrow)
-            {
-                into.AddRange(_damage);
-            }
-
-            _damage.Clear();
-            _fullDamage = false;
-            return narrow;
-        }
-
-        /// <summary>
-        /// Wraps input dispatch so any handler that requests a repaint without narrowing gets a full
-        /// one.
-        /// </summary>
-        /// <remarks>
-        /// Both signals matter and they are not the same: a handler's RETURN value asks the host to draw,
-        /// and several handlers instead set <c>ViewerState.NeedsRedraw</c> and fall through. Watching only
-        /// one of them would let the other silently inherit a narrowed region belonging to a different
-        /// change -- which is exactly the shape of bug that makes damage tracking distrusted.
-        /// </remarks>
-        /// <remarks>
-        /// Sealed, so every viewer's input passes through this wrapper. VkPlanetaryTab used to override it
-        /// for its picture-in-picture's drag, which kept it open; that drag is now a press declared on the
-        /// capture panel (<see cref="PlanetaryControlPanel"/>, #1635), and nothing else overrides it.
-        /// </remarks>
-        public sealed override bool HandleInput(InputEvent evt)
-        {
-            _narrowedThisEvent = false;
-            var redrawBefore = _state?.NeedsRedraw ?? false;
-
-            var handled = HandleViewerInput(evt);
-
-            var askedForAFrame = handled || (_state?.NeedsRedraw ?? false) != redrawBefore;
-            if (askedForAFrame && !_narrowedThisEvent)
-            {
-                RequestFullFrameDamage();
-            }
-
-            return handled;
         }
     }
 }
