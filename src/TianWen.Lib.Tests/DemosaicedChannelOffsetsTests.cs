@@ -221,6 +221,39 @@ public class DemosaicedChannelOffsetsTests
         parts.ShouldBe(0);
     }
 
+    /// <summary>In the work on one of as many frames as there are threads, the ground of the stars is demosaiced on that frame's own thread, and says the same.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task TheGroundOfTheStarsIsDemosaicedOnTheFramesOwnThread()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (mosaic, stars) = Night();
+        var alone = await Night().Mosaic.ReadDemosaicedAsync(DebayerAlgorithm.AHD, stars, options: null, ct);
+        alone.Parts.ShouldBeGreaterThan(40, "premise: the ground of the stars is read, one by one");
+        var threads = new ThreadsAtWork();
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // The other frames are only under way, and none of them ends before: this one would have its thread.
+        var read = await SideBySide.SelectAsync([.. Enumerable.Range(0, Environment.ProcessorCount)], Environment.ProcessorCount, async (frame, stop) =>
+        {
+            if (frame > 0)
+            {
+                await done.Task.WaitAsync(stop);
+                return alone;
+            }
+            try
+            {
+                return await threads.CountAsync(() => mosaic.ReadDemosaicedAsync(DebayerAlgorithm.AHD, stars, options: null, stop));
+            }
+            finally
+            {
+                done.SetResult();
+            }
+        }, ct).ToListAsync(ct);
+
+        read[0].ShouldBe(alone);
+        threads.Most.ShouldBe(1);
+    }
+
     [Fact]
     public async Task AFrameOfThreePlanesIsReadAsItIsAndAMonoFrameReadsNothing()
     {

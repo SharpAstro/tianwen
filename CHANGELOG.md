@@ -130,9 +130,10 @@ colour picture twice, and threw both away. The stars are found on the raw photo,
 40 real photos takes a fifth less processor time, one of 80 drizzled photos a quarter less, and every pixel comes out as before. `--grade-only` reads no colours any
 more, since it places no photo. `--centroid-debayer` has changed nothing for a long time but how long a stack took; it is still taken, and no longer listed.
 
-**A stack measures several photos at the same time.** One photo by itself keeps only a few of a computer's threads busy. With 16 threads, four at once now, 80
-photos of 9 megapixels are measured in 56 seconds instead of 100. A computer that is short of memory takes fewer at once, and the log says how many. A drizzled
-stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
+**A stack measures several photos at the same time** (#3045, #3090). One photo by itself keeps only a few of a computer's threads busy, and photos that share all of
+them wait for one another. So as many are measured at once as the computer has threads, each on a thread of its own, and as many are made ready to be added up. With 16
+threads and the faster steps below, some 16 photos of 9 megapixels are measured in a second, where one took more than a second. A computer that is short of memory
+takes fewer at once, and the log says how many. A drizzled stack also leaves out a reading that only a demosaiced one needs (#3042). Every pixel comes out as before.
 
 **Drizzled photos are combined in less time** (#3046). Before a photo is added to the stack it is loaded and calibrated, and its brightness and its own sky are
 read. That went one photo after another, and some of it twice. Several photos are prepared at the same time now, each step is done once, and the sky, the slowest of
@@ -143,8 +144,9 @@ all 218 million values. For who extends the library: `IntegrationJob.RawBayerFra
 **Drizzled photos are added up on the graphics card** (#3047), where there are 30 or more of them; fewer are added up by the processor.
 `tianwen stack --device` says where: `auto` (the default: the best card that will do, else the processor),
 `cpu`, `gpu`, `gpu1` or a part of a card's name; without a value it lists the cards. A stack of 80 photos took 181 seconds with a GTX 1070 instead of 264. Every pixel comes
-out as the processor makes it: a card is tried on six small photos first, and one whose sums differ in a single digit is not used. Each photo's own sky is read in a third of
-the time, with or without a card. Against the last version a stack differs in its last digits, so a workbench project stacks again once.
+out as the processor makes it: a card is tried on nine small photos first, and one whose sums differ in a single digit is not used. Up to four photos go to the card
+together, so it reads and writes its sums once for all of them (#3090). Each photo's own sky is read in a third of the time, with or without a card. Against the last
+version a stack differs in its last digits, so a workbench project stacks again once.
 
 **A stack needs a fraction of the time and less than half the memory** (#3048). Before photos are combined each one is measured: calibrated, asked for its bad
 pixels, its sky and its stars found. Each of these steps goes through all of its pixels; the slowest work on many of them at once now and are four to thirty
@@ -156,8 +158,8 @@ except the middle of a comet in a comet stack: a star beside it could tilt the f
 of its dark it has in it, not three times, and its own sky is found in two steps instead of five, which moves the finished picture by less than a hundredth of its noise. Without
 a graphics card, each photo is added up in a third to three fifths of the time. What comes after the last photo no longer
 waits for one thread: the colour balance is written where the header stands and not by copying the file for each of its four
-numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest. For a master
-of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
+numbers, the maps and the preview are compressed in pieces, and no photo is read a second time for the manifest, or a third time to count its burnt-out
+pixels. For a master of 113 MB that was 10 seconds and more on a laptop and is about one. A stack that does not drizzle takes 400 MB less memory for
 photos of 5.8 megapixels, and more for larger ones.
 
 **A few photos of a colour camera keep their colours** (#2787). From 5 photos on they are drizzled now, where they were moved enough from one to the next; until now that took 60. Fewer were

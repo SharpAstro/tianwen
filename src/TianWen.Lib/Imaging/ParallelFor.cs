@@ -78,6 +78,25 @@ internal static class ParallelFor
     }
 
     /// <summary>
+    /// <see cref="Run(int, Action{int})"/> for a body that awaits. On one thread the next one is begun when the one before has ended. .NET tells no listener that a Parallel.ForAsync is begun, so the guard
+    /// of these loops does not notice a bare one.
+    /// </summary>
+    public static async Task RunAsync(int count, Func<int, CancellationToken, ValueTask> body, CancellationToken cancellationToken = default)
+    {
+        var threads = Threads(-1);
+        if (threads == 1)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await body(i, cancellationToken);
+            }
+            return;
+        }
+        await Parallel.ForAsync(0, count, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = cancellationToken }, body);
+    }
+
+    /// <summary>
     /// <paramref name="body"/> over [0, <paramref name="count"/>) in contiguous bands, a few per core, each given as its first
     /// index and one past its last: for a kernel whose rows are independent, so a band's set-up (a stackalloc, a span) is paid
     /// once a band rather than once a row. A kernel that only GATHERS into its own row, as a stack's fold does, gives the same

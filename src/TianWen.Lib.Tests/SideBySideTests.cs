@@ -280,7 +280,7 @@ public class SideBySideTests
         var all = Environment.ProcessorCount;
         TaskCompletionSource everyOneBegun = new(TaskCreationOptions.RunContinuationsAsynchronously), done = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var (begun, made) = (0, 0);
-        var (order, withTool) = (new List<int>(), new List<(int, string)>());
+        var (order, withTool, awaited) = (new List<int>(), new List<(int, string)>(), new List<int>());
 
         await foreach (var _ in SideBySide.SelectAsync([.. Enumerable.Range(0, all)], all, async (item, stop) =>
         {
@@ -303,6 +303,22 @@ public class SideBySideTests
                 i.ShouldBe(0, "after a cancel no further one is begun");
                 cancelled.Cancel();
             }, cancelled.Token));
+
+            // And so is one that awaits: each waits for the one before.
+            await ParallelFor.RunAsync(3, async (i, _) =>
+            {
+                awaited.Add(i);
+                await Task.Yield();
+                awaited.Add(i);
+            }, stop);
+            (await Should.ThrowAsync<InvalidOperationException>(static () => ParallelFor.RunAsync(5, static (i, _) => throw new InvalidOperationException($"at {i}")))).Message.ShouldBe("at 0");
+            using var cancelledToo = new CancellationTokenSource();
+            await Should.ThrowAsync<OperationCanceledException>(() => ParallelFor.RunAsync(5, (i, _) =>
+            {
+                i.ShouldBe(0, "after a cancel no further one is begun");
+                cancelledToo.Cancel();
+                return ValueTask.CompletedTask;
+            }, cancelledToo.Token));
             done.SetResult();
             return item;
         }, ct))
@@ -311,6 +327,24 @@ public class SideBySideTests
 
         order.ShouldBe([0, 1, 2, 3, 4]);
         withTool.ShouldBe([(0, "tool 1"), (1, "tool 1"), (2, "tool 1")]);
+        awaited.ShouldBe([0, 0, 1, 1, 2, 2]);
+    }
+
+    /// <summary>Where nobody else is at work a loop that awaits has several under way, and hands on the failure of a body as it is.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ALoopThatAwaitsSpreadsWhereItMay()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Assert.SkipWhen(Environment.ProcessorCount < 2, "With one thread there is nothing to spread over.");
+        var work = new ByHand(2);
+
+        var loop = ParallelFor.RunAsync(2, async (i, stop) => await work.WorkAsync(i, stop), ct);
+        await Task.WhenAll(work.Begun(0), work.Begun(1));
+        work.Answer(1);
+        work.Fail(0, new InvalidOperationException("this one cannot be read"));
+
+        (await Should.ThrowAsync<InvalidOperationException>(() => loop)).Message.ShouldBe("this one cannot be read");
+        work.MostUnderWay.ShouldBe(2);
     }
 
     [Fact]

@@ -958,19 +958,28 @@ halves for it: what one light votes (`BadPixelAccumulator.VotesOf`, the work) an
 of a strategy is taken the same way. **What is added to the pass goes into `MeasureLightAsync` where it is about one light, and into the loop where it is about
 the run, never into both.**
 
-How many at once (`LightsAtOnce`): one for each thread of the computer, no more than fit into half of its free memory, since each one under way holds
-its picture several times over, and never more than four. The log says the number. Measured by grading 80 lights of 9 megapixels on 16 threads, with nothing
-else running, before the steps below were made faster:
+How many at once (`LightsAtOnce`): one for each thread of the computer, and no more than fit into half of its free memory, since each one under way holds
+its picture several times over. The log says the number.
 
-| At once | 1 | 2 | 3 | 4 | 6 | 8 |
-|---|---|---|---|---|---|---|
-| Seconds | 104 and 97 | 72 | 60 | 56 | 51 | 53 |
-| Threads busy | 3.7 and 4.0 | 5.7 | 6.9 | 7.5 | 8.4 | 7.8 |
-| Most memory in use, GB | 4.5 and 4.4 | 4.8 | 4.4 | 4.5 | 4.8 | 5.0 |
+**Each light keeps to its part of the threads** (2027-01-02, `SideBySide.ThreadsForEach`): one each where there are as many lights as threads, a few each where the memory holds fewer lights, and all of them
+for up to four lights. Until then there were never more than four lights at once, and a loop inside the work on any of them went over all threads. So the lights waited for one another at the end of each loop, and
+the processor went from picture to picture, each time with other pixels to bring from memory. More than half of the threads stood still, and more lights at once did not help: 6, 8 and 12 took as long as four
+(17.4, 16.8 and 17.6 s against 17.5 and 16.2 for 80 lights), and 12 cost nearly half as much processor again. Lights of 9 megapixels, a small program that takes the steps of either pass, a processor with 8 cores
+of two threads each and nothing else running on it:
 
-The grades are the same to the byte in all seven runs. More than four at once gain less than the two equal runs lie apart. That holds with the faster steps:
-17.5 and 16.2 seconds for four, 17.4, 16.8 and 17.6 for 6, 8 and 12 of them, and with 12 the processor does nearly half as much again. A program that has only four threads
-is the faster for several at once too: 37, 32, 23 and 21 seconds for 1, 2, 3 and 4 of them, again to the same grades.
+| | At once | Threads for each | Lights a second | Threads busy | Most memory in use |
+|---|---|---|---|---|---|
+| Measured | 4 | all 16 | 9.0 | 6.7 | 0.9 GB |
+| Measured | 16 | one | 15.8 | 12.3 | 3.4 GB |
+| Made ready for the drizzle | 4 | all 16 | 16.2 | 6.1 | 0.4 GB |
+| Made ready for the drizzle | 16 | one | 30.8 | 12.6 | 0.9 GB |
+
+- **A loop that the work on a light may reach goes through `ParallelFor`**, which asks how many threads the work it stands in has (`SideBySide.ThreadsHere`). With one it is a plain loop on the thread it is
+  begun on. A bare `Parallel.For` takes the other lights' threads; `NoLoopInTheWorkOnALightTakesMoreThanItsThreads` and `ADemosaicTakesNoMoreThanItsThreads` listen to .NET's own word of every loop that
+  is begun, and fail with the name of who began it. .NET says nothing of a `Parallel.ForAsync`. So a loop that awaits is begun by `ParallelFor.RunAsync`, and a test of one counts its threads (`ThreadsAtWork`).
+- **The last lights under way spread out again**: a thread that a finished light leaves goes to those that are left.
+- **The pool of planes is asked to keep what so many lights use** (`Array2DPool.Hold` in `MeasureLightsAsync`), or every light would have most of its planes made anew.
+- **What a stack keeps whole is not prepared by so many** (`MostWholeFramesAtOnce`, four): a strategy that holds demosaiced and warped photos needs its memory for those.
 
 **Each of a light's steps goes through every pixel, so what one pixel costs decides** (2026-12-30). On 9 megapixels, one core of a laptop (Snapdragon X):
 

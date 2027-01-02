@@ -138,8 +138,9 @@ public partial class Image
             _ = GetCfaGains(imageMeta.SensorType.GetBayerPatternMatrix(imageMeta.BayerOffsetX, imageMeta.BayerOffsetY), logger: null);
         }
 
-        return Parallel.ForAsync(from, to, cancellationToken, async (star, token) =>
+        return ParallelFor.RunAsync(to - from, async (nth, token) =>
         {
+            var star = from + nth;
             var x0 = Math.Clamp((int)MathF.Round(stars[star].XCentroid) - (StarPart / 2), 0, Width - StarPart);
             var y0 = Math.Clamp((int)MathF.Round(stars[star].YCentroid) - (StarPart / 2), 0, Height - StarPart);
             var part = await MosaicPart(x0, y0).DebayerAsync(debayerAlgorithm, cancellationToken: token);
@@ -156,7 +157,7 @@ public partial class Image
                         .CopyTo(MemoryMarshal.CreateSpan(ref planes[colour][y0 + y, x0 + left], right - left));
                 }
             }
-        });
+        }, cancellationToken);
     }
 
     /// <summary>The part of this mosaic from (<paramref name="x0"/>, <paramref name="y0"/>) on, for a demosaic: each photosite keeps its colour, and the levels are the frame's.</summary>
