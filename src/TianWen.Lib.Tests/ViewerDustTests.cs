@@ -486,6 +486,33 @@ public sealed class ViewerDustTests : IDisposable
         }
     }
 
+    /// <summary>The annotated save neutralises the background before it works out the curve's pivot and looks for the lanes, as a frame does: a document nobody has shown saves as one that has been.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnAnnotatedSaveOfADocumentNobodyHasShownIsThatOfAShownOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("dust-save-fresh").FullName;
+        var source = Write(folder);
+
+        var fresh = await SavedAsync(neutralised: false);
+        var shown = await SavedAsync(neutralised: true);
+
+        fresh.AsSpan().SequenceEqual(shown).ShouldBeTrue("the background is neutralised before anything is worked out from it");
+
+        async Task<byte[]> SavedAsync(bool neutralised)
+        {
+            var document = (await AstroImageDocument.OpenAsync(source, cancellationToken: ct)).ShouldNotBeNull();
+            var state = new ViewerState { ShowGrid = false, ShowOverlays = false, ShowStarOverlay = false, StretchMode = StretchMode.Linked, CurvesBoost = 1f, DustAmount = 1f };
+            if (neutralised)
+            {
+                ViewerActions.NeutraliseBackground(document, state);
+            }
+            var target = Path.Combine(folder, $"{neutralised}.png");
+            await AnnotatedRasterExport.WriteAsync(document, state, target, AnnotatedRasterFormat.Png, cancellationToken: ct);
+            return PngReader.Decode(await File.ReadAllBytesAsync(target, ct)).Pixels.ToArray();
+        }
+    }
+
     /// <summary>What the Foraxx palette learns of a picture changes how it is shown. The lanes are looked for once it has, or they would be looked for twice.</summary>
     [Fact(Timeout = 120_000)]
     public async Task TheLanesAreLookedForOnceThePaletteKnowsThePicture()

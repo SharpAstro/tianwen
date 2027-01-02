@@ -172,6 +172,9 @@ namespace TianWen.UI.Abstractions
             var exportState = state.ForAnnotatedExport();
             await document.ReadPaletteLookAsync(exportState.StretchMode, exportState.ColorCalibrationEnabled, cancellationToken).ConfigureAwait(false);
 
+            // Before the stretch is computed, as the renderer does on its way to drawing: a document nobody has shown yet is not neutralised, and the lanes would be looked for under a stretch the file is not drawn with.
+            ViewerActions.NeutraliseBackground(document, exportState);
+
             // The curve boost pivots on the POST-stretch background, exactly as the shader's
             // curvesMidpoint does; the default 0.25 would move the curve. Resolved here because the
             // rendition the renderer hands the quad carries the dials but not this, which is derived
