@@ -331,14 +331,19 @@ public class ViewerPlanetaryMasterTests
     }
 
     // The noisy Jupiter stack written as planetary stack writes a master: OBJECT names the planet, DATE-OBS and EXPTIME its span.
-    internal static async Task<string> OpenMasterAsync(ViewerE2E e2e, CancellationToken ct)
+    internal static void WriteMaster(string path)
     {
         var meta = new ImageMeta("e2e", PlanetarySharpeningTests.Night - (Exposure / 2), Exposure, FrameType.Light, "",
             0f, 0f, -1, FocuserPositions.None, Filter.None, 1, 1, float.NaN, SensorType.Monochrome, 0, 0, RowOrder.TopDown, float.NaN, float.NaN) with { ObjectName = "Jupiter" };
         var (_, stack) = PlanetarySharpeningTests.NoisyStack(meta: meta);
-        var path = Path.Combine(e2e.Folder, "master_jupiter.fits");
         stack.WriteToFitsFile(path);
         stack.Release();
+    }
+
+    internal static async Task<string> OpenMasterAsync(ViewerE2E e2e, CancellationToken ct)
+    {
+        var path = Path.Combine(e2e.Folder, "master_jupiter.fits");
+        WriteMaster(path);
         await e2e.OpenAsync(path, ct);
         // The layer exists once the header names a planet, but it makes its first master on a later tick: a Derive pressed before
         // that answers "no stacked master yet", which a loaded machine showed.

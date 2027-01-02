@@ -50,7 +50,8 @@ public sealed class StandaloneViewerHost<TSurface>
         _logger = logger;
         _external = external;
         _appToken = appToken;
-        _frames = new FrameDemand(viewer.RequestFullFrameDamage, state.Redraw);
+        _frames = new FrameDemand(state.Redraw);
+        viewer.OnlyThisChanged = _frames.OnlyThisChanged;
 
         if (external is not null)
         {
@@ -64,13 +65,9 @@ public sealed class StandaloneViewerHost<TSurface>
         //
         // A frame the ROUTER asks for repaints the whole surface. It asks for a changed hover, a tooltip, a
         // dial's drag or a focus change, none of which it can bound, and it asks BEFORE the viewer's own move
-        // handler runs, which narrows a move's damage to the pixel readout: without the full frame a
+        // handler runs, which says that a move changed the pixel readout alone: without the full frame a
         // button crossed while the pointer changed picture pixel kept its old fill.
-        Router = new InputRouter(viewer.Ui, tracker, () =>
-        {
-            state.NeedsRedraw = true;
-            viewer.RequestFullFrameDamage();
-        })
+        Router = new InputRouter(viewer.Ui, tracker, _frames.RouterAsks)
         {
             Widgets = () => [viewer],
             Unhandled = evt => evt is InputEvent.MouseDown down
@@ -133,12 +130,14 @@ public sealed class StandaloneViewerHost<TSurface>
     public InputRouter Router { get; }
 
     /// <summary>
-    /// Whether the window's loop owes a frame for a cause of its own, beyond this host's redraw answers and pointer moves: an
-    /// expose, a restored or resized window, a key, a press. Such a frame is drawn whole (<see cref="WantsFrame"/>), the rule
-    /// SdlVulkan.Renderer states for an app that narrows its frames. <c>Program.cs</c> hands in the loop's own answer; null (a test
-    /// without a window) is never.
+    /// The loop that draws the window, which is told what each frame is for (<see cref="FrameDemand"/>). <c>Program.cs</c> hands it in once it has one; until then every
+    /// frame repaints everything.
     /// </summary>
-    public Func<bool>? LoopOwesAFrameOfItsOwn { get; set; }
+    public IFrameLoop? Loop
+    {
+        get => _frames.Loop;
+        set => _frames.Loop = value;
+    }
 
     /// <summary>
     /// One pointer event from the platform. A press, a move, a release and the wheel all go through the
@@ -163,7 +162,8 @@ public sealed class StandaloneViewerHost<TSurface>
     public bool HandlePointer(InputEvent evt) => evt switch
     {
         InputEvent.MouseDown down => RoutePress(down),
-        InputEvent.MouseMove or InputEvent.MouseUp or InputEvent.Scroll => Router.Handle(evt),
+        InputEvent.MouseMove move => _frames.Move(Router, move),
+        InputEvent.MouseUp or InputEvent.Scroll => Router.Handle(evt),
         _ => _viewer.HandleInput(evt),
     };
 
@@ -239,29 +239,23 @@ public sealed class StandaloneViewerHost<TSurface>
             ViewerActions.Reprocess(_state);
         }
 
-        // A frame that swaps its document repaints everything, whatever narrowing a mouse move in the same
-        // tick may have declared: stale pixels from the previous document are the one failure the damage
-        // tracking must never produce.
-        if (UploadWantsFrame)
-        {
-            _viewer.RequestFullFrameDamage();
-        }
-
-        // A frame asked for only to turn the spinner repaints the spinner's rect, but something else may have changed since the ask
-        // (an enhance's progress lands from the pool, or a step above swapped the document): then it repaints everything.
-        if (_motionOnlyFrame && (_state.NeedsRedraw || UploadWantsFrame))
-        {
-            _viewer.RequestFullFrameDamage();
-        }
-        _motionOnlyFrame = false;
+        // A frame that swaps its document repaints everything, whatever a mouse move in the same
+        // tick said of it: stale pixels from the previous document are the one failure the damage
+        // tracking must never produce. So does one that something has asked for since the loop decided on it (an enhance's progress
+        // lands from the pool), a spinner's own frame as any other.
+        _frames.Prepared(UploadWantsFrame);
+        _motionFrameAsked = false;
 
         // The motion clock, once a frame, off the controller's own clock (a test turns it): the Enhance popover's busy button
         // turns its spinner on it and a switch's knob slides by it. This host paints both, so it sets the clock as tianwen-gui does.
         _viewer.Ui.MotionMilliseconds = BusyOutcome.Now(_controller.TimeProvider);
     }
 
-    /// <summary>The frame about to be drawn was asked for by <see cref="MotionFrameDue"/> alone.</summary>
-    private bool _motionOnlyFrame;
+    /// <summary>
+    /// A frame was asked for by <see cref="MotionFrameDue"/> and not drawn yet. While the window is minimised the loop still asks, every
+    /// 50 ms, and draws nothing: it is told once what such a frame repaints, not once an ask.
+    /// </summary>
+    private bool _motionFrameAsked;
 
     /// <summary>
     /// The least time between two frames drawn only because something moves while an enhance runs, milliseconds: twenty a second. The
@@ -274,32 +268,44 @@ public sealed class StandaloneViewerHost<TSurface>
     private long _lastMotionFrame = long.MinValue / 2;
 
     /// <summary>
-    /// Whether a frame is owed because something painted moves (<see cref="WindowUiSettings.IsMoving"/>) and, while an enhance runs, the
-    /// last such frame is <see cref="MotionFrameMilliseconds"/> old; it declares that frame's damage, the moving control's rect alone.
+    /// When the next frame is due because something painted moves (<see cref="WindowUiSettings.IsMoving"/>): at once, or while an enhance runs
+    /// <see cref="MotionFrameMilliseconds"/> after the last. Null with nothing moving.
+    /// </summary>
+    private TimeSpan? MotionFrameDueIn()
+        => !_viewer.Ui.IsMoving ? null
+            : !_state.IsEnhancing ? TimeSpan.Zero
+            : TimeSpan.FromMilliseconds(Math.Max(0, MotionFrameMilliseconds - (BusyOutcome.Now(_controller.TimeProvider) - _lastMotionFrame)));
+
+    /// <summary>
+    /// Whether a frame that repaints everything is owed because something painted moves. A spinner's repaints its own rect alone, and the loop is told so here.
     /// Asked only when nothing else wants the frame, since another reason's change lies outside that rect.
     /// </summary>
     private bool MotionFrameDue()
     {
-        if (!_viewer.Ui.IsMoving)
+        if (MotionFrameDueIn() != TimeSpan.Zero)
         {
             return false;
         }
 
-        var now = BusyOutcome.Now(_controller.TimeProvider);
-        if (_state.IsEnhancing && now - _lastMotionFrame < MotionFrameMilliseconds)
+        _lastMotionFrame = BusyOutcome.Now(_controller.TimeProvider);
+        if (_motionFrameAsked)
         {
             return false;
         }
 
-        _lastMotionFrame = now;
-        _motionOnlyFrame = true;
-        _viewer.RequestMotionDamage();
-        return true;
+        _motionFrameAsked = _state.IsEnhancing && _viewer.SayWhatMoves();
+        return !_motionFrameAsked;
     }
+
+    // The sooner of two times, each null where there is none.
+    private static TimeSpan? Sooner(TimeSpan? one, TimeSpan? other) => one is { } a && other is { } b ? (a < b ? a : b) : one ?? other;
 
     private bool UploadWantsFrame => _viewer.UploadWantsFrame(_controller.Source, _state);
 
-    /// <summary>Whether this iteration of the loop should draw a frame.</summary>
+    /// <summary>
+    /// Whether the loop should draw a frame that repaints everything, for something the loop does not know of by itself: no input, no uncovered window. One that repaints a part is
+    /// asked for where that part changes, and by a spinner in here.
+    /// </summary>
     /// <remarks>
     /// Every step with a side effect is EVALUATED before anything is combined, so none may sit on the right
     /// of a ||. TickPlayback paces SER playback (it decodes the next frame ahead off the render thread and
@@ -310,24 +316,20 @@ public sealed class StandaloneViewerHost<TSurface>
     /// </remarks>
     public bool WantsFrame()
     {
-        // A frame the loop owes for a cause of its own (an expose, a restored or resized window, a key or a press) is drawn whole:
-        // nothing this host declares can say what it needs. Read here, as the loop asks, because the loop disarms its flag before
-        // the frame step runs. Without it a spinner's narrowed frame that met an expose painted the button and left the rest stale.
-        if (LoopOwesAFrameOfItsOwn?.Invoke() == true)
-        {
-            _viewer.RequestFullFrameDamage();
-        }
-
         var playback = _controller.TickPlayback();
         var blinked = _controller.TickBlink();
         var skyMoved = _viewer.TakeSkyRedrawRequest();
         // A tooltip's hover delay runs out while the pointer RESTS, which nothing else notices; its box can land anywhere.
         var tooltipDue = Router.TooltipNeedsFrame;
-        var owed = playback || blinked || skyMoved || tooltipDue || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame
+        var paletteMovesIn = _viewer.SkyPaletteMovesIn;
+        var owed = playback || blinked || skyMoved || tooltipDue || paletteMovesIn == TimeSpan.Zero
+            || _controller.AutoStackWantsFrame || _controller.SelfFitWantsFrame || _controller.LookupWantsFrame
             || _controller.StarMarksWantFrame || _controller.FileWantsFrame || UploadWantsFrame
             || _state.PendingMark is { Rename.IsCompleted: true };
+        // What the next frame waits for, where it is a time; and where it is the end of something that only this question sees, the display's pace.
+        TimeSpan? askAgain = _controller.HasToBeAsked ? TimeSpan.Zero : Sooner(paletteMovesIn, MotionFrameDueIn());
         // Last and only when nothing else wants the frame: a spinner's frame repaints the spinner's rect alone.
-        return _frames.IsWanted(owed) || MotionFrameDue();
+        return _frames.IsWanted(owed, askAgain) || MotionFrameDue();
     }
 
     /// <summary>
@@ -339,8 +341,9 @@ public sealed class StandaloneViewerHost<TSurface>
     /// <summary>The work after a frame is drawn.</summary>
     public void AfterFrame()
     {
-        _bus.ProcessPending();
+        // Before the signals: what one of them changes is not in the frame that was just drawn, and its wish for another went with that frame's own.
         _frames.End();
+        _bus.ProcessPending();
         // The router's after-paint step, which this host never ran: a field that left the screen keeps the
         // keyboard without it, a focusOnOpen is never answered and a tooltip never expires. After the flag is
         // cleared, so a frame the step asks for (a tooltip that went with its region) is not lost.

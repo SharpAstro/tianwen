@@ -1923,7 +1923,7 @@ namespace TianWen.UI.Abstractions
         // splitX, binds the wider grab band from the same arrangement, and owns the drag, reporting where the line's
         // left edge is. The press, its moves and its release reach it through whichever router the host runs, so no
         // dispatcher of the viewer has a branch for it (#1489); the viewer has two, and a branch added to one alone
-        // was invisible in the other. Only the strip the line crossed is declared damaged.
+        // was invisible in the other. Only the strip the line crossed is repainted, in a host that can.
         //
         // Arranged in device pixels (DesignScale.One), because the controller's track is the pane in pixels: the
         // extent goes in and comes back in the unit the controller holds, with no conversion either way, and the line
@@ -1936,12 +1936,7 @@ namespace TianWen.UI.Abstractions
                 resize =>
                 {
                     Split.DragTo(resize.FirstExtent + lineW / 2f, resize.Ended);
-                    if (Split.LastDragSweep is { } sweep)
-                    {
-                        RequestDamage(sweep);
-                    }
-
-                    if (_state is { } state)
+                    if (!(Split.LastDragSweep is { } sweep && SayWhatChanged(sweep)) && _state is { } state)
                     {
                         state.NeedsRedraw = true;
                     }

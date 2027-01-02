@@ -59,6 +59,8 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
         Host = new WorkbenchHost<RgbaImage>(_renderer, Viewer, ViewerState, Controller, State, Actions, Tracker, Bus,
             NullLogger.Instance, _appCts.Token);
         Host.Resize(width, height);
+        Loop = new LoopStandIn(_renderer, Clock, Host.WantsFrame, Host.BeforeFrame, Paint, Host.AfterFrame, () => State.Redraw.IsRaised || ViewerState.Redraw.IsRaised);
+        Host.Loop = Loop;
     }
 
     /// <summary>A window the size of an ordinary one at the given DPI scale, with no project open.</summary>
@@ -98,6 +100,9 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
 
     internal WorkbenchHost<RgbaImage> Host { get; }
 
+    /// <summary>The event loop that draws the window: when, and what of it.</summary>
+    internal LoopStandIn Loop { get; }
+
     internal WorkbenchState State { get; }
 
     internal WorkbenchActions Actions { get; }
@@ -122,61 +127,26 @@ internal sealed class WorkbenchE2E : IAsyncDisposable
     /// <summary>The window's pixels as last painted.</summary>
     internal RgbaImageRenderer Renderer => _renderer;
 
-    /// <summary>One iteration of the loop, in <c>Program.cs</c>'s order, drawn whatever the redraw question answers.</summary>
-    internal void Frame()
-    {
-        _ = Host.WantsFrame();
-        Draw();
-    }
+    /// <summary>One iteration of the loop, in <c>Program.cs</c>'s order, drawn whole whatever the redraw question answers.</summary>
+    internal void Frame() => Loop.Frame();
 
     /// <summary>
-    /// Runs the loop as the program does, with a frame only where the redraw question asks for one, until <paramref name="done"/> holds: what would come on
-    /// show with the next move of the mouse alone is waited for in vain. Waits as long as the test's own <c>Timeout</c> allows (its token).
+    /// Runs the loop as the program does, with a frame only where one is owed, until <paramref name="done"/> holds (<see cref="LoopStandIn.RunUntilAsync"/>).
     /// </summary>
     /// <returns>How many frames were drawn.</returns>
-    internal async Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+    internal Task<int> PumpWhenAskedAsync(Func<bool> done, string what, CancellationToken ct)
+        => Loop.RunUntilAsync(done, () => $"no frame was asked for that brought {what}; the screen wants {Actions.Wanted()}, the viewer holds '{Controller.Document?.FilePath}'", ct);
+
+    /// <summary>Frames until none is owed any more (<see cref="LoopStandIn.Settle"/>).</summary>
+    internal void Settle() => Loop.Settle();
+
+    /// <summary>Hands the window one event of the pointer as the loop does, which then owes a frame for it or none. True where it was taken.</summary>
+    internal bool Pointer(InputEvent input) => Loop.Handle(input, Host.HandlePointer);
+
+    private void Paint()
     {
-        var frames = 0;
-        while (!done())
-        {
-            if (Host.WantsFrame())
-            {
-                frames++;
-                Draw();
-            }
-
-            try
-            {
-                // On time, where a Task.Delay of 5 ms lasts a whole tick of Windows' timer, 15.6 ms.
-                await HighResolutionWait.DelayAsync(TimeSpan.FromMilliseconds(5), ct);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw new TimeoutException($"no frame was asked for that brought {what}; the screen wants {Actions.Wanted()}, the viewer holds '{Controller.Document?.FilePath}'");
-            }
-        }
-
-        return frames;
-    }
-
-    /// <summary>Frames until none is asked for any more. Fails where each asks for the next, which a window does that is left alone and never rests.</summary>
-    internal void Settle()
-    {
-        Frame();
-        for (var frames = 1; Host.WantsFrame(); frames++)
-        {
-            frames.ShouldBeLessThan(50, "nothing on the window changes, and each frame asks for the next");
-            Draw();
-        }
-    }
-
-    private void Draw()
-    {
-        Host.BeforeFrame();
-        _renderer.Surface.Clear(new RGBAColor32(0, 0, 0, 255));
         Host.Paint();
         Host.PaintTooltip();
-        Host.AfterFrame();
     }
 
     /// <summary>

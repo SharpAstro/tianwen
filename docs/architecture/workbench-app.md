@@ -29,7 +29,7 @@ The pieces it holds:
 - `WorkbenchJobs`: one run at a time (see "Jobs and cancel").
 - `WorkbenchViewDriver`: gives the viewer the file for the chosen view.
 - `FrameDemand`: when the window draws, and how much of it: the rule `tianwen-fits` has too ([damage-based-repaint.md](../plans/damage-based-repaint.md),
-  "One rule for the viewer's two windows"). The host says what waits for a frame and nothing else.
+  "One rule for the viewer's two windows" and "The viewer's two windows on the same schedule"). The host says what waits for a frame and nothing else, and the event loop is told what each frame is for.
 - `WorkbenchScreen<TSurface>`: the layout.
 
 ## The screen and the layout

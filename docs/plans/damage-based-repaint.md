@@ -452,13 +452,12 @@ Looked for next, by the owner's word that "the goal is to only really paint when
 - A sky map that is not on screen asked for frames (`TakeSkyRedrawRequest`), and the workbench asked for the sky's wishes, which it has not got.
 
 **The rule is `FrameDemand`'s**, for both hosts: a host says what waits for a frame, and nothing else. A frame that something waited for, or that another thread asked
-for, repaints everything; one that the thread of the window asked for itself is as narrow as the input made it.
+for, repaints everything; one that the thread of the window asked for itself is as narrow as the input made it. (Since 2027-01-02 what knows its one rectangle tells the event loop, and
+every other wish is a whole frame: "The viewer's two windows on the same schedule", below.)
 
 **What keeps it:** `FrameDemandTests`, `ViewerFrameDamageTests`, `WorkbenchE2ETests.AMoveOverThePictureRepaintsThePixelStripAlone`, and the two harnesses' loop that draws only when it is asked to (`PumpWhenAskedAsync`), which the older one
 (`PumpUntilAsync`) does not show: it draws whatever the question answers, so none of the four could fail a test.
 `ViewerBeforeAfterTests.EachPictureComesOnShowWithoutAMoveOfTheMouse` also holds how many frames that takes.
-
-Both hosts stating their causes to the event loop, as the GUI does, is the step after this one: "The schedule moved into the loop (#2838)", at its end.
 
 **The caret is the loop's** (#2723, SharpAstro/.github#13). Since #2723 `SdlEventLoop` owns the caret: `tianwen-gui` hands it the window's
 settings (`Ui = guiRenderer.Ui`), and it blinks the caret while a field has the keyboard, lets it rest drawn 5 s after the last input
@@ -505,15 +504,39 @@ pilot's windows use it too. The sections above name the types as they were then;
     already seen, not only a narrowed frame lost to a flag.
   - The log line's counts are the loop's (asked full, narrow, tick, time-driven, moving) in place of `GuiFrameReasons`' per-cause counts.
   - 9.2 clears a narrowed frame's region to the frame's clear colour before drawing; before, a pixel nobody drew kept what it had. The pin
-    moves `tianwen-fits` and `tianwen-edit` too, which narrow their own frames (`ImageRendererBase.TryTakeFrameDamage`, `AddFrameDamage`
-    in their `Program.cs`), so they get the same clear. A reader sees no change there: every region they narrow to is a pane that paints its
+    moves `tianwen-fits` and `tianwen-edit` too, whose frames are narrowed as well, so they get the same clear. A reader sees no change there: every region they narrow to is a pane that paints its
     own ground first (the image pane's `CanvasGround`, the status bar's and info panel's backgrounds, the Enhance popover's run
     control and step list, the A/B divider's sweep inside the image pane), so the clear is always painted over. Those fills stay: they
     give the stated colour, which the clear colour need not be.
 - **Tests:** `GuiFrameSchedulerTests` drives the loop's `FrameSchedule` on a fake clock with tianwen's intervals and tick rectangle; the
   narrowing, cost pacing and idle wait are tested in SdlVulkan.Renderer.
 
-**Open: the viewer's two windows on the same schedule** (#3073). `tianwen-fits` and `tianwen-edit` share one rule since 2027-01-01 (`FrameDemand`, above), but still
-keep their own list of rectangles (`ImageRendererBase.Damage.cs`, `TryTakeFrameDamage`, and the lines in both `Program.cs` that hand it to the renderer) and ask
-themselves at every refresh whether to draw. Once both state each cause to the loop, with the rectangle it changes or none, that list goes, and an idle window waits
-for an event.
+### The viewer's two windows on the same schedule (2027-01-02)
+
+`tianwen-fits` and `tianwen-edit` tell the loop what each frame is for too (#3073), so whether a frame may be narrowed is decided in one place for every window. The list of
+rectangles that the viewer kept beside the loop's is gone, and with it the lines in both `Program.cs` that handed it to the renderer.
+
+- **What is said.** `FrameDemand` speaks to the loop through `IFrameLoop` (`SdlFrameLoop` over `SdlEventLoop` and its renderer). What knows the one rectangle it has changed says that and
+  raises no flag: a move over the picture its readout, the before / after divider the strip it crossed, a spinner itself. Everything else, a raised flag or something that waits for a frame, is
+  a whole one, and makes one of any frame that is owed already. What came after the loop had decided, from another thread or from the step before a frame, is added to it
+  (`FrameDemand.Prepared`), and a frame that repainted a rectangle alone leaves a raised flag standing.
+- **The router asks for a frame and cannot say of what.** For a changed hover it asks before the viewer is handed the move, and after a step of a drag it asks once the drag has run. So a drag
+  that has just said what it changed has said all there is (`FrameDemand.Move`, `RouterAsks`). Before, the router's wish made every frame of the divider's drag a whole one: in the windows, unlike
+  in the tests of the viewer alone, the strip had never counted.
+- **An idle window is left alone for 250 ms** (`FrameDemand.IdleInterval`), where it asked itself at every refresh of the display whether to draw. What ends on another thread raises a flag, and that
+  wakes the loop (`RedrawFlag.WakeHostOnRaise`, which both programs set). What falls due at a known time is asked for then: the next step of a spinner, the sky map's palette that begins to fade.
+  And what goes on with nobody to report its end keeps the display's pace (`ViewerController.HasToBeAsked`): a file being read, a capture that plays, a stack or a sharpening that is being
+  worked out, a blink. So a file that a later launch hands over (`PumpInstanceGate`) can be seen a quarter of a second late.
+- **Found on the way**, each in both windows unless it says otherwise:
+  - While a stack or a sharpening of a capture was being worked out, `ViewerController.TickPlayback` answered "draw": whole frames at the display's rate, in which nothing changed. It answers that for a change now.
+  - The note of a finished automatic stack is said once its view is on show and settled, and asked for frames until then: with another view on show, for ever
+    (`ViewerController.AutoStackWantsFrame`). It asks once it can be said.
+  - What a signal asked for after a frame was lost: the flags were cleared after the signals had been handed out (`AfterFrame`).
+  - In `tianwen-fits` nobody asked the sky map's layer palette whether it was fading. It stayed bright until something else was drawn.
+  - In the GUI's viewer tab nobody took the viewer's list of rectangles, which grew with every move of the mouse. There is none now; what the tab draws is as it was, since its loop is not
+    told the viewer's rectangles.
+- **The way out.** The loop that waits for the last work of a closing window (`ShutdownDrain`) asks a question of its own, so both programs set the interval back to zero before it.
+- **Tests.** `LoopStandIn` is the loop without a window: the library's own `FrameSchedule` decides what a frame repaints, and both harnesses draw through it. A frame that repaints a part leaves the rest
+  as it was, so **every test of a harness that asks whether a frame is owed also checks that the window shows what it would if all of it were repainted**, and names the pixels where it does
+  not. `ViewerLoopTests` holds the idle time, the palette and what keeps the display's pace (a seek, each stack of a capture, a planet's master, a blink), `FrameDemandTests` the rule itself and
+  that both programs hand their loop over.

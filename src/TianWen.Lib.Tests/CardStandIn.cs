@@ -256,4 +256,44 @@ internal static class Looks
 
     /// <summary>Where a split's divider stood in the last frame, or null where none was drawn.</summary>
     internal static float? Divider(ViewerE2E.Surface viewer) => viewer.LastComparisonHalfClip is { Width: > 0f } half ? half.X + half.Width : null;
+
+    /// <summary>
+    /// Takes hold of the divider and moves it three times. Each step repaints one strip of the picture's pane, where the line and the words beside it were and are, and nothing else of the window
+    /// would change if all of it were repainted. A fourth step meets a change of something else, and its frame repaints everything. It needs no await, so every frame and every move is on the one
+    /// thread, as in the program.
+    /// </summary>
+    /// <param name="loop">The window's loop.</param>
+    /// <param name="pointer">Hands the window an event of the pointer, as the loop does.</param>
+    /// <param name="viewer">The viewer in it.</param>
+    /// <param name="change">Raises the window's wish for a frame, as whatever changes on another thread does.</param>
+    internal static void EachStepOfTheDividerRepaintsItsStripAlone(LoopStandIn loop, Func<InputEvent, bool> pointer, ViewerE2E.Surface viewer, Action change)
+    {
+        viewer.PaintsPicture = true;
+        var (line, area) = (Divider(viewer).ShouldNotBeNull("the two halves are on show"), viewer.ImageArea);
+        var y = area.Y + (area.Height / 2f);
+        pointer(new InputEvent.MouseDown(line, y)).ShouldBeTrue();
+        loop.Settle();
+        for (var step = 1; step <= 3; step++)
+        {
+            pointer(new InputEvent.MouseMove(line + (step * 15f), y, MouseButton.Left)).ShouldBeTrue();
+            loop.Ask().ShouldBeTrue("the line has moved");
+            loop.Draw();
+            var strip = loop.Repainted.ShouldHaveSingleItem("the strip it crossed");
+            (strip.Y, strip.Height).ShouldBe((area.Y, area.Height));
+            strip.Width.ShouldBeLessThan(area.Width);
+            loop.Ask().ShouldBeFalse("nothing else has changed");
+        }
+
+        pointer(new InputEvent.MouseMove(line + 60f, y, MouseButton.Left)).ShouldBeTrue();
+        loop.Ask().ShouldBeTrue();
+        change();
+        loop.Draw();
+        loop.Repainted.ShouldBeEmpty("it changed after the loop had decided on the strip, and nobody has said where");
+        loop.Ask().ShouldBeFalse("both are on show");
+
+        pointer(new InputEvent.MouseUp(line + 60f, y));
+        loop.Settle();
+        Divider(viewer).ShouldNotBeNull().ShouldBe(line + 60f, 1f, "it stands where it was let go of");
+        viewer.PaintsPicture = false;
+    }
 }

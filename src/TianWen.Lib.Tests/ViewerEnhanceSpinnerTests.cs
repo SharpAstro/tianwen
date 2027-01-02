@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DIR.Lib;
@@ -25,7 +24,7 @@ namespace TianWen.Lib.Tests;
 [Collection("Viewer")]
 public class ViewerEnhanceSpinnerTests
 {
-    private static async Task<ViewerE2E> RunningWithThePopoverOpenAsync(float dpiScale, bool popoverOpen = true)
+    private static async Task<ViewerE2E> RunningWithThePopoverOpenAsync(float dpiScale, bool popoverOpen = true, bool running = true)
     {
         var ct = TestContext.Current.CancellationToken;
         var e2e = ViewerE2E.Start(dpiScale);
@@ -36,18 +35,12 @@ public class ViewerEnhanceSpinnerTests
         {
             e2e.State.EnhancePopover.Open();
         }
-        e2e.State.IsEnhancing = true;
+        e2e.State.IsEnhancing = running;
         e2e.State.EnhanceProgressPct = 42f;
 
         // Frames until the host wants none: the popover's first frame asks for one more (its pointer claim settles), then it is
         // quiet. The clock stands still meanwhile, so a spinner's frame, once drawn, is not owed again until a test moves it on.
-        e2e.Frame();
-        for (var i = 0; e2e.Host.WantsFrame(); i++)
-        {
-            i.ShouldBeLessThan(50, "the viewer settles once the open's work is done");
-            e2e.Frame();
-        }
-        e2e.Viewer.TryTakeFrameDamage([]);
+        e2e.Settle();
         return e2e;
     }
 
@@ -57,13 +50,13 @@ public class ViewerEnhanceSpinnerTests
     public async Task ARunningEnhanceTurnsItsSpinnersTwentyTimesASecondOverTheirOwnRects(float dpiScale)
     {
         await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
-        e2e.Host.WantsFrame().ShouldBeFalse("its frame for this instant was drawn");
+        e2e.Loop.Ask().ShouldBeFalse("its frame for this instant was drawn");
         e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
 
-        e2e.Host.WantsFrame().ShouldBeTrue("a painted spinner owes the frame that turns it");
-        var damage = new List<RectF32>();
-        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue("the frame repaints the spinners, not the whole window");
-        damage.Count.ShouldBe(2, "the busy button's spinner and the running step's");
+        e2e.Loop.Ask().ShouldBeTrue("a painted spinner owes the frame that turns it");
+        e2e.Loop.Draw();
+        var damage = e2e.Loop.Repainted;
+        damage.Length.ShouldBe(2, "the frame repaints the busy button's spinner and the running step's, not the whole window");
         e2e.Viewer.TryGetPaintedToolbarRect(ToolbarAction.Enhance, out var bar).ShouldBeTrue();
         var run = e2e.Viewer.EnhanceRunRectForTest.ShouldNotBeNull();
         damage.ShouldContain(run, "the run control's rect");
@@ -80,14 +73,15 @@ public class ViewerEnhanceSpinnerTests
                 "a rect inside the popover, never the picture beside it");
         }
 
-        // The loop asks once a refresh: 16 ms on a 60 Hz display.
+        // The loop is told when to ask again, and asks sooner where something else has it look.
         for (var since = 0L; since < StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds; since += 16)
         {
-            e2e.Host.WantsFrame().ShouldBeFalse($"no second spinner frame {since} ms after the first");
+            e2e.Loop.Ask().ShouldBeFalse($"no second spinner frame {since} ms after the first");
+            e2e.Loop.LeftAloneFor.ShouldBe(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds - since));
             e2e.Clock.Advance(TimeSpan.FromMilliseconds(16));
         }
 
-        e2e.Host.WantsFrame().ShouldBeTrue("50 ms on, the next one");
+        e2e.Loop.Ask().ShouldBeTrue("50 ms on, the next one");
     }
 
     /// <summary>
@@ -101,18 +95,19 @@ public class ViewerEnhanceSpinnerTests
     {
         await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
         e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
-        e2e.Host.WantsFrame().ShouldBeTrue();
+        e2e.Loop.Ask().ShouldBeTrue();
 
         e2e.State.EnhanceProgressPct = 61f;
         e2e.State.NeedsRedraw = true;
-        e2e.Host.BeforeFrame();
+        e2e.Loop.Draw();
 
-        e2e.Viewer.TryTakeFrameDamage([]).ShouldBeFalse("the frame repaints everything, the progress included");
+        e2e.Loop.Repainted.ShouldBeEmpty("the frame repaints everything, the progress included");
+        e2e.Loop.Ask().ShouldBeFalse("and that was the report's frame too");
     }
 
     /// <summary>
     /// A frame the window's loop owes for a cause of its own (an expose, a restore) is drawn whole even with the spinner turning:
-    /// the spinner's rect is all the host knows of what changed, not what an expose needs.
+    /// the spinner's rect is all the host knows of what changed, not what an expose needs. The spinner asks for none beside it.
     /// </summary>
     [Theory]
     [InlineData(1f)]
@@ -120,11 +115,12 @@ public class ViewerEnhanceSpinnerTests
     public async Task AFrameTheLoopOwesForACauseOfItsOwnIsDrawnWholeWithTheSpinnerTurning(float dpiScale)
     {
         await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale);
-        e2e.Host.LoopOwesAFrameOfItsOwn = () => true;
         e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
 
-        e2e.Host.WantsFrame().ShouldBeTrue();
-        e2e.Viewer.TryTakeFrameDamage([]).ShouldBeFalse("an expose's frame repaints everything, the spinner's rect inside it");
+        e2e.Loop.Frame();
+
+        e2e.Loop.Repainted.ShouldBeEmpty("an expose's frame repaints everything, the spinner's rect inside it");
+        e2e.Loop.Ask().ShouldBeFalse("and the spinner has turned with it");
     }
 
     /// <summary>
@@ -140,12 +136,11 @@ public class ViewerEnhanceSpinnerTests
         for (var i = 0; i < 20; i++)
         {
             e2e.Clock.Advance(TimeSpan.FromMilliseconds(StandaloneViewerHost<RgbaImage>.MotionFrameMilliseconds));
-            e2e.Host.WantsFrame().ShouldBeTrue();
+            e2e.Loop.Ask().ShouldBeTrue();
         }
 
-        var damage = new List<RectF32>();
-        e2e.Viewer.TryTakeFrameDamage(damage).ShouldBeTrue();
-        damage.Count.ShouldBe(2, "twenty asks with no frame between them leave the two spinners' rects, once each");
+        e2e.Loop.Draw();
+        e2e.Loop.Repainted.Length.ShouldBe(2, "twenty asks with no frame between them leave the two spinners' rects, once each");
     }
 
     [Theory]
@@ -171,7 +166,27 @@ public class ViewerEnhanceSpinnerTests
 
         e2e.Viewer.Ui.IsMoving.ShouldBeFalse("the toolbar's percentage is text, not a spinner");
         e2e.Clock.Advance(TimeSpan.FromSeconds(1));
-        e2e.Host.WantsFrame().ShouldBeFalse("an enhance with its popover shut costs no frames of its own");
+        e2e.Loop.Ask().ShouldBeFalse("an enhance with its popover shut costs no frames of its own");
+    }
+
+    /// <summary>
+    /// With no enhance running nothing spins in the popover. So what moves lies elsewhere, a switch's knob, and nobody has said where: its frame repaints everything, and not
+    /// the button that would spin.
+    /// </summary>
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(1.5f)]
+    public async Task WhatMovesWhileNoEnhanceRunsIsNotTheSpinner(float dpiScale)
+    {
+        await using var e2e = await RunningWithThePopoverOpenAsync(dpiScale, running: false);
+        e2e.Viewer.EnhanceRunRectForTest.ShouldNotBeNull("the button that would spin is on show");
+        e2e.Loop.Ask().ShouldBeFalse("and nothing moves");
+
+        e2e.Viewer.Ui.NoteMoving();
+
+        e2e.Loop.Ask().ShouldBeTrue("something moves now");
+        e2e.Loop.Draw();
+        e2e.Loop.Repainted.ShouldBeEmpty("the whole window");
     }
 
     private static (float X, float Y) StopCentre(ImageRendererBase<RgbaImage> viewer)

@@ -245,9 +245,12 @@ namespace TianWen.UI.Abstractions
             return false; // nothing moved, so nothing to repaint
         }
 
-        // Called only through HandleInput, which forces full damage for anything that asks for a
-        // frame without saying what changed. See ImageRendererBase.Damage.cs.
-        private bool HandleViewerInput(InputEvent evt)
+        /// <inheritdoc/>
+        /// <remarks>
+        /// Two things ask the host for a frame and they are not the same: the answer, and <see cref="ViewerState.NeedsRedraw"/>, which several handlers set and fall
+        /// through. Either is a full frame, but for a move that said what it changed and raised nothing. See ImageRendererBase.Damage.cs.
+        /// </remarks>
+        public sealed override bool HandleInput(InputEvent evt)
         {
 
             return evt switch
@@ -995,9 +998,8 @@ namespace TianWen.UI.Abstractions
             }
 
             // Set by any branch below that repaints something OTHER than the pixel readout. Every one of
-            // them asks for a frame and FALLS THROUGH to the narrowing at the end of this method, which
-            // declares the readout's rect and nothing else -- so without this the narrow region
-            // silently replaces the repaint they asked for. Tracked rather than inferred from
+            // them asks for a frame, a full one, and FALLS THROUGH to the end of this method, which has
+            // nothing to say about the readout's rect then. Tracked rather than inferred from
             // NeedsRedraw, which an earlier event in the same frame may already have set.
             var hoverRepaint = false;
 
@@ -1108,23 +1110,14 @@ namespace TianWen.UI.Abstractions
             //
             // ONLY when the readout is the one thing this move changed. The hover branches above ask
             // for a repaint of chrome that is not in that rect -- a toolbar tooltip, a
-            // file-list row, an open menu -- and then fall through to here, so narrowing over the top
-            // of one drops it: the tooltip's own pixels are left behind, and because damage is tracked
-            // per swapchain image they are left behind in SOME images and not others, which reads as a
-            // flicker rather than as a stale tooltip. The wrapper in ImageRendererBase.Damage.cs cannot
-            // catch this; it guards a non-declaring event in a DIFFERENT dispatch, and both changes
-            // arrive inside this one handler. They coincide exactly when the pointer crosses out of the
+            // file-list row, an open menu -- and then fall through to here. Narrowed over the top of
+            // one, the tooltip's own pixels were left behind, and because damage is tracked
+            // per swapchain image they were left behind in SOME images and not others, which reads as a
+            // flicker rather than as a stale tooltip. The flag those branches raise makes the frame a
+            // full one. They coincide exactly when the pointer crosses out of the
             // image pane, so the cost is one full frame per crossing and none at all while it travels
             // across the image -- which is the case the whole mechanism was measured for.
-            if (!hoverRepaint)
-            {
-                if (!DamageReadouts(state))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return hoverRepaint || SayReadoutsChanged(state);
         }
 
         private bool HandleViewerMouseUp(InputEvent evt)

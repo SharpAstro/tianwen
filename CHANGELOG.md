@@ -223,6 +223,12 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**The empty border of a picture is no longer taken for sky.** The panels of a mosaic do not fill the rectangle they are joined in, and a stack of moved photos has an
+empty border. The automatic stretch counted those pixels as the darkest sky there is: with a quarter of a mosaic empty its sky was drawn with two thirds of its contrast, and
+with more than half empty everything came out white. Now the viewer, `image render` and the small pictures measure the picture alone, and so does the noise estimate that
+NoiseXTerminator's strength goes by. An ordinary stack changes a little: with 6 % of it empty its sky was drawn
+with 93 % of its contrast, and now with all of it.
+
 **No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
 from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
 lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
@@ -295,6 +301,9 @@ graphics card together. Now it is four, and five while you compare. The price: p
 **The viewer and the workbench draw only when something on the window changes.** While a file was read both drew at the display's rate, for a window on which
 nothing moved. And what had arrived in the background, an original read back or the second picture of a comparison, could wait for the next move of the mouse. A
 move of the mouse over the picture repaints the values under the pointer and nothing else, where the workbench repainted its whole window for each pixel crossed.
+Dragging the line of a before / after repaints the strip it crosses, and a window in which nothing happens asks itself four times a second whether to draw, not
+sixty. While the stack of a video is worked out or sharpened, nothing is drawn before there is something new; it was whole frames at the display's full rate.
+In the viewer with the sky round a picture, the small palette of the sky's layers fades by itself now.
 
 **A long message in the viewer's status line is no longer cut off at the window's edge.** It ends in an ellipsis, says what was just done first, and the whole of it
 is on hover.

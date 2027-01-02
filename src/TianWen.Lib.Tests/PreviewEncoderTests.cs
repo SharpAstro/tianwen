@@ -192,6 +192,33 @@ namespace TianWen.Lib.Tests
                 $"the sky must render grey, not with its channels' imbalance as a cast: R {skyLevels[0]:F1}, G {skyLevels[1]:F1}, B {skyLevels[2]:F1}");
         }
 
+        /// <summary>
+        /// A frame off a camera lies on no canvas (<see cref="StretchSolver.CollectFrameStats"/>): zeros along its edge are what the sensor read. With most of the frame read as zero
+        /// its median is zero and what is lit comes out white. Left out as a picture's empty border is, the zeros would leave a dim sky.
+        /// </summary>
+        [Fact]
+        public async Task ALiveFramesZerosCountInItsPreview()
+        {
+            var linear = MakeLinearSub(width: 64, height: 64);
+            var plane = linear.GetChannelArray(0);
+            for (var y = 0; y < 40; y++)
+            {
+                for (var x = 0; x < 64; x++)
+                {
+                    plane[y, x] = 0f;
+                }
+            }
+            var image = new Image([plane], BitDepth.Int16, maxValue: linear.MaxValue, minValue: 0f, pedestal: 0f, linear.ImageMeta);
+            image.CanvasToLeaveOut().ShouldNotBeNull("premise: a picture's statistics would leave these zeros out");
+
+            var jpeg = await PreviewEncoder.EncodeJpegAsync(image, quality: 95, scale: 1.0, TestContext.Current.CancellationToken);
+
+            Image.TryDecodeRaster(jpeg, out var decoded).ShouldBeTrue();
+            var shown = decoded.ShouldNotBeNull();
+            var toLevels = shown.MaxValue > 1.0f ? 255.0 / shown.MaxValue : 255.0;
+            (shown.GetChannelSpan(0)[(52 * 64) + 32] * toLevels).ShouldBeGreaterThan(200.0);
+        }
+
         [Fact]
         public async Task AColourImageEncodesAsThreeChannels()
         {

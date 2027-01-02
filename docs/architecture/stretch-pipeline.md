@@ -407,6 +407,44 @@ Two cases keep the coarse walk, both deliberately:
 
 Pinned by `FaintFrameStretchStatsTests`, whose faint-sky rows fail with the refinement switched off.
 
+## The empty canvas round a picture is no sky
+
+The panels of a mosaic do not fill the rectangle they are joined in, and a stack of moved photos has an empty border. Those pixels
+are exact zeros in every channel, darker than any sky. Counted with it they move the median into the sky's dark half and widen the
+MAD, so the black point falls lower and the sky is drawn with less contrast. For a sky whose grain is one:
+
+| of the picture is empty | the median moves by | the MAD is | the sky's contrast is |
+|---|---|---|---|
+| 6 % (a stack of moved photos) | -0.08 | x 1.08 | 93 % |
+| 14 % | -0.21 | x 1.23 | 82 % |
+| 25 % | -0.43 | x 1.57 | 64 % |
+| 40 % | -0.97 | x 2.88 | 35 % |
+| more than half | to 0 | its floor | none: everything is white |
+
+What measures a picture to change it left the canvas out already (the stretch step of the workbench, every enhancer), and so did the
+numbers that the viewer takes once it has found the stars, so a mosaic changed its look a moment after it was opened.
+
+**So no statistic of a whole picture counts the canvas** (`Image.CanvasToLeaveOut`): `GetPedestralMedianAndMADScaledToUnit`, `GetStats`,
+`Statistics`, the luminance's, and with `EstimateNoiseProfile` the noise that an enhance records (`NOISERED`) and that
+NoiseXTerminator's strength goes by. The canvas is what `Image.AbsentPixels` says it is, zero in every channel and joined to the
+border. Its zeros all fall in one bin, and are taken out of that after the walk, so the walk itself is as it was. `Histogram` counts
+what it is asked to. The histograms a person looks at (the viewer's, `tianwen image histogram`) are made from `Statistics`, so they have
+no column at nought for the canvas either.
+
+- **The sides are asked first**: only where 16 pixels in a row along one of them are empty is the canvas looked for, which takes some
+  30 ms for nine megapixels in three colours. A few dead pixels at an edge are none.
+- **Stars on black are a picture as they are.** A canvas is left out only where the picture's unbroken pieces along a row average a
+  tenth of the frame's width or more, so a narrower picture is still counted with its canvas. A picture with a margin, turned, in
+  two panels corner to corner or as an upright strip mostly has a fifth of the width or more; the pieces of a stars plate are short.
+  Black that the stars enclose counts as picture and makes the pieces longer: a densely lit stars plate can be taken for a
+  canvas, where the median is a lit pixel either way.
+- **A frame off a camera has no canvas.** Its zeros are what the sensor read, and how many of them join would change from one frame to
+  the next. So none is looked for in a mosaic of photosites or in a walk with a stride, and the live preview and the node's previews
+  ask for a frame's numbers (`StretchSolver.CollectFrameStats`, `CollectFrameHistograms`).
+- **A drizzle's border is NaN**, which nothing here ever counted; an enhance turns it into zeros.
+
+Pinned by `EmptyCanvasStatsTests`.
+
 ## The SPCC / Calibrate toggle gates the RENDER, not the measurement
 
 `ComputeStretchUniforms` and `ComputeBackgroundNeutralization` take `applyColorCalibration` (from

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using DIR.Lib;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Devices;
@@ -179,7 +180,7 @@ namespace TianWen.UI.Abstractions
 
         /// <summary>
         /// Whether the sky map wants another frame -- a star buffer that finished building off-thread,
-        /// a milky-way texture that landed, a palette mid-fade.
+        /// a milky-way texture that landed. Its palette's fade is no wish of the flag's (<see cref="SkyPaletteMovesIn"/>).
         /// </summary>
         /// <remarks>
         /// The map keeps its own redraw flag and the viewer keeps its own, and a host that gates on
@@ -197,6 +198,17 @@ namespace TianWen.UI.Abstractions
             tab.State.NeedsRedraw = false;
             return true;
         }
+
+        /// <summary>
+        /// When the sky map's layer palette next moves by itself: zero while it fades to its rest, which is a frame at every refresh for 0.4 s, and what is left of the wait
+        /// before that. Null where it stands still, and where it is not on screen.
+        /// </summary>
+        /// <remarks>
+        /// A standing reason, which no redraw flag can carry: the clear after a frame takes what that frame raised. The map says it in
+        /// <see cref="SkyMapState.NeedsContinuousFrames"/>, which the GUI's window asks. Nobody asked it here, so in this window the palette stayed bright until something
+        /// else was drawn and then stood at its rest at once.
+        /// </remarks>
+        public virtual TimeSpan? SkyPaletteMovesIn => PaintedSkyBackdrop is { LayerPaletteOnShow: true } sky ? sky.State.LayerPalette.NextFrameIn : null;
 
         /// <summary>
         /// Draws the sky behind the photograph, pointed at wherever the viewer has currently placed
