@@ -787,7 +787,7 @@ public static class SessionRegistrar
             session.Id, canvasW, canvasH, statsRect, reachedRect);
 
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
-        //    As many subs in RAM at a time as StackingPipeline.LightsAtOnce says; the scratch FITS is the shared artifact the master
+        //    Up to StackingPipeline.MostWholeFramesAtOnce subs in RAM at a time; the scratch FITS is the shared artifact the master
         //    integration and the tiler (#40) both read.
         var sessionScratch = Path.Combine(scratchDir, Sanitize(session.Id));
         if (Directory.Exists(sessionScratch))

@@ -194,7 +194,8 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
     [InlineData(true, 100_000)]
     public void IntoHowManyBandsADarkIsCutChangesNothing(bool isMosaic, int bands)
     {
-        var warm = WarmPhotosites(0.13);
+        // So many that not every warm one is looked at for the middle of them.
+        var warm = WarmPhotosites(0.3);
         var dark = Dark(warm);
         var random = new Random(12);
         for (var i = 0; i < 300; i++)
@@ -208,6 +209,8 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
         whole.AskedOnes.Count(static one => one.Class == 0).ShouldBe(20_000, "premise: of the coolest class there are more than are asked");
         cut.AskedOnes.AsSpan().SequenceEqual(whole.AskedOnes.AsSpan()).ShouldBeTrue("the same photosites, in the same order");
         cut.Count.ShouldBe(whole.Count);
+        whole.Count.ShouldBeGreaterThanOrEqualTo(40_000, "premise: every second warm one is looked at, or fewer");
+        cut.Middle.ShouldBe(whole.Middle);
         var (expected, got) = (LightLessItsPartOf(whole), LightLessItsPartOf(cut));
         got.GetChannelSpan(0).SequenceEqual(expected.GetChannelSpan(0)).ShouldBeTrue("the same light, to the bit");
 

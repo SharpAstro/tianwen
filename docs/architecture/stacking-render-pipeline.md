@@ -1122,9 +1122,9 @@ instead of 7. What is left there is mostly one photo after another being made re
 - The winsorized clip that 30 to 59 photos get is taken for the clip by sigmas, which is what it comes to at any limit from 1.35 sigma up (`WinsorizedSigmaClipRejector`, #3055).
 
 **The photos of a stack that is not drizzled are made ready several at a time** (2026-12-31). Each has to be loaded, calibrated, demosaiced, laid on the canvas and asked for its levels before it can be
-combined. One photo by itself keeps about four of twelve cores busy with that, and they went one after another. As many as are measured at a time are made ready at a time now
-(`StackingPipeline.LightsAtOnce`: at most four, fewer where memory is short), by the strategies that hold or stage whole photos (`InRamAllFramesStrategy`, `StagedStrategy`, `ChunkedTwoPassStrategy`) and by
-the warp pass of the training bake (`SessionRegistrar`). On a laptop (Snapdragon X, twelve cores, little memory free, so that half of the photos go to
+combined. One photo by itself keeps about four of twelve cores busy with that, and they went one after another. Up to four are made ready at a time now
+(`StackingPipeline.MostWholeFramesAtOnce`, fewer where memory is short), by the strategies that hold or stage whole photos (`InRamAllFramesStrategy`, `StagedStrategy`, `ChunkedTwoPassStrategy`) and by
+the warp pass of the training bake (`SessionRegistrar`). A drizzle takes more (`LightsAtOnce`); here the memory for more under way would be taken from what the photos that stay have. On a laptop (Snapdragon X, twelve cores, little memory free, so that half of the photos go to
 the disk) 24 drawn photos of 5.8 megapixels were ready in 7.3, 8.6 and 10.2 seconds instead of 11.5, 14.1 and 15.9, in turn.
 
 - **A photo is asked for by its number** (`IntegrationJob.WarpedFrameAt`), each once a pass, and **the strategy owns what it is given and releases it**. The making of one looks at no other and writes nothing
@@ -1221,11 +1221,12 @@ rejection smear a star clipped in every sub to a peak well under the master's ow
 see it; this count can, and SPCC's clip gate is its only reader. **It is judged on the RAW decode**, never a
 calibrated frame: the ceiling is what the raw frame states (`ImageMeta.SensorFullScaleAdu`, a `SATURATE` card,
 else 0.999 of the container's full scale, since N.I.N.A. and SharpCap left-align a 14-bit ADC into 16 bits and
-clip at 65532, never 65535), never the observed `MaxValue`. **It is one pass beside the strategies, not
-inside each**: each raw light is read once and its clipped photosites go through the same source-to-canvas
+clip at 65532, never 65535), never the observed `MaxValue`. **It is counted beside the strategies, not
+inside each**: which photosites a light has there is noted as it is measured (`SaturationCounter.NoteOf`), and they go through the same source-to-canvas
 transform the strategy warps with (`RawLightSource.TransformToCanvas`), each marking its pixel and the eight
 around it (the demosaic's and a drop's footprint), once per frame, so a count never exceeds the frame count and
-the cost is linear in frames. Several lights are read at once (`CountAsync`), and one is added to the counts at its clipped
+the cost is linear in frames. Until 2027-01-02 every light was read once more for it, a third time in a drizzle. That is left to one with more
+than one photosite in 256 at the ceiling, of which there is no note, and the log says how many were. Several lights are counted at once (`CountAsync`), and one is added to the counts at its clipped
 photosites only, without a way over the canvas. That covers the AHD tile path and both drizzle paths alike. **A set with nothing at
 the ceiling writes NO sidecar** (and removes one an earlier run left, best effort: a file a viewer holds open
 stays, said at Debug naming it, since SPCC's own count never reads it but a later reader of the folder would), and
@@ -1377,17 +1378,26 @@ rounds exactly as a processor does (adding, subtracting, multiplying, floor, cei
 round: the processor takes photosite after photosite and adds each to the cells that its drop reaches, and on the card every cell looks for the photosites that reach it
 (`Shaders/drizzle.glsl`), row by row as the frame has them, which is the order in which the processor's loop comes by the cell too.
 
-Four things it rests on, each learnt the hard way:
+Five things it rests on, each learnt the hard way:
 
 - **Every product that something is added to is written `product(a, b)`.** A card works out a * b + c with one rounding instead of two where its driver sees both. Vulkan has a mark that forbids it
   (`NoContraction`, GLSL's `precise`), and the driver of a GTX 1070 ignores it: 78 % of the first pass's sums had another last digit, marked or not. So a product passes through an integer
   operation with a number that is 0, which the driver cannot know, before anything is added to it. That costs no time that could be measured. In C# `product(a, b)` is `a * b`, which .NET never merges.
-- **A driver is not taken at its word.** `CardCheck` adds six small frames up on both, once per process and card, and compares every number of every sum. A card with one that differs is not used. The log names it and says why, also where `auto` takes another card. A card that does not finish a piece of work within 60 s has given up, as one that was reset has (`Card.Answered`: a timed-out wait is a result above zero, which `CheckResult` lets pass).
+- **A driver is not taken at its word.** `CardCheck` adds nine small frames up on both, once per process and card, one by one and several together, and compares every number of every sum. A card with one that differs is not used. The log names it and says why, also where `auto` takes another card. A card that does not finish a piece of work within 60 s has given up, as one that was reset has (`Card.Answered`: a timed-out wait is a result above zero, which `CheckResult` lets pass).
 - **What needs a division is the processor's.** A cell's mean and its slope are quotients, and are worked out between the passes, from the sums, and sent back.
 - **Programs find their memory by address** (`bufferDeviceAddress`, Vulkan 1.2). A bound buffer may be 134 MB on the Adreno of a Surface laptop, and one plane of sums of 9 megapixels has 111; past
   the limit the trial's sums were garbage and nothing said so.
+- **No address is read that is not there, not even by a cell that is switched off.** Mesa's card, which the processor plays, takes several cells through a program at once and leaves a loop when the
+  last of them has. So it goes through the loop's body once more with all of them switched off, and what they would read in common it reads all the same. With `frames[i]` that was the frame after
+  the last one, whose address is 0, and the process ended (signal 11, on both Linux systems in CI). The frame that is looked at is `frames[min(i, count - 1)]`.
 
-A card needs 120 bytes for each cell of the canvas and target, and two frames: 1.2 GB for 9 megapixels, 3.3 GB for 26. One with less free leaves the stack to the processor.
+**Up to four frames go to the card together** (2027-01-02). A card's program reads and writes a cell's sums from its memory, and with each frame by itself that took longer than the arithmetic: in the second
+pass it was all that a stack waited for. So frames are laid into memory that both reach until there are four of them (`CardDrizzle.MostAtOnce`), and for each cell the program goes through
+all four, in the order they came, between one reading of the sums and one writing. The order of a cell's sums is the processor's as before, so they stay the same to the bit, and how many
+went together is no part of a stack. A bent light (`LightPatches` of more than one piece, as a mosaic's are) goes by itself, for its patches take turns.
+
+A card needs 144 bytes for each cell of the canvas and target, and a plane of 4 bytes a cell for each frame that goes along and one more: with four of them 1.5 GB for 9 megapixels and 4.3 GB for 26.
+Where less is free fewer go together, and where there is no room for one the stack is left to the processor.
 
 **What changed when the arithmetic did.** The outlier test was in double, with a division and a root (`DrizzleClip.Keeps`), and a photosite's place came from `Vector2.Transform`, which merges. On
 24 real frames of 9 megapixels, 1,090,750 contributions of 868 million are left out where 1,090,753 were. 141 of 27.7 million values moved by more than a tenth of their noise. 38 of them are cells of one

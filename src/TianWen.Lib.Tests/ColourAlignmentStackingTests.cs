@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -115,31 +116,47 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                 }
             }
 
-            var meta = new ImageMeta
-            {
-                Instrument = "SynthColourAlign",
-                ExposureStartTime = new DateTimeOffset(2026, 5, 18, 0, 0, 0, TimeSpan.Zero).AddSeconds(f),
-                ExposureDuration = TimeSpan.FromSeconds(1),
-                FrameType = FrameType.Light,
-                PixelSizeX = 3.76f,
-                PixelSizeY = 3.76f,
-                FocalLength = 1000,
-                BinX = 1,
-                BinY = 1,
-                CCDTemperature = -5f,
-                SensorType = SensorType.RGGB,
-                ObjectName = "SynthColourAlign",
-                Gain = 100,
-                Offset = 25,
-            };
             var name = $"light_{f:D2}.fits";
-            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, meta).WriteToFitsFile(
+            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, Meta(f, FrameType.Light)).WriteToFitsFile(
                 Path.Combine(lightsDir, name),
                 wcs: null,
                 extraHeaders: platesOf is null ? null : new Dictionary<string, (object Value, string Comment)>
                 {
                     [FrameProvenance.SourceDigestKeyword] = (StackManifest.DigestData(Path.Combine(platesOf, name)), "Data digest of the frame this was derived from"),
                 });
+        }
+    }
+
+    private static ImageMeta Meta(int f, FrameType type) => new ImageMeta
+    {
+        Instrument = "SynthColourAlign",
+        ExposureStartTime = new DateTimeOffset(2026, 5, 18, 0, 0, 0, TimeSpan.Zero).AddSeconds(f),
+        ExposureDuration = TimeSpan.FromSeconds(1),
+        FrameType = type,
+        PixelSizeX = 3.76f,
+        PixelSizeY = 3.76f,
+        FocalLength = 1000,
+        BinX = 1,
+        BinY = 1,
+        CCDTemperature = -5f,
+        SensorType = SensorType.RGGB,
+        ObjectName = "SynthColourAlign",
+        Gain = 100,
+        Offset = 25,
+    };
+
+    /// <summary>Darks of the lights' exposure, an even pedestal under the noise, so that the lights are calibrated.</summary>
+    private static void WriteDarks(string darksDir)
+    {
+        Directory.CreateDirectory(darksDir);
+        for (var f = 0; f < 3; f++)
+        {
+            var (noise, data) = (new Random(300 + f), new float[Size, Size]);
+            foreach (ref var value in MemoryMarshal.CreateSpan(ref data[0, 0], data.Length))
+            {
+                value = (float)Math.Round(80d + (Noise * Gaussian(noise)));
+            }
+            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, Meta(f, FrameType.Dark)).WriteToFitsFile(Path.Combine(darksDir, $"dark_{f:D2}.fits"));
         }
     }
 
@@ -153,7 +170,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     private async Task<GroupResult> StackAsync(
         TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6, int? lightsAtOnce = null)
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6, int? lightsAtOnce = null, ILogger? logger = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -170,7 +187,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             NominalProbe = nominal,
             LightsAtOnce = lightsAtOnce,
         };
-        var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
+        var pipeline = new StackingPipeline(options, logger ?? new XunitLogger(output), catalogDb: null);
 
         var results = new List<GroupResult>();
         await foreach (var r in pipeline.RunAsync(ct))
@@ -566,10 +583,14 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
         Assert.SkipWhen(Environment.ProcessorCount >= FrameCount, "There are not as many lights as this computer has threads.");
         using var workspace = new TempStackingWorkspace();
         WriteLights(workspace.LightsDir);
+        WriteDarks(Path.Combine(workspace.RootDir, "DARK"));
         using var loops = new LoopsWhereThereIsOneThread();
 
-        _ = await StackAsync(workspace, forced, disableDrizzle, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: FrameCount);
+        var log = new RecordingLogger(new XunitLogger(output));
 
+        _ = await StackAsync(workspace, forced, disableDrizzle, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: FrameCount, logger: log);
+
+        log.Messages.Count(static line => line.Contains("dark master: ", StringComparison.Ordinal) && !line.Contains("NONE", StringComparison.Ordinal)).ShouldBe(1, "premise: the lights are calibrated");
         loops.HeardOf.ShouldBeGreaterThan(0, "the combining spreads");
         loops.Begun.ShouldBeEmpty();
     }

@@ -117,7 +117,9 @@ void main() {
         for (int colour = 0; colour < 3; colour++) {
             bool touched = false;
             for (int i = 0; i < s.count; i++) {
-                frame = s.frames[i];
+                // Never past the last one. Mesa's card, which the processor plays, goes through a loop once more when every cell has left it, and reads a frame's words all the same: the address of a
+                // frame that is not there is 0, and the process was gone.
+                frame = s.frames[min(i, s.count - 1)];
                 look(colour, at, cell, touched);
             }
             if (touched) finish(colour, cell);

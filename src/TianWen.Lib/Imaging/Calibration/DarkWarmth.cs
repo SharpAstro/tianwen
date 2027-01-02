@@ -57,10 +57,10 @@ internal sealed class DarkWarmth
 
     // Those that are asked lie in the order of the picture, whatever their class: a light is gone through once for all of them.
     private DarkWarmth(int step, float spread, float[,] over, BitMatrix standsOut, ImmutableArray<Asked> asked, ImmutableArray<int> ofClass, ImmutableArray<float> middles, int count, float middle)
-        => (_step, _spread, _over, _standsOut, _asked, _ofClass, _middles, Count, _middle) = (step, spread, over, standsOut, asked, ofClass, middles, count, middle);
+        => (_step, _spread, _over, _standsOut, _asked, _ofClass, _middles, Count, Middle) = (step, spread, over, standsOut, asked, ofClass, middles, count, middle);
 
-    // What the middle one of the warm photosites has over its neighbours in the dark.
-    private readonly float _middle;
+    /// <summary>What the middle one of the warm photosites has over its neighbours in the dark.</summary>
+    internal float Middle { get; }
 
     /// <summary>How many photosites of the dark are warm.</summary>
     public int Count { get; }
@@ -286,7 +286,7 @@ internal sealed class DarkWarmth
             }
             parts.Add(Math.Max(0f, about + (MeanOfMost(rest[..n], scratch) * n / sum)));
         }
-        return new Reading(parts.MoveToImmutable(), _middles, _spread, _middle);
+        return new Reading(parts.MoveToImmutable(), _middles, _spread, Middle);
     }
 
     // What each photosite that is asked for has over its neighbours in the light, and beside it in the dark, class by class from its first place on. The light is gone through once, for those of one class
