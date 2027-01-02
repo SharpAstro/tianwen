@@ -60,7 +60,7 @@ public partial class Image
                     imageMeta with { SensorType = SensorType.Monochrome });
                 // Its bins in parallel row bands: this is a document open's statistic, and with no running
                 // sum kept, a band's counts are all there is to merge.
-                return lumaImage.PedestralMedianAndMadScaledToUnit(0, pixelStride: 1, cfa: null, inBands: true);
+                return lumaImage.PedestralMedianAndMadScaledToUnit(0, pixelStride: 1, cfa: null, inBands: true, lumaImage.CanvasToLeaveOut());
             }
             finally
             {

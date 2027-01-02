@@ -620,7 +620,8 @@ public sealed class WorkbenchEnhanceParityTests(ITestOutputHelper output) : IDis
         // version 12's program, step for step; what changed is that a balance measured from the stars goes into the pixels behind a line filter too,
         // and that a red star is measured against a red giant's spectrum (#3062).
         // Version 14 has version 13's program, step for step; what changed is that a hole in the picture is filled without the grain of its rim (#2573).
-        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(14, "this test pins version 14's program: pin the new one with the new number");
+        // And so has version 15: what changed is that the noise, which sets NoiseXTerminator's strength, is measured without the empty canvas round the picture.
+        new EnhanceOperation(new SharpenPipeline()).Description.Version.ShouldBe(15, "this test pins version 15's program: pin the new one with the new number");
 
         (await ProgramAsync(EnhanceCapabilities.AllRoles(deblur: false), new EnhanceSettings())).Program.ToSteps().ToArray().ShouldBe(
         [

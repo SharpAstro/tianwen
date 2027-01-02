@@ -217,9 +217,10 @@ public sealed class DenoiseOperation(IDenoiseEnhancer? denoiser = null) : JointO
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 5 (2026-12-22): a crop's cut of the coverage reaches the denoise in the app's worker
     /// process too, where it was handed none and one key had two results; and the counts beside an image go on with its
-    /// result (<see cref="OperationOutput.WriteWithCounts"/>).</remarks>
+    /// result (<see cref="OperationOutput.WriteWithCounts"/>). Version 6 (2027-01-02): the empty canvas round a picture is no longer counted as
+    /// sky where the noise is measured (<see cref="Image.EstimateNoiseProfile"/>), which sets NoiseXTerminator's strength.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 5, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
+        Id, Version: 6, Title: "Denoise", Verb: "image denoise", OperationOutputKind.Stored, ExtraInputs: [],
         Settings:
         [
             new OperationSetting("strength", "Strength in 0 to 1. Left out: the denoiser's own (NoiseXTerminator's is set from each plate's noise).") { Label = "Strength", Everyday = true },
@@ -351,9 +352,10 @@ public sealed class DenoiseColourOperation(IDenoiseEnhancer? denoiser = null) : 
     /// <remarks>Version 2 (2026-11-26, the enhance retrofit): the gated passes, as the single denoise. Version 3 (2026-12-17,
     /// #2820): a photo marked <c>BOTTOM-UP</c> no longer comes back from an RC-Astro tool upside down; the same settings give
     /// other pixels on such a photo. Version 4 (2026-12-22): the counts beside each plane go on with its result
-    /// (<see cref="OperationOutput.WriteWithCounts"/>).</remarks>
+    /// (<see cref="OperationOutput.WriteWithCounts"/>). Version 5 (2027-01-02): the noise is measured without the empty canvas, as the single
+    /// denoise does since its version 6.</remarks>
     public override OperationDescription Description { get; } = new(
-        Id, Version: 4, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
+        Id, Version: 5, Title: "Denoise as colour", Verb: "image denoise --colour", OperationOutputKind.Stored,
         ExtraInputs:
         [
             new OperationInputRole("green", "The green plane."),

@@ -442,6 +442,16 @@ public static class StretchSolver
     /// the scan on a full-frame sensor; a CFA walk doubles an odd stride to stay on its phase, so the
     /// three colours together still visit what one full-frame scan at this stride would.</param>
     public static ChannelStretchStats[] CollectPerChannelStats(Image image, int channelCount, int pixelStride = 1)
+        => StatsWithout(image.CanvasToLeaveOut(pixelStride), image, channelCount, pixelStride);
+
+    /// <summary>
+    /// <see cref="CollectPerChannelStats"/> for a frame off a camera, as a live view shows it. It lies on no canvas (<see cref="Image.AbsentPixels"/>): its zeros are what the sensor read, they
+    /// count, and how many of them join would change from one frame to the next.
+    /// </summary>
+    public static ChannelStretchStats[] CollectFrameStats(Image frame, int channelCount, int pixelStride = 1)
+        => StatsWithout(canvas: null, frame, channelCount, pixelStride);
+
+    private static ChannelStretchStats[] StatsWithout(BitMatrix? canvas, Image image, int channelCount, int pixelStride)
     {
         if (image.IsCfaMosaic)
         {
@@ -456,7 +466,7 @@ public static class StretchSolver
         var perChannelStats = new ChannelStretchStats[channelCount];
         for (var c = 0; c < channelCount; c++)
         {
-            var (ped, med, mad) = image.GetPedestralMedianAndMADScaledToUnit(c, pixelStride);
+            var (ped, med, mad) = image.PedestralMedianAndMadWithout(canvas, c, pixelStride);
             perChannelStats[c] = new ChannelStretchStats(ped, med, mad);
         }
         return perChannelStats;
@@ -484,6 +494,12 @@ public static class StretchSolver
     /// whether a mosaic has one or three.</para>
     /// </remarks>
     public static ImageHistogram[] CollectChannelHistograms(Image image, int pixelStride = 1)
+        => HistogramsWithout(image.CanvasToLeaveOut(pixelStride), image, pixelStride);
+
+    /// <summary><see cref="CollectChannelHistograms"/> for a frame off a camera, whose zeros count (<see cref="CollectFrameStats"/>).</summary>
+    public static ImageHistogram[] CollectFrameHistograms(Image frame, int pixelStride = 1) => HistogramsWithout(canvas: null, frame, pixelStride);
+
+    private static ImageHistogram[] HistogramsWithout(BitMatrix? canvas, Image image, int pixelStride)
     {
         if (image.IsCfaMosaic)
         {
@@ -498,7 +514,7 @@ public static class StretchSolver
         var histograms = new ImageHistogram[image.ChannelCount];
         for (var c = 0; c < histograms.Length; c++)
         {
-            histograms[c] = image.Statistics(c, pixelStride: pixelStride);
+            histograms[c] = image.StatisticsWithout(canvas, c, pixelStride: pixelStride);
         }
         return histograms;
     }
@@ -521,11 +537,12 @@ public static class StretchSolver
         var count = mosaic ? CfaColours.Length : image.ChannelCount;
         var stretch = new ChannelStretchStats[count];
         var histograms = new ImageHistogram[count];
+        var canvas = image.CanvasToLeaveOut(pixelStride);
         ParallelFor.Run(count, i =>
         {
             var (histogram, stats) = mosaic
                 ? image.GetStats(0, pixelStride, CfaColours[i])
-                : image.GetStats(i, pixelStride);
+                : image.GetStatsWithout(canvas, i, pixelStride);
             histograms[i] = histogram;
             stretch[i] = stats;
         });
