@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace TianWen.Lib.Imaging;
@@ -14,14 +15,34 @@ namespace TianWen.Lib.Imaging;
 /// file did not open. Wrapped, the reason read "One or more errors occurred", once per channel: the same
 /// failure, told worse than the one-walk-at-a-time code told it. When several bodies fail they fail alike, so
 /// the first recorded is the one rethrown.
+/// <para><b>In the work on one of many pictures a loop takes no more than that one's part of the threads</b> (<see cref="SideBySide.ThreadsHere"/>), which a bare Parallel.For does not know of: a
+/// loop that such work may reach goes through here (<c>NoLoopInTheWorkOnALightTakesMoreThanItsThreads</c>).</para>
 /// </remarks>
 internal static class ParallelFor
 {
-    public static void Run(int count, Action<int> body)
+    public static void Run(int count, Action<int> body) => Run(count, -1, body);
+
+    private static int Threads(int wanted) => SideBySide.ThreadsHere is > 0 and var here ? wanted < 0 ? here : Math.Min(wanted, here) : wanted;
+
+    /// <summary>
+    /// <see cref="Run(int, Action{int})"/> with at most <paramref name="maxDegreeOfParallelism"/> bodies at once; -1 is
+    /// as many as the scheduler runs, as there.
+    /// </summary>
+    public static void Run(int count, int maxDegreeOfParallelism, Action<int> body, CancellationToken cancellationToken = default)
     {
+        var threads = Threads(maxDegreeOfParallelism);
+        if (threads == 1)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                body(i);
+            }
+            return;
+        }
         try
         {
-            Parallel.For(0, count, body);
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = cancellationToken }, body);
         }
         catch (AggregateException wrapped) when (wrapped.InnerExceptions.Count > 0)
         {
@@ -29,15 +50,26 @@ internal static class ParallelFor
         }
     }
 
-    /// <summary>
-    /// <see cref="Run(int, Action{int})"/> with at most <paramref name="maxDegreeOfParallelism"/> bodies at once; -1 is
-    /// as many as the scheduler runs, as there.
-    /// </summary>
-    public static void Run(int count, int maxDegreeOfParallelism, Action<int> body)
+    /// <summary><see cref="Run(int, Action{int})"/> for a body that wants something to work with: <paramref name="make"/> makes one for each thread that takes part.</summary>
+    public static void Run<TTool>(int count, Func<TTool> make, Action<int, TTool> body)
     {
+        var threads = Threads(-1);
+        if (threads == 1)
+        {
+            var own = make();
+            for (var i = 0; i < count; i++)
+            {
+                body(i, own);
+            }
+            return;
+        }
         try
         {
-            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism }, body);
+            Parallel.For(0, count, new ParallelOptions { MaxDegreeOfParallelism = threads }, make, (i, _, own) =>
+            {
+                body(i, own);
+                return own;
+            }, static _ => { });
         }
         catch (AggregateException wrapped) when (wrapped.InnerExceptions.Count > 0)
         {

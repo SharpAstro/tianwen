@@ -215,11 +215,21 @@ public sealed partial class StackingPipeline
                     + "un-pedestal-corrected frame and imprint its inverse shape as a gradient");
             }
         }
-        // A camera without a cooler was as warm as the night, and its dark as warm as another: each light says how much of the dark's warmth it has (DarkWarmth).
-        var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f)
+        // What is read off the masters themselves: each goes through them as a whole, and neither asks what the other finds.
+        var (warmth, badPixelMask) = ((DarkWarmth?)null, (BitMatrix[]?)null);
+        ParallelFor.Run(2, which =>
         {
-            Warmth = dark is null ? null : DarkWarmth.Of(dark, lightList[0].Meta.SensorType is SensorType.RGGB),
-        };
+            if (which == 0)
+            {
+                // A camera without a cooler was as warm as the night, and its dark as warm as another: each light says how much of the dark's warmth it has (DarkWarmth).
+                warmth = dark is null ? null : DarkWarmth.Of(dark, lightList[0].Meta.SensorType is SensorType.RGGB);
+            }
+            else
+            {
+                badPixelMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, flat, options.HotPixelSigma, logger);
+            }
+        });
+        var calibrator = new Calibrator(Bias: bias, Dark: dark, Flat: flat, Pedestal: 0f) { Warmth = warmth };
         // The defective photosites the dark knows, whatever the strategy turns out to be. A drizzle leaves them out of its
         // deposit; a stack that demosaics repairs them in every frame first (FrameRegistration.AdoptOntoCanvasAsync, and
         // TilePipelinedStrategy for its own frames; #453). Never written into the calibrated frame as NaN: a demosaic spreads
@@ -230,7 +240,6 @@ public sealed partial class StackingPipeline
         // The FLAT's defects join it (BadPixelDetection.BuildMaskFromMasters, the one call the dataset registrar
         // makes too): a photosite far off its own colour's neighbours in the flat is something that was on the
         // sensor while the flats were taken, and dividing by it writes its inverse into every light.
-        var badPixelMask = BadPixelDetection.BuildMaskFromMasters(hotDarks, flat, options.HotPixelSigma, logger);
         if (badPixelMask is not null)
         {
             logger.LogInformation("  calibration bad-pixel mask (dark + flat): {Count} px flagged at sigma={Sigma:F1}",

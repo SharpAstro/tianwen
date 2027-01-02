@@ -935,7 +935,7 @@ public static class SessionRegistrar
             return null;
         }
 
-        var atOnce = StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        var atOnce = Math.Min(StackingPipeline.MostWholeFramesAtOnce, StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes));
         using (Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, canvasH, canvasW))
         {
             await foreach (var (sub, sky) in SideBySide.SelectAsync([.. Enumerable.Range(0, matched.Count)], atOnce, WarpSubAsync, cancellationToken))

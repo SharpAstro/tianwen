@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
+using TianWen.Lib.Imaging;
 using Xunit;
 
 namespace TianWen.Lib.Tests;
@@ -194,6 +195,122 @@ public class SideBySideTests
 
         letGo.SetResult();
         await end;
+    }
+
+    /// <summary>With an item for each thread every one of them has one, with fewer its part, rounded up so that no thread is left over; a few spread as they like.</summary>
+    [Theory]
+    [InlineData(1, 16, -1)]
+    [InlineData(4, 16, -1)]
+    [InlineData(5, 16, 4)]
+    [InlineData(8, 16, 2)]
+    [InlineData(15, 16, 2)]
+    [InlineData(16, 16, 1)]
+    [InlineData(40, 16, 1)]
+    [InlineData(59, 64, 2)]
+    [InlineData(3, 4, -1)]
+    [InlineData(4, 4, 1)]
+    [InlineData(1, 1, 1)]
+    public void AnItemHasItsPartOfTheThreads(int underWay, int processors, int expected)
+        => SideBySide.ThreadsForEach(underWay, processors).ShouldBe(expected);
+
+    /// <summary>
+    /// A loop in the work on one of as many items as there are threads stays where it is begun, however far down, and so do the items of such work. The last item has the others' threads too, and who takes the
+    /// results has them all.
+    /// </summary>
+    [Fact(Timeout = 30_000)]
+    public async Task ALoopInTheWorkOnAnItemTakesThatOnesThreads()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var all = Environment.ProcessorCount;
+        Assert.SkipWhen(all < 2, "With one thread there is nothing to share.");
+        using var loops = new LoopsWhereThereIsOneThread();
+        TaskCompletionSource everyOneBegun = new(TaskCreationOptions.RunContinuationsAsynchronously), everyOneLooked = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            theOthersAreDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (begun, looked, alone) = (0, 0, 0);
+
+        await foreach (var (item, here, within, threads) in SideBySide.SelectAsync([.. Enumerable.Range(0, all)], all, WorkAsync, ct))
+        {
+            (here, threads).ShouldBe((1, 1), $"item {item}");
+            within.ShouldBe([1, 1, 1], $"the items of item {item}");
+            SideBySide.ThreadsHere.ShouldBe(-1, "the results are taken outside of the work");
+            if (item == all - 2)
+            {
+                theOthersAreDone.SetResult();
+            }
+        }
+
+        alone.ShouldBe(-1, "the last one under way has all of them");
+        loops.Begun.ShouldBeEmpty();
+        // Whoever listens is told: outside of any work the same loop spreads.
+        ParallelFor.Run(8, static _ => { });
+        loops.HeardOf.ShouldBe(2, "the last item's loop and this one");
+
+        async Task<(int Item, int Here, int[] Within, int Threads)> WorkAsync(int item, CancellationToken stop)
+        {
+            if (Interlocked.Increment(ref begun) == all)
+            {
+                everyOneBegun.SetResult();
+            }
+            await everyOneBegun.Task.WaitAsync(stop);
+            var here = await Task.Run(static () => SideBySide.ThreadsHere, stop);
+            var seen = new HashSet<int>();
+            ParallelFor.Run(100, _ => seen.Add(Environment.CurrentManagedThreadId));
+            int[] within = [.. await SideBySide.SelectAsync([0, 1, 2], 3, static (_, _) => Task.FromResult(SideBySide.ThreadsHere), stop).ToListAsync(stop)];
+            // None ends before all have looked, or those that are left would have its thread.
+            if (Interlocked.Increment(ref looked) == all)
+            {
+                everyOneLooked.SetResult();
+            }
+            await everyOneLooked.Task.WaitAsync(stop);
+            if (item == all - 1)
+            {
+                await theOthersAreDone.Task.WaitAsync(stop);
+                alone = SideBySide.ThreadsHere;
+                ParallelFor.Run(8, static _ => { });
+            }
+            return (item, here, within, seen.Count);
+        }
+    }
+
+    /// <summary>On one thread a loop is a plain one: in order, with one tool, ended by a body's own exception or a cancel.</summary>
+    [Fact(Timeout = 30_000)]
+    public async Task OnOneThreadALoopIsAPlainOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var all = Environment.ProcessorCount;
+        TaskCompletionSource everyOneBegun = new(TaskCreationOptions.RunContinuationsAsynchronously), done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (begun, made) = (0, 0);
+        var (order, withTool) = (new List<int>(), new List<(int, string)>());
+
+        await foreach (var _ in SideBySide.SelectAsync([.. Enumerable.Range(0, all)], all, async (item, stop) =>
+        {
+            if (Interlocked.Increment(ref begun) == all)
+            {
+                everyOneBegun.SetResult();
+            }
+            await everyOneBegun.Task.WaitAsync(stop);
+            if (item > 0)
+            {
+                await done.Task.WaitAsync(stop);
+                return item;
+            }
+            ParallelFor.Run(5, order.Add);
+            ParallelFor.Run(3, () => $"tool {++made}", (i, tool) => withTool.Add((i, tool)));
+            Should.Throw<InvalidOperationException>(() => ParallelFor.Run(5, static i => throw new InvalidOperationException($"at {i}"))).Message.ShouldBe("at 0");
+            using var cancelled = new CancellationTokenSource();
+            Should.Throw<OperationCanceledException>(() => ParallelFor.Run(5, -1, i =>
+            {
+                i.ShouldBe(0, "after a cancel no further one is begun");
+                cancelled.Cancel();
+            }, cancelled.Token));
+            done.SetResult();
+            return item;
+        }, ct))
+        {
+        }
+
+        order.ShouldBe([0, 1, 2, 3, 4]);
+        withTool.ShouldBe([(0, "tool 1"), (1, "tool 1"), (2, "tool 1")]);
     }
 
     [Fact]

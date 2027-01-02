@@ -126,7 +126,7 @@ public sealed class ChunkedTwoPassStrategy : IIntegrationStrategy
 
         var plane = (long)job.CanvasWidth * job.CanvasHeight * sizeof(float);
         // The sums of both passes and the answer are some 23 planes of a colour stack.
-        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor((23L + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
+        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor((23L + (StackingPipeline.MostWholeFramesAtOnce * StackingPipeline.PlanesPerLight)) * plane));
         using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
         int[] numbers = [.. Enumerable.Range(0, n)];
 

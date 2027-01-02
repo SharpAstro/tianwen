@@ -1154,15 +1154,23 @@ public static class BadPixelDetection
     /// <summary>Lattice pixels whose excess is strictly above <paramref name="threshold"/>. Kept separate
     /// so the budget walk reads as "how many would this threshold flag" without
     /// allocating or mutating a mask per candidate.</summary>
-    private static long CountAbove(float[,] excess, float threshold)
+    internal static long CountAbove(float[,] excess, float threshold)
     {
-        long count = 0;
-        foreach (var e in excess)
+        if (excess.Length == 0)
         {
-            if (e > threshold)
-            {
-                count++;
-            }
+            return 0;
+        }
+        var values = MemoryMarshal.CreateReadOnlySpan(ref excess[0, 0], excess.Length);
+        // Each lane counts its own: one that is above holds -1.
+        var (above, limit, i) = (Vector<int>.Zero, new Vector<float>(threshold), 0);
+        for (; i <= values.Length - Vector<float>.Count; i += Vector<float>.Count)
+        {
+            above -= Vector.GreaterThan(new Vector<float>(values[i..]), limit);
+        }
+        var count = (long)Vector.Sum(above);
+        for (; i < values.Length; i++)
+        {
+            count += values[i] > threshold ? 1 : 0;
         }
         return count;
     }

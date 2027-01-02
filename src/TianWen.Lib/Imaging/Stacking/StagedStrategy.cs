@@ -262,7 +262,7 @@ public sealed class StagedStrategy : IIntegrationStrategy
         var plane = (long)job.CanvasWidth * job.CanvasHeight;
         var underWay = StackingPipeline.PlanesPerLight * plane * sizeof(float);
         var budget = MemoryBudget.Current;
-        var free = budget.FreeFor((3 * n * plane * _stager.BytesPerKeptSample) + (StackingPipeline.MostLightsAtOnce * underWay));
+        var free = budget.FreeFor((3 * n * plane * _stager.BytesPerKeptSample) + (StackingPipeline.MostWholeFramesAtOnce * underWay));
         var atOnce = job.FramesUnderWay(free);
         var room = (long)(Math.Max(0, free - (atOnce * underWay)) * FrameCache.ScaledBudgetFraction(budget.TotalBytes));
         using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);

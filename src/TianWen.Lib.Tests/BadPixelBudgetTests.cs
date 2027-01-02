@@ -174,5 +174,32 @@ namespace TianWen.Lib.Tests
         {
             BadPixelDetection.BuildMaskFromDark(SyntheticDark(), sigma).ShouldBeNull();
         }
+
+        /// <summary>How many photosites stand above a threshold is counted by lanes: one that stands on it does not count, nor one without a value, wherever in the lanes they lie and however many are left over.</summary>
+        [Fact]
+        public void HowManyStandAboveAThreshold_IsWhatOneByOneCounts()
+        {
+            var random = new Random(41);
+            for (var width = 1; width < 40; width++)
+            {
+                var (excess, expected) = (new float[3, width], 0L);
+                for (var i = 0; i < excess.Length; i++)
+                {
+                    var value = random.Next(6) switch
+                    {
+                        0 => 5f,
+                        1 => float.NaN,
+                        2 => float.PositiveInfinity,
+                        3 => float.NegativeInfinity,
+                        4 => MathF.BitIncrement(5f),
+                        _ => 10f * random.NextSingle(),
+                    };
+                    excess[i / width, i % width] = value;
+                    expected += value > 5f ? 1 : 0;
+                }
+                BadPixelDetection.CountAbove(excess, 5f).ShouldBe(expected, $"{width} wide");
+            }
+            BadPixelDetection.CountAbove(new float[0, 7], 5f).ShouldBe(0L);
+        }
     }
 }

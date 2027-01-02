@@ -559,7 +559,7 @@ public class DrizzleParallelBitIdentityTests
     [Theory]
     [InlineData(1, 32L, 2)] // a computer of one thread: LightsAtOnce says one
     [InlineData(16, 0L, 2)] // one short of memory: the same
-    [InlineData(16, 32L, 4)]
+    [InlineData(16, 32L, 16)]
     public void ADrizzleAlwaysPreparesAFrameBehindTheOneDepositing(int processors, long freeGigabytes, int expected)
         => DrizzleStrategy.FramesAtOnce(3008, 3008, processors, freeGigabytes << 30).ShouldBe(expected);
 

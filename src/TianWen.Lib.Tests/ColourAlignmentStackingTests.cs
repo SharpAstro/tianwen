@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Shouldly;
 using TianWen.Lib.Imaging;
@@ -554,19 +555,87 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one for each thread, never more than four, and no more than fit where the
-    /// memory is short or the pictures are large.
+    /// With as many lights under way as there are threads each light has one (<see cref="SideBySide.ThreadsForEach"/>), and every loop in the work on it has to ask for that, as
+    /// <see cref="ParallelFor"/> does. So for a drizzle, which has more of them under way than a stack that demosaics its lights.
     /// </summary>
     [Theory]
-    [InlineData(3008, 3008, 16, 32.0, 4)]
-    [InlineData(3008, 3008, 64, 32.0, 4)]
+    [InlineData(null, false)]
+    [InlineData(IntegrationStrategyKind.InRamAllFrames, true)]
+    public async Task NoLoopInTheWorkOnALightTakesMoreThanItsThreads(IntegrationStrategyKind? forced, bool disableDrizzle)
+    {
+        Assert.SkipWhen(Environment.ProcessorCount >= FrameCount, "There are not as many lights as this computer has threads.");
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+        using var loops = new LoopsWhereThereIsOneThread();
+
+        _ = await StackAsync(workspace, forced, disableDrizzle, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: FrameCount);
+
+        loops.HeardOf.ShouldBeGreaterThan(0, "the combining spreads");
+        loops.Begun.ShouldBeEmpty();
+    }
+
+    /// <summary>The same of every way to demosaic a light.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(DebayerAlgorithm.BilinearMono)]
+    [InlineData(DebayerAlgorithm.VNG)]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    public async Task ADemosaicTakesNoMoreThanItsThreads(DebayerAlgorithm algorithm)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var random = new Random(3090);
+        var mosaic = new float[97, 64];
+        foreach (ref var value in MemoryMarshal.CreateSpan(ref mosaic[0, 0], mosaic.Length))
+        {
+            value = 1000f + (500f * random.NextSingle());
+        }
+        var light = new Image([mosaic], BitDepth.Float32, 1500f, 1000f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
+        var spread = await light.DebayerAsync(algorithm, cancellationToken: ct);
+        using var loops = new LoopsWhereThereIsOneThread();
+        var all = Environment.ProcessorCount;
+        var (begun, done) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        var atWork = 0;
+
+        var results = await SideBySide.SelectAsync([.. Enumerable.Range(0, all)], all, async (item, stop) =>
+        {
+            if (Interlocked.Increment(ref atWork) == all)
+            {
+                begun.SetResult();
+            }
+            await begun.Task.WaitAsync(stop);
+            if (item > 0)
+            {
+                await done.Task.WaitAsync(stop);
+                return null;
+            }
+            var made = await light.DebayerAsync(algorithm, cancellationToken: stop);
+            done.SetResult();
+            return made;
+        }, ct).ToListAsync(ct);
+
+        loops.Begun.ShouldBeEmpty();
+        var onOneThread = results[0].ShouldNotBeNull();
+        for (var c = 0; c < spread.ChannelCount; c++)
+        {
+            onOneThread.GetChannelSpan(c).SequenceEqual(spread.GetChannelSpan(c)).ShouldBeTrue($"channel {c}, to the bit");
+        }
+    }
+
+    /// <summary>
+    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one for each thread, and no more than fit where the memory is short or the
+    /// pictures are large.
+    /// </summary>
+    [Theory]
+    [InlineData(3008, 3008, 16, 32.0, 16)]
+    [InlineData(3008, 3008, 64, 32.0, 59)]
     [InlineData(3008, 3008, 4, 32.0, 4)]
     [InlineData(3008, 3008, 2, 32.0, 2)]
     [InlineData(3008, 3008, 1, 32.0, 1)]
     [InlineData(3008, 3008, 16, 2.0, 3)]
     [InlineData(3008, 3008, 16, 1.0, 1)]
     [InlineData(3008, 3008, 16, 0.0, 1)]
-    [InlineData(9576, 6388, 16, 32.0, 4)]
+    [InlineData(9576, 6388, 16, 32.0, 8)]
     [InlineData(9576, 6388, 16, 8.0, 2)]
     public void HowManyLightsAreMeasuredAtOnceGoesByThreadsAndFreeMemory(int width, int height, int processors, double freeGigabytes, int expected)
         => StackingPipeline.LightsAtOnce(width, height, processors, (long)(freeGigabytes * (1L << 30))).ShouldBe(expected);

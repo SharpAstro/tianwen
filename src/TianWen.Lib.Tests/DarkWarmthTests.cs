@@ -186,6 +186,34 @@ public sealed class DarkWarmthTests(ITestOutputHelper output)
         asked.ShouldBeLessThan(1.06f * Noise);
     }
 
+    /// <summary>A dark is gone through in bands of rows at once, and into how many changes nothing: the same photosites of every class are asked for, and a light loses the same to the bit.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(true, 7)]
+    [InlineData(false, 64)]
+    [InlineData(true, 100_000)]
+    public void IntoHowManyBandsADarkIsCutChangesNothing(bool isMosaic, int bands)
+    {
+        var warm = WarmPhotosites(0.13);
+        var dark = Dark(warm);
+        var random = new Random(12);
+        for (var i = 0; i < 300; i++)
+        {
+            // Some are full in the dark, and say nothing.
+            dark.GetChannelArray(0)[random.Next(Size), random.Next(Size)] = 65_535f;
+        }
+
+        var (whole, cut) = (DarkWarmth.Of(dark, isMosaic, 1).ShouldNotBeNull(), DarkWarmth.Of(dark, isMosaic, bands).ShouldNotBeNull());
+
+        whole.AskedOnes.Count(static one => one.Class == 0).ShouldBe(20_000, "premise: of the coolest class there are more than are asked");
+        cut.AskedOnes.AsSpan().SequenceEqual(whole.AskedOnes.AsSpan()).ShouldBeTrue("the same photosites, in the same order");
+        cut.Count.ShouldBe(whole.Count);
+        var (expected, got) = (LightLessItsPartOf(whole), LightLessItsPartOf(cut));
+        got.GetChannelSpan(0).SequenceEqual(expected.GetChannelSpan(0)).ShouldBeTrue("the same light, to the bit");
+
+        Image LightLessItsPartOf(DarkWarmth warmth) => new Calibrator(Dark: dark) { Warmth = warmth }.Apply(Light(warm, static _ => 0.4f));
+    }
+
     /// <summary>A dark with too few warm photosites to ask a light by is subtracted as it is.</summary>
     [Fact]
     public void ACooledCamerasDarkIsNotAsked()

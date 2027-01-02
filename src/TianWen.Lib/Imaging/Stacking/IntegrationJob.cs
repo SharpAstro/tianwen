@@ -153,7 +153,7 @@ public sealed record IntegrationJob(
 
     /// <summary>
     /// How many frames a strategy prepares at once; null is as many as this computer's processor and memory take (<see cref="StackingPipeline.LightsAtOnce"/>), for <see cref="DrizzleStrategy"/> never
-    /// fewer than two (<see cref="DrizzleStrategy.FramesAtOnce"/>). Never a part of a result: the tests state it to show that.
+    /// fewer than two (<see cref="DrizzleStrategy.FramesAtOnce"/>), for the others never more than <see cref="StackingPipeline.MostWholeFramesAtOnce"/>. Never a part of a result: the tests state it to show that.
     /// </summary>
     internal int? FramesAtOnce { get; init; }
 
@@ -163,7 +163,8 @@ public sealed record IntegrationJob(
 
     /// <summary>How many of <see cref="WarpedFrameAt"/>'s frames are under way at once where <paramref name="freeBytes"/> are free. One where the canvas is not stated, for nobody knows what a frame takes then.</summary>
     internal int FramesUnderWay(long freeBytes)
-        => FramesAtOnce ?? (CanvasWidth > 0 && CanvasHeight > 0 ? StackingPipeline.LightsAtOnce(CanvasWidth, CanvasHeight, Environment.ProcessorCount, freeBytes) : 1);
+        => FramesAtOnce ?? (CanvasWidth > 0 && CanvasHeight > 0
+            ? Math.Min(StackingPipeline.MostWholeFramesAtOnce, StackingPipeline.LightsAtOnce(CanvasWidth, CanvasHeight, Environment.ProcessorCount, freeBytes)) : 1);
 }
 
 /// <summary>

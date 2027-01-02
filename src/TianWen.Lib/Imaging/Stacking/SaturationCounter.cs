@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -14,12 +15,13 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// rejection smear a star that was clipped in every sub to a peak well under the master's own, so SPCC's peak gate
 /// cannot see it; this count can.
 ///
-/// <para><b>One pass of its own, beside the strategies rather than inside each.</b> The five integration strategies
+/// <para><b>Beside the strategies rather than inside each.</b> The five integration strategies
 /// calibrate, demosaic and warp in five different shapes (a tile re-read, a staged canvas, a drizzle deposit), and the
-/// ceiling has to be judged on the RAW photosite before any of them runs. A pass that reads each raw light once and
-/// carries the clipped photosites through the SAME source-to-canvas transform every strategy uses
-/// (<see cref="RawLightSource.TransformToCanvas"/>) gives all of them one answer, linear in frames, with nothing for a
-/// parallel strip to disagree about. The price is one extra read of each raw light, several of them at once.</para>
+/// ceiling has to be judged on the RAW photosite before any of them runs. So each light's clipped photosites are noted
+/// while it is measured, which has the raw frame in its hands (<see cref="NoteOf"/>), and carried through the SAME
+/// source-to-canvas transform every strategy uses (<see cref="RawLightSource.TransformToCanvas"/>): that gives all of
+/// them one answer, linear in frames, with nothing for a parallel strip to disagree about. Until 2027 every light was
+/// read once more for it. One with too many of them to note still is.</para>
 ///
 /// <para><b>Geometry.</b> A clipped photosite lands on the canvas pixel its centre maps to, and the pixel inherits the
 /// mark across the demosaic's one-pixel footprint (a debayered pixel is built from its neighbours; a drizzle deposit
@@ -28,12 +30,37 @@ namespace TianWen.Lib.Imaging.Stacking;
 /// </summary>
 internal static class SaturationCounter
 {
+    /// <summary>The photosites of one light that were at its ceiling.</summary>
+    /// <param name="At">Each by its number in the light, row by row.</param>
+    /// <param name="Width">The light's width.</param>
+    /// <param name="Height">The light's height.</param>
+    internal sealed record Noted(int[] At, int Width, int Height);
+
+    /// <summary>Every light's note is kept to the end of the run, so one with more than one in so many of its photosites at the ceiling gets none, and is read again.</summary>
+    internal const int NotedUpToOneIn = 256;
+
+    /// <summary>The photosites of <paramref name="raw"/> at its ceiling, none for one that states no ceiling or is no raw frame; null where they are too many to keep a note of.</summary>
+    internal static Noted? NoteOf(Image raw)
+    {
+        if (CeilingOf(raw) is not { } ceiling || raw.ChannelCount != 1)
+        {
+            return new Noted([], raw.Width, raw.Height);
+        }
+        return PhotositesAt(raw.GetChannelArray(0), ceiling, atMost: raw.Width * raw.Height / NotedUpToOneIn) is { } at ? new Noted([.. at], raw.Width, raw.Height) : null;
+    }
+
     /// <summary>
-    /// The count image on the canvas, or null when no light had a clipped photosite (nothing is then written). At most <paramref name="atOnce"/> lights are read at a time; a count does
-    /// not depend on it.
+    /// The count image on the canvas, or null when no light had a clipped photosite (nothing is then written).
     /// </summary>
+    /// <param name="sources">The lights, and where each lies.</param>
+    /// <param name="noted">What was noted of them, by path; a light it does not hold is read, at most <paramref name="atOnce"/> of them at a time.</param>
+    /// <param name="canvasWidth">The canvas's width.</param>
+    /// <param name="canvasHeight">The canvas's height.</param>
+    /// <param name="atOnce">How many are read at once, which no count depends on.</param>
+    /// <param name="logger">The log.</param>
+    /// <param name="ct">Cancellation.</param>
     public static async Task<Image?> CountAsync(
-        IReadOnlyList<RawLightSource> sources, int canvasWidth, int canvasHeight, int atOnce, ILogger logger, CancellationToken ct)
+        IReadOnlyList<RawLightSource> sources, IReadOnlyDictionary<string, Noted>? noted, int canvasWidth, int canvasHeight, int atOnce, ILogger logger, CancellationToken ct)
     {
         if (canvasWidth <= 0 || canvasHeight <= 0)
         {
@@ -43,7 +70,8 @@ internal static class SaturationCounter
         int[]? counts = null;
         int[]? lastBy = null;
         var clippedFrames = 0;
-        await foreach (var clipped in SideBySide.SelectAsync(sources, atOnce, (source, _) => Task.FromResult(ClippedOf(source, logger)), ct))
+        var readAgain = sources.Count(source => noted is null || !noted.ContainsKey(source.Path));
+        await foreach (var clipped in SideBySide.SelectAsync(sources, atOnce, (source, _) => Task.FromResult(ClippedOf(source, noted, logger)), ct))
         {
             if (clipped.Count > 0)
             {
@@ -72,8 +100,8 @@ internal static class SaturationCounter
                 }
             }
         }
-        logger.LogInformation("  [saturation] {Frames}/{Total} lights have photosites at the ADC ceiling; peak count {Peak}",
-            clippedFrames, sources.Count, maxCount);
+        logger.LogInformation("  [saturation] {Frames}/{Total} lights have photosites at the ADC ceiling; peak count {Peak}{Again}",
+            clippedFrames, sources.Count, maxCount, readAgain > 0 ? $"; {readAgain} read again for it" : "");
         return new Image([plane], BitDepth.Float32, maxCount, 0f, 0f, new ImageMeta { SensorType = SensorType.Monochrome });
     }
 
@@ -90,8 +118,12 @@ internal static class SaturationCounter
             : raw.BitDepth.UnsignedFullScale is { } container ? container * ContainerCeilingFraction : null;
 
     /// <summary>Where on the canvas one light's clipped photosites land; none for a light that cannot be read, states no ceiling or is no raw frame.</summary>
-    private static List<(int X, int Y)> ClippedOf(RawLightSource source, ILogger logger)
+    private static List<(int X, int Y)> ClippedOf(RawLightSource source, IReadOnlyDictionary<string, Noted>? noted, ILogger logger)
     {
+        if (noted is not null && noted.TryGetValue(source.Path, out var known))
+        {
+            return OnCanvas(known.At, known.Width, source.Bent ?? LightPatches.InOnePiece(known.Width, known.Height, source.TransformToCanvas));
+        }
         Image? raw;
         try
         {
@@ -121,8 +153,25 @@ internal static class SaturationCounter
 
     /// <summary>The canvas pixels that the centres of <paramref name="plane"/>'s photosites at or above <paramref name="ceiling"/> map to.</summary>
     internal static List<(int X, int Y)> ClippedOn(float[,] plane, float ceiling, LightPatches place)
+        => OnCanvas(PhotositesAt(plane, ceiling, plane.Length) ?? [], plane.GetLength(1), place);
+
+    /// <summary>The canvas pixels that the centres of the photosites <paramref name="at"/> map to, each given by its number in a light of <paramref name="width"/>.</summary>
+    private static List<(int X, int Y)> OnCanvas(IReadOnlyList<int> at, int width, LightPatches place)
     {
-        var clipped = new List<(int X, int Y)>();
+        var clipped = new List<(int X, int Y)>(at.Count);
+        foreach (var number in at)
+        {
+            var (y, x) = Math.DivRem(number, width);
+            var p = Vector2.Transform(new Vector2(x, y), place.Of(x, y).ToCanvas);
+            clipped.Add(((int)MathF.Round(p.X), (int)MathF.Round(p.Y)));
+        }
+        return clipped;
+    }
+
+    /// <summary>The photosites of <paramref name="plane"/> at or above <paramref name="ceiling"/>, each by its number, row by row; null where there are more than <paramref name="atMost"/>.</summary>
+    private static List<int>? PhotositesAt(float[,] plane, float ceiling, int atMost)
+    {
+        var clipped = new List<int>();
         var width = plane.GetLength(1);
         var limit = new Vector<float>(ceiling);
         for (var y = 0; y < plane.GetLength(0); y++)
@@ -138,10 +187,13 @@ internal static class SaturationCounter
                 }
                 if (!(row[x] < ceiling))
                 {
-                    var p = Vector2.Transform(new Vector2(x, y), place.Of(x, y).ToCanvas);
-                    clipped.Add(((int)MathF.Round(p.X), (int)MathF.Round(p.Y)));
+                    clipped.Add((y * width) + x);
                 }
                 x++;
+            }
+            if (clipped.Count > atMost)
+            {
+                return null;
             }
         }
         return clipped;

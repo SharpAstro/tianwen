@@ -44,6 +44,9 @@ public class RegisterLoopSideBySideTests
             atOnce.Count(placed[i], frames[i].Count, FrameRegistration.MetricsFrom(frames[i])).ShouldBe(expected[i], $"frame {i}");
         }
         atOnce.SkippedFor.ShouldBe(oneByOne.SkippedFor);
-        atOnce.MeasureCensus().ShouldNotBeNull().ShouldBe(oneByOne.MeasureCensus().ShouldNotBeNull());
+        var (census, expectedCensus) = (atOnce.MeasureCensus().ShouldNotBeNull(), oneByOne.MeasureCensus().ShouldNotBeNull());
+        census.StarHistogram.ToArray().ShouldBe(expectedCensus.StarHistogram.ToArray());
+        census.QuadHistogram.ToArray().ShouldBe(expectedCensus.QuadHistogram.ToArray());
+        (census with { StarHistogram = expectedCensus.StarHistogram, QuadHistogram = expectedCensus.QuadHistogram }).ShouldBe(expectedCensus);
     }
 }
