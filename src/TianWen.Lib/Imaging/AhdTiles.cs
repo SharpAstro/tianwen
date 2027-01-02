@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Threading;
-using System.Threading.Tasks;
 using TianWen.Lib.Geometry;
 using TianWen.Lib.Stat;
 
@@ -70,11 +69,11 @@ internal sealed class AhdTiles(float[,] mosaic, int[,] pattern, float redGain, f
         }
 
         var (down, across) = ((bottom - top + TileRows - 1) / TileRows, (right - left + TileColumns - 1) / TileColumns);
-        Parallel.For(0, down * across, new ParallelOptions { CancellationToken = cancellationToken }, tile =>
+        ParallelFor.Run(down * across, -1, tile =>
         {
             var (x, y) = (left + (tile % across * TileColumns), top + (tile / across * TileRows));
             Fill(x, Math.Min(right, x + TileColumns), y, Math.Min(bottom, y + TileRows));
-        });
+        }, cancellationToken);
     }
 
     private void Fill(int left, int right, int top, int bottom)

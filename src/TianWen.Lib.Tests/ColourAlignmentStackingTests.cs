@@ -2,10 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Diagnostics.CodeAnalysis;
+using System.Collections.Immutable;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using TianWen.Lib.Imaging;
 using TianWen.Lib.Imaging.Stacking;
@@ -70,9 +75,9 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     /// digest of that one's data, as a star remover's plates do.</param>
     /// <param name="remnant">The share of each star's light that a remover left on the plates, its red and blue moved the other way from the light's.</param>
     private static void WriteLights(string lightsDir, double redLarger = 0d, int starless = -1, float greensApart = 0f, bool still = false, string? platesOf = null,
-        double remnant = 0d)
+        double remnant = 0d, bool emptySky = false)
     {
-        var stars = platesOf is null ? StarField()
+        var stars = emptySky ? [] : platesOf is null ? StarField()
             : remnant > 0d ? StarField().ConvertAll(s => (s.X, s.Y, Amplitude: s.Amplitude * remnant)) : [];
         var dither = new Random(7);
         var pattern = SensorType.RGGB.GetBayerPatternMatrix(0, 0);
@@ -114,31 +119,47 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
                 }
             }
 
-            var meta = new ImageMeta
-            {
-                Instrument = "SynthColourAlign",
-                ExposureStartTime = new DateTimeOffset(2026, 5, 18, 0, 0, 0, TimeSpan.Zero).AddSeconds(f),
-                ExposureDuration = TimeSpan.FromSeconds(1),
-                FrameType = FrameType.Light,
-                PixelSizeX = 3.76f,
-                PixelSizeY = 3.76f,
-                FocalLength = 1000,
-                BinX = 1,
-                BinY = 1,
-                CCDTemperature = -5f,
-                SensorType = SensorType.RGGB,
-                ObjectName = "SynthColourAlign",
-                Gain = 100,
-                Offset = 25,
-            };
             var name = $"light_{f:D2}.fits";
-            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, meta).WriteToFitsFile(
+            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, Meta(f, FrameType.Light)).WriteToFitsFile(
                 Path.Combine(lightsDir, name),
                 wcs: null,
                 extraHeaders: platesOf is null ? null : new Dictionary<string, (object Value, string Comment)>
                 {
                     [FrameProvenance.SourceDigestKeyword] = (StackManifest.DigestData(Path.Combine(platesOf, name)), "Data digest of the frame this was derived from"),
                 });
+        }
+    }
+
+    private static ImageMeta Meta(int f, FrameType type) => new ImageMeta
+    {
+        Instrument = "SynthColourAlign",
+        ExposureStartTime = new DateTimeOffset(2026, 5, 18, 0, 0, 0, TimeSpan.Zero).AddSeconds(f),
+        ExposureDuration = TimeSpan.FromSeconds(1),
+        FrameType = type,
+        PixelSizeX = 3.76f,
+        PixelSizeY = 3.76f,
+        FocalLength = 1000,
+        BinX = 1,
+        BinY = 1,
+        CCDTemperature = -5f,
+        SensorType = SensorType.RGGB,
+        ObjectName = "SynthColourAlign",
+        Gain = 100,
+        Offset = 25,
+    };
+
+    /// <summary>Darks of the lights' exposure, an even pedestal under the noise, so that the lights are calibrated.</summary>
+    private static void WriteDarks(string darksDir)
+    {
+        Directory.CreateDirectory(darksDir);
+        for (var f = 0; f < 3; f++)
+        {
+            var (noise, data) = (new Random(300 + f), new float[Size, Size]);
+            foreach (ref var value in MemoryMarshal.CreateSpan(ref data[0, 0], data.Length))
+            {
+                value = (float)Math.Round(80d + (Noise * Gaussian(noise)));
+            }
+            new Image([data], BitDepth.Int16, 16383f, 0f, 0f, Meta(f, FrameType.Dark)).WriteToFitsFile(Path.Combine(darksDir, $"dark_{f:D2}.fits"));
         }
     }
 
@@ -152,7 +173,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
 
     private async Task<GroupResult> StackAsync(
         TempStackingWorkspace workspace, IntegrationStrategyKind? forced, bool disableDrizzle, bool alignColours, string? manifestPath,
-        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6, int? lightsAtOnce = null)
+        DebayerAlgorithm debayer = DebayerAlgorithm.AHD, bool nominal = false, int drizzleMinFrames = 6, int? lightsAtOnce = null, ILogger? logger = null)
     {
         var ct = TestContext.Current.CancellationToken;
         var options = new StackingOptions(
@@ -169,7 +190,7 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
             NominalProbe = nominal,
             LightsAtOnce = lightsAtOnce,
         };
-        var pipeline = new StackingPipeline(options, new XunitLogger(output), catalogDb: null);
+        var pipeline = new StackingPipeline(options, logger ?? new XunitLogger(output), catalogDb: null);
 
         var results = new List<GroupResult>();
         await foreach (var r in pipeline.RunAsync(ct))
@@ -554,19 +575,163 @@ public class ColourAlignmentStackingTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one for each thread, never more than four, and no more than fit where the
-    /// memory is short or the pictures are large.
+    /// With as many lights under way as there are threads each light has one (<see cref="SideBySide.ThreadsForEach"/>), and every loop in the work on it has to ask for that, as
+    /// <see cref="ParallelFor"/> does. So for a drizzle, which has more of them under way than a stack that demosaics its lights.
     /// </summary>
     [Theory]
-    [InlineData(3008, 3008, 16, 32.0, 4)]
-    [InlineData(3008, 3008, 64, 32.0, 4)]
+    [InlineData(null, false)]
+    [InlineData(IntegrationStrategyKind.InRamAllFrames, true)]
+    public async Task NoLoopInTheWorkOnALightTakesMoreThanItsThreads(IntegrationStrategyKind? forced, bool disableDrizzle)
+    {
+        Assert.SkipWhen(Environment.ProcessorCount >= FrameCount, "There are not as many lights as this computer has threads.");
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir);
+        WriteDarks(Path.Combine(workspace.RootDir, "DARK"));
+        using var loops = new LoopsWhereThereIsOneThread();
+
+        var log = new RecordingLogger(new XunitLogger(output));
+
+        _ = await StackAsync(workspace, forced, disableDrizzle, alignColours: true, manifestPath: null, nominal: true, lightsAtOnce: FrameCount, logger: log);
+
+        log.Messages.Count(static line => line.Contains("dark master: ", StringComparison.Ordinal) && !line.Contains("NONE", StringComparison.Ordinal)).ShouldBe(1, "premise: the lights are calibrated");
+        loops.HeardOf.ShouldBeGreaterThan(0, "the combining spreads");
+        loops.Begun.ShouldBeEmpty();
+    }
+
+    /// <summary>The same of every way to demosaic a light.</summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(DebayerAlgorithm.BilinearMono)]
+    [InlineData(DebayerAlgorithm.VNG)]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    public async Task ADemosaicTakesNoMoreThanItsThreads(DebayerAlgorithm algorithm)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var random = new Random(3090);
+        var mosaic = new float[97, 64];
+        foreach (ref var value in MemoryMarshal.CreateSpan(ref mosaic[0, 0], mosaic.Length))
+        {
+            value = 1000f + (500f * random.NextSingle());
+        }
+        var light = new Image([mosaic], BitDepth.Float32, 1500f, 1000f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
+        var spread = await light.DebayerAsync(algorithm, cancellationToken: ct);
+        using var loops = new LoopsWhereThereIsOneThread();
+
+        var onOneThread = await OnOneThreadAsync(stop => light.DebayerAsync(algorithm, cancellationToken: stop), ct);
+
+        loops.Begun.ShouldBeEmpty();
+        for (var c = 0; c < spread.ChannelCount; c++)
+        {
+            onOneThread.GetChannelSpan(c).SequenceEqual(spread.GetChannelSpan(c)).ShouldBeTrue($"channel {c}, to the bit");
+        }
+    }
+
+    /// <summary>The same of a warp whose kernel makes a plane of its own first (<see cref="WarpInterpolation.Lanczos3Rooted"/>).</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ARootedWarpTakesNoMoreThanItsThreads()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var random = new Random(3090);
+        var plane = new float[97, 129]; // wider than a block of the noise estimate, or the plane is not taken to its root
+        foreach (ref var value in MemoryMarshal.CreateSpan(ref plane[0, 0], plane.Length))
+        {
+            value = 1000f + (500f * random.NextSingle());
+        }
+        var light = new Image([plane], BitDepth.Float32, 1500f, 1000f, 0f, new ImageMeta { SensorType = SensorType.Monochrome });
+        Task<Image> WarpAsync(CancellationToken stop) => light.WarpToReferenceGridAsync(Matrix3x2.CreateTranslation(0.4f, 0.6f), 129, 97, WarpInterpolation.Lanczos3Rooted, stop);
+        RootedPlane.TryCreate(light, 0, plane).ShouldNotBeNull("premise: this plane is taken to its root");
+        using var loops = new LoopsWhereThereIsOneThread();
+
+        _ = await OnOneThreadAsync(WarpAsync, ct);
+
+        loops.Begun.ShouldBeEmpty();
+    }
+
+    /// <summary><paramref name="work"/>, done as the work on one of as many pictures as there are threads is, so that it has one thread.</summary>
+    private static async Task<T> OnOneThreadAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken ct) where T : class
+    {
+        var all = Environment.ProcessorCount;
+        var (begun, done) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        var atWork = 0;
+
+        var results = await SideBySide.SelectAsync<int, T?>([.. Enumerable.Range(0, all)], all, async (item, stop) =>
+        {
+            if (Interlocked.Increment(ref atWork) == all)
+            {
+                begun.SetResult();
+            }
+            await begun.Task.WaitAsync(stop);
+            if (item > 0)
+            {
+                await done.Task.WaitAsync(stop);
+                return null;
+            }
+            var made = await work(stop);
+            done.SetResult();
+            return made;
+        }, ct).ToListAsync(ct);
+
+        return results[0].ShouldNotBeNull();
+    }
+
+    /// <summary>
+    /// A graphics card is looked for while the lights of a drizzle are measured, whether or not their colours are placed. Lights of an empty sky end the stack before anything is added up, so a card
+    /// that was asked for was asked for ahead.
+    /// </summary>
+    [Theory(Timeout = 60_000)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADrizzlesCardIsLookedForWhileTheLightsAreMeasured(bool alignColours)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, emptySky: true);
+        var cards = new CardsAskedFor();
+        var options = new StackingOptions(
+            DataRoot: workspace.RootDir,
+            OutputDir: workspace.OutputDir,
+            ForcedStrategy: IntegrationStrategyKind.BayerDrizzle,
+            RejectCloud: false,
+            AlignColours: alignColours);
+
+        var results = await new StackingPipeline(options, new XunitLogger(output), catalogDb: null, graphicsCards: cards).RunAsync(ct).ToListAsync(ct);
+
+        results.ShouldHaveSingleItem().SkipReason.ShouldNotBeEmpty("premise: nothing is added up");
+        cards.Asked.ShouldBe(1);
+    }
+
+    /// <summary>Counts how often it was asked for a card, and has none.</summary>
+    private sealed class CardsAskedFor : IGraphicsCards
+    {
+        private int _asked;
+
+        public int Asked => Volatile.Read(ref _asked);
+
+        public ImmutableArray<string> Describe() => [];
+
+        public bool TryChoose(ComputeDevice device, [NotNullWhen(true)] out IGraphicsCard? card, [NotNullWhen(false)] out string? whyNot)
+        {
+            Interlocked.Increment(ref _asked);
+            (card, whyNot) = (null, "none here");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// How many lights are measured at once goes by the computer's threads and by the memory that is free: one for each thread, and no more than fit where the memory is short or the
+    /// pictures are large.
+    /// </summary>
+    [Theory]
+    [InlineData(3008, 3008, 16, 32.0, 16)]
+    [InlineData(3008, 3008, 64, 32.0, 59)]
     [InlineData(3008, 3008, 4, 32.0, 4)]
     [InlineData(3008, 3008, 2, 32.0, 2)]
     [InlineData(3008, 3008, 1, 32.0, 1)]
     [InlineData(3008, 3008, 16, 2.0, 3)]
     [InlineData(3008, 3008, 16, 1.0, 1)]
     [InlineData(3008, 3008, 16, 0.0, 1)]
-    [InlineData(9576, 6388, 16, 32.0, 4)]
+    [InlineData(9576, 6388, 16, 32.0, 8)]
     [InlineData(9576, 6388, 16, 8.0, 2)]
     public void HowManyLightsAreMeasuredAtOnceGoesByThreadsAndFreeMemory(int width, int height, int processors, double freeGigabytes, int expected)
         => StackingPipeline.LightsAtOnce(width, height, processors, (long)(freeGigabytes * (1L << 30))).ShouldBe(expected);

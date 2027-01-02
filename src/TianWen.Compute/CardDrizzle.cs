@@ -17,8 +17,8 @@ namespace TianWen.Compute;
 /// Adds the frames of a drizzle up on a graphics card, to the processor's sums to the bit (<c>Shaders/drizzle.glsl</c> says how).
 /// </summary>
 /// <remarks>
-/// <para>A frame is copied into memory that both reach and sent on its way, a few of them under way at a time; the card does one after the other, in the order they came. What it adds up stays with
-/// it until the pass is over.</para>
+/// <para>A frame is copied into memory that both reach, and a few of them are sent on their way together. The card's program looks at all of those for each cell, in the order they came, so a cell's sums
+/// are read and written once for them: with each frame by itself that took the card longer than its arithmetic did. What it adds up stays with it until the pass is over.</para>
 /// <para><b>Between the passes the processor has the sums back</b>, for a cell's mean and its slope are quotients, and a card's division is not the processor's in the last digit.</para>
 /// </remarks>
 internal sealed unsafe class CardDrizzle : IDrizzleAdder
@@ -29,10 +29,14 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     // The places have memory of their own: together with what is kept they would be 4.8 GB in one piece for a canvas of 61 megapixels, and many cards give out no more than 4.
     private const int SumsPerColour = 3, GuidePerColour = 2, KeptPerColour = 5, PlacesPerColour = DrizzlePlaces.PlanesPerChannel;
 
-    /// <summary>How many frames may be under way: one that the card computes, one that waits for it and one that is being copied.</summary>
-    private const int Turns = 3;
+    /// <summary>How many frames go to the card's program together, at most: <c>frames</c> of <c>Shaders/drizzle.glsl</c> has room for so many.</summary>
+    internal const int MostAtOnce = 4;
 
-    /// <summary>The rows of the canvas that go to the card as one piece, so that the desktop's own drawing finds a gap: under a millisecond each on a card, some ten on the graphics part of a processor.</summary>
+    /// <summary>How many such lots there are: one that the card computes and one that is being copied.</summary>
+    private const int Turns = 2;
+
+    /// <summary>The rows of the canvas that go to the card as one piece, so that the desktop's own drawing finds a gap: under a millisecond each on a card, some ten on the graphics part of a processor.
+    /// For one frame; for several that go together as many fewer.</summary>
     private const int RowsAtOnce = 256;
 
     /// <summary>How much is fetched at a time.</summary>
@@ -46,7 +50,9 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     private readonly Turn[] _turns = new Turn[Turns];
     private readonly VkPipeline _everything, _moments, _clipped;
     private readonly Card.Memory _counts;
-    private Card.Memory _frame, _fetch;
+    private readonly Card.Memory[] _frames; // the card's own, for each of those that go together
+    private readonly List<Laid> _laid = new(MostAtOnce); // what lies in the memory of the turn that is next, and waits for the rest of its lot
+    private Card.Memory _fetch;
     private int _next;
 
     private sealed class Target
@@ -60,15 +66,24 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     private sealed class Turn
     {
         public required Card.Work Work;
-        public Card.Memory Frame, Counts;
+        public Card.Memory Counts;
+        public readonly Card.Memory[] Frames = new Card.Memory[MostAtOnce];
         public bool HasCounted;
     }
 
-    /// <summary>What <paramref name="clips"/> targets on such a canvas take of the card's memory, with a frame of the canvas's size, and the largest piece of it.</summary>
-    public static (ulong Bytes, ulong Largest) Needs(int canvasWidth, int canvasHeight, IReadOnlyList<DrizzleClip?> clips)
+    /// <summary>A frame that lies in a turn's memory.</summary>
+    /// <param name="Bytes">How much of that it takes.</param>
+    /// <param name="Place">Where the frame lies on the canvas.</param>
+    /// <param name="Shifts">Where its colours lie beside that.</param>
+    /// <param name="Shares">Which target each share of it goes into, and by which program.</param>
+    /// <param name="IsCounted">Whether the card counts what of it is left out.</param>
+    private readonly record struct Laid(ulong Bytes, LightPatches Place, ChannelShifts Shifts, (int Target, VkPipeline Program)[] Shares, bool IsCounted);
+
+    /// <summary>What <paramref name="clips"/> targets on such a canvas take of the card's memory, with so many <paramref name="frames"/> of the canvas's size, and the largest piece of it.</summary>
+    public static (ulong Bytes, ulong Largest) Needs(int canvasWidth, int canvasHeight, IReadOnlyList<DrizzleClip?> clips, int frames = 1)
     {
         var plane = (ulong)canvasWidth * (ulong)canvasHeight * sizeof(float);
-        ulong bytes = 2 * plane;
+        var bytes = (ulong)(frames + 1) * plane;
         foreach (var clip in clips)
         {
             bytes += plane * Colours * (KeptPerColour + PlacesPerColour + (clip is null ? 0ul : SumsPerColour + GuidePerColour));
@@ -76,14 +91,30 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         return (bytes, plane * Colours * KeptPerColour);
     }
 
+    /// <summary>
+    /// How many frames go together: as many as the card has room for beside the targets, and as an eighth of what this computer has free holds to send from. One at least, for which whoever opened the card
+    /// has asked. The canvas stands for a frame here; those of a mosaic, where it is much the larger, go one by one in any case.
+    /// </summary>
+    private static int AtOnce(Card card, int canvasWidth, int canvasHeight, IReadOnlyList<DrizzleClip?> clips)
+    {
+        var atOnce = (int)Math.Clamp(MemoryBudget.Current.FreeBytes / 8 / ((long)Turns * canvasWidth * canvasHeight * sizeof(float)), 1, MostAtOnce);
+        while (atOnce > 1 && Needs(canvasWidth, canvasHeight, clips, atOnce) is var (bytes, largest) && !card.HasRoomFor(bytes, largest))
+        {
+            atOnce--;
+        }
+        return atOnce;
+    }
+
     /// <param name="card">Is this one's from here on, and let go of with it.</param>
     /// <param name="clips">Each target's outlier test; null for one that leaves nothing out.</param>
-    public CardDrizzle(Card card, int canvasWidth, int canvasHeight, float halfDrop, IReadOnlyList<DrizzleClip?> clips)
+    /// <param name="atOnce">How many frames go together, at most <see cref="MostAtOnce"/>; null for as many as there is room for.</param>
+    public CardDrizzle(Card card, int canvasWidth, int canvasHeight, float halfDrop, IReadOnlyList<DrizzleClip?> clips, int? atOnce = null)
     {
-        (_card, _width, _height, _halfDrop) = (card, canvasWidth, canvasHeight, halfDrop);
+        (_card, _width, _height, _halfDrop, _frames) = (card, canvasWidth, canvasHeight, halfDrop, []);
         _targets = [.. ((IEnumerable<DrizzleClip?>)clips).Select(static clip => new Target { Clip = clip })];
         try
         {
+            _frames = new Card.Memory[atOnce ?? AtOnce(card, canvasWidth, canvasHeight, clips)];
             (_everything, _moments, _clipped) = (card.Program("plain"), card.Program("moments"), card.Program("clipped"));
             for (var i = 0; i < Turns; i++)
             {
@@ -125,7 +156,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     {
         try
         {
-            Send(frame, shares);
+            Lay(frame, shares);
         }
         catch (VkException ex)
         {
@@ -135,107 +166,126 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
 
     private DrizzleAdderException GaveUp(VkException ex) => new($"{_card.Info.Name}: {ex.Message}", ex);
 
-    private void Send(in DrizzleFrame frame, IReadOnlyList<DrizzleShare> shares)
+    // By their own size and never by a number: with room for 256 bytes, the words that had grown to 268 lost their last three to the sky behind them.
+    private static ulong WordsOfAPatch => Aligned((ulong)sizeof(FrameWords));
+
+    /// <summary>Copies a frame into the memory of the turn that is next, and sends that turn on its way once its lot is full.</summary>
+    private void Lay(in DrizzleFrame frame, IReadOnlyList<DrizzleShare> shares)
     {
+        // A bent one goes by itself, for its patches go turn by turn and not all at once.
+        var isBent = frame.Place.Count > 1;
+        if (isBent)
+        {
+            SendWhatLies();
+        }
+        var (turn, at) = (_turns[_next], _laid.Count);
+        if (at == 0)
+        {
+            Finish(turn);
+        }
+
         var raw = frame.Raw;
         var sky = frame.Level.Sky?.Surface;
         var blocks = sky is null ? 0 : (int)(sky.Blocks.X * sky.Blocks.Y);
-        // What a frame's memory holds, one after the other: the words of each of its patches, its sky, a mask for each share, its photosites.
-        // By their own size and never by a number: with room for 256 bytes, the words that had grown to 268 lost their last three to the sky behind them.
-        var wordsOfAPatch = Aligned((ulong)sizeof(FrameWords));
-        var turns = frame.Place.Turns;
-        var skyFrom = wordsOfAPatch * (ulong)turns.Sum(static patches => patches.Length);
+        // What a frame's memory holds, one after the other: for each share the words of each of its patches, turn by turn; its sky, a mask for each share, its photosites.
+        var skyFrom = WordsOfAPatch * (ulong)(shares.Count * frame.Place.Count);
         var badFrom = Aligned(skyFrom + ((ulong)blocks * CfaLevel.Places * sizeof(float)));
         var badWords = (raw.Width + 63) / 64;
         var badBytes = Aligned((ulong)badWords * (ulong)raw.Height * sizeof(ulong));
         var rawFrom = badFrom + (badBytes * (ulong)shares.Count);
         var bytes = rawFrom + ((ulong)raw.Width * (ulong)raw.Height * sizeof(float));
-
-        var turn = _turns[_next];
-        _next = (_next + 1) % Turns;
-        Finish(turn);
-        if (turn.Frame.Bytes < bytes)
+        var programs = new (int, VkPipeline)[shares.Count];
+        for (var i = 0; i < programs.Length; i++)
         {
-            Free(ref turn.Frame);
-            turn.Frame = _card.ToSend(bytes);
+            programs[i] = (shares[i].Target, ProgramFor(shares[i]));
         }
-        if (_frame.Bytes < bytes)
+
+        if (turn.Frames[at].Bytes < bytes)
+        {
+            Free(ref turn.Frames[at]);
+            turn.Frames[at] = _card.ToSend(bytes);
+        }
+        if (_frames[at].Bytes < bytes)
         {
             WaitForAll();
-            Free(ref _frame);
-            _frame = _card.OnTheCard(bytes);
+            Free(ref _frames[at]);
+            _frames[at] = _card.OnTheCard(bytes);
         }
-
-        var number = 0ul;
-        foreach (var patch in turns.SelectMany(static patches => patches))
+        var (here, there, number) = (turn.Frames[at], _frames[at], 0ul);
+        for (var i = 0; i < shares.Count; i++)
         {
-            turn.Frame.Span<FrameWords>(wordsOfAPatch * number++, 1)[0] = Words(frame, patch, sky, badWords * 2);
+            foreach (var patch in frame.Place.Turns.SelectMany(static patches => patches))
+            {
+                here.Span<FrameWords>(WordsOfAPatch * number++, 1)[0] = Words(frame, patch, sky, badWords * 2) with
+                {
+                    Raw = there.Address + rawFrom, Sky = there.Address + skyFrom, Bad = there.Address + badFrom + (badBytes * (ulong)i), HasBad = shares[i].LeftOut is null ? 0 : 1,
+                };
+            }
         }
         for (var place = 0; place < CfaLevel.Places && sky is not null; place++)
         {
-            sky.Of(place).CopyTo(turn.Frame.Span<float>(skyFrom + ((ulong)(place * blocks) * sizeof(float)), blocks));
+            sky.Of(place).CopyTo(here.Span<float>(skyFrom + ((ulong)(place * blocks) * sizeof(float)), blocks));
         }
         for (var i = 0; i < shares.Count; i++)
         {
             if (shares[i].LeftOut is { } leftOut)
             {
-                leftOut.AllWords.CopyTo(turn.Frame.Span<ulong>(badFrom + (badBytes * (ulong)i), badWords * raw.Height));
+                leftOut.AllWords.CopyTo(here.Span<ulong>(badFrom + (badBytes * (ulong)i), badWords * raw.Height));
             }
         }
-        CopyRows(raw, turn.Frame, rawFrom);
+        CopyRows(raw, here, rawFrom);
 
-        _card.Begin(turn.Work);
-        _card.Copy(turn.Work, turn.Frame, 0, _frame, 0, bytes);
-        turn.HasCounted = false;
-        foreach (var share in shares)
+        _laid.Add(new Laid(bytes, frame.Place, frame.Shifts, programs, shares.Any(static share => share.Into == DrizzleSums.Clipped)));
+        if (isBent || _laid.Count == _frames.Length)
         {
-            if (share.Into == DrizzleSums.Clipped && !turn.HasCounted)
-            {
-                _card.Clear(turn.Work, _counts, 0, CountBytes);
-                turn.HasCounted = true;
-            }
+            SendWhatLies();
         }
-        var ofTurn = 0ul;
-        foreach (var patches in turns)
+    }
+
+    private VkPipeline ProgramFor(in DrizzleShare share) => share.Into switch
+    {
+        DrizzleSums.Everything => _everything,
+        DrizzleSums.Moments when _targets[share.Target].Clip is not null => _moments,
+        DrizzleSums.Clipped when _targets[share.Target].Moments is not null => _clipped,
+        _ => throw new InvalidOperationException($"Drizzle target {share.Target} has nothing to go into {share.Into} by."),
+    };
+
+    /// <summary>Sends the frames that lie in the memory of the turn that is next on their way, all together; none where there are none.</summary>
+    private void SendWhatLies()
+    {
+        if (_laid.Count == 0)
+        {
+            return;
+        }
+        var turn = _turns[_next];
+        _next = (_next + 1) % Turns;
+        _card.Begin(turn.Work);
+        for (var i = 0; i < _laid.Count; i++)
+        {
+            _card.Copy(turn.Work, turn.Frames[i], 0, _frames[i], 0, _laid[i].Bytes);
+        }
+        turn.HasCounted = _laid.Exists(static laid => laid.IsCounted);
+        if (turn.HasCounted)
+        {
+            _card.Clear(turn.Work, _counts, 0, CountBytes);
+        }
+        // Those that go together have one turn of one patch each.
+        var (turns, before) = (_laid[0].Place.Turns, 0);
+        for (var t = 0; t < turns.Length; t++)
         {
             // What the patches of the turn before added has to be there: some of their cells are reached again.
-            if (ofTurn > 0)
+            if (t > 0)
             {
                 _card.Barrier(turn.Work);
             }
-            for (var i = 0; i < shares.Count; i++)
+            for (var at = 0; at < _targets.Length; at++)
             {
-                var (at, into, leftOut) = shares[i];
-                var target = _targets[at];
-                var clip = target.Clip ?? default;
-                var words = new ShareWords
+                for (var p = 0; p < turns[t].Length; p++)
                 {
-                    Raw = _frame.Address + rawFrom, Sky = _frame.Address + skyFrom, Bad = _frame.Address + badFrom + (badBytes * (ulong)i),
-                    Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Places = target.Places.Address,
-                    Counts = _counts.Address + ((ulong)at * 2 * sizeof(uint)),
-                    LowSigma = clip.LowSigma, HighSigma = clip.HighSigma, MinOthers = clip.MinOtherWeight, SlopeScale = clip.SlopeScale,
-                    HasBad = leftOut is null ? 0 : 1,
-                };
-                var program = into switch
-                {
-                    DrizzleSums.Everything => _everything,
-                    DrizzleSums.Moments when target.Clip is not null => _moments,
-                    DrizzleSums.Clipped when target.Moments is not null => _clipped,
-                    _ => throw new InvalidOperationException($"Drizzle target {at} has nothing to go into {into} by."),
-                };
-                for (var p = 0; p < patches.Length; p++)
-                {
-                    words.Frame = _frame.Address + (wordsOfAPatch * (ofTurn + (ulong)p));
-                    var reached = Reached(patches[p], frame.Shifts);
-                    words.FirstColumn = reached.X;
-                    for (var row = reached.Y; row < reached.Bottom && reached.Width > 0; row += RowsAtOnce)
-                    {
-                        words.FirstRow = row;
-                        _card.Run(turn.Work, program, words, (uint)(reached.Width + 63) / 64, (uint)Math.Min(RowsAtOnce, reached.Bottom - row));
-                    }
+                    Run(turn.Work, at, t, p, before + p);
                 }
             }
-            ofTurn += (ulong)patches.Length;
+            before += turns[t].Length;
         }
         if (turn.HasCounted)
         {
@@ -243,6 +293,50 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         }
         _card.Barrier(turn.Work);
         _card.Send(turn.Work);
+        _laid.Clear();
+    }
+
+    /// <summary>Adds what lies there to target <paramref name="at"/>, of each frame that goes into it the patch <paramref name="p"/> of turn <paramref name="t"/>, the <paramref name="number"/>-th of all.</summary>
+    private void Run(Card.Work work, int at, int t, int p, int number)
+    {
+        var target = _targets[at];
+        var clip = target.Clip ?? default;
+        var words = new ShareWords
+        {
+            Sums = target.Sums.Address, Guide = target.Guide.Address, Kept = target.Kept.Address, Places = target.Places.Address, Counts = _counts.Address + ((ulong)at * 2 * sizeof(uint)),
+            LowSigma = clip.LowSigma, HighSigma = clip.HighSigma, MinOthers = clip.MinOtherWeight, SlopeScale = clip.SlopeScale,
+        };
+        var (program, reached) = (VkPipeline.Null, PixelRect.Empty);
+        for (var i = 0; i < _laid.Count; i++)
+        {
+            var (place, shares) = (_laid[i].Place, _laid[i].Shares);
+            for (var s = 0; s < shares.Length; s++)
+            {
+                if (shares[s].Target != at)
+                {
+                    continue;
+                }
+                if (words.Count > 0 && shares[s].Program != program)
+                {
+                    throw new InvalidOperationException($"Drizzle target {at} is to take two kinds of sums at once.");
+                }
+                program = shares[s].Program;
+                words.Frames[words.Count++] = _frames[i].Address + (WordsOfAPatch * (ulong)((s * place.Count) + number));
+                reached = PixelRect.Union(reached, Reached(place.Turns[t][p], _laid[i].Shifts));
+            }
+        }
+        if (reached.IsEmpty)
+        {
+            return;
+        }
+        // So many frames take as much longer for a row.
+        var rows = RowsAtOnce / words.Count;
+        words.FirstColumn = reached.X;
+        for (var row = reached.Y; row < reached.Bottom; row += rows)
+        {
+            words.FirstRow = row;
+            _card.Run(work, program, words, (uint)(reached.Width + 63) / 64, (uint)Math.Min(rows, reached.Bottom - row));
+        }
     }
 
     /// <summary>The frame's photosites into <paramref name="to"/>, several rows at a time: one thread writes that memory no faster than the card reads it.</summary>
@@ -278,6 +372,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         return new PixelRect(left, top, (int)MathF.Ceiling(end.X) - left, (int)MathF.Ceiling(end.Y) - top);
     }
 
+    /// <summary>What the card's program has to know of a patch, but for where the frame's memory lies.</summary>
     private FrameWords Words(in DrizzleFrame frame, in LightPatch patch, BlockSurface? sky, int badWordsPerRow)
     {
         var (part, map) = patch;
@@ -316,6 +411,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     {
         try
         {
+            SendWhatLies();
             WaitForAll();
             foreach (var target in _targets)
             {
@@ -340,6 +436,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     {
         try
         {
+            SendWhatLies();
             WaitForAll();
             var done = _targets[target];
             var (flux, weight) = (Planes(), Planes());
@@ -402,10 +499,10 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         const int Numbers = Colours * GuidePerColour;
         var stride = _width * Numbers;
         var turn = _turns[0];
-        var rowsAtOnce = (int)Math.Max(1, turn.Frame.Bytes / ((ulong)stride * sizeof(float)));
+        var rowsAtOnce = (int)Math.Max(1, turn.Frames[0].Bytes / ((ulong)stride * sizeof(float)));
         for (var top = 0; top < _height; top += rowsAtOnce)
         {
-            var (first, rows, memory) = (top, Math.Min(rowsAtOnce, _height - top), turn.Frame);
+            var (first, rows, memory) = (top, Math.Min(rowsAtOnce, _height - top), turn.Frames[0]);
             Parallel.For(0, rows, row =>
             {
                 var line = memory.Span<float>((ulong)row * (ulong)stride * sizeof(float), stride);
@@ -425,7 +522,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
                 }
             });
             _card.Begin(turn.Work);
-            _card.Copy(turn.Work, turn.Frame, 0, target.Guide, (ulong)first * (ulong)stride * sizeof(float), (ulong)rows * (ulong)stride * sizeof(float));
+            _card.Copy(turn.Work, turn.Frames[0], 0, target.Guide, (ulong)first * (ulong)stride * sizeof(float), (ulong)rows * (ulong)stride * sizeof(float));
             _card.Send(turn.Work);
             _card.Wait(turn.Work);
         }
@@ -480,6 +577,14 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         }
     }
 
+    private void FreeAll(Card.Memory[] memories)
+    {
+        foreach (ref var memory in memories.AsSpan())
+        {
+            Free(ref memory);
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -490,7 +595,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
             if (turn is not null)
             {
                 Let(turn.Work);
-                Free(ref turn.Frame);
+                FreeAll(turn.Frames);
                 Free(ref turn.Counts);
             }
         }
@@ -503,7 +608,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         }
         var counts = _counts;
         Free(ref counts);
-        Free(ref _frame);
+        FreeAll(_frames);
         Free(ref _fetch);
         foreach (var program in (ReadOnlySpan<VkPipeline>)[_everything, _moments, _clipped])
         {
@@ -527,10 +632,17 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         private T _first;
     }
 
+    [InlineArray(MostAtOnce)]
+    private struct Together<T>
+    {
+        private T _first;
+    }
+
     /// <summary><c>Frame</c> of <c>Shaders/drizzle.glsl</c>, number for number.</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct FrameWords
     {
+        public ulong Raw, Sky, Bad;
         public Vector2 PerX, PerY, Offset, Size, Canvas, First, Last, Blocks, BlocksPerPixel;
         public Three<Vector2> Delta, BackX, BackY, Back0;
         public Vector2 Reach;
@@ -538,7 +650,7 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
         public float HalfDrop;
         public Four<float> Subtract, Multiply, Counts;
         public Four<int> Colours;
-        public int HasSky, BadWordsPerRow;
+        public int HasSky, HasBad, BadWordsPerRow;
         public uint Nothing;
     }
 
@@ -546,8 +658,9 @@ internal sealed unsafe class CardDrizzle : IDrizzleAdder
     [StructLayout(LayoutKind.Sequential)]
     private struct ShareWords
     {
-        public ulong Frame, Raw, Sky, Bad, Sums, Guide, Kept, Places, Counts;
+        public Together<ulong> Frames;
+        public ulong Sums, Guide, Kept, Places, Counts;
         public float LowSigma, HighSigma, MinOthers, SlopeScale;
-        public int FirstColumn, FirstRow, HasBad;
+        public int FirstColumn, FirstRow, Count;
     }
 }

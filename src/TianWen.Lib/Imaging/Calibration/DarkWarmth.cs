@@ -57,10 +57,10 @@ internal sealed class DarkWarmth
 
     // Those that are asked lie in the order of the picture, whatever their class: a light is gone through once for all of them.
     private DarkWarmth(int step, float spread, float[,] over, BitMatrix standsOut, ImmutableArray<Asked> asked, ImmutableArray<int> ofClass, ImmutableArray<float> middles, int count, float middle)
-        => (_step, _spread, _over, _standsOut, _asked, _ofClass, _middles, Count, _middle) = (step, spread, over, standsOut, asked, ofClass, middles, count, middle);
+        => (_step, _spread, _over, _standsOut, _asked, _ofClass, _middles, Count, Middle) = (step, spread, over, standsOut, asked, ofClass, middles, count, middle);
 
-    // What the middle one of the warm photosites has over its neighbours in the dark.
-    private readonly float _middle;
+    /// <summary>What the middle one of the warm photosites has over its neighbours in the dark.</summary>
+    internal float Middle { get; }
 
     /// <summary>How many photosites of the dark are warm.</summary>
     public int Count { get; }
@@ -68,45 +68,52 @@ internal sealed class DarkWarmth
     /// <summary>What <paramref name="dark"/> has over its level, photosite by photosite; null where too few are warm to ask a light by, and for a dark of several planes.</summary>
     /// <param name="dark">The master dark.</param>
     /// <param name="isMosaic">Whether the lights are mosaics of colours: a photosite is then held against its own colour's.</param>
-    public static DarkWarmth? Of(Image dark, bool isMosaic)
+    public static DarkWarmth? Of(Image dark, bool isMosaic) => Of(dark, isMosaic, Environment.ProcessorCount * 4);
+
+    /// <summary>The same, gone through in so many bands of rows at once; whatever their number, the same photosites are asked for.</summary>
+    internal static DarkWarmth? Of(Image dark, bool isMosaic, int atMostBands)
     {
         if (dark.ChannelCount != 1)
         {
             return null;
         }
         var (plane, width, height, step) = (dark.GetChannelArray(0), dark.Width, dark.Height, isMosaic ? 2 : 1);
-        var (over, spread) = (new float[height, width], float.PositiveInfinity);
-        for (var k = 0; k < step * step; k++)
+        var bands = Math.Min(atMostBands, height);
+        // Each colour's photosites against their own.
+        var (excesses, spreads) = (new float[step * step][,], new float[step * step]);
+        ParallelFor.Run(excesses.Length, k =>
         {
             var (top, left) = (k / step, k % step);
-            var excess = BadPixelDetection.ExcessOverNeighbours(plane, top, left, step, (height - top + step - 1) / step, (width - left + step - 1) / step);
-            for (var y = 0; y < excess.GetLength(0); y++)
-            {
-                for (var x = 0; x < excess.GetLength(1); x++)
-                {
-                    over[top + (y * step), left + (x * step)] = excess[y, x];
-                }
-            }
-            spread = SpreadOf(excess) is > 0f and var its ? Math.Min(spread, its) : spread;
-        }
+            excesses[k] = BadPixelDetection.ExcessOverNeighbours(plane, top, left, step, (height - top + step - 1) / step, (width - left + step - 1) / step);
+            spreads[k] = SpreadOf(excesses[k]);
+        });
+        var spread = spreads.Where(static its => its > 0f).DefaultIfEmpty(float.PositiveInfinity).Min();
         if (!float.IsFinite(spread))
         {
             return null;
         }
 
-        var standsOut = new BitMatrix(height, width);
-        for (var y = 0; y < height; y++)
+        var (over, standsOut) = (new float[height, width], new BitMatrix(height, width));
+        InBands((_, from, to) =>
         {
-            for (var x = 0; x < width; x++)
+            for (var y = from; y < to; y++)
             {
-                if (MathF.Abs(over[y, x]) >= StandsOut * spread)
+                for (var left = 0; left < step; left++)
                 {
-                    standsOut[y, x] = true;
+                    var (its, row) = (excesses[(y % step * step) + left], y / step);
+                    for (var (x, column) = (left, 0); x < width; x += step, column++)
+                    {
+                        over[y, x] = its[row, column];
+                        if (MathF.Abs(its[row, column]) >= StandsOut * spread)
+                        {
+                            standsOut[y, x] = true;
+                        }
+                    }
                 }
             }
-        }
+        });
         // Where many are warm the middle one of a photosite's neighbours is too: it is held against those that are not, and against more than the eight, whose own noise every light would get.
-        ParallelFor.RunBands(height, (from, to) =>
+        InBands((_, from, to) =>
         {
             for (var y = from; y < to; y++)
             {
@@ -120,60 +127,96 @@ internal sealed class DarkWarmth
             }
         });
 
+        // How many of each class there are, and how many warm ones, before each band and in the end.
         var full = NearlyFull * FullOf(dark);
-        var (counts, warm) = (new int[Classes], 0);
-        for (var i = 0; i < over.Length; i++)
+        var (before, warmBefore) = (new int[bands + 1, Classes], new int[bands + 1]);
+        InBands((band, from, to) =>
         {
-            var (y, x) = (i / width, i % width);
-            if (ClassOf(over[y, x], spread) is >= 0 and var c && plane[y, x] < full)
+            var (ofEach, warmOnes) = (new int[Classes], 0);
+            for (var y = from; y < to; y++)
             {
-                counts[c]++;
-                warm += over[y, x] >= Warm * spread ? 1 : 0;
+                for (var x = 0; x < width; x++)
+                {
+                    if (ClassOf(over[y, x], spread) is >= 0 and var c && plane[y, x] < full)
+                    {
+                        ofEach[c]++;
+                        warmOnes += over[y, x] >= Warm * spread ? 1 : 0;
+                    }
+                }
+            }
+            warmBefore[band + 1] = warmOnes;
+            for (var c = 0; c < Classes; c++)
+            {
+                before[band + 1, c] = ofEach[c];
+            }
+        });
+        for (var band = 0; band < bands; band++)
+        {
+            warmBefore[band + 1] += warmBefore[band];
+            for (var c = 0; c < Classes; c++)
+            {
+                before[band + 1, c] += before[band, c];
             }
         }
+        var warm = warmBefore[bands];
         if (warm < Fewest)
         {
             return null;
         }
-        var (seen, middles) = (new int[Classes], ImmutableArray.CreateBuilder<float>(Classes));
+        int[] counts = [.. Enumerable.Range(0, Classes).Select(c => before[bands, c])];
         ImmutableArray<int> ofClass = [.. counts.Select(static count => Math.Min(count, Most))];
-        var asked = ImmutableArray.CreateBuilder<Asked>(ofClass.Sum());
-        var (every, ofTheWarm) = (Math.Max(1, warm / Most), new List<float>(Most + 1));
-        var warmSeen = 0;
-        for (var i = 0; i < over.Length; i++)
+        var (every, askedIn, warmIn) = (Math.Max(1, warm / Most), new List<Asked>[bands], new List<float>[bands]);
+        InBands((band, from, to) =>
         {
-            var (y, x) = (i / width, i % width);
-            if (ClassOf(over[y, x], spread) is not (>= 0 and var c) || !(plane[y, x] < full))
+            var (asked, ofTheWarm, warmSeen) = (askedIn[band] = [], warmIn[band] = [], warmBefore[band]);
+            // By class: how many lie before this place, how many of those were asked, and the number of the next one that is.
+            var (seen, askedSoFar, next) = (new int[Classes], new int[Classes], new long[Classes]);
+            for (var c = 0; c < Classes; c++)
             {
-                continue;
+                seen[c] = before[band, c];
+                askedSoFar[c] = seen[c] == 0 ? 0 : (int)((long)(seen[c] - 1) * ofClass[c] / counts[c]) + 1;
+                next[c] = NumberOf(askedSoFar[c], c);
             }
-            // Spread evenly over the sensor: the k-th of a class is asked where k times the number asked passes a multiple of the class's count.
-            var next = (int)((long)seen[c] * ofClass[c] / counts[c]);
-            if (seen[c] == 0 || next != (int)((long)(seen[c] - 1) * ofClass[c] / counts[c]))
+            for (var y = from; y < to; y++)
             {
-                asked.Add(new Asked(i, over[y, x], (byte)c, IsWhole(standsOut, step, y, x)));
-            }
-            seen[c]++;
-            if (over[y, x] >= Warm * spread && warmSeen++ % every == 0)
-            {
-                ofTheWarm.Add(over[y, x]);
-            }
-        }
-        // A class's part is a mean that weighs its photosites by what they have, the first class's by the square of it, so it is the part of one that has as much as they do by the same weights.
-        for (var c = 0; c < Classes; c++)
-        {
-            var (sum, weights) = (0.0, 0.0);
-            foreach (var one in asked)
-            {
-                if (one.Class == c && Math.Abs((double)one.Over) is > 0.0 and var its)
+                for (var x = 0; x < width; x++)
                 {
-                    var weight = c == 0 ? its * its : its;
-                    (sum, weights) = (sum + (weight * Math.Log(its)), weights + weight);
+                    if (ClassOf(over[y, x], spread) is not (>= 0 and var c) || !(plane[y, x] < full))
+                    {
+                        continue;
+                    }
+                    if (seen[c]++ == next[c])
+                    {
+                        asked.Add(new Asked((y * width) + x, over[y, x], (byte)c, IsWhole(standsOut, step, y, x)));
+                        next[c] = NumberOf(++askedSoFar[c], c);
+                    }
+                    if (over[y, x] >= Warm * spread && warmSeen++ % every == 0)
+                    {
+                        ofTheWarm.Add(over[y, x]);
+                    }
                 }
             }
-            middles.Add(weights > 0.0 ? (float)Math.Exp(sum / weights) : float.NaN);
+        });
+        ImmutableArray<Asked> all = [.. askedIn.SelectMany(static some => some)];
+        // A class's part is a mean that weighs its photosites by what they have, the first class's by the square of it, so it is the part of one that has as much as they do by the same weights.
+        var (sums, weights) = (new double[Classes], new double[Classes]);
+        foreach (var one in all)
+        {
+            if (Math.Abs((double)one.Over) is > 0.0 and var its)
+            {
+                var weight = one.Class == 0 ? its * its : its;
+                sums[one.Class] += weight * Math.Log(its);
+                weights[one.Class] += weight;
+            }
         }
-        return new DarkWarmth(step, spread, over, standsOut, asked.MoveToImmutable(), ofClass, middles.MoveToImmutable(), warm, StatisticsHelper.MedianFast(CollectionsMarshal.AsSpan(ofTheWarm)));
+        ImmutableArray<float> middles = [.. sums.Zip(weights, static (sum, weight) => weight > 0.0 ? (float)Math.Exp(sum / weight) : float.NaN)];
+        float[] some = [.. warmIn.SelectMany(static ones => ones)];
+        return new DarkWarmth(step, spread, over, standsOut, all, ofClass, middles, warm, StatisticsHelper.MedianFast(some));
+
+        // Spread evenly over the sensor: of a class's n photosites a are asked, the k-th of them the one of number k * n / a, rounded up. Both count from 0.
+        long NumberOf(int k, int c) => ofClass[c] == 0 ? long.MaxValue : (((long)k * counts[c]) + ofClass[c] - 1) / ofClass[c];
+
+        void InBands(Action<int, int, int> body) => ParallelFor.Run(bands, band => body(band, (int)((long)band * height / bands), (int)((long)(band + 1) * height / bands)));
     }
 
     /// <summary>One line on what a run's lights had of their dark's warmth; nothing where none said so.</summary>
@@ -243,7 +286,7 @@ internal sealed class DarkWarmth
             }
             parts.Add(Math.Max(0f, about + (MeanOfMost(rest[..n], scratch) * n / sum)));
         }
-        return new Reading(parts.MoveToImmutable(), _middles, _spread, _middle);
+        return new Reading(parts.MoveToImmutable(), _middles, _spread, Middle);
     }
 
     // What each photosite that is asked for has over its neighbours in the light, and beside it in the dark, class by class from its first place on. The light is gone through once, for those of one class

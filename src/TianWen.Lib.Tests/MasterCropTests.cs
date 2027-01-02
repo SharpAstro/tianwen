@@ -118,6 +118,39 @@ public class MasterCropTests : IDisposable
         }
     }
 
+    /// <summary>A crop holds the very pixels that lie in its rectangle, in every channel, those without a value among them; the part of a rectangle that lies outside of the picture is left out.</summary>
+    [Theory]
+    [InlineData(0, 0, W, H)]
+    [InlineData(7, 5, 13, 11)]
+    [InlineData(W - 9, H - 4, 20, 20)]
+    public void Crop_HoldsThePixelsOfItsPlace(int left, int top, int width, int height)
+    {
+        var planes = new float[3][,];
+        for (var c = 0; c < planes.Length; c++)
+        {
+            planes[c] = new float[H, W];
+            for (var i = 0; i < H * W; i++)
+            {
+                planes[c][i / W, i % W] = i % 17 == c ? float.NaN : (10_000f * c) + i;
+            }
+        }
+        var picture = new Image(planes, BitDepth.Float32, 30_000f, 0f, 0f, Frame().ImageMeta with { SensorType = SensorType.Color });
+
+        var cropped = picture.Crop(new PixelRect(left, top, width, height));
+
+        cropped.Shape.ShouldBe((3, Math.Min(width, W - left), Math.Min(height, H - top)));
+        for (var c = 0; c < planes.Length; c++)
+        {
+            for (var y = 0; y < cropped.Height; y++)
+            {
+                for (var x = 0; x < cropped.Width; x++)
+                {
+                    BitConverter.SingleToInt32Bits(cropped[c, y, x]).ShouldBe(BitConverter.SingleToInt32Bits(planes[c][top + y, left + x]), $"channel {c} at ({x}, {y})");
+                }
+            }
+        }
+    }
+
     /// <summary>The lit and the shielded part of a camera's frame are where they were on the pixels, and one the crop leaves out is not stated.</summary>
     [Fact]
     public void Crop_TheCamerasSectionsMoveWithThePixels()

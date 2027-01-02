@@ -68,7 +68,7 @@ public sealed class InRamAllFramesStrategy : IIntegrationStrategy
         var n = job.ExpectedFrameCount;
         var frames = new List<Image>(n);
         var plane = (long)job.CanvasWidth * job.CanvasHeight * sizeof(float);
-        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor(((3L * n) + (StackingPipeline.MostLightsAtOnce * StackingPipeline.PlanesPerLight)) * plane));
+        var atOnce = job.FramesUnderWay(MemoryBudget.Current.FreeFor(((3L * n) + (StackingPipeline.MostWholeFramesAtOnce * StackingPipeline.PlanesPerLight)) * plane));
         using var kept = Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, job.CanvasHeight, job.CanvasWidth);
         try
         {

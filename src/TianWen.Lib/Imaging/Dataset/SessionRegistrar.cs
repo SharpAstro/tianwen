@@ -636,10 +636,20 @@ public static class SessionRegistrar
         // frame, and until now no bake log carried it at all (docs/plans/deconvolver-training.md,
         // "the third finding placed").
         var unmovedDropped = 0;
-        foreach (var f in survivors)
+        // Where the register loop puts a frame; null for the reference, which is not asked about.
+        async Task<(SessionFrameAnalyzer.AnalyzedFrame Frame, RegisterLoop.Attempt? Placed)> PlaceAsync(SessionFrameAnalyzer.AnalyzedFrame frame, CancellationToken stop)
+        {
+            if (ReferenceEquals(frame, reference))
+            {
+                return (frame, null);
+            }
+            return (frame, await registerLoop.PlaceAsync(frame.Stars, stop));
+        }
+        // Several frames are held against the reference at once; they are counted, logged and kept one by one, in their order.
+        await foreach (var (f, placed) in SideBySide.SelectAsync(survivors, Environment.ProcessorCount, PlaceAsync, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (ReferenceEquals(f, reference))
+            if (placed is not { } found)
             {
                 // The reference still contributes to the census: it is one of the frames whose
                 // focus the census is describing, and excluding it would silently drop the
@@ -648,7 +658,7 @@ public static class SessionRegistrar
                 matched.Add((f, Matrix3x2.Identity));
                 continue;
             }
-            var attempt = await registerLoop.RegisterAsync(f.Stars, f.Metrics, cancellationToken);
+            var attempt = registerLoop.Count(found, f.Stars.Count, f.Metrics);
             if (attempt.Transform is not { } transform)
             {
                 dropped.Add(new DroppedSub(
@@ -777,7 +787,7 @@ public static class SessionRegistrar
             session.Id, canvasW, canvasH, statsRect, reachedRect);
 
         // 6. Warp pass: reload -> calibrate -> debayer -> warp onto the canvas -> scratch FITS.
-        //    As many subs in RAM at a time as StackingPipeline.LightsAtOnce says; the scratch FITS is the shared artifact the master
+        //    Up to StackingPipeline.MostWholeFramesAtOnce subs in RAM at a time; the scratch FITS is the shared artifact the master
         //    integration and the tiler (#40) both read.
         var sessionScratch = Path.Combine(scratchDir, Sanitize(session.Id));
         if (Directory.Exists(sessionScratch))
@@ -925,7 +935,7 @@ public static class SessionRegistrar
             return null;
         }
 
-        var atOnce = StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
+        var atOnce = Math.Min(StackingPipeline.MostWholeFramesAtOnce, StackingPipeline.LightsAtOnce(canvasW, canvasH, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes));
         using (Array2DPool<float>.Hold(atOnce * StackingPipeline.PlanesPerLight, canvasH, canvasW))
         {
             await foreach (var (sub, sky) in SideBySide.SelectAsync([.. Enumerable.Range(0, matched.Count)], atOnce, WarpSubAsync, cancellationToken))

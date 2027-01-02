@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -101,15 +102,48 @@ public sealed record FrameInfo(
     /// <c>docs/plans/frame-lifecycle.md</c> has the audit of which stages those are.
     /// </param>
     /// <param name="cancellationToken">Cancellation.</param>
-    public Task<Image> LoadFullAsync(bool pooled, CancellationToken cancellationToken = default)
-        => Task.Run(() =>
+    public async Task<Image> LoadFullAsync(bool pooled, CancellationToken cancellationToken = default)
+    {
+        await FileReads.WaitAsync(cancellationToken);
+        try
         {
-            if (!Image.TryReadFitsFile(ReadPath, out var image, out _, pooled))
+            return await Task.Run(() =>
             {
-                throw new IOException(StagedPath is null
-                    ? $"Failed to read FITS file: {Path}"
-                    : $"Failed to read FITS file: {Path} (staged as {StagedPath})");
-            }
-            return image;
-        }, cancellationToken);
+                if (!Image.TryReadFitsFile(ReadPath, out var image, out _, pooled))
+                {
+                    throw new IOException(StagedPath is null
+                        ? $"Failed to read FITS file: {Path}"
+                        : $"Failed to read FITS file: {Path} (staged as {StagedPath})");
+                }
+                return image;
+            }, cancellationToken);
+        }
+        finally
+        {
+            FileReads.Release();
+        }
+    }
+
+    /// <summary>
+    /// The places to read a frame from: four, whoever asks, since a spinning disk or a network share gets slower with each
+    /// file more that is read at once. How many frames are computed side by side is not held by this.
+    /// </summary>
+    internal static readonly SemaphoreSlim FileReads = new SemaphoreSlim(4, 4);
+
+    /// <summary>
+    /// Runs <paramref name="read"/>, which reads a frame's file, in one of the places of <see cref="FileReads"/>: on the caller's
+    /// thread once a place is free, so it is for work that is off the render thread already. Nothing is computed in the place.
+    /// </summary>
+    internal static async Task<T> ReadInAPlaceAsync<T>(Func<T> read, CancellationToken cancellationToken)
+    {
+        await FileReads.WaitAsync(cancellationToken);
+        try
+        {
+            return read();
+        }
+        finally
+        {
+            FileReads.Release();
+        }
+    }
 }

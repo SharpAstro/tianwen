@@ -84,8 +84,8 @@ public sealed partial class StackingPipeline(
         {
             return null;
         }
-        var whyNot = "nothing here computes on graphics cards";
-        if (graphicsCards is not null && graphicsCards.TryChoose(options.Device, out var card, out whyNot))
+        var (card, whyNot) = _card.Value;
+        if (card is not null)
         {
             return card;
         }
@@ -95,6 +95,17 @@ public sealed partial class StackingPipeline(
         }
         logger.LogInformation("  [drizzle] added up by the processor: {WhyNot}", whyNot);
         return null;
+    }
+
+    // Asked once a run, for finding the cards and checking that the chosen one adds up right takes up to a second. Whoever asks while that goes on waits for it.
+    private readonly Lazy<(IGraphicsCard? Card, string? WhyNot)> _card = new(() => graphicsCards is null ? (null, "nothing here computes on graphics cards")
+        : graphicsCards.TryChoose(options.Device, out var card, out var whyNot) ? (card, null) : (null, whyNot));
+
+    /// <summary>Work that is begun before somebody needs what it finds. However its caller ends, this is waited for: a driver may be in the middle of something. What goes wrong in it comes up again for
+    /// whoever asks.</summary>
+    private readonly struct Ahead(Task work) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync() => await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     /// <summary>
@@ -831,10 +842,13 @@ public sealed partial class StackingPipeline(
         // frames lie in one place, say) has it taken then (ReadWhatWaitedAsync): the same reading on the same lights, so no master depends
         // on when it was read. "The selector will probably pick drizzle" is a reason to wait, never one to leave the planes uncorrected.
         // A comet run reads at once where nothing is forced: as a rule one of its layers debayers.
-        var demosaicedWaits = demosaicedShifts is not null
+        var drizzleAhead = !options.MeasureOnly
             && (options.ForcedStrategy is not null ? options.StatesADrizzle
                 : options is { CometRatePxPerHour: null, CometTrack: null, CometDesignation: null } && ADrizzleIsLikely());
+        var demosaicedWaits = demosaicedShifts is not null && drizzleAhead;
         var waiting = new List<(FrameInfo Light, StarList Stars, ManifestFrame? Recorded)>();
+        // And a graphics card is looked for while the lights are measured: once they are ready to be added up everything would wait for it.
+        await using var cardAhead = new Ahead(drizzleAhead && options.Device.Kind != ComputeDeviceKind.Processor ? Task.Run(() => _card.Value, CancellationToken.None) : Task.CompletedTask);
         // What each frame read, turned into shifts once all have: how much larger the lens draws a colour is the run's to say (#2916).
         var mosaicReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
         var demosaicedReadingOf = new Dictionary<string, ChannelOffsetsResult>(StringComparer.OrdinalIgnoreCase);
@@ -920,15 +934,18 @@ public sealed partial class StackingPipeline(
         // What a light says by itself is read for several lights at once (MeasureLightAsync, which looks at no other light); what they say together is added up here, in
         // their own order, so that no result depends on how many are under way or on which is done first.
         var said = new Dictionary<string, LightSays>(StringComparer.OrdinalIgnoreCase);
+        // Each light's photosites at the ADC ceiling, for the count of them over the stack (SaturationCounter, #1991).
+        var clipped = calKey.SensorType == SensorType.RGGB && !options.MeasureOnly ? new Dictionary<string, SaturationCounter.Noted>(StringComparer.OrdinalIgnoreCase) : null;
         var measuring = new Measuring(calibration, VotesOnBadPixels: badPixelAccumulators is not null, Grades: cloudGrades is not null,
-            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ReadsBrightness: !options.MeasureOnly, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
+            ReadsColours: colourShifts is not null, ReadsDemosaiced: demosaicedShifts is not null && !demosaicedWaits, ReadsBrightness: !options.MeasureOnly,
+            NotesClipped: clipped is not null, ManifestEntryOf: manifest is not null ? ManifestEntryOf : null);
         var lightsAtOnce = options.LightsAtOnce ?? LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
         // Said, because it goes by the memory that is free now, which nobody can look up afterwards.
         logger.LogInformation("  measuring {Count} lights, {AtOnce} at a time", lightList.Count, lightsAtOnce);
         // The measure pass is the long one (load, calibrate, find the stars) and used to say nothing until
         // it ended, which left a status at the share of the phase before it for minutes.
         progress?.Report(new StackingProgress(StackingPhase.Measuring, slug, 0, lightList.Count) { RunShareFrom = runShare.From, RunShareSpan = runShare.Span });
-        await foreach (var measured in SideBySide.SelectAsync(lightList, lightsAtOnce, (light, stop) => MeasureLightAsync(light, measuring, stop), ct))
+        await foreach (var measured in MeasureLightsAsync(lightList, lightsAtOnce, measuring, calKey.Width, calKey.Height, ct))
         {
             var (lf, stars, metrics) = measured;
             measuredPixels += measured.Pixels;
@@ -943,6 +960,10 @@ public sealed partial class StackingPipeline(
                 accumulators[nights[lf]].Add(measured.Votes);
             }
             darkPatches[lf.Path] = measured.Dark;
+            if (clipped is not null && measured.Clipped is { } atTheCeiling)
+            {
+                clipped[lf.Path] = atTheCeiling;
+            }
             if (lightDigests is not null && measured.Digest is { } digest)
             {
                 lightDigests[lf.Path] = digest;
@@ -1271,6 +1292,20 @@ public sealed partial class StackingPipeline(
         ChannelShifts DemosaicedColourShiftsOf(string lightPath)
             => demosaicedShifts is not null && demosaicedShifts.TryGetValue(lightPath, out var shifts) ? shifts : ChannelShifts.None;
 
+        var referencePath = reference.Path;
+        bool IsReference(FrameInfo light) => string.Equals(light.Path, referencePath, StringComparison.OrdinalIgnoreCase);
+
+        // Where the register loop puts a light; null for one that it is not asked about: the reference, and every light whose place comes from a manifest or from a mosaic.
+        async Task<(int Number, RegisterLoop.Attempt? Placed)> PlaceAsync(int number, CancellationToken stop)
+        {
+            var candidate = frameCandidates[number];
+            if (registerLoop is null || IsReference(candidate.Frame))
+            {
+                return (number, null);
+            }
+            return (number, await registerLoop.PlaceAsync(candidate.Stars, stop));
+        }
+
         // 3b. Per-light: register the RETAINED star lists against the reference through the shared
         // RegisterLoop (min-stars floor -> quad-form -> tolerance ladder -> rigid refine, plus the
         // census + skip counters -- the same loop body the dataset registrar runs). No pixel is
@@ -1288,9 +1323,11 @@ public sealed partial class StackingPipeline(
         var skipCount = 0;
         // What the manifest records beside a frame's fate: its measured metrics and the reasons the quality gate named, by path.
         var frameExtras = new Dictionary<string, (FrameMetrics Metrics, FrameRejectReason Reasons)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (number, candidate) in frameCandidates.Index())
+        // Where a light lies is found by its stars and the reference's alone, so several are asked at once. What follows takes them one by one, in their order.
+        await foreach (var (number, placed) in SideBySide.SelectAsync([.. Enumerable.Range(0, frameCandidates.Count)], Environment.ProcessorCount, PlaceAsync, ct))
         {
             ct.ThrowIfCancellationRequested();
+            var candidate = frameCandidates[number];
             var name = Path.GetFileNameWithoutExtension(candidate.Frame.Path);
 
             Matrix3x2? transform;
@@ -1329,7 +1366,7 @@ public sealed partial class StackingPipeline(
                     logger.LogInformation("  [{Name}] -> SKIP (no place in the mosaic: {Why})", name, WhyLeftOut(candidate.Stars.Count, skip, matchedAgainst));
                 }
             }
-            else if (string.Equals(candidate.Frame.Path, reference.Path, StringComparison.OrdinalIgnoreCase))
+            else if (IsReference(candidate.Frame))
             {
                 transform = Matrix3x2.Identity;
                 frameMetrics = referenceMetrics;
@@ -1364,10 +1401,11 @@ public sealed partial class StackingPipeline(
             {
                 // A null manifest is exactly what builds the register loop above, so arriving here
                 // without one is a contradiction rather than a case to handle.
-                var loop = registerLoop
-                    ?? throw new InvalidOperationException(
-                        "No manifest and no register loop: nothing can register this frame.");
-                var attempt = await loop.RegisterAsync(candidate.Stars, candidate.Metrics, ct);
+                if (registerLoop is not { } loop || placed is not { } found)
+                {
+                    throw new InvalidOperationException("No manifest and no register loop: nothing can register this frame.");
+                }
+                var attempt = loop.Count(found, candidate.Stars.Count, candidate.Metrics);
                 transform = attempt.Transform;
                 skip = attempt.Skip;
                 manifestFates.Add((candidate.Frame, attempt.Skip switch
@@ -2162,6 +2200,8 @@ public sealed partial class StackingPipeline(
             IntegrationResult intResult;
             try
             {
+                // The planes of the frames that a drizzle has under way, which the pool has no room for otherwise.
+                using var kept = isStreamingDrizzle ? Array2DPool<float>.Hold(LightsAtOnce(calKey.Width, calKey.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes) * 2, calKey.Height, calKey.Width) : null;
                 intResult = await selection.Chosen.RunAsync(job, ct);
             }
             catch (NotImplementedException ex)
@@ -2182,8 +2222,8 @@ public sealed partial class StackingPipeline(
             // the registrar warps eagerly to scratch FITS and legitimately times it apart.
             timings.Record(StageNames.Integrate, integrateStart, lights.Count, (long)lights.Count * outWidth * outHeight);
             // Which spots were at the ADC ceiling in the subs (#1991), judged on the RAW photosites of the original
-            // lights (a starless plate is unit-referred and has no ceiling) and carried through the same transforms
-            // the strategy used. Colour sensors only: the count exists for SPCC's clip gate.
+            // lights (a starless plate is unit-referred and has no ceiling), noted as each was measured, and carried through
+            // the same transforms the strategy used. Colour sensors only: the count exists for SPCC's clip gate.
             if (key.CalibrationKey.SensorType == SensorType.RGGB)
             {
                 var saturationSources = new List<RawLightSource>(lights.Count);
@@ -2192,7 +2232,7 @@ public sealed partial class StackingPipeline(
                     saturationSources.Add(new RawLightSource(lights[fi].Light.Path, layerTransforms[fi] * canvasShift) { Bent = bent?.Places[fi] });
                 }
                 var atOnce = LightsAtOnce(referenceRaw.Width, referenceRaw.Height, Environment.ProcessorCount, MemoryBudget.Current.FreeBytes);
-                if (await SaturationCounter.CountAsync(saturationSources, outWidth, outHeight, atOnce, logger, ct) is { } saturationCount)
+                if (await SaturationCounter.CountAsync(saturationSources, clipped, outWidth, outHeight, atOnce, logger, ct) is { } saturationCount)
                 {
                     intResult = intResult with { Saturation = saturationCount };
                 }

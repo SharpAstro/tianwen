@@ -517,11 +517,11 @@ public partial class Image
         // adjacent chunks run simultaneously, so a star near a chunk boundary won't be written into
         // the BitMatrix star mask by one task while a neighbour reads it concurrently; no locking needed.
         //
-        // Parallel.For (not ForAsync): the chunk body is purely CPU-bound, no awaits.
+        // ParallelFor (not ForAsync): the chunk body is purely CPU-bound, no awaits.
         // ForAsync wraps each iteration in async machinery (ValueTask, state machine,
         // per-iteration Task) which is dead weight for sync work. Wrapping the whole
         // pass in Task.Run keeps the outer FindStarsAsync awaitable while the inner
-        // Parallel.For uses range partitioning + work-stealing across cores directly.
+        // loop uses range partitioning + work-stealing across cores directly.
         //
         // MaxDegreeOfParallelism: ProcessorCount*4. Over-provisioning absorbs chunk
         // imbalance: galactic-plane frames have hot spots where one chunk does 5-10x
@@ -530,7 +530,7 @@ public partial class Image
         // cores free up. BDN measured ProcessorCount alone was ~8% slower on the
         // runner config.
         var halfChunkCount = (int)Math.Ceiling(height * HalfChunkSizeInv);
-        var parallelOptions = new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount * 4, CancellationToken = cancellationToken };
+        var mostAtOnce = Environment.ProcessorCount * 4;
 
         var passNumber = 0;
         do
@@ -543,7 +543,7 @@ public partial class Image
             // local noise: the same rung, read against the sky where the pixel is.
             var passSigmaLevel = detection_level / noise_level;
 
-            // Capture loop variable into a local readable by the sync Parallel.For
+            // Capture loop variable into a local readable by the sync loop's
             // body. The sync body avoids async state machine overhead on every chunk.
             var passEvenOdd = 0;
             await Task.Run(() =>
@@ -551,7 +551,7 @@ public partial class Image
                 for (passEvenOdd = 0; passEvenOdd <= 1; passEvenOdd++)
                 {
                     var phase = passEvenOdd;
-                    Parallel.For(0, halfChunkCount, parallelOptions, halfChunk =>
+                    ParallelFor.Run(halfChunkCount, mostAtOnce, halfChunk =>
                     {
                         // Per-chunk thread-local counters: bumped only via plain ++,
                         // so the hot path stays scalar-register cheap. Atomically
@@ -665,7 +665,7 @@ public partial class Image
                             Interlocked.Add(ref passCounters.AnalyseStarCalls, localCalls);
                             Interlocked.Add(ref passCounters.Accepted, localAccepted);
                         }
-                    });
+                    }, cancellationToken);
                 }
             }, cancellationToken);
 

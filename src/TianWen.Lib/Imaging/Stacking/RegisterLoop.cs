@@ -149,25 +149,53 @@ namespace TianWen.Lib.Imaging.Stacking
             _censusEcc.Add(referenceMetrics.MedianEllipticity);
         }
 
+        /// <summary>Registers one frame's detected stars against the reference (<see cref="PlaceAsync"/>) and counts it (<see cref="Count"/>), for a caller that takes one frame after the other.</summary>
+        public async Task<Attempt> RegisterAsync(StarList stars, FrameMetrics metrics, CancellationToken cancellationToken = default)
+            => Count(await PlaceAsync(stars, cancellationToken), stars.Count, metrics);
+
+        /// <summary>Takes a frame into the census and into the tally of what is left out. The census tells a trend, so the frames come here in their own order, whichever of them was placed first.</summary>
+        internal Attempt Count(Attempt attempt, int stars, FrameMetrics metrics)
+        {
+            _censusStars.Add(stars);
+            _censusHfd.Add(metrics.MedianHfd);
+            _censusEcc.Add(metrics.MedianEllipticity);
+            if (attempt.Skip is not SkipCause.TooFewStars)
+            {
+                _censusQuads.Add(attempt.LightQuads);
+            }
+            switch (attempt.Skip)
+            {
+                case SkipCause.TooFewStars:
+                    SkippedTooFewStars++;
+                    break;
+                case SkipCause.NoQuadFit:
+                    SkippedNoQuadFit++;
+                    break;
+                case SkipCause.TooLittleInCommon:
+                    SkippedTooLittleInCommon++;
+                    break;
+                case SkipCause.StarsTwice:
+                    SkippedStarsTwice++;
+                    break;
+            }
+            return attempt;
+        }
+
         /// <summary>
-        /// Registers one frame's detected stars against the reference. A frame that the brightest stars do not place is tried again with more of them
+        /// Finds where one frame lies on the reference, by both their stars. A frame that the brightest stars do not place is tried again with more of them
         /// (<see cref="FrameRegistration.MoreQuadStars"/>): it may share so little sky with the reference that its brightest stars are others. A frame whose first match its stars bear
         /// out (<see cref="FrameRegistration.IsBorneOut"/>) keeps exactly the transform it had before there were further tries.
         /// </summary>
-        public async Task<Attempt> RegisterAsync(StarList stars, FrameMetrics metrics, CancellationToken cancellationToken = default)
+        /// <remarks>It looks at no other frame and writes nothing that is asked of this loop, so several are placed at once. Whoever does so counts them afterwards (<see cref="Count"/>).</remarks>
+        internal async Task<Attempt> PlaceAsync(StarList stars, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _censusStars.Add(stars.Count);
-            _censusHfd.Add(metrics.MedianHfd);
-            _censusEcc.Add(metrics.MedianEllipticity);
             if (stars.Count < FrameRegistration.MinStarsForMatch)
             {
-                SkippedTooFewStars++;
                 return new Attempt(null, SkipCause.TooFewStars, 0, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0);
             }
             using var lightSorted = new SortedStarList(stars);
             var lightQuads = await lightSorted.FindQuadsAsync(maxStars: _quadStars, cancellationToken: cancellationToken);
-            _censusQuads.Add(lightQuads.Count);
             var quadStars = _quadStars;
             var (solution, quadTolerance, matchRmsPx) = await FrameRegistration.TryMatchAsync(lightSorted, _referenceSorted, quadStars);
             if (solution is { } first && !FrameRegistration.IsBorneOut(lightSorted, _referenceSorted, first, _width, _height))
@@ -193,9 +221,7 @@ namespace TianWen.Lib.Imaging.Stacking
             var twiceBy = FrameRegistration.TwiceBy(stars);
             if (solution is null)
             {
-                var twice = twiceBy is not null;
-                (SkippedStarsTwice, SkippedNoQuadFit) = twice ? (SkippedStarsTwice + 1, SkippedNoQuadFit) : (SkippedStarsTwice, SkippedNoQuadFit + 1);
-                return new Attempt(null, twice ? SkipCause.StarsTwice : SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0)
+                return new Attempt(null, twiceBy is not null ? SkipCause.StarsTwice : SkipCause.NoQuadFit, lightQuads.Count, quadTolerance, matchRmsPx, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0, 0)
                 {
                     TwiceBy = twiceBy,
                 };
@@ -212,10 +238,6 @@ namespace TianWen.Lib.Imaging.Stacking
             var inCommon = CanvasGeometry.ShareInCommon(refined, _width, _height);
             // The area every frame reaches is what a stack is cropped to, so a frame far off would cost it more than it brings. The first try's are taken as ever.
             var farOff = quadStars > _quadStars && inCommon < FrameRegistration.LeastInCommon;
-            if (farOff)
-            {
-                SkippedTooLittleInCommon++;
-            }
             return new Attempt(farOff ? null : refined, farOff ? SkipCause.TooLittleInCommon : SkipCause.None, lightQuads.Count, quadTolerance, matchRmsPx, scale, rotationDeg, tx, ty,
                 refineRmsPx, matchedPairs, unmovedDropped)
             {

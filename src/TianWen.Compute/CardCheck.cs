@@ -16,7 +16,8 @@ namespace TianWen.Compute;
 /// </summary>
 internal static class CardCheck
 {
-    private const int Width = 132, Height = 98, CanvasWidth = 150, CanvasHeight = 112, Frames = 6;
+    // The fourth one is bent and goes to the card by itself: three go together before it, then as many as ever do (CardDrizzle.MostAtOnce), and one is left over.
+    private const int Width = 132, Height = 98, CanvasWidth = 150, CanvasHeight = 112, Frames = 4 + CardDrizzle.MostAtOnce + 1;
 
     /// <summary>Why <paramref name="info"/> will not do; null where every number is the processor's.</summary>
     public static string? Fails(VulkanCards cards, CardInfo info)

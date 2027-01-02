@@ -99,7 +99,7 @@ internal sealed class LocalSky
         var atY = Grids(grid);
         // A photosite's cell reaches a pixel out of the block, and its colour's shift moves it further.
         var halo = 3 + (int)MathF.Ceiling(shifts.MaxLength);
-        Parallel.For(0, grid.Rows, static () => new BlockSamples(), (row, _, samples) =>
+        ParallelFor.Run(grid.Rows, static () => new BlockSamples(), (row, samples) =>
         {
             for (var column = 0; column < grid.Columns; column++)
             {
@@ -111,8 +111,7 @@ internal sealed class LocalSky
                     (read[p][block], spread[p][block], atX[p][block], atY[p][block]) = samples.Read(p, enough);
                 }
             }
-            return samples;
-        }, static _ => { });
+        });
         return new Readings(raw, level, read, spread, atX, atY, grid, colours, patches, shifts);
     }
 

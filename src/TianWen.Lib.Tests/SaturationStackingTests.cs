@@ -329,6 +329,54 @@ public class SaturationStackingTests(ITestOutputHelper output)
         counts.AsSpan().SequenceEqual(expected).ShouldBeTrue("the same count on every pixel");
     }
 
+    /// <summary>
+    /// A light's clipped photosites are noted as it is measured, and it is not read again for them: here its file is gone by then, and it counts for the same pixels. One without a note is read.
+    /// </summary>
+    [Fact(Timeout = 60_000)]
+    public async Task ALightThatWasNoted_CountsAsOneThatIsRead()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TempStackingWorkspace();
+        WriteLights(workspace.LightsDir, clip: true);
+        string[] paths = [.. Directory.GetFiles(workspace.LightsDir).Order()];
+        RawLightSource[] sources = [.. paths.Select(static (path, i) => new RawLightSource(path, Matrix3x2.CreateTranslation((float)-Dither[i].DX, (float)-Dither[i].DY)))];
+        const int Side = RgbBayerSyntheticFixture.FrameSize;
+        var read = (await SaturationCounter.CountAsync(sources, noted: null, Side, Side, atOnce: 3, new XunitLogger(output), ct)).ShouldNotBeNull();
+
+        var noted = new Dictionary<string, SaturationCounter.Noted>();
+        foreach (var path in paths[1..])
+        {
+            Image.TryReadFitsFile(path, out var raw).ShouldBeTrue();
+            noted[path] = SaturationCounter.NoteOf(raw.ShouldNotBeNull()).ShouldNotBeNull();
+            File.Delete(path);
+        }
+        var log = new RecordingLogger();
+        var counted = (await SaturationCounter.CountAsync(sources, noted, Side, Side, atOnce: 3, log, ct)).ShouldNotBeNull();
+
+        read.MaxValue.ShouldBe(paths.Length, "premise: the star is clipped in every light");
+        counted.GetChannelSpan(0).SequenceEqual(read.GetChannelSpan(0)).ShouldBeTrue("the same count on every pixel");
+        log.Messages.ShouldContain(static line => line.Contains("; 1 read again for it", StringComparison.Ordinal));
+    }
+
+    /// <summary>A light with so many of them that the note of it would be a picture of its own (one taken of the Moon, or by day) has none; one that states no ceiling has none to note.</summary>
+    [Fact]
+    public void ALightWithTooManyOfThem_IsNotNoted()
+    {
+        const int Side = 64, Most = Side * Side / SaturationCounter.NotedUpToOneIn;
+        var plane = new float[Side, Side];
+        var raw = new Image([plane], BitDepth.Int16, 65_535f, 0f, 0f, new ImageMeta { SensorType = SensorType.RGGB });
+        for (var i = 0; i < Most; i++)
+        {
+            plane[3 * i / Side, 3 * i % Side] = 65_535f;
+        }
+        SaturationCounter.NoteOf(raw).ShouldNotBeNull().At.ShouldBe([.. Enumerable.Range(0, Most).Select(static i => 3 * i)]);
+
+        plane[Side - 1, Side - 1] = 65_535f;
+        SaturationCounter.NoteOf(raw).ShouldBeNull("one more than is noted");
+
+        SaturationCounter.NoteOf(new Image([plane], BitDepth.Float32, 65_535f, 0f, 0f, new ImageMeta { SensorType = SensorType.RGGB })).ShouldNotBeNull().At.ShouldBeEmpty("it states no ceiling");
+    }
+
     [Fact(Timeout = 300_000)]
     public async Task NoClippedPhotosite_WritesNoSaturationSidecar()
     {

@@ -1211,14 +1211,14 @@ public partial class Image
         var data = new float[channelCount][,];
         for (var c = 0; c < channelCount; c++)
         {
-            var dst = new float[ch, cw];
-            for (var y = 0; y < ch; y++)
+            var (src, dst) = (GetChannelArray(c), new float[ch, cw]);
+            ParallelFor.RunBands(ch, (from, to) =>
             {
-                for (var x = 0; x < cw; x++)
+                for (var y = from; y < to; y++)
                 {
-                    dst[y, x] = this[c, y0 + y, x0 + x];
+                    MemoryMarshal.CreateReadOnlySpan(ref src[y0 + y, x0], cw).CopyTo(MemoryMarshal.CreateSpan(ref dst[y, 0], cw));
                 }
-            }
+            });
             data[c] = dst;
         }
 

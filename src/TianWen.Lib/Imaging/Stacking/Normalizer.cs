@@ -3,7 +3,6 @@ using System.Buffers;
 using TianWen.Lib.Geometry;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using TianWen.Lib.Stat;
 using static TianWen.Lib.Stat.StatisticsHelper;
 
@@ -67,9 +66,9 @@ public static class Normalizer
         Array.Fill(floors, image.Pedestal);
 
         // Parallel across channels: 3 in the typical RGB case, so this is
-        // mostly a wash on bigger machines, but free with Parallel.For and
+        // mostly a wash on bigger machines, but free with a parallel loop and
         // matters on the 2- and 1-channel paths via cache-locality.
-        Parallel.For(0, c, ch =>
+        ParallelFor.Run(c, ch =>
         {
             var channel = image.GetChannelArray(ch);
             var span = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);
@@ -112,7 +111,7 @@ public static class Normalizer
         var count = (x1 - x0) * (y1 - y0);
         var width = image.Width;
 
-        Parallel.For(0, c, ch =>
+        ParallelFor.Run(c, ch =>
         {
             var channel = image.GetChannelArray(ch);
             var flat = MemoryMarshal.CreateReadOnlySpan(ref channel[0, 0], channel.Length);

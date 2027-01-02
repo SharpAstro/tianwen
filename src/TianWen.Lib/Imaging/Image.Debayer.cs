@@ -222,21 +222,17 @@ public partial class Image
         var h1 = height - 1;
         var s = (double)scale;
 
-        // Parallel.For runs the body directly on worker threads, no per-row
+        // ParallelFor runs the body directly on worker threads, no per-row
         // Task.Run wrapper / async lambda / state machine. Default MaxDoP
         // (= ProcessorCount) -- 4x oversubscription was a holdover from the
         // per-row async pattern; for memory-bandwidth-bound debayer work it
         // causes cache-line contention.
-        var parallelOptions = new ParallelOptions
-        {
-            CancellationToken = cancellationToken,
-        };
-
+        //
         // Process all rows except the last one in parallel. Two source rows and one destination row
         // as spans, taken once per row: a [y, x] read on a float[,] is a multiply and two bounds
         // checks the compiler cannot lift, where a row slice is bounded once (see PlaneAccessBenchmarks
         // for the measurement that put the spelling, not the storage, at the root of the cost).
-        Parallel.For(0, h1, parallelOptions, y =>
+        ParallelFor.Run(h1, -1, y =>
         {
             var r0 = MemoryMarshal.CreateReadOnlySpan(ref srcChannel[y, 0], width);
             var r1 = MemoryMarshal.CreateReadOnlySpan(ref srcChannel[y + 1, 0], width);
@@ -248,7 +244,7 @@ public partial class Image
 
             // last column
             d[w1] = (float)(0.25d * s * ((double)r0[w1] + r1[w1 - 1] + r0[w1 - 1] + r1[w1]));
-        });
+        }, cancellationToken);
 
         // last row (processed sequentially as it's a single row)
         {
@@ -310,9 +306,9 @@ public partial class Image
             ? (Math.Max(0, part.X), Math.Min(width, part.X + part.Width), Math.Max(0, part.Y), Math.Min(height, part.Y + part.Height))
             : (0, width, 0, height);
 
-        var parallelOptions = new ParallelOptions { CancellationToken = cancellationToken };
-        Parallel.For(top, bottom, parallelOptions, y =>
+        ParallelFor.Run(bottom - top, -1, line =>
         {
+            var y = top + line;
             var yRed = (y & 1) == ry;
             var dR = MemoryMarshal.CreateSpan(ref dstR[y, 0], width);
             var dG = MemoryMarshal.CreateSpan(ref dstG[y, 0], width);
@@ -450,7 +446,7 @@ public partial class Image
                 dG[x] = g * scale;
                 dB[x] = b * scale;
             }
-        });
+        }, cancellationToken);
 
         return new Image(debayered, BitDepth.Float32,
             MaxValue * scale,
@@ -629,11 +625,11 @@ public partial class Image
         // per-pixel hot path has no bounds checks. Helpers take ref + idx
         // and stay [AggressiveInlining] so the call vanishes after JIT.
         var strideVng = width;
-        Parallel.For(radius,
-            height - radius,
-            new ParallelOptions { CancellationToken = cancellationToken },
-            y =>
+        ParallelFor.Run(height - (2 * radius),
+            -1,
+            line =>
             {
+                var y = radius + line;
                 ref var src0 = ref srcChannel[0, 0];
                 ref var dstR0 = ref dstR[0, 0];
                 ref var dstG0 = ref dstG[0, 0];
@@ -678,7 +674,8 @@ public partial class Image
                         else Unsafe.Add(ref dstR0, idx) = diagonal;
                     }
                 }
-            }
+            },
+            cancellationToken
         );
 
         // Process edge pixels with simpler bilinear interpolation (not parallelized - small portion)

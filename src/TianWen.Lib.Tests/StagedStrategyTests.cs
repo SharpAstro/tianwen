@@ -286,7 +286,7 @@ public class StagedStrategyTests(ITestOutputHelper output) : IDisposable
 
         job.FramesUnderWay(long.MaxValue).ShouldBe(1);
         (job with { CanvasWidth = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(1, "half a canvas is none");
-        (job with { CanvasWidth = 100, CanvasHeight = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(Math.Min(StackingPipeline.MostLightsAtOnce, Environment.ProcessorCount));
+        (job with { CanvasWidth = 100, CanvasHeight = 100 }).FramesUnderWay(long.MaxValue).ShouldBe(Math.Min(StackingPipeline.MostWholeFramesAtOnce, Environment.ProcessorCount));
         (job with { FramesAtOnce = 3 }).FramesUnderWay(0).ShouldBe(3);
     }
 

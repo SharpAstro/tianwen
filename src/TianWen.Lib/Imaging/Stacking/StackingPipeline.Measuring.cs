@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using TianWen.Lib.Imaging.Calibration;
@@ -16,6 +18,7 @@ public sealed partial class StackingPipeline
     /// <param name="ReadsColours">Whether each light's colour offsets are read.</param>
     /// <param name="ReadsDemosaiced">Whether what the stack's demosaic leaves of them is read at once: not where that waits for the pick of a strategy, nor where no colours are read.</param>
     /// <param name="ReadsBrightness">Whether it is read how bright each light shows its sky and its stars, colour by colour (<see cref="SharedContrast"/>).</param>
+    /// <param name="NotesClipped">Whether the photosites at the ceiling are noted (<see cref="SaturationCounter.NoteOf"/>).</param>
     /// <param name="ManifestEntryOf">A light's entry in the manifest that drives the run, by the light and its data's digest; null where no manifest does.</param>
     private sealed record Measuring(
         GroupCalibration Calibration,
@@ -24,6 +27,7 @@ public sealed partial class StackingPipeline
         bool ReadsColours,
         bool ReadsDemosaiced,
         bool ReadsBrightness,
+        bool NotesClipped,
         Func<FrameInfo, string, ManifestFrame?>? ManifestEntryOf);
 
     /// <summary>What one light says by itself. It keeps no picture, only what was read off it.</summary>
@@ -62,6 +66,9 @@ public sealed partial class StackingPipeline
         /// <summary>How bright it shows its sky and its stars, colour by colour; null where nobody asks, or it is no mosaic.</summary>
         public FrameBrightness? Brightness { get; init; }
 
+        /// <summary>Its photosites at the ceiling; null where nobody asks, or they are too many to note.</summary>
+        public SaturationCounter.Noted? Clipped { get; init; }
+
         /// <summary>Its grade; null where nobody asks, or it has none.</summary>
         public LightGrade? Grade { get; init; }
     }
@@ -86,13 +93,12 @@ public sealed partial class StackingPipeline
     private readonly record struct DemosaicedReading(ChannelOffsetsResult? Offsets, DemosaicedOn On);
 
     /// <summary>
-    /// How many lights the measure pass works on at once. One light keeps only a part of the processor busy: most of its steps run on one thread, and only the star detection, the
-    /// votes on bad pixels and the reading of what a demosaic leaves of its colours' offsets spread out.
+    /// How many lights the measure pass works on at once: one for each of the computer's threads, which every light then has to itself (<see cref="SideBySide.ThreadsForEach"/>). One light alone keeps
+    /// only a part of the processor busy, for most of its steps cannot be split.
     /// </summary>
     /// <remarks>
     /// Each one under way holds its picture several times over, so there are never more than fit into half of the memory that is free. It changes no result, only the time:
-    /// what adds up over the lights is added in the lights' order. A computer of four threads is the faster for four at once too, and more than four gained nothing on 16
-    /// (docs/architecture/stacking-render-pipeline.md has the times).
+    /// what adds up over the lights is added in the lights' order (docs/architecture/stacking-render-pipeline.md has the times).
     /// </remarks>
     /// <param name="width">The lights' width.</param>
     /// <param name="height">The lights' height.</param>
@@ -101,11 +107,25 @@ public sealed partial class StackingPipeline
     internal static int LightsAtOnce(int width, int height, int processors, long freeBytes)
     {
         var byMemory = freeBytes / 2 / Math.Max(1L, (long)width * height * sizeof(float) * PlanesPerLight);
-        return (int)Math.Clamp(Math.Min(processors, byMemory), 1, MostLightsAtOnce);
+        return (int)Math.Max(1, Math.Min(processors, byMemory));
     }
 
     internal const int PlanesPerLight = 8;
-    internal const int MostLightsAtOnce = 4;
+
+    /// <summary>The most for a strategy or a bake that demosaics and warps whole frames and keeps them: the memory of more under way is taken from what those that stay have.</summary>
+    internal const int MostWholeFramesAtOnce = 4;
+
+    /// <summary>What each of <paramref name="lights"/> says by itself, several read at once and handed on in their order.</summary>
+    private async IAsyncEnumerable<LightReading> MeasureLightsAsync(
+        IReadOnlyList<FrameInfo> lights, int atOnce, Measuring setup, int width, int height, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        // Or those that the pool has no room for would be made anew for every light.
+        using var kept = Array2DPool<float>.Hold(atOnce * PlanesPerLight, height, width);
+        await foreach (var reading in SideBySide.SelectAsync(lights, atOnce, (light, stop) => MeasureLightAsync(light, setup, stop), cancellationToken))
+        {
+            yield return reading;
+        }
+    }
 
     /// <summary>
     /// Loads, calibrates and reads one light: its stars, their size, what is dark on it, its votes on bad pixels, its colours' offsets and its grade. It looks at no other light and
@@ -118,12 +138,13 @@ public sealed partial class StackingPipeline
         var pixels = (long)raw.Width * raw.Height;
         // Its file still lies in the memory it was just read into: 4 ms for 18 MB. Taken at the end of the run, for the manifest, every light was read once more, from the disk where
         // the memory does not hold them all.
-        var dataDigest = DataDigestOf(light);
+        var dataDigest = await DataDigestOfAsync(light, cancellationToken);
         // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
         // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
         var (rawSky, rawPatchiness) = setup.Grades
             ? (LightGrading.RawSkyLevel(raw), raw.SkyPatchiness(raw.ReferenceStarChannel))
             : (float.NaN, float.NaN);
+        var clipped = setup.NotesClipped ? SaturationCounter.NoteOf(raw) : null;
         var own = setup.Calibration.OfLight(light);
         var calibrated = own.Masters.Apply(raw, out LightSays says);
         // The votes see the same values the integration producers' own Apply emits.
@@ -200,16 +221,17 @@ public sealed partial class StackingPipeline
             Mosaic = mosaic,
             Demosaiced = demosaiced,
             Brightness = brightness,
+            Clipped = clipped,
             Grade = grade,
         };
     }
 
     /// <summary>The digest of a light's data (<see cref="StackManifest.DigestData"/>); null where its file cannot be read just now, and whoever needs it asks again.</summary>
-    private static string? DataDigestOf(FrameInfo light)
+    internal static async Task<string?> DataDigestOfAsync(FrameInfo light, CancellationToken cancellationToken)
     {
         try
         {
-            return StackManifest.DigestData(light.ReadPath);
+            return await FrameInfo.ReadInAPlaceAsync(() => StackManifest.DigestData(light.ReadPath), cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -253,8 +275,8 @@ public sealed partial class StackingPipeline
     /// </summary>
     private async Task<ChannelOffsetsResult?> ReadOnItsLightAsync(FrameInfo plate, ManifestFrame recorded, CancellationToken cancellationToken)
     {
-        if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase) || !File.Exists(recorded.Path)
-            || StackManifest.DigestData(recorded.Path) != recorded.DataDigest || !Image.TryReadFitsFile(recorded.Path, out var light) || !light.IsCfaMosaic)
+        if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase)
+            || await ReadLightOfAPlateAsync(recorded, cancellationToken) is not { IsCfaMosaic: true } light)
         {
             return null;
         }
@@ -262,4 +284,12 @@ public sealed partial class StackingPipeline
         var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
         return stars.Count > 0 ? await mosaic.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: cancellationToken) : null;
     }
+
+    /// <summary>The light that <paramref name="recorded"/> names; null where it is gone, is another one by its data's digest, or cannot be read.</summary>
+    internal static async Task<Image?> ReadLightOfAPlateAsync(ManifestFrame recorded, CancellationToken cancellationToken)
+        => File.Exists(recorded.Path)
+            ? await FrameInfo.ReadInAPlaceAsync(
+                () => StackManifest.DigestData(recorded.Path) == recorded.DataDigest && Image.TryReadFitsFile(recorded.Path, out var light) ? light : null,
+                cancellationToken)
+            : null;
 }
