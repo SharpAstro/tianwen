@@ -339,8 +339,8 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
     }
 
     [Fact]
-    public void TheCombineIsVersionTen()
-        => new CombineOperation().Description.Version.ShouldBe(10,
+    public void TheCombineIsVersionEleven()
+        => new CombineOperation().Description.Version.ShouldBe(11,
             "version 2: a combine with deblur keeps its masters' scale; version 3: its colour denoise runs the gated passes; "
             + "version 4: its star removal runs StarXTerminator at tile overlap 0.5 and TianWen's remover at two views; "
             + "version 5: its star split's hold is floored at the sky where a master is itself a hole (#2701); "
@@ -348,7 +348,8 @@ public sealed class UnitReferredCardTests(ITestOutputHelper output) : IDisposabl
             + "version 7: its star split takes a giant star out by measurement before TianWen's own remover sees the photo (#2892); "
             + "version 8: a giant with a nebula of its own too, and the nebula stays (#2897); "
             + "version 9: beside a giant's bright neighbour no hard edge stays (#2913); "
-            + "version 10: what a telescope draws beside all giants of a photo goes with them (#2919)");
+            + "version 10: what a telescope draws beside all giants of a photo goes with them (#2919); "
+            + "version 11: its denoise measures the noise without the empty canvas round the masters");
 
     [Fact]
     public void ScaleFloatValuesIntoModelRangeDividesADeclaredImageByItsPeakAndLeavesAnyOther()

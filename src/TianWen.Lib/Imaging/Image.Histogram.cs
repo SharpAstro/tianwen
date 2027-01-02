@@ -31,6 +31,9 @@ public partial class Image
     /// whole plane. See <see cref="CfaChannel"/>.</param>
     /// <returns>historgram values</returns>
     public ImageHistogram Histogram(int channel, byte thresholdPct = 91, bool ignoreBlack = true, bool calcStats = false, bool removePedestral = false, int pixelStride = 1, CfaChannel? cfa = null)
+        => HistogramWithout(canvas: null, channel, thresholdPct, ignoreBlack, calcStats, removePedestral, pixelStride, cfa);
+
+    private ImageHistogram HistogramWithout(BitMatrix? canvas, int channel, byte thresholdPct, bool ignoreBlack, bool calcStats, bool removePedestral, int pixelStride, CfaChannel? cfa)
     {
         var (rescaledMaxValue, scaleFactor, threshold) = HistogramScale(channel, thresholdPct);
 
@@ -41,7 +44,7 @@ public partial class Image
         // 64 AddRange calls per histogram to write zeros that `new uint[]` already guarantees.
         var histogram = new uint[threshold];
         var (hist_mean, hist_total, median, mad) = FillHistogram(
-            channel, ignoreBlack, calcStats, removePedestral, pixelStride, cfa, scaleFactor, threshold, histogram);
+            channel, ignoreBlack, calcStats, removePedestral, pixelStride, cfa, scaleFactor, threshold, histogram, canvas);
 
         // AsImmutableArray wraps the array rather than copying it. Safe because `histogram` is a
         // local that does not escape this method by any other route, so no caller can hold a
@@ -93,11 +96,18 @@ public partial class Image
     // new array it then returns.
     private (float Mean, long Total, float? Median, float? Mad) FillHistogram(
         int channel, bool ignoreBlack, bool calcStats, bool removePedestral, int pixelStride, CfaChannel? cfa,
-        float scaleFactor, uint threshold, Span<uint> histogram)
+        float scaleFactor, uint threshold, Span<uint> histogram, BitMatrix? canvas)
     {
         var pedestralAdjustValue = removePedestral ? MinValue * scaleFactor : 0f;
         var (total_value, hist_total, _) = Traverse(channel, ignoreBlack, pixelStride, cfa, scaleFactor, threshold,
             histogram, pedestralAdjustValue, sumFirst: true, secondHistogram: default, secondPedestal: 0f);
+        if (canvas is { } empty)
+        {
+            var zeros = LeaveOut(ZerosOf(empty, channel), histogram, pedestralAdjustValue, threshold);
+            hist_total -= zeros;
+            // Each was counted as a nought less the pedestal.
+            total_value += zeros * (double)pedestralAdjustValue;
+        }
 
         // The count behind the mean started at 1, to prevent a divide by zero, and grew with every binned sample.
         var hist_mean = (float)(total_value / (hist_total + 1));
@@ -656,6 +666,108 @@ public partial class Image
         }
     }
 
+    // So many pixels in a row along one side of a picture are empty where it lies on a canvas. A few dead ones at the edge of a camera's frame are none.
+    private const int LeastSideOfACanvas = 16;
+
+    // And the picture's unbroken pieces along a row are on average at least this much of the width, so a narrower picture is still counted with its canvas. A picture on a canvas is mostly a few large pieces (a fifth of the width
+    // or more, turned, in two panels corner to corner or as an upright strip), the stars of a stars plate, as a star remover writes them on black, are many short ones. Black that the stars enclose counts as picture and makes
+    // the pieces longer: a densely lit stars plate can be taken for a canvas, where the median is a lit pixel either way.
+    private const double LeastPieceOnACanvas = 0.1;
+
+    /// <summary>
+    /// The empty canvas round this picture (<see cref="AbsentPixels"/>), which no statistic of it counts as sky; null where it has none.
+    /// </summary>
+    /// <remarks>
+    /// <para><b>Why it is left out.</b> A canvas holds zeros, which are darker than any sky. With a quarter of a mosaic empty they moved the median to where a third of the sky is darker, and made the MAD half as large again: the
+    /// stretch then drew the sky brighter and with less contrast than the same stretch draws the picture without its canvas. What measures a picture to change it left the canvas out already (the stretch of the workbench, every
+    /// enhancer), and so did the numbers that the viewer takes once it has found the stars, so a picture changed its look a moment after it was opened.</para>
+    /// <para><b>Its sides are asked first</b>: a canvas reaches them, and to find all of it takes some 30 ms for nine megapixels in three colours. Only zeros are looked for. Where a drizzle has no data it holds NaN, which nothing
+    /// here counts.</para>
+    /// <para><b>Stars on black are told from it</b> by how long an unbroken piece of picture is along a row: a canvas is left out only where the picture's pieces average a tenth of the frame's width or more, so a narrower picture is still counted with its canvas.</para>
+    /// <para>A camera's own mosaic has none. Nor has a walk that takes every so many pixels only: a live frame's. And a live frame is never asked
+    /// (<see cref="StretchSolver.CollectFrameStats"/>): its zeros are what the sensor read, and how many of them join would change from one frame to the next.</para>
+    /// </remarks>
+    internal BitMatrix? CanvasToLeaveOut(int pixelStride = 1)
+        => pixelStride <= 1 && !IsCfaMosaic && HasAnEmptySide() && AbsentPixels() is { } canvas && LeavesAPicture(canvas) ? canvas : null;
+
+    // Whether what lies outside the canvas is a picture on it: there is some, and its pieces along a row are long. A piece begins at a pixel of the picture with the canvas or the frame's edge on its left. 64 pixels at a time.
+    private bool LeavesAPicture(BitMatrix canvas)
+    {
+        var (pieces, lastColumns) = (0L, ulong.MaxValue >> (-Width & 63));
+        for (var y = 0; y < Height; y++)
+        {
+            var row = canvas.RowWords(y);
+            var before = 1UL;
+            for (var w = 0; w < row.Length; w++)
+            {
+                var picture = ~row[w] & (w < row.Length - 1 ? ulong.MaxValue : lastColumns);
+                pieces += BitOperations.PopCount(picture & ((row[w] << 1) | before));
+                before = row[w] >> 63;
+            }
+        }
+        return pieces > 0 && ((long)Width * Height) - canvas.PopCount() >= pieces * LeastPieceOnACanvas * Width;
+    }
+
+    private bool HasAnEmptySide()
+    {
+        return IsEmptyAlong(0, 0, 0, 1, Width) || IsEmptyAlong(Height - 1, 0, 0, 1, Width) || IsEmptyAlong(0, 0, 1, 0, Height) || IsEmptyAlong(0, Width - 1, 1, 0, Height);
+
+        bool IsEmptyAlong(int y, int x, int down, int right, int pixels)
+        {
+            for (var (i, run) = (0, 0); i < pixels; i++, y += down, x += right)
+            {
+                run = IsNought(y, x) ? run + 1 : 0;
+                if (run == LeastSideOfACanvas)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool IsNought(int y, int x)
+        {
+            for (var channel = 0; channel < ChannelCount; channel++)
+            {
+                if (this[channel, y, x] != 0f)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    // How many pixels of the canvas hold a zero in this channel: all of them, but for those that hold NaN.
+    private long ZerosOf(BitMatrix canvas, int channel)
+    {
+        var (width, zeros, plane) = (Width, 0L, GetChannelArray(channel));
+        for (var y = 0; y < Height; y++)
+        {
+            var row = MemoryMarshal.CreateReadOnlySpan(ref plane[y, 0], width);
+            var words = canvas.RowWords(y);
+            for (var w = 0; w < words.Length; w++)
+            {
+                for (var left = words[w]; left != 0; left &= left - 1)
+                {
+                    zeros += row[(w << 6) + BitOperations.TrailingZeroCount(left)] == 0f ? 1 : 0;
+                }
+            }
+        }
+        return zeros;
+    }
+
+    // Takes the zeros of the canvas out of the one bin that a zero falls in, and says how many it took: none where a zero lies beyond the bins, for there the walk counted none.
+    private static long LeaveOut(long zeros, Span<uint> histogram, float pedestal, uint threshold)
+    {
+        if (zeros == 0 || -pedestal >= threshold)
+        {
+            return 0;
+        }
+        histogram[Bin(-pedestal, (int)threshold - 1, (int)threshold - 1)] -= (uint)zeros;
+        return zeros;
+    }
+
     // The median and the MAD of a filled histogram, in bin units.
     private static (float Median, float? Mad) MedianAndMad(ReadOnlySpan<uint> histogram, long hist_total, uint threshold)
     {
@@ -762,15 +874,25 @@ public partial class Image
         return (median, mad);
     }
 
+    /// <summary>The histogram of a whole channel with its mean, median and MAD, without the empty canvas round the picture (<see cref="CanvasToLeaveOut"/>).</summary>
     public ImageHistogram Statistics(int channel, bool removePedestral = false, int pixelStride = 1, CfaChannel? cfa = null)
-        => Histogram(channel, thresholdPct: 100, ignoreBlack: false, calcStats: true, removePedestral, pixelStride, cfa);
+        => HistogramWithout(CanvasToLeaveOut(pixelStride), channel, thresholdPct: 100, ignoreBlack: false, calcStats: true, removePedestral, pixelStride, cfa);
 
+    /// <summary><see cref="Statistics"/> for a caller that asks for several channels, and so for their one canvas once, or that knows there is none.</summary>
+    internal ImageHistogram StatisticsWithout(BitMatrix? canvas, int channel, bool removePedestral = false, int pixelStride = 1, CfaChannel? cfa = null)
+        => HistogramWithout(canvas, channel, thresholdPct: 100, ignoreBlack: false, calcStats: true, removePedestral, pixelStride, cfa);
+
+    /// <summary>The pedestal, and the median and MAD over it, that the stretch of a channel is solved from, without the empty canvas round the picture (<see cref="CanvasToLeaveOut"/>).</summary>
     public (float Pedestral, float Median, float MAD) GetPedestralMedianAndMADScaledToUnit(int channel, int pixelStride = 1, CfaChannel? cfa = null)
-        => PedestralMedianAndMadScaledToUnit(channel, pixelStride, cfa, inBands: false);
+        => PedestralMedianAndMadWithout(CanvasToLeaveOut(pixelStride), channel, pixelStride, cfa);
+
+    /// <summary><see cref="GetPedestralMedianAndMADScaledToUnit"/> for a caller that asks for several channels, and so for their one canvas once, or that knows there is none.</summary>
+    internal (float Pedestral, float Median, float MAD) PedestralMedianAndMadWithout(BitMatrix? canvas, int channel, int pixelStride = 1, CfaChannel? cfa = null)
+        => PedestralMedianAndMadScaledToUnit(channel, pixelStride, cfa, inBands: false, canvas);
 
     // inBands walks the samples in parallel row bands (TraverseInBands), which is free of any proof here: no
     // running sum is kept, and a count is an integer. The luminance statistic of a document open asks for it.
-    private (float Pedestral, float Median, float MAD) PedestralMedianAndMadScaledToUnit(int channel, int pixelStride, CfaChannel? cfa, bool inBands)
+    private (float Pedestral, float Median, float MAD) PedestralMedianAndMadScaledToUnit(int channel, int pixelStride, CfaChannel? cfa, bool inBands, BitMatrix? canvas)
     {
         // Statistics(channel, removePedestral: true) over RENTED bins: only the median and the MAD leave, so
         // the histogram is scratch. It used to be a new array per call, 256 KB for a unit-scaled float image,
@@ -787,8 +909,10 @@ public partial class Image
                     bins, MinValue * scaleFactor, sumFirst: false, secondHistogram: default, secondPedestal: 0f).Total
                 : Traverse(channel, ignoreBlack: false, pixelStride, cfa, scaleFactor, threshold,
                     bins, MinValue * scaleFactor, sumFirst: false, secondHistogram: default, secondPedestal: 0f).Total;
+            var zeros = canvas is { } empty ? ZerosOf(empty, channel) : 0L;
+            total -= LeaveOut(zeros, bins, MinValue * scaleFactor, threshold);
             var (median, mad) = MedianAndMad(bins, total, threshold);
-            var refined = RefineStretchStats(channel, pixelStride, cfa, inBands, scaleFactor, median, mad, total);
+            var refined = RefineStretchStats(channel, pixelStride, cfa, inBands, scaleFactor, median, mad, total, zeros);
             return StretchStatsScaledToUnit(refined.Median, refined.Mad, rescaledMaxValue, refined.BinWidth);
         }
         finally
@@ -826,7 +950,7 @@ public partial class Image
     /// drops what lies above the window and piles what lies below it into its first bin.</para>
     /// </remarks>
     private (float Median, float? Mad, float BinWidth) RefineStretchStats(
-        int channel, int pixelStride, CfaChannel? cfa, bool inBands, float scaleFactor, float median, float? mad, long total)
+        int channel, int pixelStride, CfaChannel? cfa, bool inBands, float scaleFactor, float median, float? mad, long total, long zerosOfTheCanvas)
     {
         if (mad is not { } coarseMad || coarseMad >= RefineBelowMadBins || !BitDepth.IsFloatingPoint || total <= 0)
         {
@@ -852,6 +976,8 @@ public partial class Image
                 Traverse(channel, ignoreBlack: false, pixelStride, cfa, fineScale, fineThreshold,
                     bins, finePedestal, sumFirst: false, secondHistogram: default, secondPedestal: 0f);
             }
+            // The count stays the coarse one: it has those zeros out already, and what lies above this window in.
+            LeaveOut(zerosOfTheCanvas, bins, finePedestal, fineThreshold);
             var (fineMedian, fineMad) = MedianAndMad(bins, total, fineThreshold);
             var refinedMedian = lo + (fineMedian / RefineZoom);
 
@@ -885,6 +1011,10 @@ public partial class Image
     /// frames in parallel.</para>
     /// </remarks>
     public (ImageHistogram Histogram, ChannelStretchStats Stretch) GetStats(int channel, int pixelStride = 1, CfaChannel? cfa = null)
+        => GetStatsWithout(CanvasToLeaveOut(pixelStride), channel, pixelStride, cfa);
+
+    /// <summary><see cref="GetStats"/> for a caller that asks for several channels, and so for their one canvas once.</summary>
+    internal (ImageHistogram Histogram, ChannelStretchStats Stretch) GetStatsWithout(BitMatrix? canvas, int channel, int pixelStride = 1, CfaChannel? cfa = null)
     {
         const byte thresholdPct = 100;
         var (rescaledMaxValue, scaleFactor, threshold) = HistogramScale(channel, thresholdPct);
@@ -896,6 +1026,9 @@ public partial class Image
             stretchBins.Clear();
             var (total_value, hist_total, stretchTotal, _) = TraverseInBands(channel, ignoreBlack: false, pixelStride, cfa, scaleFactor, threshold,
                 histogram, pedestal: 0f, sumFirst: true, stretchBins, secondPedestal: MinValue * scaleFactor);
+            var zeros = canvas is { } empty ? ZerosOf(empty, channel) : 0L;
+            hist_total -= LeaveOut(zeros, histogram, pedestal: 0f, threshold);
+            stretchTotal -= LeaveOut(zeros, stretchBins, MinValue * scaleFactor, threshold);
 
             // Statistics(channel), field for field: the count behind the mean started at 1.
             var (median, mad) = MedianAndMad(histogram, hist_total, threshold);
@@ -903,7 +1036,7 @@ public partial class Image
                 (float)(total_value / (hist_total + 1)), hist_total, threshold, thresholdPct, rescaledMaxValue, median, mad, IgnoreBlack: false);
 
             var (stretchMedian, stretchMad) = MedianAndMad(stretchBins, stretchTotal, threshold);
-            var refined = RefineStretchStats(channel, pixelStride, cfa, inBands: true, scaleFactor, stretchMedian, stretchMad, stretchTotal);
+            var refined = RefineStretchStats(channel, pixelStride, cfa, inBands: true, scaleFactor, stretchMedian, stretchMad, stretchTotal, zeros);
             var (pedestral, unitMedian, unitMad) = StretchStatsScaledToUnit(refined.Median, refined.Mad, rescaledMaxValue, refined.BinWidth);
             return (display, new ChannelStretchStats(pedestral, unitMedian, unitMad));
         }
@@ -982,6 +1115,7 @@ public partial class Image
     {
         var (channels, _, _) = Shape;
         var builder = ImmutableArray.CreateBuilder<float>(channels);
+        var canvas = CanvasToLeaveOut();
         for (var c = 0; c < channels; c++)
         {
             // Probe the underlying histogram directly -- its MAD field is
@@ -994,7 +1128,7 @@ public partial class Image
             // below 0.5 bins are real measurements, not quantisation noise. The
             // floor would defeat the whole point of noise tracking on already-
             // stacked / drizzled data where true σ < 1e-5 is common.
-            var stats = Statistics(c, removePedestral: true);
+            var stats = StatisticsWithout(canvas, c, removePedestral: true);
             if (stats.MAD is { } madRaw && stats.RescaledMaxValue is { } rescaledMax)
             {
                 var scaled = (float)(madRaw / rescaledMax);
@@ -1055,6 +1189,8 @@ public partial class Image
         var samples = new float[maxSamples];
         var count = 0;
         var channelData = Planes[channel].Data;
+        // The empty canvas round a picture holds its least value, which the walk below leaves out, unless a levelled sky goes below nought.
+        var canvas = MinValue < 0f ? CanvasToLeaveOut() : null;
 
         for (var phase = 0; phase < phaseCount; phase++)
         {
@@ -1067,6 +1203,7 @@ public partial class Image
                     if (float.IsNaN(v)) continue;
                     if (starMask[y, x]) continue;
                     if (v <= MinValue) continue;
+                    if (canvas is { } empty && empty[y, x]) continue;
                     samples[count++] = v;
                 }
             }

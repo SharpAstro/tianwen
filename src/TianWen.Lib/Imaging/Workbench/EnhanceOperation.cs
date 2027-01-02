@@ -142,10 +142,12 @@ public sealed class EnhanceOperation(SharpenPipeline pipeline, ILogger<EnhanceOp
     /// through a filter that passes emission lines only goes into the pixels too, where it was left a display multiplier; and a measured
     /// balance gives a red star a red giant's spectrum (<see cref="FilterCurveDatabase.TryGetSedByBv"/>), so it comes out a little redder.
     /// Version 14 (2027-01-02, #2573): in a hole inside the picture every pixel is the mean of those round it
-    /// (<see cref="Image.FillInteriorHolesInPlace"/>), where the grain of its rim ran into it; a hole of one pixel is as it was.</remarks>
+    /// (<see cref="Image.FillInteriorHolesInPlace"/>), where the grain of its rim ran into it; a hole of one pixel is as it was.
+    /// Version 15 (2027-01-02): the empty canvas round a picture is no longer counted as sky where the noise is measured (<see cref="Image.EstimateNoiseProfile"/>), so a mosaic gets a little less of
+    /// NoiseXTerminator, whose strength goes by it.</remarks>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 14,
+        Version: 15,
         Title: "Enhance",
         Verb: "image sharpen",
         OperationOutputKind.Stored,

@@ -509,6 +509,7 @@ Full rules: `docs/architecture/image-pipeline.md`, `docs/plans/frame-lifecycle.m
 - **No picture is held more often than it is shown** (the owner's word, #833): a document off the screen gives its planes back to its file (`LetPlanesGo`), a comparison's second
   picture is on the card only while somebody compares, and a starless plate is the picture less its stars (`StarSplit`).
 - **Every histogram goes through `Image.Traverse`**; parallel row bands through `Image.TraverseInBands` only.
+- **No statistic of a whole picture counts the empty canvas round it as sky** (`Image.CanvasToLeaveOut`, `stretch-pipeline.md`); a live frame has none (`StretchSolver.CollectFrameStats`).
 - **A loop over pixels uses no fused multiply-add** (`MathF.FusedMultiplyAdd`, `Vector.FusedMultiplyAdd`): a released x64 program calls a function for each value, which no
   build made here shows.
 - A demosaic the viewer offers has its own branch in `image.frag`; resolve `DebayerAlgorithm.Auto` first; every gradient

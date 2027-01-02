@@ -177,6 +177,27 @@ namespace TianWen.Lib.Tests
             src.FrameCount.ShouldBe(2);
         }
 
+        /// <summary>
+        /// A frame off a camera lies on no canvas. Zeros along its edge are what the sensor read, and they count: left out as a picture's empty border is, the numbers would
+        /// jump with how many of them happen to join.
+        /// </summary>
+        [Fact]
+        public void ALiveFramesZerosAreWhatTheSensorRead()
+        {
+            var src = new LiveFramePreviewSource();
+            // The sensor's lower 48 of 128 rows read nothing.
+            src.AcceptFrame(MonoImage(128, 128, static (x, y) => y >= 80 ? 0f : 400f + (20f * ((x + y) % 2))), freezeStats: false);
+
+            src.ChannelStatistics[0].Total.ShouldBe(128 * 128);
+            src.ChannelStatistics[0].Histogram[0].ShouldBe(128u * 48u);
+            var all = src.ComputeStretchUniforms(StretchMode.Unlinked, StretchParameters.Default);
+
+            // As many dark pixels that do not lie together give the same numbers.
+            src.AcceptFrame(MonoImage(128, 128, static (x, y) => ((5 * (x + (y / 64))) + (3 * y)) % 8 < 3 ? 0f : 400f + (20f * ((x + y) % 2))), freezeStats: false);
+            src.ChannelStatistics[0].Histogram[0].ShouldBe(128u * 48u, "premise: as many of them");
+            src.ComputeStretchUniforms(StretchMode.Unlinked, StretchParameters.Default).ShouldBe(all);
+        }
+
         [Fact]
         public void Freeze_reuses_stats_across_frames_but_unfrozen_tracks_brightness()
         {
