@@ -98,6 +98,7 @@ internal sealed class ConsoleImageRenderer
 
         var curveLut = state.CurveData.IsDefaultOrEmpty ? default : state.CurveData.AsSpan();
         var hasLut = state.CurvesMode == 1 && !curveLut.IsEmpty && curvesBoost > 0f;
+        var mix = stretch.Palette?.Mix ?? default;
 
         for (var sy = 0; sy < drawH; sy++)
         {
@@ -134,9 +135,9 @@ internal sealed class ConsoleImageRenderer
                         bv = Image.StretchChannelCpu(bRaw, 2, stretch);
                     }
 
-                    if (stretch.IsForaxx)
+                    if (stretch.Palette is not null)
                     {
-                        Image.Foraxx(ref rv, ref gv, ref bv, stretch.Oxygen);
+                        Image.LayPalette(ref rv, ref gv, ref bv, mix, stretch.Oxygen);
                     }
                 }
                 else

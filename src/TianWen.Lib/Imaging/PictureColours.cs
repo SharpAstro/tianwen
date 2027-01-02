@@ -27,16 +27,25 @@ public enum PictureColours
     Separate,
 
     /// <summary>
-    /// Hydrogen and oxygen taken apart, each colour stretched by itself, the oxygen made as bright as the hydrogen and green then mixed of the two
-    /// pixel by pixel (<see cref="StretchMode.Foraxx"/>): a look, and no measurement.
+    /// Hydrogen and oxygen taken apart, each colour stretched by itself, the oxygen made as bright as the hydrogen and the three colours then mixed
+    /// of the two: a look, and no measurement. In the palette <see cref="LinePalette.Foraxx"/>, as <see cref="StretchMode.Foraxx"/> draws it.
     /// </summary>
     Foraxx,
+
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.RedTeal"/>.</summary>
+    RedTeal,
+
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.NaturalMix"/>.</summary>
+    NaturalMix,
 }
 
 /// <summary>What a choice of colours is called in a FITS header.</summary>
 public static class PictureColoursExtensions
 {
-    /// <summary>The card that says how a master's picture is coloured: <c>MEASURED</c>, <c>SEPARATE</c> or <c>FORAXX</c>. Absent where nothing was chosen.</summary>
+    /// <summary>
+    /// The card that says how a master's picture is coloured: <c>MEASURED</c>, <c>SEPARATE</c>, or a palette by its name, <c>FORAXX</c>, <c>REDTEAL</c> or
+    /// <c>NATURALMIX</c>. Absent where nothing was chosen.
+    /// </summary>
     public const string Card = "COLOURS";
 
     extension(PictureColours colours)
@@ -47,6 +56,8 @@ public static class PictureColoursExtensions
             PictureColours.Measured => "MEASURED",
             PictureColours.Separate => "SEPARATE",
             PictureColours.Foraxx => "FORAXX",
+            PictureColours.RedTeal => "REDTEAL",
+            PictureColours.NaturalMix => "NATURALMIX",
             _ => null,
         };
     }
@@ -59,6 +70,8 @@ public static class PictureColoursExtensions
             "MEASURED" => PictureColours.Measured,
             "SEPARATE" => PictureColours.Separate,
             "FORAXX" => PictureColours.Foraxx,
+            "REDTEAL" => PictureColours.RedTeal,
+            "NATURALMIX" => PictureColours.NaturalMix,
             _ => PictureColours.Auto,
         };
     }

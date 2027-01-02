@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
@@ -238,56 +239,63 @@ public sealed class ReduceBackgroundOperation : ToneOperation<ReduceBackgroundSe
 }
 
 /// <summary>
-/// A picture taken through a filter for hydrogen and oxygen lines, coloured by the Foraxx palette (<see cref="Image.WithForaxxPalette"/>): the last of
-/// the four steps that <c>tianwen stack --colours foraxx</c> and the viewer's stretch menu draw at once (<see cref="ForaxxLook"/>, #3062).
-/// <c>image foraxx</c> calls this.
+/// A picture taken through a filter for hydrogen and oxygen lines, coloured by a palette of those two (<see cref="Image.WithPalette"/>): the last of the
+/// four steps that <c>tianwen stack --colours foraxx</c> and the viewer's stretch menu draw at once (<see cref="PaletteLook"/>, #3062).
+/// <c>image palette</c> calls this.
 /// </summary>
 /// <remarks>
-/// It is a look and no measurement: green is mixed from the two lines. The palette compares the lines pixel by pixel, so it wants a picture whose
-/// colours were each stretched by itself and whose skies agree, which is what <see cref="StretchOperation"/> writes. Where the formula is from
-/// stands at <see cref="Image.Foraxx"/>.
+/// It is a look and no measurement: every colour but red is mixed from the two lines. A palette compares the lines pixel by pixel, so it wants a picture
+/// whose colours were each stretched by itself and whose skies agree, which is what <see cref="StretchOperation"/> writes. Where Foraxx's formula is from
+/// stands at <see cref="Image.LayPalette"/>.
 /// </remarks>
-public sealed class ForaxxOperation : ToneOperation<NoSettings>
+public sealed class PaletteOperation : ToneOperation<PaletteSettings>
 {
     /// <summary>The operation's id.</summary>
-    public const string Id = "foraxx";
+    public const string Id = "palette";
 
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
         Id,
         Version: 1,
-        Title: "Foraxx palette",
-        Verb: "image foraxx",
+        Title: "Narrowband palette",
+        Verb: "image palette",
         OperationOutputKind.Stored,
         ExtraInputs: [],
-        Settings: [])
+        Settings:
+        [
+            new OperationSetting("palette", "The colours of the two lines: " + string.Join("; ", LinePalette.All.Select(static palette => $"{palette.Name}: {palette.Words}")) + ".")
+                { Label = "Colours", Everyday = true, ValueNames = LinePalette.All.ToImmutableDictionary(static palette => palette.ToString(), static palette => palette.Name) },
+        ])
     {
-        Summary = "Colours a stretched picture taken through a hydrogen and oxygen filter by the formula of thecoldestnights.com: oxygen blue, both together gold.",
+        Summary = "Colours a stretched picture taken through a hydrogen and oxygen filter by a palette of those two lines. A look, not a measurement.",
     };
 
     /// <inheritdoc/>
-    protected override JsonTypeInfo<NoSettings> SettingsInfo => OperationSettingsJsonContext.Default.NoSettings;
+    protected override JsonTypeInfo<PaletteSettings> SettingsInfo => OperationSettingsJsonContext.Default.PaletteSettings;
 
     /// <inheritdoc/>
-    public override ImmutableArray<string> CommandLine(NoSettings settings, IReadOnlyList<string> inputs, string output)
-        => [StepCommandLine.Program, "image", "foraxx", inputs[0], "-o", output];
+    public override string? Refusal(PaletteSettings settings) => Enum.IsDefined(settings.Palette) ? null : $"there is no palette {settings.Palette}";
 
     /// <inheritdoc/>
-    protected override bool TryApply(NoSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words)
+    public override ImmutableArray<string> CommandLine(PaletteSettings settings, IReadOnlyList<string> inputs, string output)
+        => [StepCommandLine.Program, "image", "palette", inputs[0], "-o", output, "--palette", settings.Palette.ToString().ToLowerInvariant()];
+
+    /// <inheritdoc/>
+    protected override bool TryApply(PaletteSettings settings, Image unit, [NotNullWhen(true)] out Image? result, out string words)
     {
         if (unit.ChannelCount < 3)
         {
-            (result, words) = (null, "it is not colour, and the palette needs hydrogen in its red and oxygen in its green and blue");
+            (result, words) = (null, "it is not colour, and a palette needs hydrogen in its red and oxygen in its green and blue");
             return false;
         }
 
-        (result, words) = (unit.WithForaxxPalette(), "coloured by the Foraxx palette (thecoldestnights.com): red is hydrogen, blue is oxygen, green is mixed of the two");
+        (result, words) = (unit.WithPalette(settings.Palette), $"coloured by the palette {settings.Palette.Name}: {settings.Palette.Words}");
         return true;
     }
 
     /// <inheritdoc/>
     protected override async ValueTask<string?> RemarkAsync(Image image, CancellationToken cancellationToken)
         => await MasterPreviewRenderer.NamesABroadbandFilterAsync(image.ImageMeta, image.ChannelCount, cancellationToken)
-            ? "its filter lets more through than the lines of hydrogen and oxygen, which this palette is made for"
+            ? "its filter lets more through than the lines of hydrogen and oxygen, which a palette is made for"
             : null;
 }

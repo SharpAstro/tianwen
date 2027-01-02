@@ -1,6 +1,7 @@
 using System;
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using System.Linq;
 using TianWen.Lib.Imaging;
 
 namespace TianWen.Cli;
@@ -16,11 +17,13 @@ internal static class PictureColoursOption
     {
         Description = "How the picture is coloured: 'measured' shows the balance measured from the stars, one stretch for all colours, so a nebula "
             + "has the colour the camera saw; 'separate' stretches each colour by itself, which brings the faint light of every colour up equally "
-            + "far and cancels any balance; 'foraxx' is a made-up palette for a filter that passes hydrogen and oxygen (gold where both are strong, "
-            + "blue where the oxygen is alone): the two lines are taken apart, made equally bright and mixed by the formula of The Coldest Nights (thecoldestnights.com). Left out ('auto') it is measured where "
-            + "there is a balance to show, else separate." + more,
+            + "far and cancels any balance. The others are palettes for a filter that passes hydrogen and oxygen, a look and no measurement: the two lines are "
+            + "taken apart, made equally bright and coloured, " + Palettes + ". Left out ('auto') it is measured where there is a balance to show, else separate." + more,
         DefaultValueFactory = static _ => PictureColours.Auto,
     };
+
+    /// <summary>Every palette for two lines by the word that asks for it, with what it makes of them.</summary>
+    public static string Palettes { get; } = string.Join("; ", LinePalette.All.Select(static palette => $"'{palette.ToString().ToLowerInvariant()}' {palette.Words}"));
 
     /// <summary>
     /// The stretch <c>image render --viewer</c> sets for <paramref name="colours"/>, which wins over what the file states.
@@ -29,10 +32,9 @@ internal static class PictureColoursOption
     /// </summary>
     public static StretchMode ViewerStretch(PictureColours colours, bool hasBalance, StretchMode unchosen) => colours switch
     {
-        PictureColours.Foraxx => StretchMode.Foraxx,
         PictureColours.Separate => StretchMode.Unlinked,
         PictureColours.Measured => hasBalance ? StretchMode.Linked : StretchMode.Unlinked,
-        _ => unchosen,
+        _ => colours.Palette?.Mode ?? unchosen,
     };
 
     /// <summary>What the balance holds to be white (<see cref="ColourWhite"/>); null where the line leaves it out.</summary>

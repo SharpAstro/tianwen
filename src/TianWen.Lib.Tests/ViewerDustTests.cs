@@ -217,7 +217,7 @@ public sealed class ViewerDustTests : IDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new ViewerForaxxTests.Halved());
+        e2e.Controller.EnhancePipeline = new SharpenPipeline(denoiser: new ViewerPaletteTests.Halved());
         var original = await OpenAsync(e2e, Write(e2e.Folder), ct);
         await DarkenAsync(e2e, 1f, ct);
         var before = e2e.Pixels();
@@ -486,13 +486,40 @@ public sealed class ViewerDustTests : IDisposable
         }
     }
 
+    /// <summary>The annotated save neutralises the background before it works out the curve's pivot and looks for the lanes, as a frame does: a document nobody has shown saves as one that has been.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnAnnotatedSaveOfADocumentNobodyHasShownIsThatOfAShownOne()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var folder = _folders.Create("dust-save-fresh").FullName;
+        var source = Write(folder);
+
+        var fresh = await SavedAsync(neutralised: false);
+        var shown = await SavedAsync(neutralised: true);
+
+        fresh.AsSpan().SequenceEqual(shown).ShouldBeTrue("the background is neutralised before anything is worked out from it");
+
+        async Task<byte[]> SavedAsync(bool neutralised)
+        {
+            var document = (await AstroImageDocument.OpenAsync(source, cancellationToken: ct)).ShouldNotBeNull();
+            var state = new ViewerState { ShowGrid = false, ShowOverlays = false, ShowStarOverlay = false, StretchMode = StretchMode.Linked, CurvesBoost = 1f, DustAmount = 1f };
+            if (neutralised)
+            {
+                ViewerActions.NeutraliseBackground(document, state);
+            }
+            var target = Path.Combine(folder, $"{neutralised}.png");
+            await AnnotatedRasterExport.WriteAsync(document, state, target, AnnotatedRasterFormat.Png, cancellationToken: ct);
+            return PngReader.Decode(await File.ReadAllBytesAsync(target, ct)).Pixels.ToArray();
+        }
+    }
+
     /// <summary>What the Foraxx palette learns of a picture changes how it is shown. The lanes are looked for once it has, or they would be looked for twice.</summary>
     [Fact(Timeout = 120_000)]
     public async Task TheLanesAreLookedForOnceThePaletteKnowsThePicture()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = Start();
-        var document = await OpenAsync(e2e, await ViewerForaxxTests.WriteAsync(e2e.Folder), ct);
+        var document = await OpenAsync(e2e, await ViewerPaletteTests.WriteAsync(e2e.Folder), ct);
         document.PlaneBudgetBytes = 0;
         document.ReleasePlanesAfterLoad();
         document.ResidentPlaneBytes.ShouldBe(0, "premise: the palette has to read its pixels");

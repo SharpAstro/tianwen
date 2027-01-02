@@ -218,7 +218,7 @@ public sealed class AstroImageDocument : IPreviewSource
     /// <summary>
     /// Runs <paramref name="read"/> over the pixels beside the frames and leaves them as it found them: those that were read back from the file for it go there again, unless somebody else is at them by then.
     /// </summary>
-    private async Task ReadPixelsAsync(Func<Image, Task> read, CancellationToken cancellationToken)
+    internal async Task ReadPixelsAsync(Func<Image, Task> read, CancellationToken cancellationToken)
     {
         var wereAway = ResidentPlaneBytes == 0;
         using (await EnsurePlanesAsync(cancellationToken).ConfigureAwait(false))
@@ -574,31 +574,46 @@ public sealed class AstroImageDocument : IPreviewSource
     /// </summary>
     private ColourCalibration? BalanceOfItsStars => IsColourInPixels ? UnstretchedImage.ImageMeta.ColourCalibration : PhotometricColorCalibration;
 
-    // What the Foraxx palette has to know of this picture, and the balance it was read with. Without a look where reading it failed, which is not tried again.
-    private ForaxxRead? _foraxx;
+    // What a palette for two lines has to know of this picture, the same for each, and the balance it was read with. Without a look where reading it failed, which is not tried again.
+    private LookRead? _paletteLook;
 
-    private sealed record ForaxxRead(ForaxxLook? Look, ColourCalibration? Balance);
+    private sealed record LookRead(PaletteLook? Look, ColourCalibration? Balance);
 
     /// <summary>
-    /// Whether this picture is shown in the Foraxx palette under <paramref name="mode"/> and what the palette has to know of it is still to be read off its pixels
-    /// (<see cref="ReadForaxxLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
+    /// Whether this picture is shown in a palette for two lines under <paramref name="mode"/> and what the palette has to know of it is still to be read off its pixels
+    /// (<see cref="ReadPaletteLookAsync"/>). Until then it is shown in the palette alone, its lines mixed and its oxygen as faint as it is.
     /// </summary>
-    internal bool LacksForaxxLook(StretchMode mode, bool applyColorCalibration = true)
-        => Resolved(mode, applyColorCalibration) is StretchMode.Foraxx && Basis.LacksForaxxLook();
+    internal bool LacksPaletteLook(StretchMode mode, bool applyColorCalibration = true)
+        => PaletteUnder(mode, applyColorCalibration) is not null && Basis.LacksPaletteLook();
 
-    private bool LacksForaxxLook() => (UnstretchedImage.ChannelCount >= 3 || IsRawMosaic) && (_foraxx is not { } read || read.Balance != BalanceOfItsStars);
+    private bool LacksPaletteLook() => HoldsColours && (_paletteLook is not { } read || read.Balance != BalanceOfItsStars);
 
-    // A raw Bayer frame, one plane here: its colours are made where it is drawn.
-    private bool IsRawMosaic => UnstretchedImage is { ChannelCount: 1, ImageMeta.SensorType: SensorType.RGGB };
+    /// <summary>Whether the pixels hold colours: three each, or as a raw mosaic's do, which is one plane here and whose colours are made where it is drawn.</summary>
+    internal bool HoldsColours => UnstretchedImage.ChannelCount >= 3 || UnstretchedImage.IsCfaMosaic;
+
+    /// <summary>The palette for two lines that this picture is shown in under <paramref name="mode"/>, or none. Under Auto it is the one the picture asks for itself (<see cref="ImageMeta.Colours"/>).</summary>
+    internal LinePalette? PaletteUnder(StretchMode mode, bool applyColorCalibration = true) => Resolved(mode, applyColorCalibration).Palette;
 
     /// <summary>
-    /// Reads what the Foraxx palette has to know of this picture (<see cref="ForaxxLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
+    /// The stretch that shows this picture in no palette: <paramref name="on"/> where that lays none, else the default, and for a picture that asks for a palette itself what
+    /// the default would be if it did not.
+    /// </summary>
+    internal StretchMode InNoPalette(StretchMode on, bool applyColorCalibration = true)
+        => PaletteUnder(on, applyColorCalibration) is null ? on
+            : PaletteUnder(ViewerActions.DefaultStretchMode, applyColorCalibration) is null ? ViewerActions.DefaultStretchMode
+            : Resolved(ViewerActions.DefaultStretchMode, applyColorCalibration, PictureColours.Auto);
+
+    /// <summary>Why a palette shows this picture with its lines as the camera mixed them, in a sentence; null where they were taken apart, or nobody has looked yet.</summary>
+    internal string? LinesLeftMixed => Basis._paletteLook?.Look?.LeftMixed is { } why ? $"The lines of this picture stay as the camera mixed them: {why}." : null;
+
+    /// <summary>
+    /// Reads what a palette for two lines has to know of this picture (<see cref="PaletteLook"/>), where it is shown in that under <paramref name="mode"/> and it is not
     /// known for the balance the picture has. Whoever draws a picture once, into a file or a terminal, awaits this first. Some hundred milliseconds, so never on
     /// the thread that draws.
     /// </summary>
-    public async Task ReadForaxxLookAsync(StretchMode mode, bool applyColorCalibration = true, CancellationToken cancellationToken = default)
+    public async Task ReadPaletteLookAsync(StretchMode mode, bool applyColorCalibration = true, CancellationToken cancellationToken = default)
     {
-        if (!LacksForaxxLook(mode, applyColorCalibration))
+        if (!LacksPaletteLook(mode, applyColorCalibration))
         {
             return;
         }
@@ -610,13 +625,13 @@ public sealed class AstroImageDocument : IPreviewSource
             await of.ReadPixelsAsync(async picture =>
             {
                 // The lines are told apart in colours, which a raw mosaic has once it is demosaiced: for this read alone, as the white balance's is.
-                var colours = of.IsRawMosaic ? await picture.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken).ConfigureAwait(false) : picture;
-                of._foraxx = new ForaxxRead(await ForaxxLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken, picture.MinValue).ConfigureAwait(false), balance);
+                var colours = picture.IsCfaMosaic ? await picture.DebayerAsync(DebayerAlgorithm.VNG, cancellationToken: cancellationToken).ConfigureAwait(false) : picture;
+                of._paletteLook = new LookRead(await PaletteLook.OfAsync(colours, colours.ImageMeta with { ColourCalibration = balance }, cancellationToken).ConfigureAwait(false), balance);
             }, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            of._foraxx = new ForaxxRead(null, balance);
+            of._paletteLook = new LookRead(null, balance);
             throw;
         }
     }
@@ -1514,11 +1529,11 @@ public sealed class AstroImageDocument : IPreviewSource
 
         mode = Resolved(mode, applyColorCalibration);
 
-        // The Foraxx palette is laid on lines that are apart, so its stretch goes by the statistics they have then (ForaxxLook).
-        var foraxx = mode is StretchMode.Foraxx ? Basis._foraxx?.Look : null;
-        if (foraxx is not null)
+        // A palette is laid on lines that are apart, so its stretch goes by the statistics they have then (PaletteLook).
+        var look = mode.Palette is not null ? Basis._paletteLook?.Look : null;
+        if (look is not null)
         {
-            stats = foraxx.Stats;
+            stats = look.Stats;
         }
         else if (UseIterativeConvergence && Basis.StarMaskedStats is { } masked)
         {
@@ -1578,7 +1593,7 @@ public sealed class AstroImageDocument : IPreviewSource
         var uniforms = ComputeStretchUniforms(mode, new StretchParameters(factor, clipping), stats, luma,
             Basis.UnstretchedImage.MaxValue, autoWb, weights, shaderWb, bgNeut, Basis.UnstretchedImage.ImageMeta.NoiseReduction,
             Basis.UnstretchedImage.IsUnitReferred);
-        return WithDisplayOptions(foraxx?.On(uniforms) ?? uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
+        return WithDisplayOptions(look?.On(uniforms) ?? uniforms, lumaBlend, normalize, curvesMode, curveLut, curvesBoost, curvesMidpoint, hdrAmount, hdrKnee);
     }
 
     // Resolve the Auto intent here, where both inputs are known: whether this frame is colour, and
@@ -1587,12 +1602,13 @@ public sealed class AstroImageDocument : IPreviewSource
     // A balance already IN the pixels (an enhanced master, IsColourInPixels) is a calibration being
     // shown, as the headless render counts it: rendered Unlinked, each channel's own curve undid it,
     // and the enhanced L-Quad Sculptor master came out olive where the CLI rendered it balanced.
-    private StretchMode Resolved(StretchMode mode, bool applyColorCalibration)
+    // asked: what the picture is to ask for in place of what it does (ImageMeta.Colours).
+    private StretchMode Resolved(StretchMode mode, bool applyColorCalibration, PictureColours? asked = null)
     {
         var isColour = UnstretchedImage.ChannelCount >= 3
             || UnstretchedImage.ImageMeta.SensorType is SensorType.RGGB;
         return mode.ResolveAuto(isColour, (applyColorCalibration && ColorCalibration is not null) || IsColourInPixels, ColourIsNotPhotometric,
-            ChannelsAlreadyAgree, UnstretchedImage.ImageMeta.Colours);
+            ChannelsAlreadyAgree, asked ?? UnstretchedImage.ImageMeta.Colours);
     }
 
     // The luma blend and the post-stretch normalisation, which apply to any stretch's uniforms alike.

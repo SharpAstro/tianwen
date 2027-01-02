@@ -191,7 +191,7 @@ internal sealed partial class ImageSubCommand(
                 // The steps of a picture through a filter for emission lines (ImageSubCommand.Lines.cs), then the palette.
                 BuildSeparateLinesCommand(),
                 BuildNormalizeLinesCommand(),
-                BuildForaxxCommand(),
+                BuildPaletteCommand(),
                 BuildCompressHighlightsCommand(),
                 BuildReduceBackgroundCommand(),
                 BuildDarkenDustCommand(),
@@ -1962,7 +1962,7 @@ internal sealed partial class ImageSubCommand(
         };
         var stretchOpt = new Option<StretchMode?>("--stretch")
         {
-            Description = "The viewer's stretch: Auto (its default), Linked, Unlinked, Luma or Foraxx. Implies --viewer.",
+            Description = $"The viewer's stretch: Auto (its default), Linked, Unlinked, Luma, or a palette for hydrogen and oxygen ({string.Join(", ", LinePalette.All)}). Implies --viewer.",
         };
         var boostOpt = new Option<float?>("--boost")
         {
@@ -2184,9 +2184,9 @@ internal sealed partial class ImageSubCommand(
             consoleHost.WriteError("--viewer takes the white balance the viewer solves; --white-balance is the master renderer's.");
             return 1;
         }
-        if (stretch is { } mode && mode is not (StretchMode.Auto or StretchMode.Linked or StretchMode.Unlinked or StretchMode.Luma or StretchMode.Foraxx))
+        if (stretch is { } mode && mode is not (StretchMode.Auto or StretchMode.Linked or StretchMode.Unlinked or StretchMode.Luma) && mode.Palette is null)
         {
-            consoleHost.WriteError($"--stretch must be Auto, Linked, Unlinked, Luma or Foraxx; got {mode}.");
+            consoleHost.WriteError($"--stretch must be Auto, Linked, Unlinked, Luma or one of {string.Join(", ", LinePalette.All)}; got {mode}.");
             return 1;
         }
         if (boost is { } b && (!float.IsFinite(b) || b < 0f || b > 1f))

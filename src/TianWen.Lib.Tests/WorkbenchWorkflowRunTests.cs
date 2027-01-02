@@ -47,7 +47,7 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
             new SeparateLinesOperation(),
             new StretchOperation(),
             new NormalizeLinesOperation(),
-            new ForaxxOperation(),
+            new PaletteOperation(),
         ]);
     }
 
@@ -131,7 +131,7 @@ public sealed class WorkbenchWorkflowRunTests(ITestOutputHelper output) : IDispo
 
         report.Succeeded.ShouldBeTrue(Said(report));
         var finished = report.Images.Single(static image => image.Name == "night").Steps;
-        finished.Select(static step => step.Operation).ShouldBe([AddStarsOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, ForaxxOperation.Id]);
+        finished.Select(static step => step.Operation).ShouldBe([AddStarsOperation.Id, StretchOperation.Id, NormalizeLinesOperation.Id, PaletteOperation.Id]);
         finished.ShouldAllBe(static step => step.State == StepState.Ran, Said(report));
         said.ShouldContain(static line => line.Contains("goes on with its lines mixed: it states no white balance measured from its stars"));
     }

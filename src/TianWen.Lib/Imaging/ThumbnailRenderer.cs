@@ -170,8 +170,8 @@ namespace TianWen.Lib.Imaging
             // A calibrated frame's statistics are taken with a zero pedestal, so the neutralisation and the shader share one
             // coordinate space (MasterPreviewRenderer says why).
             var statsImage = calibrated ? small.WithZeroPedestal() : small;
-            var foraxx = mode is StretchMode.Foraxx ? await ForaxxLook.OfAsync(statsImage, meta, cancellationToken) : null;
-            var stats = foraxx?.Stats ?? StretchSolver.CollectPerChannelStats(statsImage, channels);
+            var look = mode.Palette is not null ? await PaletteLook.OfAsync(statsImage, meta, cancellationToken) : null;
+            var stats = look?.Stats ?? StretchSolver.CollectPerChannelStats(statsImage, channels);
             (float R, float G, float B)? neutralisation = null;
             if (calibrated)
             {
@@ -190,7 +190,7 @@ namespace TianWen.Lib.Imaging
                 noiseScale: meta.NoiseReduction,
                 imageUnitReferred: small.IsUnitReferred);
             uniforms = neutralisation is { } bg ? uniforms with { BackgroundNeutralization = bg } : uniforms;
-            return foraxx?.On(uniforms) ?? uniforms;
+            return look?.On(uniforms) ?? uniforms;
         }
 
         /// <summary>Sniffs the container and decodes one frame; internal so the tests can pin the dispatch.</summary>

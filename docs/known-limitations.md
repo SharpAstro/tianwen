@@ -637,9 +637,9 @@ to introduce a third quantity, normally ~15% Ha mixed into blue standing for H-b
 decrement ties Hb to Ha; intrinsic ratio 2.86, with dust extinction accounting for the gap between
 that 0.35 and the 15-20% used in practice).
 
-Both are planned, with the algorithms and seventeen ADRs, in
-[docs/plans/narrowband-colour.md](plans/narrowband-colour.md). For a colour camera's two lines the Foraxx palette is there
-(ADR-15): oxygen blue, and gold where both lines are strong; and before it the lines can be taken apart (ADR-16) and made
+Both are planned, with the algorithms and nineteen ADRs, in
+[docs/plans/narrowband-colour.md](plans/narrowband-colour.md). For a colour camera's two lines three palettes are there, Foraxx first
+(ADR-15, ADR-19): oxygen teal, and gold where both lines are strong; and before a palette the lines can be taken apart (ADR-16) and made
 equally bright (ADR-17).
 
 ### Normalisation invalidates derived floors

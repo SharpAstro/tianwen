@@ -561,7 +561,7 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         // ------------------------------------------------------------
         // A supplied triple's caller says whether it is a guess, and a solve here says it of its own.
         var colourIsNotPhotometric = false;
-        // The balance measured on the stars of this picture, whoever measured it: how strongly its colours stand beside each other (ForaxxLook).
+        // The balance measured on the stars of this picture, whoever measured it: how strongly its colours stand beside each other (PaletteLook).
         var ofItsStars = stats.ImageMeta.ColourCalibration;
 
         (float R, float G, float B)? wbGains = null;
@@ -669,12 +669,12 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
             colours: Colours is PictureColours.Auto ? stats.ImageMeta.Colours : Colours);
         logger.LogInformation("  [stretch] {Mode}{Why}", stretchMode,
             colourIsNotPhotometric ? ": the filter passes lines only and the balance is a guess from the sky, which says nothing about colour" : "");
-        // The palette is laid on lines that are apart and equally bright (ForaxxLook), so the stretch is solved from the picture with its lines apart.
-        ForaxxLook? foraxx = null;
-        if (stretchMode is StretchMode.Foraxx)
+        // A palette is laid on lines that are apart and equally bright (PaletteLook), so the stretch is solved from the picture with its lines apart.
+        PaletteLook? look = null;
+        if (stretchMode.Palette is not null)
         {
-            foraxx = await ForaxxLook.OfAsync(stats, sensorMeta with { ColourCalibration = ofItsStars, LinesApart = stats.ImageMeta.LinesApart }, ct);
-            perChannelStats = PreNeutralised(foraxx.Stats, bgGains);
+            look = await PaletteLook.OfAsync(stats, sensorMeta with { ColourCalibration = ofItsStars, LinesApart = stats.ImageMeta.LinesApart }, ct);
+            perChannelStats = PreNeutralised(look.Stats, bgGains);
         }
         var uniforms = StretchSolver.ComputeStretchUniforms(
             stretchMode,
@@ -689,10 +689,10 @@ public sealed class MasterPreviewRenderer(ICelestialObjectDB? catalogDb, ILogger
         {
             uniforms = uniforms with { BackgroundNeutralization = bg2 };
         }
-        if (foraxx is not null)
+        if (look is not null)
         {
-            uniforms = foraxx.On(uniforms);
-            logger.LogInformation("  [foraxx] {Lines}; {Oxygen}", foraxx.Words, uniforms.Oxygen.Words);
+            uniforms = look.On(uniforms);
+            logger.LogInformation("  [palette] {Palette}: {Lines}; {Oxygen}", uniforms.Palette?.Name, look.Words, uniforms.Oxygen.Words);
         }
         return (uniforms, spccDiagnostics, wbGains, solved);
     }

@@ -16,45 +16,93 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The Foraxx palette in the viewer (<see cref="ForaxxLook"/>): what it has to know of a picture is read off the pixels beside the frames, in time for a picture that opens
+/// A palette for two lines in the viewer (<see cref="PaletteLook"/>): what it has to know of a picture is read off the pixels beside the frames, in time for a picture that opens
 /// in the palette, for both halves of a comparison and for a file that is written, and again where the picture's balance changes.
 /// </summary>
 [Collection("Viewer")]
-public sealed class ViewerForaxxTests : IDisposable
+public sealed class ViewerPaletteTests : IDisposable
 {
     private readonly TempFolders _folders = new();
 
     public void Dispose() => _folders.Dispose();
 
-    internal static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true)
+    internal static async Task<string> WriteAsync(string folder, PictureColours colours = PictureColours.Auto, bool isMeasured = true, bool isRaw = false)
     {
-        var meta = ForaxxLookTests.Osc(isBalanced: false);
-        var picture = await ForaxxLookTests.LinearAsync(meta);
+        var meta = PaletteLookTests.Osc(isBalanced: isRaw);
+        var picture = await PaletteLookTests.LinearAsync(meta);
         var path = Path.Combine(folder, "nebula.fits");
+        if (isRaw)
+        {
+            var mosaic = new float[PaletteLookTests.Size, PaletteLookTests.Size];
+            for (var i = 0; i < mosaic.Length; i++)
+            {
+                var (y, x) = (i / PaletteLookTests.Size, i % PaletteLookTests.Size);
+                mosaic[y, x] = picture[(y & 1) + (x & 1), y, x];
+            }
+            new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, meta with { SensorType = SensorType.RGGB }).WithObservedRange().WriteToFitsFile(path);
+            return path;
+        }
+
         new Image([picture.GetChannelArray(0), picture.GetChannelArray(1), picture.GetChannelArray(2)], BitDepth.Float32, picture.MaxValue, picture.MinValue, 0f,
             meta with { Colours = colours, ColourCalibration = isMeasured ? meta.ColourCalibration : null }).WriteToFitsFile(path);
         return path;
     }
 
-    private static void ShouldBeTheWholeLook(StretchUniforms stretch, string what)
+    private static void ShouldBeTheWholeLook(StretchUniforms stretch, string what, LinePalette palette = LinePalette.Foraxx)
     {
-        stretch.IsForaxx.ShouldBeTrue(what);
+        stretch.Palette.ShouldBe(palette, what);
         stretch.Lines.IsNone.ShouldBeFalse($"{what}: its lines are apart");
         stretch.Oxygen.IsNone.ShouldBeFalse($"{what}: its oxygen is lifted");
     }
 
     /// <summary>A master that says it is to be shown in the palette is, from the first frame that shows it: not first with its lines mixed, and then another picture.</summary>
-    [Fact(Timeout = 120_000)]
-    public async Task APictureThatOpensInThePaletteHasTheWholeLookFromItsFirstFrame()
+    [Theory(Timeout = 120_000)]
+    [InlineData(PictureColours.Foraxx, LinePalette.Foraxx)]
+    [InlineData(PictureColours.NaturalMix, LinePalette.NaturalMix)]
+    public async Task APictureThatOpensInThePaletteHasTheWholeLookFromItsFirstFrame(PictureColours asked, LinePalette palette)
     {
         var ct = TestContext.Current.CancellationToken;
         await using var e2e = ViewerE2E.Start(1f);
-        var path = await WriteAsync(e2e.Folder, PictureColours.Foraxx);
+        var path = await WriteAsync(e2e.Folder, asked);
 
         e2e.Host.HandleDropFile(path);
-        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.Stretches.Picture.IsForaxx, "the picture in the palette", ct);
+        await e2e.PumpWhenAskedAsync(() => e2e.Viewer.Stretches.Picture.Palette == palette, "the picture in the palette", ct);
 
-        ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "the first frame");
+        ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "the first frame", palette);
+    }
+
+    /// <summary>A picture of one colour that is opened after one in a palette is shown in none.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task APictureOfOneColourAfterOneInAPaletteIsInNone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder), ct);
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.NaturalMix);
+        var mono = Path.Combine(e2e.Folder, "mono.fits");
+        new Image([(await PaletteLookTests.LinearAsync(PaletteLookTests.Osc(isBalanced: true))).GetChannelArray(0)], BitDepth.Float32, 1f, 0f, 0f,
+            PaletteLookTests.Osc(isBalanced: true) with { SensorType = SensorType.Monochrome }).WithObservedRange().WriteToFitsFile(mono);
+
+        await e2e.OpenAsync(mono, ct);
+
+        e2e.State.StretchMode.ShouldBe(StretchMode.Unlinked);
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBeNull();
+    }
+
+    /// <summary>A raw photo is one plane here and holds colours all the same, so the next one keeps the palette chosen on the one before.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ARawPhotoAfterOneInAPaletteKeepsIt()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder, isRaw: true), ct);
+        ViewerActions.ChooseStretchLink(e2e.State, StretchMode.NaturalMix);
+        var next = Directory.CreateDirectory(Path.Combine(e2e.Folder, "next")).FullName;
+
+        await e2e.OpenAsync(await WriteAsync(next, isRaw: true), ct);
+
+        e2e.State.StretchMode.ShouldBe(StretchMode.NaturalMix);
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.NaturalMix);
     }
 
     /// <summary>Chosen for a picture that is on show, the palette comes at once, and what it has to know of the picture as soon as that is read, with no move of the mouse.</summary>
@@ -65,16 +113,34 @@ public sealed class ViewerForaxxTests : IDisposable
         await using var e2e = ViewerE2E.Start(1f);
         await OpenAsync(e2e, await WriteAsync(e2e.Folder), ct);
         e2e.Settle();
-        e2e.Controller.Document.ShouldNotBeNull().LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue("nothing is read for a palette that nobody chose");
+        e2e.Controller.Document.ShouldNotBeNull().LacksPaletteLook(StretchMode.Foraxx).ShouldBeTrue("nothing is read for a palette that nobody chose");
 
         ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Foraxx);
         e2e.Frame();
-        e2e.Viewer.Stretches.Picture.IsForaxx.ShouldBeTrue();
+        e2e.Viewer.Stretches.Picture.Palette.ShouldBe(LinePalette.Foraxx);
         e2e.Viewer.Stretches.Picture.Lines.IsNone.ShouldBeTrue("the frame does not wait for the pixels to be read");
         await e2e.PumpWhenAskedAsync(() => !e2e.Viewer.Stretches.Picture.Lines.IsNone, "the look", ct);
 
         ShouldBeTheWholeLook(e2e.Viewer.Stretches.Picture, "once it is read");
         e2e.Settle();
+    }
+
+    /// <summary>What a palette has to know of a picture is the same for each. So the next one is there whole in the next frame, and the picture is not read again.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task AnotherPaletteIsThereWholeInTheNextFrame()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f);
+        await OpenAsync(e2e, await WriteAsync(e2e.Folder, PictureColours.Foraxx), ct);
+        await e2e.PumpWhenAskedAsync(() => !e2e.Viewer.Stretches.Picture.Lines.IsNone, "the look", ct);
+        var foraxx = e2e.Viewer.Stretches.Picture;
+
+        foreach (var palette in LinePalette.All.Where(static palette => palette is not LinePalette.Foraxx))
+        {
+            ViewerActions.ChooseStretchLink(e2e.State, palette.Mode);
+            e2e.Frame();
+            e2e.Viewer.Stretches.Picture.ShouldBe(foraxx with { Palette = palette }, "nothing else of the stretch changes");
+        }
     }
 
     /// <summary>A picture whose pixels cannot be read, for its file has gone since, is shown in the palette alone, which is said once: it is not tried again in every frame.</summary>
@@ -93,10 +159,10 @@ public sealed class ViewerForaxxTests : IDisposable
         e2e.Settle();
 
         ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Foraxx);
-        await e2e.PumpWhenAskedAsync(() => e2e.State.StatusMessage?.StartsWith("The lines of this picture could not be read for the Foraxx palette: ", StringComparison.Ordinal) is true, "the reason", ct);
+        await e2e.PumpWhenAskedAsync(() => e2e.State.StatusMessage?.StartsWith("The lines of this picture could not be read for the palette: ", StringComparison.Ordinal) is true, "the reason", ct);
 
         e2e.Settle();
-        (e2e.Viewer.Stretches.Picture.IsForaxx, e2e.Viewer.Stretches.Picture.Lines.IsNone).ShouldBe((true, true));
+        (e2e.Viewer.Stretches.Picture.Palette, e2e.Viewer.Stretches.Picture.Lines.IsNone).ShouldBe((LinePalette.Foraxx, true));
     }
 
     /// <summary>A big picture's pixels are on the card and in its file alone. They are read back for the palette, and nobody holds them afterwards.</summary>
@@ -159,7 +225,7 @@ public sealed class ViewerForaxxTests : IDisposable
         if (!fromTheStart)
         {
             await e2e.PumpWhenAskedAsync(() => Looks.Divider(e2e.Viewer) is not null, "the comparison", ct);
-            original.LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue("premise: nobody has read it of the picture from before");
+            original.LacksPaletteLook(StretchMode.Foraxx).ShouldBeTrue("premise: nobody has read it of the picture from before");
             ViewerActions.ChooseStretchLink(e2e.State, StretchMode.Foraxx);
         }
 
@@ -183,10 +249,10 @@ public sealed class ViewerForaxxTests : IDisposable
         var source = await WriteAsync(folder);
         var state = new ViewerState { StretchMode = StretchMode.Foraxx, ShowGrid = false, ShowOverlays = false, ShowStarOverlay = false };
         var onShow = (await AstroImageDocument.OpenAsync(source, cancellationToken: ct)).ShouldNotBeNull();
-        await onShow.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        await onShow.ReadPaletteLookAsync(StretchMode.Foraxx, cancellationToken: ct);
         ShouldBeTheWholeLook(onShow.ComputeStretchUniforms(StretchMode.Foraxx, state.StretchParameters), "premise: the picture on show");
         var fresh = (await AstroImageDocument.OpenAsync(source, cancellationToken: ct)).ShouldNotBeNull();
-        fresh.LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue("premise: nobody has read it");
+        fresh.LacksPaletteLook(StretchMode.Foraxx).ShouldBeTrue("premise: nobody has read it");
 
         var (expected, saved) = (await SavedAsync(onShow, "a.png"), await SavedAsync(fresh, "b.png"));
 

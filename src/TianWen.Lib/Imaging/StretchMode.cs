@@ -27,12 +27,18 @@ public enum StretchMode
     Planetary,
 
     /// <summary>
-    /// <see cref="Unlinked"/>, and green then mixed from hydrogen and oxygen pixel by pixel (<see cref="Image.Foraxx"/>): the look of the
-    /// Foraxx palette for a picture through a filter that passes the two lines. The solver answers it with <see cref="Unlinked"/> uniforms
-    /// that say so (<see cref="StretchUniforms.IsForaxx"/>), so the value itself never reaches the shader. What takes the lines apart before
-    /// the stretch, and makes them equally bright after it, whoever has the picture puts on those uniforms (<see cref="ForaxxLook"/>).
+    /// <see cref="Unlinked"/>, and the three colours then mixed from hydrogen and oxygen (<see cref="Image.LayPalette"/>): a palette for a picture
+    /// through a filter that passes the two lines, here <see cref="LinePalette.Foraxx"/>. The solver answers it with <see cref="Unlinked"/>
+    /// uniforms that say which palette (<see cref="StretchUniforms.Palette"/>), so the value itself never reaches the shader. What takes the lines
+    /// apart before the stretch, and makes them equally bright after it, whoever has the picture puts on those uniforms (<see cref="PaletteLook"/>).
     /// </summary>
-    Foraxx
+    Foraxx,
+
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.RedTeal"/>.</summary>
+    RedTeal,
+
+    /// <summary>As <see cref="Foraxx"/>, in the palette <see cref="LinePalette.NaturalMix"/>.</summary>
+    NaturalMix,
 }
 
 /// <summary>
@@ -94,14 +100,14 @@ public static class StretchModeExtensions
         /// </param>
         /// <param name="colours">
         /// What the person chose (<see cref="ImageMeta.Colours"/>, or the host's own option), which wins over what the frame suggests:
-        /// every colour by itself, or the Foraxx palette. <see cref="PictureColours.Measured"/> is what the frame's own answer comes to
+        /// every colour by itself, or a palette for two lines. <see cref="PictureColours.Measured"/> is what the frame's own answer comes to
         /// wherever there is a balance to show, and where there is none it cannot be had.
         /// </param>
         public StretchMode ResolveAuto(bool isColour, bool calibrationActive,
             bool colourIsNotPhotometric = false, bool channelsAlreadyAgree = false, PictureColours colours = PictureColours.Auto)
             => mode is not StretchMode.Auto ? mode
                 : !isColour ? StretchMode.Linked
-                : colours is PictureColours.Foraxx ? StretchMode.Foraxx
+                : colours.Palette is { } palette ? palette.Mode
                 : colours is PictureColours.Separate ? StretchMode.Unlinked
                 : colourIsNotPhotometric && calibrationActive ? StretchMode.Unlinked
                 : calibrationActive || channelsAlreadyAgree ? StretchMode.Linked

@@ -182,6 +182,13 @@ public sealed record NormalizeLinesSettings
     public ColourChannel Hydrogen { get; set; } = ColourChannel.Red;
 }
 
+/// <summary>The settings of <see cref="PaletteOperation"/>.</summary>
+public sealed record PaletteSettings
+{
+    /// <summary>The colours that hydrogen and oxygen get (<c>--palette</c>).</summary>
+    public LinePalette Palette { get; set; } = LinePalette.Foraxx;
+}
+
 /// <summary>The settings of <see cref="CompressHighlightsOperation"/>; the defaults are the enhance's step's.</summary>
 public sealed record CompressHighlightsSettings
 {
@@ -396,6 +403,7 @@ public sealed record ContinuumSettings
 [JsonSerializable(typeof(SaturateSettings))]
 [JsonSerializable(typeof(SeparateLinesSettings))]
 [JsonSerializable(typeof(NormalizeLinesSettings))]
+[JsonSerializable(typeof(PaletteSettings))]
 [JsonSerializable(typeof(CompressHighlightsSettings))]
 [JsonSerializable(typeof(DarkenDustSettings))]
 [JsonSerializable(typeof(ReduceBackgroundSettings))]

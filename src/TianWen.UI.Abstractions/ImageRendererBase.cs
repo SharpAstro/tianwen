@@ -1402,6 +1402,7 @@ namespace TianWen.UI.Abstractions
                 RenderWhiteBalancePanel(state);
                 RenderTonePanel(state);
                 RenderBackgroundPanel(state);
+                RenderPalettePanel(state);
                 RenderEnhancePanel(state);
             }
 
@@ -1558,7 +1559,8 @@ namespace TianWen.UI.Abstractions
                 ?? new StretchUniforms(StretchMode.None, 1f, default, default, default, default, default);
             _preparedBefore = PrepareBeforeStretch(document, state);
             // After both, for the half from before has taken the balance of the one on show by now, which the palette goes by.
-            ReadForaxxLooks(document, state);
+            ReadPaletteLooks(document, state);
+            PreparePalettePreviews(document, state);
             PrepareDust(document, state);
 
             // Grid WCS: the frame's own, from its source's findings, a still image's or a plate-solved

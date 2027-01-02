@@ -135,42 +135,45 @@ public sealed class ToneAndMixOperationTests : IDisposable
         (g / b).ShouldBeGreaterThan(0.5f / 0.4f, "and it has more colour than it had");
     }
 
-    /// <summary>The Foraxx palette as a step (#3062): the formula on every pixel, on the scale the picture came in, and the header no longer
-    /// asks for it, or a viewer would put it on again.</summary>
+    /// <summary>A palette as a step (#3062): its formula on every pixel, on the scale the picture came in, and the header no longer asks for
+    /// one, or a viewer would put it on again.</summary>
     [Theory]
-    [InlineData(1f)]
-    [InlineData(60000f)]
-    public async Task TheForaxxStepMixesGreenOfTheTwoLinesAndTakesTheChoiceOffTheHeader(float scale)
+    [InlineData(1f, LinePalette.Foraxx)]
+    [InlineData(60000f, LinePalette.Foraxx)]
+    [InlineData(1f, LinePalette.NaturalMix)]
+    public async Task ThePaletteStepMixesTheColoursOfTheTwoLinesAndTakesTheChoiceOffTheHeader(float scale, LinePalette palette)
     {
         var meta = new ImageMeta { Colours = PictureColours.Foraxx, Instrument = "SVBONY SV605CC", SensorType = SensorType.Color, Filter = Filter.FromName("Optolong L-Ultimate 3nm") };
 
-        var (outcome, image, wcs, said) = await RunAsync(new ForaxxOperation(), new NoSettings(), Write("m", Picture, scale, meta));
+        var (outcome, image, wcs, said) = await RunAsync(new PaletteOperation(), new PaletteSettings { Palette = palette }, Write("m", Picture, scale, meta));
 
         outcome.ShouldBe(OperationOutcome.Done);
         var (r, g, b) = At(image, 10, 30);
-        var share = MathF.Pow(0.6f * 0.4f, 1f - (0.6f * 0.4f));
+        var (inGreen, inBlue) = palette is LinePalette.Foraxx ? (MathF.Pow(0.6f * 0.4f, 1f - (0.6f * 0.4f)), 0f) : (0.3f, 0.1f);
         (r / scale).ShouldBe(0.6f, 1e-5f, "red is the hydrogen");
-        (b / scale).ShouldBe(0.4f, 1e-5f, "blue is the oxygen");
-        (g / scale).ShouldBe((share * 0.6f) + ((1f - share) * 0.4f), 1e-4f, "green leans to the hydrogen by how much of both is there");
+        (b / scale).ShouldBe((inBlue * 0.6f) + ((1f - inBlue) * 0.4f), 1e-5f, "blue is the oxygen, and what the palette adds of the hydrogen");
+        (g / scale).ShouldBe((inGreen * 0.6f) + ((1f - inGreen) * 0.4f), 1e-4f, "and green with the palette's own share, Foraxx's by how much of both is there");
         wcs.ShouldNotBeNull().CRPix1.ShouldBe(30, 1e-9);
         image.ShouldNotBeNull().ImageMeta.Colours.ShouldBe(PictureColours.Auto);
-        said.ShouldContain(static line => line.Contains("thecoldestnights.com"), "its author asks to be credited");
+        var words = palette.Words;
+        said.ShouldContain(line => line.Contains(words));
+        LinePalette.Foraxx.Words.ShouldContain("thecoldestnights.com", Case.Sensitive, "its author asks to be credited");
         said.ShouldNotContain(static line => line.Contains("lets more through"), "this filter passes the two lines only");
     }
 
     [Fact]
-    public async Task TheForaxxStepSaysWhatItIsNotMadeFor()
+    public async Task ThePaletteStepSaysWhatItIsNotMadeFor()
     {
         var broadband = new ImageMeta { Instrument = "SVBONY SV605CC", SensorType = SensorType.Color, Filter = Filter.FromName("Optolong L-Quad Enhance") };
 
-        var (outcome, _, _, said) = await RunAsync(new ForaxxOperation(), new NoSettings(), Write("m", Picture, meta: broadband));
+        var (outcome, _, _, said) = await RunAsync(new PaletteOperation(), new PaletteSettings(), Write("m", Picture, meta: broadband));
 
         outcome.ShouldBe(OperationOutcome.Done, "it is the person's picture");
         said.ShouldContain(static line => line.Contains("lets more through"));
 
         var grey = Path.Combine(_folders.Create("tone").FullName, "grey.fits");
         new Image([new float[Size, Size]], BitDepth.Float32, 1f, 0f, 0f, default).WriteToFitsFile(grey, Solved());
-        (await RunAsync(new ForaxxOperation(), new NoSettings(), grey)).Outcome.Message.ShouldContain("not colour");
+        (await RunAsync(new PaletteOperation(), new PaletteSettings(), grey)).Outcome.Message.ShouldContain("not colour");
     }
 
     [Theory]
@@ -293,5 +296,6 @@ public sealed class ToneAndMixOperationTests : IDisposable
         new ReduceBackgroundOperation().Refusal(new ReduceBackgroundSettings { Sky = 0.5 }).ShouldNotBeNull();
         new MixOperation().Refusal(new MixSettings { Amount = 0f }).ShouldNotBeNull();
         new MixOperation().Refusal(new MixSettings { Form = (MixForm)9 }).ShouldNotBeNull();
+        new PaletteOperation().Refusal(new PaletteSettings { Palette = (LinePalette)9 }).ShouldNotBeNull();
     }
 }

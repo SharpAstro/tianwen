@@ -1353,4 +1353,57 @@ public partial class Image
 
         return new Image(dst, bitDepth, MaxValue, MinValue, pedestal, newMeta);
     }
+
+    /// <summary>
+    /// A raw mosaic made small, in colour and with nothing demosaiced: each pixel holds the means of the red, the green and the blue photosites in its block of
+    /// <paramref name="factor"/> by <paramref name="factor"/>. Those that hold no number are left out, as by <see cref="Downsample"/>.
+    /// </summary>
+    /// <param name="factor">An even number, so that every block holds whole cells of the pattern.</param>
+    internal Image DownsampleMosaic(int factor)
+    {
+        if (!IsCfaMosaic)
+        {
+            throw new InvalidOperationException("only a raw mosaic has its colours in different pixels");
+        }
+        if (factor < 2 || (factor & 1) != 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(factor), factor, "factor must be even, so that every block holds all three colours");
+        }
+
+        var (width, height) = (Width / factor, Height / factor);
+        var dst = CreateChannelData(3, height, width);
+        var pattern = imageMeta.SensorType.GetBayerPatternMatrix(imageMeta.BayerOffsetX & 1, imageMeta.BayerOffsetY & 1);
+        var src = Planes[0].Data;
+        Span<float> sum = stackalloc float[3];
+        Span<int> count = stackalloc int[3];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                sum.Clear();
+                count.Clear();
+                for (var dy = 0; dy < factor; dy++)
+                {
+                    for (var dx = 0; dx < factor; dx++)
+                    {
+                        var v = src[(y * factor) + dy, (x * factor) + dx];
+                        if (!float.IsNaN(v))
+                        {
+                            var c = pattern[dy & 1, dx & 1];
+                            sum[c] += v;
+                            count[c]++;
+                        }
+                    }
+                }
+
+                for (var c = 0; c < 3; c++)
+                {
+                    dst[c][y, x] = count[c] > 0 ? sum[c] / count[c] : float.NaN;
+                }
+            }
+        }
+
+        return new Image(dst, bitDepth, MaxValue, MinValue, pedestal,
+            MetaForGrid(factor, factor) with { SensorType = SensorType.Color, BayerOffsetX = 0, BayerOffsetY = 0 });
+    }
 }

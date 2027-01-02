@@ -893,7 +893,7 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         float starBeta = 0f,
         StarStretchMethod starMethod = StarStretchMethod.Arcsinh,
         float backgroundSky = 1f,
-        bool foraxx = false,
+        LinePalette? palette = null,
         float starSaturation = 1f,
         LinesTakenApart lines = default,
         OxygenCurve oxygen = default,
@@ -993,8 +993,8 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         WriteFloat(p, 208, bgNeutralization.R);
         WriteFloat(p, 212, bgNeutralization.G);
         WriteFloat(p, 216, bgNeutralization.B);
-        // w: the Foraxx palette (StretchUniforms.IsForaxx).
-        WriteFloat(p, 220, foraxx ? 1f : 0f);
+        // w: whether a palette for two lines is laid on (StretchUniforms.Palette); its numbers stand with the lines below.
+        WriteFloat(p, 220, palette is null ? 0f : 1f);
 
         // curveData[9] = 33 knots packed into 9 std140 vec4 slots. Trailing 3 floats stay
         // zero (UBO is zero-initialized in CreateMappedBuffer) and are never read by the shader.
@@ -1057,11 +1057,13 @@ public sealed unsafe class VkFitsImagePipeline : IDisposable
         WriteFloat(p, 440, starBeta);
         WriteFloat(p, 444, starBeta > 0f && starMethod is StarStretchMethod.Arcsinh ? 1f / MathF.Asinh(starBeta) : 0f);
 
-        // The Foraxx look (vec4s at offsets 448 to 496): what takes the lines apart, with the oxygen curve's midtones in the first's w, and the
-        // oxygen's skies and gentle starts (StretchUniforms.Lines, StretchUniforms.Oxygen).
+        // A palette's look (vec4s at offsets 448 to 496): what takes the lines apart, with the oxygen curve's midtones in the first's w and how much of
+        // the hydrogen the palette puts into green and blue in the next two's, and the oxygen's skies and gentle starts (StretchUniforms.Lines,
+        // StretchUniforms.Oxygen, LinePalette.Mix).
+        var mix = palette?.Mix ?? default;
         WriteColours(p, 448, lines.Own, oxygen.Midtones);
-        WriteColours(p, 464, lines.Other, 0f);
-        WriteColours(p, 480, lines.Rest, 0f);
+        WriteColours(p, 464, lines.Other, mix.Green);
+        WriteColours(p, 480, lines.Rest, mix.Blue);
         WriteColours(p, 496, (oxygen.Sky.G, oxygen.Sky.B, oxygen.Gently.G), oxygen.Gently.B);
 
         // dust (vec4 at offset 512): what the depth of a dark structure is multiplied by (StretchUniforms.DustStrength), 0 where none is made darker.

@@ -1849,45 +1849,44 @@ public partial class Image
     }
 
     /// <summary>
-    /// The Foraxx palette on one stretched pixel of a colour camera behind a filter that passes hydrogen and oxygen lines, in place: red
-    /// stays hydrogen, blue is the oxygen, and green is mixed of the two by how much of both is there. Where both are strong it goes with
-    /// the hydrogen, which turns gold, and elsewhere with the oxygen, which stays blue. A grey sky stays grey. CPU twin of the shader's
-    /// <c>foraxx</c>.
+    /// A palette for two lines on one stretched pixel of a colour camera behind a filter that passes hydrogen and oxygen, in place: red stays
+    /// hydrogen, and green and blue are the oxygen with as much of the hydrogen in each as <paramref name="mix"/> says. The oxygen is first made as
+    /// bright as the hydrogen by <paramref name="curve"/> (<see cref="StretchUniforms.Oxygen"/>). A grey sky stays grey in every palette, for the two
+    /// shares of a colour make one. CPU twin of the shader's <c>linesMixed</c>.
     /// </summary>
     /// <remarks>
-    /// <para>The formula is The Coldest Nights' dynamic combination for two lines, on stretched pictures whose skies agree:
-    /// <c>f = (O H)^(1 - O H)</c>, <c>G = f H + (1 - f) O</c>
+    /// <para><see cref="LinePalette.Foraxx"/>'s green goes by how much of both lines a pixel holds: where both are strong with the hydrogen, which turns
+    /// gold, and elsewhere with the oxygen, which stays teal. The formula is The Coldest Nights' dynamic combination for two lines, on stretched pictures
+    /// whose skies agree: <c>f = (O H)^(1 - O H)</c>, <c>G = f H + (1 - f) O</c>
     /// (https://thecoldestnights.com/2020/06/pixinsight-dynamic-narrowband-combinations-with-pixelmath/, written here from the formula, and
     /// credited as its author asks). The name is that of Paulyman Astro's PixInsight script.</para>
     /// <para>The camera's green and blue both see the oxygen line. Two in three of its photosites that do are green, so the oxygen is two
     /// parts green and one part blue.</para>
     /// </remarks>
-    public static void Foraxx(ref float r, ref float g, ref float b) => Foraxx(ref r, ref g, ref b, default);
-
-    /// <summary>The Foraxx palette on one stretched pixel whose oxygen is first made as bright as its hydrogen by <paramref name="curve"/> (<see cref="StretchUniforms.Oxygen"/>).</summary>
-    public static void Foraxx(ref float r, ref float g, ref float b, in OxygenCurve curve)
+    public static void LayPalette(ref float r, ref float g, ref float b, in LineMix mix, in OxygenCurve curve = default)
     {
         (g, b) = curve.Of(g, b);
         var oxygen = (2f * g + b) / 3f;
         var both = Math.Clamp(r * oxygen, 0f, 1f);
-        var hydrogensShare = MathF.Pow(both, 1f - both);
-        g = hydrogensShare * r + (1f - hydrogensShare) * oxygen;
-        b = oxygen;
+        var inGreen = mix.Green < 0f ? MathF.Pow(both, 1f - both) : mix.Green;
+        g = inGreen * r + (1f - inGreen) * oxygen;
+        b = mix.Blue * r + (1f - mix.Blue) * oxygen;
     }
 
     /// <summary>
-    /// <see cref="Foraxx"/> on every pixel of a stretched colour image, for a picture that is saved (the workbench's Foraxx step). One that is
-    /// only drawn gets it in the stretch itself (<see cref="StretchUniforms.IsForaxx"/>). A no-op copy for a mono image.
+    /// <see cref="LayPalette"/> on every pixel of a stretched colour image, for a picture that is saved (the workbench's Palette step). One that is
+    /// only drawn gets it in the stretch itself (<see cref="StretchUniforms.Palette"/>). A no-op copy for a mono image.
     /// </summary>
     /// <remarks>
     /// Where the image asked for its colours in a certain way (<see cref="ImageMeta.Colours"/>), that is done now, so the result asks for
     /// nothing: shown again as it was asked for, the palette would be put on a second time.
     /// </remarks>
-    public Image WithForaxxPalette()
+    public Image WithPalette(LinePalette palette)
     {
         var planes = CopyChannelData();
         if (planes.Length >= 3)
         {
+            var mix = palette.Mix;
             var (red, green, blue) = (planes[0], planes[1], planes[2]);
             var width = Width;
             Parallel.For(0, Height, y =>
@@ -1900,7 +1899,7 @@ public partial class Image
                     // A pixel one colour is missing from stays as it is: there is nothing to mix it with.
                     if (!float.IsNaN(r[x] + g[x] + b[x]))
                     {
-                        Foraxx(ref r[x], ref g[x], ref b[x]);
+                        LayPalette(ref r[x], ref g[x], ref b[x], mix);
                     }
                 }
             });
@@ -1978,7 +1977,7 @@ public partial class Image
         }
         else
         {
-            // The brightest of each colour as one pixel, as in the Luma path: what takes the lines apart and the Foraxx palette each read more than one of them.
+            // The brightest of each colour as one pixel, as in the Luma path: what takes the lines apart and a palette each read more than one of them.
             var isColour = histograms.Length >= 3;
             var (r, g, b) = (TopBinCenter(histograms[0]), histograms.Length > 1 ? TopBinCenter(histograms[1]) : 0f, isColour ? TopBinCenter(histograms[2]) : 0f);
             if (isColour)
@@ -1987,9 +1986,9 @@ public partial class Image
             }
 
             (r, g, b) = (StretchChannelCpu(r, 0, u), histograms.Length > 1 ? StretchChannelCpu(g, 1, u) : 0f, isColour ? StretchChannelCpu(b, 2, u) : 0f);
-            if (isColour && u.IsForaxx)
+            if (isColour && u.Palette is { } palette)
             {
-                Foraxx(ref r, ref g, ref b, u.Oxygen);
+                LayPalette(ref r, ref g, ref b, palette.Mix, u.Oxygen);
             }
 
             maxOverall = MathF.Max(r, MathF.Max(g, b));
@@ -2149,6 +2148,8 @@ public partial class Image
         private readonly StretchUniforms u;
         private readonly LinesTakenApart lines;
         private readonly bool takesLinesApart;
+        private readonly bool laysPalette;
+        private readonly LineMix mix;
         private readonly bool isColor;
         private readonly ReadOnlySpan<float> ch0;
         private readonly ReadOnlySpan<float> ch1;
@@ -2179,6 +2180,8 @@ public partial class Image
             this.u = u;
             lines = u.Lines;
             takesLinesApart = !lines.IsNone;
+            laysPalette = u.Palette is not null;
+            mix = u.Palette?.Mix ?? default;
             isColor = !green.IsEmpty;
             ch0 = red;
             ch1 = green;
@@ -2250,9 +2253,9 @@ public partial class Image
             }
 
             // The palette mixes what the stretch gave, before anything else is done to it.
-            if (u.IsForaxx)
+            if (laysPalette)
             {
-                Foraxx(ref rOut, ref gOut, ref bOut, u.Oxygen);
+                LayPalette(ref rOut, ref gOut, ref bOut, mix, u.Oxygen);
             }
         }
         else
@@ -2520,6 +2523,8 @@ public partial class Image
         var ch1 = isColor ? GetChannelSpan(1) : default;
         var ch2 = isColor ? GetChannelSpan(2) : default;
         var (lw, gw, bw) = u.LumaWeights;
+        var laysPalette = u.Palette is not null;
+        var mix = u.Palette?.Mix ?? default;
 
         for (var i = 0; i < pixelCount; i++)
         {
@@ -2532,10 +2537,10 @@ public partial class Image
                 rr = RescaledLinear(rRaw, 0, u);
                 rg = RescaledLinear(gRaw, 1, u);
                 rb = RescaledLinear(bRaw, 2, u);
-                if (u.IsForaxx)
+                if (laysPalette)
                 {
                     // The base is the palette's picture, so its light is weighed against the palette's.
-                    Foraxx(ref rr, ref rg, ref rb);
+                    LayPalette(ref rr, ref rg, ref rb, mix);
                 }
             }
             else

@@ -11,10 +11,10 @@ using Xunit;
 namespace TianWen.Lib.Tests;
 
 /// <summary>
-/// The Foraxx palette with one click (<see cref="ForaxxLook"/>): a linear picture of a colour camera behind a filter for two lines, drawn as the steps write it one after
+/// A palette for two lines with one click (<see cref="PaletteLook"/>): a linear picture of a colour camera behind a filter for two lines, drawn as the steps write it one after
 /// the other (lines apart, each colour stretched by itself, lines equally bright, the palette), without a second copy of it.
 /// </summary>
-public class ForaxxLookTests(ITestOutputHelper output)
+public class PaletteLookTests(ITestOutputHelper output)
 {
     internal const int Size = 640;
     private const double Sky = 0.02, Grain = 0.0003;
@@ -85,7 +85,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
         var written = StepByStep(picture, leak.ShouldNotBeNull(), balance: (0.7f, 1f, 0.9f), out _);
         var document = (await AstroImageDocument.OpenAsync(path, cancellationToken: ct)).ShouldNotBeNull();
-        await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        await document.ReadPaletteLookAsync(StretchMode.Foraxx, cancellationToken: ct);
         var state = new ViewerState { StretchMode = StretchMode.Foraxx, StretchParameters = new StretchParameters(0.15, -3), BackgroundReduceEnabled = false };
         var (terminal, expected) = (new ConsoleImageRenderer(Size, Size), new byte[Size * Size * 4]);
 
@@ -109,7 +109,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
     {
         var ct = TestContext.Current.CancellationToken;
         var document = await AstroImageDocument.AdoptImageAsync(await LinearAsync(Osc(isBalanced: true)), cancellationToken: ct);
-        await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        await document.ReadPaletteLookAsync(StretchMode.Foraxx, cancellationToken: ct);
         var stretch = document.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
 
         var pivot = stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground);
@@ -151,13 +151,13 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var document = await AstroImageDocument.AdoptImageAsync(
             new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, colour.ImageMeta with { SensorType = SensorType.RGGB }).WithObservedRange(), cancellationToken: ct);
         document.UnstretchedImage.ChannelCount.ShouldBe(1, "premise: a mosaic");
-        document.LacksForaxxLook(StretchMode.Foraxx).ShouldBeTrue();
+        document.LacksPaletteLook(StretchMode.Foraxx).ShouldBeTrue();
 
-        await document.ReadForaxxLookAsync(StretchMode.Foraxx, cancellationToken: ct);
+        await document.ReadPaletteLookAsync(StretchMode.Foraxx, cancellationToken: ct);
         var stretch = document.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
 
-        document.LacksForaxxLook(StretchMode.Foraxx).ShouldBeFalse();
-        (stretch.IsForaxx, stretch.Lines.IsNone, stretch.Oxygen.IsNone).ShouldBe((true, false, false));
+        document.LacksPaletteLook(StretchMode.Foraxx).ShouldBeFalse();
+        (stretch.Palette, stretch.Lines.IsNone, stretch.Oxygen.IsNone).ShouldBe((LinePalette.Foraxx, false, false));
     }
 
     private static double Glow(int x, int y, double atX, double atY, double wide) => Math.Exp(-(((x - atX) * (x - atX)) + ((y - atY) * (y - atY))) / (2 * wide * wide));
@@ -166,7 +166,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         => StretchSolver.ComputeStretchUniforms(mode, new StretchParameters(background, -3), stats, lumaStats: null, of.MaxValue, balance, imageUnitReferred: of.IsUnitReferred);
 
     // The steps, one picture after the other; without the first where it is not known what takes the lines apart.
-    private static Image StepByStep(Image picture, LineLeak? leak, (float R, float G, float B)? balance, out Image.LineLift? lift, double background = 0.15)
+    private static Image StepByStep(Image picture, LineLeak? leak, (float R, float G, float B)? balance, out Image.LineLift? lift, double background = 0.15, LinePalette palette = LinePalette.Foraxx)
     {
         var apart = leak is { } known ? picture.WithLinesApart(known.NoMoreThanIn(picture)) : picture;
         var stretch = Stretch(picture, StretchSolver.CollectPerChannelStats(apart, 3), StretchMode.Unlinked, balance, background);
@@ -184,7 +184,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
 
         var level = new Image(planes, BitDepth.Float32, 1f, 0f, 0f, apart.ImageMeta).WithLinesEquallyBright(ColourChannel.Red, 1, oneOxygen: true, out var lifts);
         lift = lifts.Length > 0 ? lifts[0] : null;
-        return level.WithForaxxPalette();
+        return level.WithPalette(palette);
     }
 
     private static ushort[] Drawn(Image picture, in StretchUniforms stretch)
@@ -214,20 +214,22 @@ public class ForaxxLookTests(ITestOutputHelper output)
     /// of the other line than its camera's curves say.
     /// </summary>
     [Theory]
-    [InlineData(true, 1f, 1)]
-    [InlineData(false, 1f, 1)]
-    [InlineData(false, 60000f, 1)]
-    [InlineData(true, 1f, 0.5)]
-    public async Task OneClickShowsWhatTheStepsWrite(bool isBalanced, float unit, double leaks)
+    [InlineData(true, 1f, 1, LinePalette.Foraxx)]
+    [InlineData(false, 1f, 1, LinePalette.Foraxx)]
+    [InlineData(false, 60000f, 1, LinePalette.Foraxx)]
+    [InlineData(true, 1f, 0.5, LinePalette.Foraxx)]
+    [InlineData(false, 1f, 1, LinePalette.RedTeal)]
+    [InlineData(false, 1f, 1, LinePalette.NaturalMix)]
+    public async Task OneClickShowsWhatTheStepsWrite(bool isBalanced, float unit, double leaks, LinePalette palette)
     {
         var ct = TestContext.Current.CancellationToken;
         var picture = await LinearAsync(Osc(isBalanced), unit: unit, oxygen: leaks < 1 ? 0.0008 : 0.003, leaks: leaks);
         (float, float, float)? balance = isBalanced ? null : (0.7f, 1f, 0.9f);
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
-        var written = StepByStep(picture, leak.ShouldNotBeNull(), balance, out var lift);
+        var written = StepByStep(picture, leak.ShouldNotBeNull(), balance, out var lift, palette: palette);
 
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
-        var stretch = look.On(Stretch(picture, look.Stats, StretchMode.Foraxx, balance));
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
+        var stretch = look.On(Stretch(picture, look.Stats, palette.Mode, balance));
         var (largest, mean) = Apart(Drawn(picture, stretch), written);
 
         output.WriteLine($"{look.Words}; {stretch.Oxygen.Words}; the step lifts {lift?.Lift:F3} times; off by {largest:F2} levels of 255 at most, {mean:F3} on average");
@@ -247,7 +249,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var meta = Osc(isBalanced: true, filter) with { ColourCalibration = isBalanced ? Osc(isBalanced: true).ColourCalibration : null };
         var written = StepByStep(drawn, leak: null, balance: null, out var lift);
 
-        var look = await ForaxxLook.OfAsync(drawn, meta, ct);
+        var look = await PaletteLook.OfAsync(drawn, meta, ct);
         var stretch = look.On(Stretch(drawn, look.Stats, StretchMode.Foraxx, balance: null));
 
         look.Lines.IsNone.ShouldBeTrue();
@@ -255,6 +257,32 @@ public class ForaxxLookTests(ITestOutputHelper output)
         look.Words.ShouldContain(why);
         lift.ShouldNotBeNull().Lift.ShouldBeGreaterThan(1.1, "premise: there is something to lift");
         Apart(Drawn(drawn, stretch), written).Largest.ShouldBeLessThan(0.2);
+    }
+
+    /// <summary>
+    /// A raw photo's palette is worked out in colours that are made for that alone, and laid over the photo, whose sky begins at its own darkest value. A demosaic goes below that in the grain of
+    /// a sky, and says the photo's range all the same.
+    /// </summary>
+    [Theory]
+    [InlineData(DebayerAlgorithm.VNG)]
+    [InlineData(DebayerAlgorithm.AHD)]
+    [InlineData(DebayerAlgorithm.MHC)]
+    [InlineData(DebayerAlgorithm.MHCHeld)]
+    public async Task TheColoursOfARawPhotoSayThePhotosOwnRange(DebayerAlgorithm demosaic)
+    {
+        var (mosaic, grain) = (new float[40, 40], new Random(3));
+        for (var i = 0; i < mosaic.Length; i++)
+        {
+            mosaic[i / 40, i % 40] = (float)(0.1 + (0.02 * grain.NextDouble()));
+        }
+
+        var photo = new Image([mosaic], BitDepth.Float32, 1f, 0f, 0f, Osc(isBalanced: true) with { SensorType = SensorType.RGGB }).WithObservedRange();
+        var colours = await photo.DebayerAsync(demosaic, cancellationToken: TestContext.Current.CancellationToken);
+
+        var (least, most) = Image.ObservedRange([colours.GetChannelArray(0), colours.GetChannelArray(1), colours.GetChannelArray(2)]);
+        output.WriteLine($"{demosaic}: {least} to {most}, the photo {photo.MinValue} to {photo.MaxValue}");
+        (least, most).ShouldNotBe((photo.MinValue, photo.MaxValue), "premise: its values go elsewhere");
+        (colours.MinValue, colours.MaxValue).ShouldBe((photo.MinValue, photo.MaxValue));
     }
 
     /// <summary>A night of hydrogen alone: what there is of oxygen is noise, and lifting that to the brightness of the hydrogen would be all there is to see.</summary>
@@ -266,7 +294,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
         var written = StepByStep(picture, leak.ShouldNotBeNull(), balance: null, out _);
 
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var stretch = look.On(Stretch(picture, look.Stats, StretchMode.Foraxx, balance: null));
 
         stretch.Oxygen.IsNone.ShouldBeTrue();
@@ -281,7 +309,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         var picture = await LinearAsync(Osc(isBalanced: true));
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var (dark, bright) = (Stretch(picture, look.Stats, StretchMode.Foraxx, null, 0.08), Stretch(picture, look.Stats, StretchMode.Foraxx, null, 0.3));
 
         look.On(dark).Oxygen.ShouldNotBe(look.On(bright).Oxygen);
@@ -307,7 +335,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
         var written = StepByStep(picture, leak.ShouldNotBeNull(), balance: null, out _);
 
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var drawn = Drawn(picture, look.On(Stretch(picture, look.Stats, StretchMode.Foraxx, balance: null)));
 
         var (black, inside) = (0, 0);
@@ -339,7 +367,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
         var ct = TestContext.Current.CancellationToken;
         // No stars: their cores are white already.
         var picture = await LinearAsync(Osc(isBalanced: true), oxygen: isSmallAndBright ? 0.008 : 0.003, unit: unit, stars: 0, oxygensWidth: isSmallAndBright ? 50 : 110);
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var stretch = mode is StretchMode.Foraxx
             ? look.On(Stretch(picture, look.Stats, mode, balance: null))
             : Stretch(picture, StretchSolver.CollectPerChannelStats(picture, 3), mode, balance: null);
@@ -350,7 +378,7 @@ public class ForaxxLookTests(ITestOutputHelper output)
 
         output.WriteLine($"brought up {scale:F3} times, the brightest from {before:F3} to {after:F3}");
         before.ShouldBeLessThan(0.9, "premise: there is room above the brightest");
-        (Brightest(stretch with { IsForaxx = false }) < 0.95 * before).ShouldBe(isSmallAndBright, "premise: whether the palette makes something brighter than it was");
+        (Brightest(stretch with { Palette = null }) < 0.95 * before).ShouldBe(isSmallAndBright, "premise: whether the palette makes something brighter than it was");
         after.ShouldBeInRange(0.9, 1);
         // The brightest of each colour are taken for one pixel, which they need not be, so it is not exact.
         (before * scale).ShouldBeInRange(0.9, 1.05, "much brighter than white would cut off what stands above it");
@@ -359,20 +387,22 @@ public class ForaxxLookTests(ITestOutputHelper output)
     }
 
     /// <summary>A picture for a bright screen keeps the light that an ordinary one shows as white, and how much of it is told by the palette's colours with the lines apart.</summary>
-    [Fact]
-    public async Task ThePictureForBrightScreensIsThePalettes()
+    [Theory]
+    [InlineData(LinePalette.Foraxx)]
+    [InlineData(LinePalette.NaturalMix)]
+    public async Task ThePictureForBrightScreensIsThePalettes(LinePalette chosen)
     {
         var ct = TestContext.Current.CancellationToken;
         // Stars up to three times as bright as white, under a stretch that leaves a value where it is but for its midtones.
         var picture = await LinearAsync(Osc(isBalanced: true), unit: 5f);
         var (leak, _) = await LineLeak.OfAsync(picture.ImageMeta, 3, ct);
-        var look = await ForaxxLook.OfAsync(picture, picture.ImageMeta, ct);
+        var look = await PaletteLook.OfAsync(picture, picture.ImageMeta, ct);
         var plain = new StretchUniforms(StretchMode.Unlinked, 1f, default, default, (0.2f, 0.2f, 0.2f), (1f, 1f, 1f), (1f, 1f, 1f));
-        var palette = plain with { IsForaxx = true, Lines = look.Lines };
+        var palette = plain with { Palette = chosen, Lines = look.Lines };
         var (ordinary, shown, written) = (Drawn(picture, palette), new float[Size * Size * 3], new float[Size * Size * 3]);
 
         picture.RenderHdrLinearRgb(palette, ordinary, shown, headroom: 4f);
-        picture.WithLinesApart(leak.ShouldNotBeNull().NoMoreThanIn(picture)).WithForaxxPalette().RenderHdrLinearRgb(plain, ordinary, written, headroom: 4f);
+        picture.WithLinesApart(leak.ShouldNotBeNull().NoMoreThanIn(picture)).WithPalette(chosen).RenderHdrLinearRgb(plain, ordinary, written, headroom: 4f);
 
         shown.Max().ShouldBeGreaterThan(1.5f, "premise: some of it is brighter than white");
         shown.Zip(written, static (a, b) => Math.Abs(a - b)).Max().ShouldBeLessThan(1e-3f);

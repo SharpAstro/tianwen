@@ -211,7 +211,7 @@ public static class BuiltInWorkflows
             Id = NarrowbandColour,
             Title = "Narrowband, colour camera",
             Summary = "For a colour camera behind a filter for hydrogen and oxygen. Like Deep sky, with the two lines taken apart; then stretches it, makes the lines equally bright "
-                + "and colours it with the Foraxx palette.",
+                + "and colours it with a palette, Foraxx at first.",
             Fit = NarrowbandColourFit,
             Build = BuildNarrowbandColour,
             DoesWithout = [DeblurOperation.Id, DenoiseOperation.Id],
@@ -416,7 +416,7 @@ public static class BuiltInWorkflows
         => BuildColourPlate(facts,
             // A picture with no balance measured from its stars, as the step before leaves one that cannot be solved, cannot have them told apart, and goes on.
             [Edit(SeparateLinesOperation.Id, new JsonObject { ["optional"] = true })],
-            [Edit(StretchOperation.Id), Edit(NormalizeLinesOperation.Id), Edit(ForaxxOperation.Id)]);
+            [Edit(StretchOperation.Id), Edit(NormalizeLinesOperation.Id), Edit(PaletteOperation.Id)]);
 
     // The mockup's order for a colour plate: Stack, Crop, Gradient, White balance, Deblur, Remove stars (splits), Denoise (starless), Add stars (joins).
     // The stars the split gives need no step of their own, so their image has none.

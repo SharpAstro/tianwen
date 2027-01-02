@@ -25,7 +25,7 @@ public sealed class ImageResizeTests
             for (var x = 0; x < width; x++)
             {
                 plane[y, x] = value(x, y);
-                (min, max) = (MathF.Min(min, plane[y, x]), MathF.Max(max, plane[y, x]));
+                (min, max) = (float.MinNumber(min, plane[y, x]), float.MaxNumber(max, plane[y, x]));
             }
         }
         return new Image([plane], BitDepth.Float32, max, min, 0f, meta);
@@ -111,6 +111,68 @@ public sealed class ImageResizeTests
 
         float.IsNaN(small[0, 0, 0]).ShouldBeTrue();
         small[0, 0, 1].ShouldBe(6f, 1e-5f);
+    }
+
+    /// <summary>A raw mosaic made small has in each pixel the means of the block's red, green and blue photosites, in each of the four patterns.</summary>
+    [Theory]
+    [InlineData(0, 0, 2)]
+    [InlineData(1, 0, 2)]
+    [InlineData(0, 1, 4)]
+    [InlineData(1, 1, 6)]
+    public void AMosaicMadeSmallIsInColour(int offsetX, int offsetY, int factor)
+    {
+        const int width = 26, height = 14;
+        var meta = new ImageMeta { SensorType = SensorType.RGGB, BayerOffsetX = offsetX, BayerOffsetY = offsetY, PixelSizeX = 3.76f, PixelSizeY = 3.76f };
+        // The first red photosite of the second block holds no number.
+        var (atX, atY) = (factor + offsetX, offsetY);
+        var mosaic = Make(width, height, (x, y) => (x, y) == (atX, atY) ? float.NaN : Value(x, y), meta);
+
+        var small = mosaic.DownsampleMosaic(factor);
+
+        small.Shape.ShouldBe((3, width / factor, height / factor));
+        (small.ImageMeta.SensorType, small.ImageMeta.BayerOffsetX, small.ImageMeta.BayerOffsetY, small.ImageMeta.PixelSizeX).ShouldBe((SensorType.Color, 0, 0, 3.76f * factor));
+        (small.MaxValue, small.MinValue).ShouldBe((mosaic.MaxValue, mosaic.MinValue), "a stretch of the one is a stretch of the other");
+        for (var y = 0; y < small.Height; y++)
+        {
+            for (var x = 0; x < small.Width; x++)
+            {
+                for (var c = 0; c < 3; c++)
+                {
+                    var (sum, count) = (0f, 0);
+                    for (var i = 0; i < factor * factor; i++)
+                    {
+                        var (fromX, fromY) = ((x * factor) + (i % factor), (y * factor) + (i / factor));
+                        if (Colour(fromX, fromY) == c && (fromX, fromY) != (atX, atY))
+                        {
+                            (sum, count) = (sum + Value(fromX, fromY), count + 1);
+                        }
+                    }
+                    (count == 0).ShouldBe(factor == 2 && (x, y, c) == (1, 0, 0), "premise: of four photosites one is red");
+                    if (count == 0)
+                    {
+                        float.IsNaN(small[c, y, x]).ShouldBeTrue();
+                    }
+                    else
+                    {
+                        small[c, y, x].ShouldBe(sum / count, 1e-2f);
+                    }
+                }
+            }
+        }
+
+        // Red where both are even counted from the pattern's corner, blue where both are odd.
+        int Colour(int x, int y) => ((x + offsetX) & 1) + ((y + offsetY) & 1);
+
+        float Value(int x, int y) => (1000f * Colour(x, y)) + (x * 3f) + (y * 7f);
+    }
+
+    [Fact]
+    public void OnlyAMosaicIsMadeSmallByItsPhotosites()
+    {
+        Should.Throw<InvalidOperationException>(() => Make(8, 8, static (x, _) => x).DownsampleMosaic(2));
+        var mosaic = Make(8, 8, static (x, _) => x, new ImageMeta { SensorType = SensorType.RGGB });
+        Should.Throw<ArgumentOutOfRangeException>(() => mosaic.DownsampleMosaic(3));
+        Should.Throw<ArgumentOutOfRangeException>(() => mosaic.DownsampleMosaic(0));
     }
 
     /// <summary>What the metadata says in pixels follows the new grid, and what only held on the old one is gone.</summary>

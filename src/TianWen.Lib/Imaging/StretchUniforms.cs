@@ -24,26 +24,26 @@ public readonly record struct StretchUniforms(
     public (float R, float G, float B) BackgroundNeutralization { get; init; } = (1f, 1f, 1f);
 
     /// <summary>
-    /// Whether green is mixed from hydrogen and oxygen right after the stretch (<see cref="Image.Foraxx"/>), off by default. Only
-    /// <see cref="StretchMode.Foraxx"/> asks for it, whose uniforms are otherwise <see cref="StretchMode.Unlinked"/>'s. The render and the
-    /// shader's <c>foraxx</c> must agree. Ignored on a mono frame.
+    /// The palette that mixes the colours from hydrogen and oxygen right after the stretch (<see cref="Image.LayPalette"/>), none by default. Only the
+    /// modes that name one ask for it (<see cref="StretchMode.Foraxx"/> and its like), whose uniforms are otherwise <see cref="StretchMode.Unlinked"/>'s.
+    /// The render and the shader's <c>linesMixed</c> must agree. Ignored on a mono frame.
     /// </summary>
-    public bool IsForaxx { get; init; }
+    public LinePalette? Palette { get; init; }
 
     /// <summary>
-    /// What takes the lines of hydrogen and oxygen apart before the stretch, none by default (<see cref="ForaxxLook"/>, whose stretch is solved from the picture with its
+    /// What takes the lines of hydrogen and oxygen apart before the stretch, none by default (<see cref="PaletteLook"/>, whose stretch is solved from the picture with its
     /// lines apart). The render and the shader's <c>linesApart</c> must agree. Ignored on a mono frame.
     /// </summary>
     public LinesTakenApart Lines { get; init; }
 
     /// <summary>
-    /// What lifts the oxygen to the brightness of the hydrogen between the stretch and the palette, none by default (<see cref="ForaxxLook"/>). Part of
-    /// <see cref="IsForaxx"/>, so ignored without it.
+    /// What lifts the oxygen to the brightness of the hydrogen between the stretch and the palette, none by default (<see cref="PaletteLook"/>). Part of
+    /// <see cref="Palette"/>, so ignored without one.
     /// </summary>
     public OxygenCurve Oxygen { get; init; }
 
-    /// <summary>The mode as a person chooses it: <see cref="Mode"/>, but for the Foraxx palette, which the shader reads as an unlinked stretch and a word beside it.</summary>
-    public StretchMode ShownMode => IsForaxx ? StretchMode.Foraxx : Mode;
+    /// <summary>The mode as a person chooses it: <see cref="Mode"/>, but for a palette, which the shader reads as an unlinked stretch and numbers beside it.</summary>
+    public StretchMode ShownMode => Palette?.Mode ?? Mode;
 
     /// <summary>Curve mode: 0 = power-law boost (ApplyBoost), 1 = Fritsch-Carlson spline LUT.</summary>
     public int CurvesMode { get; init; }
@@ -172,7 +172,7 @@ public readonly record struct StretchUniforms(
 
     /// <summary>
     /// What is added to a sky measured above the picture's own darkest value to measure it above <see cref="Pedestal"/>. None but where the statistics are of another
-    /// picture than the sky was measured on (<see cref="ForaxxLook"/>: the lines apart have a darkest value of their own).
+    /// picture than the sky was measured on (<see cref="PaletteLook"/>: the lines apart have a darkest value of their own).
     /// </summary>
     public (float R, float G, float B) SkyShift { get; init; }
 

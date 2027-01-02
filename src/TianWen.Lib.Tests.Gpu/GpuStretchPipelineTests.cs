@@ -569,7 +569,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
             starMethod: stars?.Method ?? StarStretchMethod.Arcsinh,
             starSaturation: stars?.Saturation ?? 1f,
             backgroundSky: u.BackgroundSky,
-            foraxx: u.IsForaxx,
+            palette: u.Palette,
             lines: u.Lines,
             oxygen: u.Oxygen,
             dustStrength: u.DustStrength);
@@ -849,11 +849,14 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
     }
 
     /// <summary>
-    /// GPU/CPU parity for the Foraxx palette (StretchMode.Foraxx, <c>stack --colours foraxx</c>): the shader's foraxx against
-    /// Image.Foraxx, straight after a stretch of each colour by itself.
+    /// GPU/CPU parity for the palettes of two lines (StretchMode.Foraxx and its like, <c>stack --colours foraxx</c>): the shader's linesMixed against
+    /// Image.LayPalette, straight after a stretch of each colour by itself.
     /// </summary>
-    [Fact]
-    public async Task GpuMatchesCpuForTheForaxxPalette()
+    [Theory]
+    [InlineData(LinePalette.Foraxx)]
+    [InlineData(LinePalette.RedTeal)]
+    [InlineData(LinePalette.NaturalMix)]
+    public async Task GpuMatchesCpuForAPalette(LinePalette palette)
     {
         if (!_gpu.VulkanAvailable)
         {
@@ -866,8 +869,8 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         var doc = await AstroImageDocument.AdoptImageAsync(fitsImage, DebayerAlgorithm.None, cancellationToken: ct);
         await doc.DetectStarsAsync(ct);
 
-        var uniforms = doc.ComputeStretchUniforms(StretchMode.Foraxx, new StretchParameters(0.15, -3));
-        uniforms.IsForaxx.ShouldBeTrue("premise: the mode asks for the palette");
+        var uniforms = doc.ComputeStretchUniforms(palette.Mode, new StretchParameters(0.15, -3));
+        uniforms.Palette.ShouldBe(palette, "premise: the mode asks for the palette");
         var background = uniforms.ComputePostStretchBackground(doc.PerChannelBackground, doc.LumaBackground);
 
         var img = doc.UnstretchedImage;
@@ -875,7 +878,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         var h = img.Height;
 
         var plain = new byte[w * h * 4];
-        img.RenderStretchedRgba(uniforms with { IsForaxx = false }, plain, curvesMidpoint: background);
+        img.RenderStretchedRgba(uniforms with { Palette = null }, plain, curvesMidpoint: background);
         var cpuRgba = new byte[w * h * 4];
         img.RenderStretchedRgba(uniforms, cpuRgba, curvesMidpoint: background);
         plain.AsSpan().SequenceEqual(cpuRgba).ShouldBeFalse("the palette moved the CPU render");
@@ -884,16 +887,16 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         foreach (var line in _formatDiagBag) output.WriteLine(line);
         _formatDiagBag.Clear();
 
-        AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_foraxx");
+        AssertCpuGpuParity(cpuRgba, gpuRgba, $"28_gpu_palette_{palette}");
     }
 
     /// <summary>
-    /// GPU/CPU parity for the whole Foraxx look (ForaxxLook): the lines taken apart before the stretch and the oxygen lifted between it and the palette, in the shader's
+    /// GPU/CPU parity for a palette's whole look (PaletteLook): the lines taken apart before the stretch and the oxygen lifted between it and the palette, in the shader's
     /// linesApart and oxygenLifted against LinesTakenApart.Of and OxygenCurve.Of. The numbers are a 3 nm filter's on a colour camera, written down here, since this
     /// picture is of no such camera.
     /// </summary>
     [Fact]
-    public async Task GpuMatchesCpuForTheWholeForaxxLook()
+    public async Task GpuMatchesCpuForAPalettesWholeLook()
     {
         if (!_gpu.VulkanAvailable)
         {
@@ -926,7 +929,7 @@ public sealed class GpuStretchPipelineTests : IClassFixture<OffscreenGpuFixture>
         foreach (var line in _formatDiagBag) output.WriteLine(line);
         _formatDiagBag.Clear();
 
-        AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_foraxx_look");
+        AssertCpuGpuParity(cpuRgba, gpuRgba, "28_gpu_palette_look");
     }
 
     /// <summary>

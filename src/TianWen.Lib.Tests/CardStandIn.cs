@@ -143,17 +143,23 @@ internal sealed class CardStandIn
             kept = new Drawn([.. planes], layout, drawn, rgba);
         }
 
-        var (sx, sy) = (first.Width / quad.Width, first.Height / quad.Height);
+        Show(surface, clip, kept.Rgba, first.Width, first.Height, quad);
+    }
+
+    /// <summary>Lays <paramref name="rgba"/>, a picture of <paramref name="width"/> by <paramref name="height"/>, over <paramref name="quad"/>, each screen pixel the mean of the picture's under it.</summary>
+    internal static void Show(RgbaImage surface, RectInt clip, byte[] rgba, int width, int height, RectF32 quad)
+    {
+        var (sx, sy) = (width / quad.Width, height / quad.Height);
         var (x0, x1) = (Math.Max(Math.Max((int)quad.X, clip.UpperLeft.X), 0), MathF.Min(MathF.Min(quad.X + quad.Width, clip.LowerRight.X), surface.Width));
         var (y0, y1) = (Math.Max(Math.Max((int)quad.Y, clip.UpperLeft.Y), 0), MathF.Min(MathF.Min(quad.Y + quad.Height, clip.LowerRight.Y), surface.Height));
         for (var y = y0; y < y1; y++)
         {
-            var top = Math.Clamp((int)((y - quad.Y) * sy), 0, first.Height - 1);
-            var bottom = Math.Clamp((int)((y + 1 - quad.Y) * sy), top + 1, first.Height);
+            var top = Math.Clamp((int)((y - quad.Y) * sy), 0, height - 1);
+            var bottom = Math.Clamp((int)((y + 1 - quad.Y) * sy), top + 1, height);
             for (var x = x0; x < x1; x++)
             {
-                var left = Math.Clamp((int)((x - quad.X) * sx), 0, first.Width - 1);
-                var right = Math.Clamp((int)((x + 1 - quad.X) * sx), left + 1, first.Width);
+                var left = Math.Clamp((int)((x - quad.X) * sx), 0, width - 1);
+                var right = Math.Clamp((int)((x + 1 - quad.X) * sx), left + 1, width);
                 var to = ((y * surface.Width) + x) * 4;
                 for (var c = 0; c < 3; c++)
                 {
@@ -162,7 +168,7 @@ internal sealed class CardStandIn
                     {
                         for (var column = left; column < right; column++)
                         {
-                            sum += kept.Rgba[(((row * first.Width) + column) * 4) + c];
+                            sum += rgba[(((row * width) + column) * 4) + c];
                         }
                     }
                     surface.Pixels[to + c] = (byte)(sum / ((right - left) * (bottom - top)));
