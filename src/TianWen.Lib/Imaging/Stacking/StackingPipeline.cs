@@ -1271,6 +1271,20 @@ public sealed partial class StackingPipeline(
         ChannelShifts DemosaicedColourShiftsOf(string lightPath)
             => demosaicedShifts is not null && demosaicedShifts.TryGetValue(lightPath, out var shifts) ? shifts : ChannelShifts.None;
 
+        var referencePath = reference.Path;
+        bool IsReference(FrameInfo light) => string.Equals(light.Path, referencePath, StringComparison.OrdinalIgnoreCase);
+
+        // Where the register loop puts a light; null for one that it is not asked about: the reference, and every light whose place comes from a manifest or from a mosaic.
+        async Task<(int Number, RegisterLoop.Attempt? Placed)> PlaceAsync(int number, CancellationToken stop)
+        {
+            var candidate = frameCandidates[number];
+            if (registerLoop is null || IsReference(candidate.Frame))
+            {
+                return (number, null);
+            }
+            return (number, await registerLoop.PlaceAsync(candidate.Stars, stop));
+        }
+
         // 3b. Per-light: register the RETAINED star lists against the reference through the shared
         // RegisterLoop (min-stars floor -> quad-form -> tolerance ladder -> rigid refine, plus the
         // census + skip counters -- the same loop body the dataset registrar runs). No pixel is
@@ -1288,9 +1302,11 @@ public sealed partial class StackingPipeline(
         var skipCount = 0;
         // What the manifest records beside a frame's fate: its measured metrics and the reasons the quality gate named, by path.
         var frameExtras = new Dictionary<string, (FrameMetrics Metrics, FrameRejectReason Reasons)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (number, candidate) in frameCandidates.Index())
+        // Where a light lies is found by its stars and the reference's alone, so several are asked at once. What follows takes them one by one, in their order.
+        await foreach (var (number, placed) in SideBySide.SelectAsync([.. Enumerable.Range(0, frameCandidates.Count)], Environment.ProcessorCount, PlaceAsync, ct))
         {
             ct.ThrowIfCancellationRequested();
+            var candidate = frameCandidates[number];
             var name = Path.GetFileNameWithoutExtension(candidate.Frame.Path);
 
             Matrix3x2? transform;
@@ -1329,7 +1345,7 @@ public sealed partial class StackingPipeline(
                     logger.LogInformation("  [{Name}] -> SKIP (no place in the mosaic: {Why})", name, WhyLeftOut(candidate.Stars.Count, skip, matchedAgainst));
                 }
             }
-            else if (string.Equals(candidate.Frame.Path, reference.Path, StringComparison.OrdinalIgnoreCase))
+            else if (IsReference(candidate.Frame))
             {
                 transform = Matrix3x2.Identity;
                 frameMetrics = referenceMetrics;
@@ -1364,10 +1380,11 @@ public sealed partial class StackingPipeline(
             {
                 // A null manifest is exactly what builds the register loop above, so arriving here
                 // without one is a contradiction rather than a case to handle.
-                var loop = registerLoop
-                    ?? throw new InvalidOperationException(
-                        "No manifest and no register loop: nothing can register this frame.");
-                var attempt = await loop.RegisterAsync(candidate.Stars, candidate.Metrics, ct);
+                if (registerLoop is not { } loop || placed is not { } found)
+                {
+                    throw new InvalidOperationException("No manifest and no register loop: nothing can register this frame.");
+                }
+                var attempt = loop.Count(found, candidate.Stars.Count, candidate.Metrics);
                 transform = attempt.Transform;
                 skip = attempt.Skip;
                 manifestFates.Add((candidate.Frame, attempt.Skip switch

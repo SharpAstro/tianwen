@@ -636,10 +636,20 @@ public static class SessionRegistrar
         // frame, and until now no bake log carried it at all (docs/plans/deconvolver-training.md,
         // "the third finding placed").
         var unmovedDropped = 0;
-        foreach (var f in survivors)
+        // Where the register loop puts a frame; null for the reference, which is not asked about.
+        async Task<(SessionFrameAnalyzer.AnalyzedFrame Frame, RegisterLoop.Attempt? Placed)> PlaceAsync(SessionFrameAnalyzer.AnalyzedFrame frame, CancellationToken stop)
+        {
+            if (ReferenceEquals(frame, reference))
+            {
+                return (frame, null);
+            }
+            return (frame, await registerLoop.PlaceAsync(frame.Stars, stop));
+        }
+        // Several frames are held against the reference at once; they are counted, logged and kept one by one, in their order.
+        await foreach (var (f, placed) in SideBySide.SelectAsync(survivors, Environment.ProcessorCount, PlaceAsync, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (ReferenceEquals(f, reference))
+            if (placed is not { } found)
             {
                 // The reference still contributes to the census: it is one of the frames whose
                 // focus the census is describing, and excluding it would silently drop the
@@ -648,7 +658,7 @@ public static class SessionRegistrar
                 matched.Add((f, Matrix3x2.Identity));
                 continue;
             }
-            var attempt = await registerLoop.RegisterAsync(f.Stars, f.Metrics, cancellationToken);
+            var attempt = registerLoop.Count(found, f.Stars.Count, f.Metrics);
             if (attempt.Transform is not { } transform)
             {
                 dropped.Add(new DroppedSub(
