@@ -1,8 +1,10 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using TianWen.Lib.Astrometry;
 using TianWen.Lib.Imaging;
@@ -266,6 +268,49 @@ public class FitsFolderFrameSourceTests : IDisposable
             await FrameInfo.FileReads.WaitAsync(ct);
         }
         FrameInfo.FileReads.Release(4);
+    }
+
+    /// <summary>PR #3090: the stacker's loops that read a light's file by itself wait for one of the four places too. With all four
+    /// taken, a read that did not wait would be done by the time its call returns.</summary>
+    [Fact(Timeout = 60_000)]
+    public async Task WhatReadsALightByItselfWaitsForAPlaceToo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var dir = CreateTempDir();
+        var path = Path.Combine(dir, "light.fits");
+        WriteFits(dir, "light.fits", MakeSynthetic(FrameType.Light, 30f));
+        var frame = new FrameInfo(path, 4, 4, 1, BitDepth.Float32, MakeSynthetic(FrameType.Light, 30f).ImageMeta);
+        var recorded = new ManifestFrame(path, StackManifest.DigestData(path), default, default, null);
+
+        var taken = 0;
+        try
+        {
+            for (; taken < 4; taken++)
+            {
+                await FrameInfo.FileReads.WaitAsync(ct);
+            }
+
+            var digest = StackingPipeline.DataDigestOfAsync(frame, ct);
+            var ofAPlate = StackingPipeline.ReadLightOfAPlateAsync(recorded, ct);
+            var clipped = SaturationCounter.ClippedOfAsync(new RawLightSource(path, Matrix3x2.Identity), noted: null, NullLogger.Instance, ct);
+            digest.IsCompleted.ShouldBeFalse("the digest of a light's data");
+            ofAPlate.IsCompleted.ShouldBeFalse("the light that a plate was made from");
+            clipped.IsCompleted.ShouldBeFalse("a light read again for its clipped photosites");
+
+            FrameInfo.FileReads.Release();
+            taken--;
+
+            (await digest).ShouldBe(recorded.DataDigest);
+            (await ofAPlate).ShouldNotBeNull().Width.ShouldBe(4);
+            (await clipped).ShouldBeEmpty("it states no ceiling");
+        }
+        finally
+        {
+            if (taken > 0)
+            {
+                FrameInfo.FileReads.Release(taken);
+            }
+        }
     }
 
     [Fact]

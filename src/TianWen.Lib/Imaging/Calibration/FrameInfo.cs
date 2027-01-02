@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -128,4 +129,21 @@ public sealed record FrameInfo(
     /// file more that is read at once. How many frames are computed side by side is not held by this.
     /// </summary>
     internal static readonly SemaphoreSlim FileReads = new SemaphoreSlim(4, 4);
+
+    /// <summary>
+    /// Runs <paramref name="read"/>, which reads a frame's file, in one of the places of <see cref="FileReads"/>: on the caller's
+    /// thread once a place is free, so it is for work that is off the render thread already. Nothing is computed in the place.
+    /// </summary>
+    internal static async Task<T> ReadInAPlaceAsync<T>(Func<T> read, CancellationToken cancellationToken)
+    {
+        await FileReads.WaitAsync(cancellationToken);
+        try
+        {
+            return read();
+        }
+        finally
+        {
+            FileReads.Release();
+        }
+    }
 }

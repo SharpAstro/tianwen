@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using TianWen.Lib.Imaging.Calibration;
 
 namespace TianWen.Lib.Imaging.Stacking;
 
@@ -71,7 +72,7 @@ internal static class SaturationCounter
         int[]? lastBy = null;
         var clippedFrames = 0;
         var readAgain = sources.Count(source => noted is null || !noted.ContainsKey(source.Path));
-        await foreach (var clipped in SideBySide.SelectAsync(sources, atOnce, (source, _) => Task.FromResult(ClippedOf(source, noted, logger)), ct))
+        await foreach (var clipped in SideBySide.SelectAsync(sources, atOnce, (source, stop) => ClippedOfAsync(source, noted, logger, stop), ct))
         {
             if (clipped.Count > 0)
             {
@@ -118,7 +119,7 @@ internal static class SaturationCounter
             : raw.BitDepth.UnsignedFullScale is { } container ? container * ContainerCeilingFraction : null;
 
     /// <summary>Where on the canvas one light's clipped photosites land; none for a light that cannot be read, states no ceiling or is no raw frame.</summary>
-    private static List<(int X, int Y)> ClippedOf(RawLightSource source, IReadOnlyDictionary<string, Noted>? noted, ILogger logger)
+    internal static async Task<List<(int X, int Y)>> ClippedOfAsync(RawLightSource source, IReadOnlyDictionary<string, Noted>? noted, ILogger logger, CancellationToken ct)
     {
         if (noted is not null && noted.TryGetValue(source.Path, out var known))
         {
@@ -128,7 +129,8 @@ internal static class SaturationCounter
         try
         {
             // Pooled: the frame is this method's alone and is given back below.
-            if (!Image.TryReadFitsFile(source.Path, out raw, out _, pooled: true))
+            raw = await FrameInfo.ReadInAPlaceAsync(() => Image.TryReadFitsFile(source.Path, out var read, out _, pooled: true) ? read : null, ct);
+            if (raw is null)
             {
                 return [];
             }

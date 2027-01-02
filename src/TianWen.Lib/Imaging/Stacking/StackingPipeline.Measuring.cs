@@ -138,7 +138,7 @@ public sealed partial class StackingPipeline
         var pixels = (long)raw.Width * raw.Height;
         // Its file still lies in the memory it was just read into: 4 ms for 18 MB. Taken at the end of the run, for the manifest, every light was read once more, from the disk where
         // the memory does not hold them all.
-        var dataDigest = DataDigestOf(light);
+        var dataDigest = await DataDigestOfAsync(light, cancellationToken);
         // The grade's sky LEVEL is the raw light's, the scale the viewer's references and NightSkyCloudFrom are on (#2003), and so
         // is the patchiness a clear-night reference is compared with (#2005); read here because calibration consumes the frame.
         var (rawSky, rawPatchiness) = setup.Grades
@@ -227,11 +227,11 @@ public sealed partial class StackingPipeline
     }
 
     /// <summary>The digest of a light's data (<see cref="StackManifest.DigestData"/>); null where its file cannot be read just now, and whoever needs it asks again.</summary>
-    private static string? DataDigestOf(FrameInfo light)
+    internal static async Task<string?> DataDigestOfAsync(FrameInfo light, CancellationToken cancellationToken)
     {
         try
         {
-            return StackManifest.DigestData(light.ReadPath);
+            return await FrameInfo.ReadInAPlaceAsync(() => StackManifest.DigestData(light.ReadPath), cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -275,8 +275,8 @@ public sealed partial class StackingPipeline
     /// </summary>
     private async Task<ChannelOffsetsResult?> ReadOnItsLightAsync(FrameInfo plate, ManifestFrame recorded, CancellationToken cancellationToken)
     {
-        if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase) || !File.Exists(recorded.Path)
-            || StackManifest.DigestData(recorded.Path) != recorded.DataDigest || !Image.TryReadFitsFile(recorded.Path, out var light) || !light.IsCfaMosaic)
+        if (string.Equals(recorded.Path, plate.Path, StringComparison.OrdinalIgnoreCase)
+            || await ReadLightOfAPlateAsync(recorded, cancellationToken) is not { IsCfaMosaic: true } light)
         {
             return null;
         }
@@ -284,4 +284,12 @@ public sealed partial class StackingPipeline
         var (stars, _) = await FrameRegistration.FindStarsAsync(mosaic, options.SnrMin, options.MinStars, cancellationToken: cancellationToken);
         return stars.Count > 0 ? await mosaic.DemosaicedChannelOffsetsAsync(options.StackDebayerAlg, stars, cancellationToken: cancellationToken) : null;
     }
+
+    /// <summary>The light that <paramref name="recorded"/> names; null where it is gone, is another one by its data's digest, or cannot be read.</summary>
+    internal static async Task<Image?> ReadLightOfAPlateAsync(ManifestFrame recorded, CancellationToken cancellationToken)
+        => File.Exists(recorded.Path)
+            ? await FrameInfo.ReadInAPlaceAsync(
+                () => StackManifest.DigestData(recorded.Path) == recorded.DataDigest && Image.TryReadFitsFile(recorded.Path, out var light) ? light : null,
+                cancellationToken)
+            : null;
 }
