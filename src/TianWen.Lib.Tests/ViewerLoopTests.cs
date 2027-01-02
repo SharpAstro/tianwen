@@ -151,6 +151,40 @@ public class ViewerLoopTests
         await ItsSharpeningIsLookedForAsync(e2e, full, ct);
     }
 
+    /// <summary>The compare switched off while the Full stack's file is still being read: nothing is looked for any more, and the switch back on takes the read in.</summary>
+    [Fact(Timeout = 120_000)]
+    public async Task ACompareSwitchedOffWhileItsStackIsReadLeavesTheWindowAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var e2e = ViewerE2E.Start(1f, 900, 600);
+        var held = new TaskCompletionSource();
+        e2e.Controller.FullReadGate = held.Task;
+        ViewerPlanetaryMasterTests.WriteMaster(PlanetaryAuto.OutputPaths(e2e.Folder, Video).Master);
+        await PausedVideoAsync(e2e, ct);
+        var live = await LiveOnShowAsync(e2e, ct);
+        await e2e.PumpUntilAsync(() => live.PeerKnown, "the Full stack's file to be found", ct);
+
+        e2e.Viewer.Split.Toggle(e2e.Viewer.Split.HasBefore);
+        e2e.Viewer.Split.ChoosePlanetary(SplitCompare.LiveVsFull);
+        e2e.State.NeedsRedraw = true;
+        e2e.Settle();
+        live.PeerWanted.ShouldBeTrue("premise: the compare is on");
+        e2e.Loop.LeftAloneFor.ShouldBe(TimeSpan.Zero, "its file is being read");
+
+        e2e.Viewer.Split.Toggle(e2e.Viewer.Split.HasBefore);
+        e2e.State.NeedsRedraw = true;
+        e2e.Settle();
+
+        live.PeerWanted.ShouldBeFalse("premise: the compare is off");
+        e2e.Controller.HasToBeAsked.ShouldBeFalse("nobody waits for that file");
+        e2e.Loop.LeftAloneFor.ShouldBe(FrameDemand.IdleInterval);
+
+        held.SetResult();
+        e2e.Viewer.Split.Toggle(e2e.Viewer.Split.HasBefore);
+        e2e.State.NeedsRedraw = true;
+        await e2e.PumpUntilAsync(() => e2e.Controller.FullPeerLayer is { HasMaster: true, IsSettled: true }, "the Full stack beside the Live one", ct);
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task TheSharpeningOfAPlanetsMasterIsLookedForAndNothingIsDrawnMeanwhile()
     {

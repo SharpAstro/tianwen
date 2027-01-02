@@ -2455,6 +2455,9 @@ public sealed class ViewerController(
     /// <summary>Holds the look for the Full master until it ends. For tests.</summary>
     internal Task? FullProbeGate { get; set; }
 
+    /// <summary>Holds the read of the Full master until it ends. For tests.</summary>
+    internal Task? FullReadGate { get; set; }
+
     // That master read as a layer of its own while the Auto view has built none, and the read in flight.
     private LiveStackPreviewSource? _fullFromFile;
     private string? _fullFromFileCapture;
@@ -2523,7 +2526,8 @@ public sealed class ViewerController(
         if (peer is null)
         {
             _peerDriven = null;
-            _playbackGoesOn |= _fullRead is not null; // its file is being read
+            // Its file is being read. Only a compare that wants it asks again: switched off meanwhile, the read waits for the switch back on.
+            _playbackGoesOn |= wantsFull && _fullRead is not null;
             return false;
         }
 
@@ -2572,7 +2576,15 @@ public sealed class ViewerController(
         if (besideKnown && _fullFromFile is null)
         {
             var path = FullMasterBeside(capture);
-            _fullRead = (capture, Task.Run<Image?>(() => Image.TryReadFitsFile(path, out var image) ? image : null));
+            var gate = FullReadGate;
+            _fullRead = (capture, Task.Run(async () =>
+            {
+                if (gate is not null)
+                {
+                    await gate;
+                }
+                return Image.TryReadFitsFile(path, out var image) ? image : null;
+            }));
         }
         return _fullFromFile;
     }
