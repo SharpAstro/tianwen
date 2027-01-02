@@ -85,7 +85,7 @@ public sealed class SaturateOperation : ToneOperation<SaturateSettings>
     /// <inheritdoc/>
     public override OperationDescription Description { get; } = new(
         Id,
-        Version: 1,
+        Version: 2,
         Title: "Saturation",
         Verb: "image saturate",
         OperationOutputKind.Stored,

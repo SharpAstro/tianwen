@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using DIR.Lib;
+using TianWen.Lib.Imaging;
 
 namespace TianWen.UI.Abstractions
 {
@@ -340,6 +341,21 @@ namespace TianWen.UI.Abstractions
             }
         }
 
+        /// <summary>
+        /// Gives the pinned rendition the dark structures of the picture on show, as its own stretch shows it; null where there are none to draw. The map it was pinned with is of the picture that was on show
+        /// then, and everyone who draws the pinned half takes it from <see cref="Pinned"/>.
+        /// </summary>
+        internal void HoldPinnedDust(DustMap? map)
+        {
+            if (Pinned is { } pinned && !ReferenceEquals(pinned.Stretch.Dust, map))
+            {
+                Pinned = pinned with { Stretch = pinned.Stretch with { Dust = map } };
+            }
+        }
+
+        /// <summary>Whether what the frame draws has no dust lanes on either half whatever the dial says (a raw frame, a video, one colour by itself): then neither label names them.</summary>
+        internal bool NoDustOnShow { get; set; }
+
         /// <summary>The user-facing controls as they stood when the pin was taken.</summary>
         /// <remarks>
         /// Starts at <see cref="DisplayControls.Defaults"/>, never <c>default</c>: an all-zero struct
@@ -531,13 +547,15 @@ namespace TianWen.UI.Abstractions
                 return ("Before", "After");
             }
 
-            if (_labelLive is not { } cached || !live.Equals(cached) || !PinnedControls.Equals(_labelPinned)
+            var pinned = NoDustOnShow ? PinnedControls.WithoutDust() : PinnedControls;
+            var drawnLive = NoDustOnShow ? live.WithoutDust() : live;
+            if (_labelLive is not { } cached || !drawnLive.Equals(cached) || !pinned.Equals(_labelPinned)
                 || pixelsEnhanced != _labelEnhanced)
             {
-                _labelLive = live;
-                _labelPinned = PinnedControls;
+                _labelLive = drawnLive;
+                _labelPinned = pinned;
                 _labelEnhanced = pixelsEnhanced;
-                (_pinnedLabel, _liveLabel) = DisplayControls.Labels(PinnedControls, live, _labelScratch);
+                (_pinnedLabel, _liveLabel) = DisplayControls.Labels(pinned, drawnLive, _labelScratch);
 
                 if (pixelsEnhanced)
                 {

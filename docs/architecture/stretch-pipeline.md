@@ -22,12 +22,17 @@ same `StretchUniforms`:
   (`StretchTests_NewPipeline`). Never uses the GPU.
 
 Pipeline order in both: pedestal subtract -> bg neutralization -> WB -> shadow/rescale -> MTF ->
-luma blend -> background reduce -> curves (LUT or boost) -> HDR knee -> finish -> normalize -> clamp. Per-channel for
+luma blend -> background reduce -> dust lanes -> curves (LUT or boost) -> HDR knee -> finish -> normalize -> clip -> star screen. Per-channel for
 Linked/Unlinked, luma-Y'/Y for Luma. Where Y'/Y would take a channel past 1, Luma keeps the pixel's luminance and pulls its
 colour toward the grey of it until the largest channel is 1 (`Image.ClipKeepingLuminance`, the shader's
 `clipKeepingLuminance`, #2627): holding the hue there instead (one scale capped at 1 over the largest channel) drew a pixel at
 Y over its largest channel, a figure of its colour alone, so a star core bluer than its rim drew darker than the rim. A star
-split's screened stars clip the same way.
+split's screened stars clip the same way, and so does what the tone takes past 1, a bright colour under more saturation or under the
+normalise. There the two had each a way of its own until 2027-01-01: the kernel scaled the pixel down by its largest channel, the
+shader cut that channel off, up to 31 of 255 apart, so a bright coloured spot was another colour on the screen than in the saved file.
+Two parity tests had seen it and had been given wider bounds for it, as a difference that the finish magnifies. The step `saturate`, the
+terminal's viewer and the PNG that `image sharpen` writes of a stretched image clip this way too, or a saved image would not have the
+colours the Tone popover shows.
 
 **The finish is the Affinity masked contrast boost and saturation, as ONE stage of the stretch**
 (`StretchUniforms.FinishContrast` 0 to 1, `FinishSaturation` 1 = off; `Image.ApplyFinish` and the shader's
@@ -345,6 +350,27 @@ thumbnails) pass 1 and are unchanged. The popover also says what the neutralisat
 0..255 levels with and without it, where the gains themselves (about 1e-5 from unity on a denoised frame) printed as
 1.0000.
 
+## The dust lanes are a stage that draws by a map
+
+`StretchUniforms.DustAmount` (0 = off) draws dark dust before a nebula and dark clouds before a field of stars darker, 1 about twice as deep: the viewer's Tone > *Dust lanes*
+(`ViewerState.DustAmount`) and the CLI's `image render --dust-lanes`. It is the step `darken-dust` between the stretch and the tone, by the same routines, and its picture is the one that stretching into a
+file, running the step on it and doing the tone to the result would give (`DustInARenderTests`). How a dark structure is told from plain sky: `docs/plans/ai-enhancement-next.md`, section 4.
+
+Every other stage reads one pixel. This one has to know where the structures lie, and that is looked for in the whole picture **as it is shown**, so it cannot be computed as the picture is drawn:
+
+- **What was found is a `DustMap`** (`StretchUniforms.Dust`), two numbers for each four by four pixels: how much darker the place is than the light round it, and how bright that light is. It is a
+  twenty-fourth of a colour picture's memory. The search stretches a few rows at a time and keeps none of them, so no stretched copy of the picture is ever made.
+- **The kernel and the shader draw by it** (`DustRow.Of`, the shader's `dustKept`, held together by `GpuMatchesCpuForTheDustLanes`): a cubic B-spline over the cells' middles, one factor for all
+  colours. On the card it is one texture of two floats a texel in descriptor set 3, one for each half of a comparison, and it goes when nobody asks for it. A draw finds its texture by the map it is to go
+  by, never by its half: a half can be pinned to what the other one shows in the very frame that is drawn.
+- **It is found for a stretch, a sky and a star split** (`StretchUniforms.BeforeTheDust`), the stages before it. The dial, the curves, the soft clip and the finish come later and need no new search.
+- **The viewer looks for it beside the frames** (`ImageRendererBase.Dust.cs`), one search at a time. Until it is there the picture is drawn without, and while the stretch is being moved by the map found
+  last, or it would flicker. Pixels that were read back from the file for the search go there again. A save awaits it (`AstroImageDocument.FindDustAsync`).
+- **With the stars apart it is that of the picture without them**, which the search takes off row by row.
+- A video, a live view, a single raw frame and one channel by itself have none: the dial is dim there and says why. Neither has the terminal's viewer (`ConsoleImageRenderer`), which has no such dial.
+
+**The search is not in `Image.StretchedPixel` and must not move there**: a render of a part of a picture (a saved crop, `DustMap.CutTo`) has to show the structures of the whole.
+
 ## The single producer, and its coordinate space
 
 `AstroImageDocument.ComputeStretchUniforms` is the single producer of `StretchUniforms`; it scales
@@ -380,6 +406,44 @@ Two cases keep the coarse walk, both deliberately:
   fine bin, and the coarse statistics and their half-bin floor stand.
 
 Pinned by `FaintFrameStretchStatsTests`, whose faint-sky rows fail with the refinement switched off.
+
+## The empty canvas round a picture is no sky
+
+The panels of a mosaic do not fill the rectangle they are joined in, and a stack of moved photos has an empty border. Those pixels
+are exact zeros in every channel, darker than any sky. Counted with it they move the median into the sky's dark half and widen the
+MAD, so the black point falls lower and the sky is drawn with less contrast. For a sky whose grain is one:
+
+| of the picture is empty | the median moves by | the MAD is | the sky's contrast is |
+|---|---|---|---|
+| 6 % (a stack of moved photos) | -0.08 | x 1.08 | 93 % |
+| 14 % | -0.21 | x 1.23 | 82 % |
+| 25 % | -0.43 | x 1.57 | 64 % |
+| 40 % | -0.97 | x 2.88 | 35 % |
+| more than half | to 0 | its floor | none: everything is white |
+
+What measures a picture to change it left the canvas out already (the stretch step of the workbench, every enhancer), and so did the
+numbers that the viewer takes once it has found the stars, so a mosaic changed its look a moment after it was opened.
+
+**So no statistic of a whole picture counts the canvas** (`Image.CanvasToLeaveOut`): `GetPedestralMedianAndMADScaledToUnit`, `GetStats`,
+`Statistics`, the luminance's, and with `EstimateNoiseProfile` the noise that an enhance records (`NOISERED`) and that
+NoiseXTerminator's strength goes by. The canvas is what `Image.AbsentPixels` says it is, zero in every channel and joined to the
+border. Its zeros all fall in one bin, and are taken out of that after the walk, so the walk itself is as it was. `Histogram` counts
+what it is asked to. The histograms a person looks at (the viewer's, `tianwen image histogram`) are made from `Statistics`, so they have
+no column at nought for the canvas either.
+
+- **The sides are asked first**: only where 16 pixels in a row along one of them are empty is the canvas looked for, which takes some
+  30 ms for nine megapixels in three colours. A few dead pixels at an edge are none.
+- **Stars on black are a picture as they are.** A canvas is left out only where the picture's unbroken pieces along a row average a
+  tenth of the frame's width or more, so a narrower picture is still counted with its canvas. A picture with a margin, turned, in
+  two panels corner to corner or as an upright strip mostly has a fifth of the width or more; the pieces of a stars plate are short.
+  Black that the stars enclose counts as picture and makes the pieces longer: a densely lit stars plate can be taken for a
+  canvas, where the median is a lit pixel either way.
+- **A frame off a camera has no canvas.** Its zeros are what the sensor read, and how many of them join would change from one frame to
+  the next. So none is looked for in a mosaic of photosites or in a walk with a stride, and the live preview and the node's previews
+  ask for a frame's numbers (`StretchSolver.CollectFrameStats`, `CollectFrameHistograms`).
+- **A drizzle's border is NaN**, which nothing here ever counted; an enhance turns it into zeros.
+
+Pinned by `EmptyCanvasStatsTests`.
 
 ## The SPCC / Calibrate toggle gates the RENDER, not the measurement
 

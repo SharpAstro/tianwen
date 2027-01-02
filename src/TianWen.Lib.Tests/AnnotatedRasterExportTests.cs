@@ -68,6 +68,7 @@ namespace TianWen.Lib.Tests
             var document = await NewColourDocumentAsync();
             var state = NewState();
             state.FinishSaturation = 1.24f;
+            state.DustAmount = 0.7f;
             state.BackgroundSkyLevel = 0.09f;
 
             var text = (await ExportCleanAsync(document, state)).Text;
@@ -78,6 +79,7 @@ namespace TianWen.Lib.Tests
             var root = json.RootElement;
             root.GetProperty("stretch").GetString().ShouldBe(nameof(StretchMode.None));
             root.GetProperty("finishSaturation").GetSingle().ShouldBe(1.24f);
+            root.GetProperty("dustLanes").GetSingle().ShouldBe(0.7f);
             root.GetProperty("backgroundSkyLevel").GetSingle().ShouldBe(0.09f);
             root.GetProperty("finishContrast").GetSingle().ShouldBe(0f, "a setting at its default is recorded too");
             root.TryGetProperty("stars", out _).ShouldBeFalse("no star split is shown");

@@ -621,6 +621,75 @@ public sealed class AstroImageDocument : IPreviewSource
         }
     }
 
+    // Where this picture's dark structures lie, and what it was shown with when they were looked for. Without a map where looking failed, which is not tried again.
+    private DustFound? _dust;
+
+    private sealed record DustFound(DustMap? Map, DustSought Under);
+
+    /// <summary>What a picture's dark structures were looked for under. Where two of these agree the picture has the same ones.</summary>
+    internal readonly record struct DustSought(StretchUniforms Shown, float Background, bool Starless);
+
+    /// <summary>The dark structures that were found in this picture last, which may be as another stretch showed it (<see cref="LacksDust"/>); null where nobody has looked yet.</summary>
+    internal DustMap? Dust => _dust?.Map;
+
+    /// <summary>Whether dark structures can be drawn darker in this picture at all: not in a raw mosaic, whose colours lie in different pixels.</summary>
+    public bool CanDarkenDust => !UnstretchedImage.IsCfaMosaic;
+
+    /// <summary>
+    /// Whether the dark structures of this picture are to be drawn darker and nobody has looked for them in it as <paramref name="stretch"/> shows it. Never of a raw mosaic, whose colours lie in different
+    /// pixels.
+    /// </summary>
+    /// <param name="stretch">The stretch, with how much darker they are to be drawn (<see cref="StretchUniforms.DustAmount"/>).</param>
+    /// <param name="starless">Whether what is stretched is the starless plate of the picture's <see cref="StarSplit"/>.</param>
+    internal bool LacksDust(in StretchUniforms stretch, bool starless)
+        => stretch.DustAmount > 0f && CanDarkenDust && _dust?.Under != SoughtUnder(stretch, starless);
+
+    /// <summary>Whether <see cref="Dust"/> is what was found under <paramref name="sought"/>, or that looking under it failed.</summary>
+    internal bool HasDustFor(in DustSought sought) => _dust?.Under == sought;
+
+    internal DustSought SoughtUnder(in StretchUniforms stretch, bool starless)
+        => new(stretch.BeforeTheDust, stretch.ComputePostStretchBackground(PerChannelBackground, LumaBackground), starless);
+
+    /// <summary>
+    /// Looks for the dark structures of this picture as <paramref name="stretch"/> shows it, where it lacks them (<see cref="LacksDust"/>), and answers with them; null where none are to be drawn darker. Whoever
+    /// draws a picture once, into a file, awaits this first. Some hundred milliseconds, so never on the thread that draws.
+    /// </summary>
+    public async Task<DustMap?> FindDustAsync(StretchUniforms stretch, bool starless, CancellationToken cancellationToken = default)
+    {
+        if (!LacksDust(stretch, starless))
+        {
+            return stretch.DustAmount > 0f ? Dust : null;
+        }
+
+        var sought = SoughtUnder(stretch, starless);
+        try
+        {
+            var map = await MakeDustMapAsync(sought, cancellationToken).ConfigureAwait(false);
+            _dust = new DustFound(map, sought);
+            return map;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _dust = new DustFound(null, sought);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The dark structures of this picture under <paramref name="sought"/>, handed to the caller and not kept: <see cref="Dust"/> stays as it is. For a second stretch the same picture is shown under, as a
+    /// pinned half of a comparison is.
+    /// </summary>
+    internal async Task<DustMap?> MakeDustMapAsync(DustSought sought, CancellationToken cancellationToken = default)
+    {
+        DustMap? map = null;
+        await ReadPixelsAsync(picture =>
+        {
+            map = DustMap.Of(picture, sought.Starless ? StarSplit?.Stars : null, sought.Shown, sought.Background);
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+        return map;
+    }
+
     /// <summary>
     /// Whether <see cref="ColorCalibration"/> was made through a LINE-SELECTIVE filter, i.e. one that
     /// passes emission lines only. The stars shine through its windows too, so a fit on them is a measurement

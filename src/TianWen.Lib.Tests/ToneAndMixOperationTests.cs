@@ -106,11 +106,33 @@ public sealed class ToneAndMixOperationTests : IDisposable
     [InlineData(true)]
     public async Task AStarAboveOneKeepsItsLight(bool everywhere)
     {
-        var lifted = Write("m", static (x, y) => (x, y) == (50, 50) ? (2.5f, 2.5f, 2.5f) : Picture(x, y), meta: new ImageMeta { UnitReferred = true });
+        var lifted = Write("m", static (x, y) => (x, y) switch { (50, 50) => (2.5f, 2.5f, 2.5f), (52, 50) => (1.5f, 2f, 2.5f), _ => Picture(x, y) }, meta: new ImageMeta { UnitReferred = true });
 
         var (_, image, _, _) = await RunAsync(new SaturateOperation(), new SaturateSettings { Amount = 1.5f, Everywhere = everywhere }, lifted);
 
         At(image, 50, 50).G.ShouldBe(2.5f, 1e-4f);
+        var (r, g, b) = At(image, 52, 50);
+        LumaWeighting.Rec709.ToLuma(r, g, b).ShouldBe(LumaWeighting.Rec709.ToLuma(1.5f, 2f, 2.5f), 1e-3f, "a blue one too, whose blue is at the image's peak");
+    }
+
+    /// <summary>
+    /// A bright colour made stronger than there is room for keeps its brightness and gives up only as much of its colour as it must, as the viewer draws it under the same saturation
+    /// (<see cref="Image.ClipKeepingLuminance"/>). Until 2027-01-01 its strongest channel was cut off, which made it darker and turned its hue.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 1f)]
+    [InlineData(false, 60000f)]
+    [InlineData(true, 1f)]
+    public async Task ABrightColourMadeStrongerKeepsItsBrightness(bool everywhere, float scale)
+    {
+        static (float R, float G, float B) WithAKnot(int x, int y) => (x, y) == (10, 30) ? (0.95f, 0.5f, 0.4f) : Picture(x, y);
+
+        var (_, image, _, _) = await RunAsync(new SaturateOperation(), new SaturateSettings { Amount = 2f, Everywhere = everywhere }, Write("m", WithAKnot, scale));
+
+        var (r, g, b) = At(image, 10, 30);
+        (r / scale).ShouldBe(1f, 1e-3f, "its red stands at the top");
+        (LumaWeighting.Rec709.ToLuma(r, g, b) / scale).ShouldBe(LumaWeighting.Rec709.ToLuma(0.95f, 0.5f, 0.4f), 1e-3f);
+        (g / b).ShouldBeGreaterThan(0.5f / 0.4f, "and it has more colour than it had");
     }
 
     /// <summary>The Foraxx palette as a step (#3062): the formula on every pixel, on the scale the picture came in, and the header no longer

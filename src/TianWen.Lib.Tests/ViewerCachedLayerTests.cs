@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using DIR.Lib;
 using SharpAstro.Raster;
 using Shouldly;
@@ -136,6 +137,41 @@ namespace TianWen.Lib.Tests
             viewer.SlotIndex = 1;
             Frame(viewer, state);
             viewer.CachedLayerStats.Renders.ShouldBe(4, "the second slot was invalidated by the same change");
+        }
+
+        /// <summary>
+        /// Where the dust lanes lie is not among the numbers the shader is given, so the question whether those have changed cannot see that another map has come. It comes some frames after the stretch that it is
+        /// for, when nothing else changes any more.
+        /// </summary>
+        [Fact(Timeout = 60_000)]
+        public async Task AnotherMapOfTheDustLanesReRenders()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var (viewer, state) = (NewViewer(), NewState());
+            (state.StretchMode, state.DustAmount, viewer.UniformsChanged) = (StretchMode.Linked, 1f, false);
+            var document = await AstroImageDocument.AdoptImageAsync(DustInARenderTests.Linear(), DebayerAlgorithm.None, cancellationToken: ct);
+
+            Show();
+            viewer.CachedLayerStats.Renders.ShouldBe(1, "the lanes are not found yet");
+            await viewer.DustSearch.WaitAsync(ct);
+            Show();
+            viewer.CachedLayerStats.Renders.ShouldBe(2, "now they are");
+            Show();
+            viewer.CachedLayerStats.Renders.ShouldBe(2, "and nothing changes any more");
+
+            state.StretchParameters = new StretchParameters(0.3, -2);
+            Show();
+            await viewer.DustSearch.WaitAsync(ct);
+            viewer.CachedLayerStats.Renders.ShouldBe(2, "premise: nobody said that the shader's numbers changed");
+            Show();
+            viewer.CachedLayerStats.Renders.ShouldBe(3, "the lanes of the new stretch");
+
+            void Show()
+            {
+                viewer.PrepareFrame(document, state);
+                viewer.PrepareCachedImageLayer();
+                viewer.Render(document, state);
+            }
         }
 
         [Fact]

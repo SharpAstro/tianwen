@@ -17,7 +17,7 @@ namespace TianWen.UI.Abstractions
     ///   region and star passes are skipped entirely. A full 61 MP scan per frame on the render thread is
     ///   what previously dragged the live session to ~1 fps. The per-channel medians, MADs and histograms
     ///   themselves come from the SAME collectors a document uses
-    ///   (<see cref="StretchSolver.CollectPerChannelStats"/> / <see cref="StretchSolver.CollectChannelHistograms"/>),
+    ///   (<see cref="StretchSolver.CollectFrameStats"/> / <see cref="StretchSolver.CollectFrameHistograms"/>),
     ///   so what a channel IS -- three colours for a Bayer mosaic, one per plane otherwise -- is decided
     ///   in one place for both.</item>
     ///   <item><b>Freeze.</b> <see cref="AcceptFrame"/> takes a <c>freezeStats</c> flag; while set, the cached
@@ -97,7 +97,7 @@ namespace TianWen.UI.Abstractions
         /// <inheritdoc/>
         /// <remarks>
         /// <para>Three for a Bayer mosaic, one per plane otherwise -- the channel rule lives in
-        /// <see cref="StretchSolver.CollectChannelHistograms"/> and nowhere else. These used to be empty,
+        /// <see cref="StretchSolver.CollectFrameHistograms"/> and nowhere else. These used to be empty,
         /// which made <c>UploadHistogramData</c> a no-op and left the histogram key (<c>H</c>) dead in the GUI's live session
         /// and guider previews: a chromeless host draws no toolbar, but the histogram overlay is gated on
         /// <see cref="ViewerState.ShowHistogram"/> alone, so there was nothing to draw rather than
@@ -122,7 +122,7 @@ namespace TianWen.UI.Abstractions
             // A view over the planes, which it neither copies nor owns: [0, 1] Float32, so the histogram
             // bins it at the unit scale.
             var view = new Image(_planes, BitDepth.Float32, maxValue: 1f, minValue: 0f, pedestal: 0f, imageMeta: _meta);
-            return StretchSolver.CollectChannelHistograms(view, _statsStride);
+            return StretchSolver.CollectFrameHistograms(view, _statsStride);
         }
 
         /// <inheritdoc/>
@@ -341,7 +341,9 @@ namespace TianWen.UI.Abstractions
                 // raw frame they were peak-relative whatever the planes were divided by.
                 var normalised = new Image(_planes, BitDepth.Float32, maxValue: image.MaxValue * inv,
                     minValue: image.MinValue * inv, pedestal: image.Pedestal * inv, imageMeta: meta);
-                _stats = StretchSolver.CollectPerChannelStats(normalised, channelCount, stride);
+                //
+                // But a document's empty border is no sky, and a frame off a camera has none: what its sensor read as zero counts.
+                _stats = StretchSolver.CollectFrameStats(normalised, channelCount, stride);
 
                 // The histograms the overlay draws (H) are NOT taken here: they are taken over the planes
                 // on first read (ChannelStatistics), at this same stride, and dropping them is what makes

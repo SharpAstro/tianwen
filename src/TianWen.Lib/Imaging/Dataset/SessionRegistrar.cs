@@ -570,9 +570,7 @@ public static class SessionRegistrar
             "  [{Session}] gate: kept {Kept}/{Total} ({Rejected} rejected{Floor}){Limits}",
             session.Id, gate.Kept.Length, analyzed.Count, gate.Rejected.Length,
             gate.KeepFloorTriggered ? ", floor" : "",
-            gate.Limits.Drawn
-                ? FormattableString.Invariant($"; drops HFD over {gate.Limits.HfdAbove:F2} px, ellipticity over {gate.Limits.EllipticityAbove:F3}, under {gate.Limits.StarsBelow:F0} stars")
-                : "");
+            gate.Limits.Drawn ? $"; drops {gate.Limits.InWords()}" : "");
         foreach (var (rejected, reason) in gate.Rejected)
         {
             logger?.LogInformation(

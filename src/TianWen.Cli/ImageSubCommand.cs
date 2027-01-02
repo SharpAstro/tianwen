@@ -1403,9 +1403,9 @@ internal sealed partial class ImageSubCommand(
                 //              landing at the PQ peak displays at HDR-peak nits.
                 //              Reinhard would compress that back into the same
                 //              SDR-ish range as the plain Png path.
-                // The gamut-preserving max-channel scale in the float-to-ushort
-                // quantizers (WriteStretchedPngAsync / RenderStretchedRgba* )
-                // catches the overshoots without per-channel hue-skew.
+                // The clip in the float-to-ushort quantizers
+                // (WriteStretchedPngAsync / RenderStretchedRgba*) catches the
+                // overshoots at their own luminance (Image.ClipKeepingLuminance).
                 var isHdrFormat = format == ImageOutputFormat.Jxr || format == ImageOutputFormat.PngPq;
                 if (!noCompressHighlights && !isHdrFormat)
                     steps.Add(new CompressHighlightsStep(Knee: highlightKnee, Amount: highlightAmount));
@@ -1903,6 +1903,11 @@ internal sealed partial class ImageSubCommand(
             Description = "Masked contrast against the background baked into the stretched PNG output, the viewer's Tone > Contrast (same protective mask as --saturation). 0 = off (default) to 1, the full S-curve; a larger value is held at 1. PNG / PNG-PQ only; ignored for --output-format jxr.",
             DefaultValueFactory = _ => 0f,
         };
+        var dustLanesOpt = new Option<float>("--dust-lanes")
+        {
+            Description = "Dust lanes and dark clouds drawn darker in the stretched PNG output, the viewer's Tone > Dust lanes; the sky beside bright things is left alone. 0 = off (default), 1 = about twice as deep, at most 5. What `image darken-dust` does to a picture that is stretched already. With --viewer it needs a stacked picture, not a single raw frame, as the viewer's dial does. PNG / PNG-PQ only; ignored for --output-format jxr.",
+            DefaultValueFactory = _ => 0f,
+        };
         // INHERIT a colour calibration instead of re-fitting one. The renderer has always had the
         // parameter (MasterPostProcessor shares the master's one solve across the split-plate
         // TIFFs with it); this is the same thing reachable from the command line, so a caller
@@ -1953,7 +1958,7 @@ internal sealed partial class ImageSubCommand(
         // is what the viewer shows at the same settings, by construction rather than by a second renderer kept in step.
         var viewerOpt = new Option<bool>("--viewer")
         {
-            Description = "Render as tianwen-fits shows the file, through the viewer's own save-as-displayed, from its defaults: --stretch, --boost, --curve, --sky-level, --saturation, --contrast-boost, and with --enhance --star-stretch/--star-saturation, set the viewer's levers of the same name. Implied by --stretch, --boost, --curve or --enhance. A 16-bit PNG; not with --white-balance or another --output-format.",
+            Description = "Render as tianwen-fits shows the file, through the viewer's own save-as-displayed, from its defaults: --stretch, --boost, --curve, --sky-level, --saturation, --contrast-boost, --dust-lanes, and with --enhance --star-stretch/--star-saturation, set the viewer's levers of the same name. Implied by --stretch, --boost, --curve or --enhance. A 16-bit PNG; not with --white-balance or another --output-format.",
         };
         var stretchOpt = new Option<StretchMode?>("--stretch")
         {
@@ -1979,7 +1984,7 @@ internal sealed partial class ImageSubCommand(
         var cmd = new Command("render", "Render a FITS file to a stretched PNG (default), HDR PQ PNG (--output-format png-pq), or float-true HDR JPEG XR (--output-format jxr).")
         {
             Arguments = { inputArg },
-            Options = { outputOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, saturationOpt, contrastBoostOpt, whiteBalanceOpt, starsOpt, starStretchOpt, starSaturationOpt, starMethodOpt, starAmountOpt, skyLevelOpt, coloursOpt, whiteOpt, viewerOpt, stretchOpt, boostOpt, curveOpt, stretchParamsOpt, enhanceOpt },
+            Options = { outputOpt, formatOpt, pngPqPeakNitsOpt, pngPqGamutOpt, saturationOpt, contrastBoostOpt, dustLanesOpt, whiteBalanceOpt, starsOpt, starStretchOpt, starSaturationOpt, starMethodOpt, starAmountOpt, skyLevelOpt, coloursOpt, whiteOpt, viewerOpt, stretchOpt, boostOpt, curveOpt, stretchParamsOpt, enhanceOpt },
         };
         cmd.SetAction(async (parseResult, ct) =>
         {
@@ -2014,12 +2019,18 @@ internal sealed partial class ImageSubCommand(
                 consoleHost.WriteError("--saturation and --contrast-boost must be finite values >= 0.");
                 return 1;
             }
-            var maskedBoost = saturation != 1.0f || contrastBoost != 0f
-                ? new MaskedBoostOptions(saturation, contrastBoost)
+            var dustLanes = parseResult.GetValue(dustLanesOpt);
+            if (!(dustLanes is >= 0f and <= DarkenDustOperation.MaxAmount))
+            {
+                consoleHost.WriteError($"--dust-lanes must be in [0, {DarkenDustOperation.MaxAmount}]; got {dustLanes}.");
+                return 1;
+            }
+            var maskedBoost = saturation != 1.0f || contrastBoost != 0f || dustLanes > 0f
+                ? new MaskedBoostOptions(saturation, contrastBoost) { DustAmount = dustLanes }
                 : null;
             if (maskedBoost is not null && format == ImageOutputFormat.Jxr)
             {
-                consoleHost.WriteScrollable("[render] warning: --saturation/--contrast-boost only affect the stretched PNG paths; ignored with --output-format=jxr");
+                consoleHost.WriteScrollable("[render] warning: --saturation/--contrast-boost/--dust-lanes only affect the stretched PNG paths; ignored with --output-format=jxr");
                 maskedBoost = null;
             }
             (float R, float G, float B)? whiteBalance = null;
@@ -2135,7 +2146,7 @@ internal sealed partial class ImageSubCommand(
                 }
                 return await RenderAsViewerAsync(input, dst, format, whiteBalance is not null, stretch, parseResult.GetValue(coloursOpt), parseResult.GetValue(whiteOpt),
                     boost, curve, stretchParams, skyLevel,
-                    saturation, contrastBoost, enhance, parseResult.GetValue(starStretchOpt), parseResult.GetValue(starSaturationOpt),
+                    saturation, contrastBoost, dustLanes, enhance, parseResult.GetValue(starStretchOpt), parseResult.GetValue(starSaturationOpt),
                     parseResult.GetValue(starMethodOpt), parseResult.GetValue(starAmountOpt), ct);
             }
             await WriteCompanionAsync(toRender, dst, format, src.ImageMeta, wcs, "render",
@@ -2160,7 +2171,7 @@ internal sealed partial class ImageSubCommand(
     /// </summary>
     private async Task<int> RenderAsViewerAsync(
         string input, string dst, ImageOutputFormat format, bool hasWhiteBalance, StretchMode? stretch, PictureColours colours, ColourWhite? white, float? boost, string? curve,
-        StretchParameters? stretchParams, float skyLevel, float saturation, float contrastBoost, bool enhance, float starStretch, float starSaturation, StarStretchMethod starMethod, float starAmount,
+        StretchParameters? stretchParams, float skyLevel, float saturation, float contrastBoost, float dustLanes, bool enhance, float starStretch, float starSaturation, StarStretchMethod starMethod, float starAmount,
         CancellationToken ct)
     {
         if (format != ImageOutputFormat.Png)
@@ -2200,6 +2211,7 @@ internal sealed partial class ImageSubCommand(
         {
             FinishSaturation = saturation,
             FinishContrast = MathF.Min(contrastBoost, 1f),
+            DustAmount = dustLanes,
             BackgroundReduceEnabled = skyLevel < 1f,
         };
         if (skyLevel < 1f)
@@ -2267,6 +2279,11 @@ internal sealed partial class ImageSubCommand(
         // The neutralisation the viewer solves on every open (ViewerActions.NeutraliseBackground): without it a frame whose
         // balance is not neutral draws its sky in that balance's colour.
         ViewerActions.NeutraliseBackground(document, state);
+        // Asked after the enhance, which makes colours of a raw frame.
+        if (dustLanes > 0f && !document.CanDarkenDust)
+        {
+            consoleHost.WriteScrollable("[render] warning: --dust-lanes needs a stacked picture, not a single raw frame; no dust lanes are drawn");
+        }
         await ViewerController.WriteDisplayedRasterAsync(document, state, dst, DisplayRasterFormat.Png16, ct);
         consoleHost.WriteScrollable(
             $"[render] as the viewer shows it: {state.StretchMode} {state.StretchParameters}, boost {state.CurvesBoost:0.##} ({(state.CurvesMode == 1 ? "spline" : "power")}), " +
@@ -2750,13 +2767,13 @@ internal sealed partial class ImageSubCommand(
         // entry point and we don't want to fork a separate Gray16 path here.
         // 65,536 levels eliminate the banding the old 8-bit path produced.
         //
-        // Gamut-preserving max-channel scale: under HDR formats (PngPq, Jxr)
-        // we skip CompressHighlightsStep, so the plate can contain >1.0
-        // overshoots. A per-channel clamp here would let one channel saturate
-        // while the others stay, skewing the hue toward yellow / white. We
-        // scale all three by 1/max instead, so the brightest channel lands
-        // at 1.0 and the colour ratio is preserved (the overshoot desaturates
-        // toward white). Mono path is unaffected (max == one channel always).
+        // Under HDR formats (PngPq, Jxr) we skip CompressHighlightsStep, so the
+        // plate can contain >1.0 overshoots. A per-channel clamp here would let
+        // one channel saturate while the others stay, skewing the hue toward
+        // yellow / white; scaling all three down by the brightest drew a bluer
+        // star core darker than its rim (#2627). So the pixel keeps its luminance
+        // and gives up only as much colour as it must. Mono is unaffected: at or
+        // past the top it is white either way.
         var pixelCount = w * h;
         var rgba = new ushort[pixelCount * 4];
         var r = image.GetChannelSpan(0);
@@ -2767,11 +2784,9 @@ internal sealed partial class ImageSubCommand(
             var r0 = r[i];
             var g0 = g[i];
             var b0 = b[i];
-            var maxV = MathF.Max(r0, MathF.Max(g0, b0));
-            if (maxV > 1f)
+            if (MathF.Max(r0, MathF.Max(g0, b0)) > 1f)
             {
-                var s = 1f / maxV;
-                r0 *= s; g0 *= s; b0 *= s;
+                (r0, g0, b0) = Image.ClipKeepingLuminance(r0, g0, b0, LumaWeighting.Rec709.Weights);
             }
             rgba[i * 4 + 0] = ToUShort(r0);
             rgba[i * 4 + 1] = ToUShort(g0);

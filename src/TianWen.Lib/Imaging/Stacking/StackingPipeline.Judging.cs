@@ -41,7 +41,7 @@ public sealed partial class StackingPipeline
     /// Leaves out of <paramref name="lights"/> what a person, a grading step, the quality gate or the cloud judge says of them.
     /// </summary>
     /// <remarks>
-    /// A mosaic's lights show different parts of the sky, with other stars and another brightness. So the gate holds each against the others of its panel, with the spread of all panels together
+    /// A mosaic's lights show different parts of the sky, with other stars and another brightness. So the gate holds each against the others of its panel, by how far off those usually are
     /// (<see cref="FrameQualityFilter.Filter"/>), and the cloud judge takes each panel for an object of its own (<see cref="GradedByPanel"/>).
     /// </remarks>
     /// <param name="slug">The group's name.</param>
@@ -193,11 +193,19 @@ public sealed partial class StackingPipeline
             for (var i = 0; i < matched.Count; i++) metricsArr[i] = matched[i].Metrics;
             var guidingArr = new GuidingStats?[matched.Count];
             for (var i = 0; i < matched.Count; i++) guidingArr[i] = matched[i].Light.Meta.Guiding;
-            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr, panels: mosaic ? JudgedBeside(matched.Select(static light => (light.Light, light.Panel))) : default);
-            if (mosaic)
+            int[] beside = mosaic ? JudgedBeside(matched.Select(static light => (light.Light, light.Panel))) : [];
+            var filterResult = FrameQualityFilter.Filter(metricsArr, qSigma, guiding: guidingArr, panels: beside);
+            if (filterResult.LimitsOfPanels is { } limitsOfPanels)
             {
-                logger.LogInformation("  [quality] each light is held against the others of its panel that were exposed alike, and how far off is usual is read off all panels together");
+                logger.LogInformation("  [quality] each light is held against the others of its panel that were exposed alike, and how far off is usual is read off those, and off all panels where they are few");
+                foreach (var (number, lines) in limitsOfPanels.OrderBy(static panel => panel.Key))
+                {
+                    MatchedLight[] judgedTogether = [.. matched.Where((_, i) => beside[i] == number)];
+                    logger.LogInformation("  [quality] panel {Panel}, {Count} lights of {Whose}: drops {Lines}", judgedTogether[0].Panel + 1, judgedTogether.Length,
+                        StackCalibration.NameOf([.. judgedTogether.Select(static light => light.Light)]), lines.InWords());
+                }
             }
+            var drops = filterResult.LimitsOfPanels is null ? filterResult.Limits.InWords() : "what is past the lines of its panel";
             // The lines for a mosaic are those of a panel that is like the middle of all. No panel of it need be, so they are not recorded.
             recordedLimits = mosaic ? null : new ManifestGateLimits
             {
@@ -230,18 +238,14 @@ public sealed partial class StackingPipeline
                 if (filterResult.FloorTriggered)
                 {
                     logger.LogInformation(
-                        "  [quality] sigma={Sigma:F2} -- FLOOR triggered: MAD threshold would over-cut, capped to worst {N}/{Total} by severity; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
-                        qSigma, matched.Count - gateKept, matched.Count,
-                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
-                        filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
+                        "  [quality] sigma={Sigma:F2} -- FLOOR triggered: MAD threshold would over-cut, capped to worst {N}/{Total} by severity; drops {Lines}",
+                        qSigma, matched.Count - gateKept, matched.Count, drops);
                 }
                 else
                 {
                     logger.LogInformation(
-                        "  [quality] sigma={Sigma:F2}: rejecting {N}/{Total} frames; drops HFD over {Hfd:F2} px, ellipticity over {Ecc:F3}, under {Stars:F0} stars, {GuideKind} over {Guide:F2} arcsec",
-                        qSigma, matched.Count - gateKept, matched.Count,
-                        filterResult.Limits.HfdAbove, filterResult.Limits.EllipticityAbove, filterResult.Limits.StarsBelow,
-                        filterResult.Limits.GuidingIsPeak ? "guide peak" : "guide RMS", filterResult.Limits.GuidingAbove);
+                        "  [quality] sigma={Sigma:F2}: rejecting {N}/{Total} frames; drops {Lines}",
+                        qSigma, matched.Count - gateKept, matched.Count, drops);
                 }
                 // No calibrated-frame cache rides alongside matched any more, which retires a whole
                 // failure class by construction: the index-keyed cache used to need rebuilding here

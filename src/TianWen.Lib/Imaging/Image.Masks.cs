@@ -140,7 +140,8 @@ public partial class Image
 
     /// <summary>
     /// Colour saturation: pushes each channel away from its per-pixel luminance by
-    /// <paramref name="boost"/> (<c>out = L + (in - L) * boost</c>), clamped to [0, 1], or to the image's own peak where that
+    /// <paramref name="boost"/> (<c>out = L + (in - L) * boost</c>), brought back at its own luminance
+    /// (<see cref="ClipKeepingLuminance"/>) where it leaves [0, 1], or the image's own peak where that
     /// is above 1 (a deblurred star's, <see cref="ImageMeta.UnitReferred"/>). Whole-image and
     /// unmasked -- compose with <see cref="LuminanceRangeMask"/> + <see cref="BlendThroughMask"/> for a
     /// masked saturation that leaves the background and star cores alone. A no-op copy for &lt;3-channel
@@ -155,7 +156,7 @@ public partial class Image
             return new Image(CopyChannelData(), BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
         }
 
-        var (wr, wg, wb) = lumaWeights ?? DefaultLumaWeights;
+        var weights = lumaWeights ?? DefaultLumaWeights;
         var top = MathF.Max(1f, MaxValue);
         var dst = CreateChannelData(ChannelCount, Height, Width);
         var r = GetChannelSpan(0);
@@ -166,10 +167,9 @@ public partial class Image
         var bDst = MemoryMarshal.CreateSpan(ref dst[2][0, 0], dst[2].Length);
         for (var i = 0; i < rDst.Length; i++)
         {
-            var l = wr * r[i] + wg * g[i] + wb * b[i];
-            rDst[i] = ClampTo(l + (r[i] - l) * boost, top);
-            gDst[i] = ClampTo(l + (g[i] - l) * boost, top);
-            bDst[i] = ClampTo(l + (b[i] - l) * boost, top);
+            var l = weights.R * r[i] + weights.G * g[i] + weights.B * b[i];
+            (rDst[i], gDst[i], bDst[i]) = InRange(
+                MathF.Max(l + (r[i] - l) * boost, 0f), MathF.Max(l + (g[i] - l) * boost, 0f), MathF.Max(l + (b[i] - l) * boost, 0f), top, weights);
         }
         for (var c = 3; c < ChannelCount; c++)
         {
@@ -205,7 +205,7 @@ public partial class Image
                 }
 
                 ApplyFinish(ref r[i], ref g[i], ref b[i], contrast: 0f, boost, background, weights);
-                (r[i], g[i], b[i]) = (MathF.Min(r[i], top), MathF.Min(g[i], top), MathF.Min(b[i], top));
+                (r[i], g[i], b[i]) = InRange(r[i], g[i], b[i], top, weights);
             }
         }
 
@@ -308,6 +308,19 @@ public partial class Image
                 .CopyTo(MemoryMarshal.CreateSpan(ref dst[c][0, 0], dst[c].Length));
         }
         return new Image(dst, BitDepth.Float32, MaxValue, MinValue, pedestal, imageMeta);
+    }
+
+    // A pixel that stronger colour took past the top is brought back at its own luminance, as the display does (ClipKeepingLuminance).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static (float R, float G, float B) InRange(float r, float g, float b, float top, (float R, float G, float B) weights)
+    {
+        if (!(MathF.Max(r, MathF.Max(g, b)) > top))
+        {
+            return (r, g, b);
+        }
+
+        var (red, green, blue) = ClipKeepingLuminance(r / top, g / top, b / top, weights);
+        return (red * top, green * top, blue * top);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -448,8 +461,14 @@ public partial class Image
 /// held at 1 (<see cref="ToFinishContrast"/>).</param>
 public sealed record MaskedBoostOptions(float Saturation = 1f, float ContrastBoost = 0f)
 {
+    /// <summary>
+    /// How much darker dust lanes and dark clouds are drawn, 0 (off) and up, at 1 a lane about twice as deep: the viewer's Tone &gt; Dust lanes, a stage of its own before the curves
+    /// (<see cref="StretchUniforms.DustAmount"/>).
+    /// </summary>
+    public float DustAmount { get; init; }
+
     /// <summary>True when every knob is at its identity value -- callers skip the pass entirely.</summary>
-    public bool IsNoOp => Saturation == 1f && ContrastBoost == 0f;
+    public bool IsNoOp => Saturation == 1f && ContrastBoost == 0f && !(DustAmount > 0f);
 
     /// <summary>
     /// <see cref="ContrastBoost"/> as the render's finish takes it (<see cref="StretchUniforms.FinishContrast"/>, 0 to 1):

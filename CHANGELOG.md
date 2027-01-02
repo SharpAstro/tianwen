@@ -176,6 +176,11 @@ was taken for one.
 at the edge of a star single pixels came out purple, green or red, most in a stack of few photos. The stack keeps where each pixel's light comes from now and puts it back to the pixel's middle: on drawn stars red is off by 1.2 % of
 a star's peak in place of 2.8. And it drizzles nights whose photos were moved less than it needed until now, nearly all of those in the archive this was measured on.
 
+**A steady night's photos all go into the stack.** The stacker leaves out photos that are worse than the others of their night, and the more alike they were the less it took: of nine photos of Eta Carinae it threw away the
+one with the sharpest stars, because they were 0.4 % longer than the others'. Now a photo goes where its stars are a tenth wider or a tenth longer than usual, or more than that after a restless night. In an archive of 8,600
+photos that brings 169 back. A photo with missing stars goes as before, for something was in front of them. And each panel of a mosaic is judged by its own night: of 64 photos of the Orion Nebula 22 had gone because the
+night of the panel beside them was calmer, and now none does. The log tells each panel's limits.
+
 **No black rings from dew on the sensor** (#2573). Small drops of water on a cooled camera's sensor are dark rings at the same place in every photo until they dry. Where the telescope hardly moved they end up in
 the stack. They are found on the photos themselves, and the sky under one is taken from the photos that show it without. One such photo is enough, and it may have grain. What no photo shows is a gap of a few pixels in
 the stack, which the viewer and every picture fill from what lies round it, and the log says how many pixels of the stack have no data, whether a drop or anything else left them so.
@@ -216,6 +221,12 @@ and the flat that fit it. They come out equally bright, measured on the stars th
 the finished picture carries its plate solution. The workbench's Stack and Grade steps have it as a setting. It needs a star catalogue (TianWen's own will do) and memory for the
 whole picture, about 1 GB for every 10 megapixels, and says so beforehand where there is too little.
 
+**The empty border of a picture is no longer taken for sky.** The panels of a mosaic do not fill the rectangle they are joined in, and a stack of moved photos has an
+empty border. The automatic stretch counted those pixels as the darkest sky there is: with a quarter of a mosaic empty its sky was drawn with two thirds of its contrast, and
+with more than half empty everything came out white. Now the viewer, `image render` and the small pictures measure the picture alone, and so does the noise estimate that
+NoiseXTerminator's strength goes by. An ordinary stack changes a little: with 6 % of it empty its sky was drawn
+with 93 % of its contrast, and now with all of it.
+
 **No tinted strips where some of the photos end.** After the meridian flip the camera is turned half round and seldom points quite where it did, so along one side of a stack only the photos
 from before the flip reach, and along the other only those from after it. The sky jumped there by one or two percent, in a tint of its own, since what the flat leaves of the lens's shading
 lies the other way round on the two. A mosaic showed it at the sides of its panels. The sky goes on now as all the photos together show it: on five real nights it is 0.1 to 0.2 percent off
@@ -255,12 +266,18 @@ picture shown in the Foraxx colours, by `--colours foraxx`, in the viewer or as 
 picture does not say enough to tell its lines apart, with no balance measured from its stars or behind a filter that TianWen has no curve of, they stay mixed and the
 rest is done. The workbench has a workflow with the steps one by one, *Narrowband, colour camera*, and offers it first for a night through such a filter.
 
+**Bright coloured spots look the same on the screen and in a saved picture.** Where more saturation takes a bright colour past white, it keeps its brightness now and gives up
+only as much colour as it must, as the Luma stretch does already. Until now the screen cut off its strongest channel, which turned its hue, and a saved picture drew it darker. The workbench's *Saturation* step and
+`image saturate` do the same.
+
 **"Normalize" in the viewer's stretch works for pictures in a camera's own units too.** It brings the brightest spot of a picture up to white, and did nothing for those.
 
 **Dust lanes can be made darker** (#527). `image darken-dust`, and *Darken dust lanes* in the workbench, deepens dark dust before a nebula and dark clouds before a
 field of stars. It takes only what has light on all sides of it. So the sky beside a bright nebula stays as it is, where the usual filters for this leave a black rim.
 `--amount 1` makes a lane about twice as deep, and `--widest` says up to which width a structure counts. The stars may stay in the picture, but the step is best
-between taking them off and putting them back.
+between taking them off and putting them back. **In the viewer it is a dial**, *Dust lanes* under Tone, which shows at once what the step would write and keeps no second
+picture for it. Saved pictures, both halves of a comparison and a picture shown with its stars apart have it too, and a file remembers it. `image render --dust-lanes` is the
+same dial on the command line.
 
 **A red star is compared with a red giant when colours are balanced.** The balance compares every star with a spectrum chosen by its catalogue colour, and orange
 giants, the most common red stars, were given that of a far redder kind. On 76,000 stars of 55 stacks the stars agree better now, and pictures come out a little
@@ -272,6 +289,9 @@ picture balanced on its stars stood there green, a single photo of a colour came
 before, and with little memory free both halves showed the enhanced picture and nothing said so. Each half is drawn by itself now, and every dial moves both. In the
 workbench a linear input beside its stretched output was black, a turned picture was pulled into the other's shape, and often both halves were the
 output: a file that was still in memory could come on show in the middle of a frame, and that frame then kept the picture before it on the canvas.
+
+**Two settings of one picture side by side say what differs, whichever dial it is.** Halves that differed by contrast, saturation, the level of the sky, the white or a
+dial of the stars read "Live (same)".
 
 **The viewer holds a picture fewer times.** Counted in whole pictures, an enhanced one whose stars were taken apart was held seven times, in memory and on the
 graphics card together. Now it is four, and five while you compare. The price: pressing *A*, or turning Enhance off, reads the original from its file again.

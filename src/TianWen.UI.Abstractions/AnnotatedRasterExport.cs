@@ -176,13 +176,14 @@ namespace TianWen.UI.Abstractions
             // curvesMidpoint does; the default 0.25 would move the curve. Resolved here because the
             // rendition the renderer hands the quad carries the dials but not this, which is derived
             // from the document's own statistics.
-            viewer.CurvesMidpoint = document
-                .ComputeStretchUniforms(
-                    exportState.StretchMode, exportState.StretchParameters,
-                    bgNeutralizationStrength: exportState.BackgroundNeutralizationStrength,
-                    manualWhiteBalance: exportState.ManualWhiteBalance,
-                    applyColorCalibration: exportState.ColorCalibrationEnabled)
-                .ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground);
+            var stretch = document.ComputeStretchUniforms(
+                exportState.StretchMode, exportState.StretchParameters,
+                bgNeutralizationStrength: exportState.BackgroundNeutralizationStrength,
+                manualWhiteBalance: exportState.ManualWhiteBalance,
+                applyColorCalibration: exportState.ColorCalibrationEnabled);
+            viewer.CurvesMidpoint = stretch.ComputePostStretchBackground(document.PerChannelBackground, document.LumaBackground);
+            // Kept apart from what the document found last: the window may be changing its stretch meanwhile.
+            viewer.Dust = await document.FindDustAsync(DisplayRendition.FromState(stretch, exportState, image.ChannelCount).Stretch, starless: split is not null, cancellationToken).ConfigureAwait(false);
 
             viewer.Render(document, exportState);
 
@@ -313,6 +314,9 @@ namespace TianWen.UI.Abstractions
             /// </summary>
             public float CurvesMidpoint { get; set; } = 0.25f;
 
+            /// <summary>The picture's dark structures under the stretch it is written with, or null where none are drawn darker.</summary>
+            public DustMap? Dust { get; set; }
+
             /// <summary>The day's, whatever the window's theme: a file saved at the mount is looked at on a desk, or by somebody else.</summary>
             protected override SkyMapColors MapColors => SkyMapColors.Day;
 
@@ -333,7 +337,7 @@ namespace TianWen.UI.Abstractions
                 // straight into the surface with no resampling step. Anything else means the export
                 // state was not the one this class builds.
                 var surface = _renderer.Surface.Pixels;
-                _pixels.RenderStretchedRgba(rendition.Stretch, surface,
+                _pixels.RenderStretchedRgba(rendition.Stretch with { Dust = Dust }, surface,
                     rendition.CurvesBoost, rendition.CurvesMode, rendition.CurveSpan,
                     CurvesMidpoint, rendition.HdrAmount, rendition.HdrKnee, Stars?.ScreenFor(rendition));
 
